@@ -1,0 +1,699 @@
+# =============================================================
+# MANAGED FILE — DO NOT EDIT DIRECTLY
+# This file is owned by vectl. Direct edits bypass CAS write
+# protection, lock recalculation, and schema validation.
+#
+# Use: vectl_* MCP tools (preferred)  OR  vectl <command> (CLI fallback)
+# Docs: vectl guide  OR  MCP: vectl_guide
+# =============================================================
+version: 1
+project: fleet-dashboard
+strategy_ref: docs/ARCHITECTURE.md
+context: 'Phase 1 delivery plan for fleet-dashboard (baseline 8dff8c9): standalone
+  zero-dependency Node >=20.11 full observability stack comprising zero-DOM/zero-ANSI
+  pure core (src/core/*) and collectors (src/collectors/*) reusable by both bin/fleet-hub.mjs
+  (Web) and planned Phase 2/3 bin/fleet-tui.mjs, bundled Pi OSC 7501 producer extension
+  (extensions/rex-status-bridge.ts), read-only HTTP/SSE hub, zero-build ES2020 TV/responsive
+  web UI, and single-container Dockerfile. Optional Phase 2/3 items (deploy/tizen/,
+  deploy/systemd/, bin/fleet-tui.mjs, host auto-discovery) are deferred out of scope.'
+project_guidance: 'Follow AGENTS.md and docs/ARCHITECTURE.md strictly: zero external
+  npm runtime dependencies (dependencies: {}), read-only GET/HEAD API only, no --privacy
+  shadow redaction mode, zero imports outside repository root and zero shared /tmp
+  lock files, zero-DOM and zero-ANSI purity in src/core/* and src/collectors/* (shared
+  with future bin/fleet-tui.mjs), zero hard runtime dependencies on optional ecosystem
+  integrations (pi-larva, vectl, pi-nunc, cito probed passively with clean degradation
+  and zero TV/main install nag banners), ES2020/TV-GPU-safe web/ code with textContent-only
+  DOM updates, and English docs/copy with generic placeholders (alice, workstation,
+  buildbox, https://rex.example.com). Vectl phase IDs (v1, v2) are orthogonal to package.json
+  SemVer 0.1.0.'
+phases:
+- id: v1
+  name: Core Normalization, Passive Collectors, Producer Extension & Read-Only HTTP/SSE
+    Hub
+  status: pending
+  gate: All v1 steps (v1.1..v1.4) DONE; full node --test backend and extension suite
+    passes with 0 failures; src/core/* and src/collectors/* remain zero-DOM/zero-ANSI
+    pure; extensions/rex-status-bridge.ts loads via erasable TS with zero hard deps
+    on pi-larva/vectl/pi-nunc/cito; live CLI/HTTP/SSE smoke verifies GET/HEAD-only
+    enforcement, Host allowlist, /health (including integrations flags), /api/sprites
+    ETag/304, /api/snapshot wake, /api/stream backpressure/slot cap, and idle_sleep;
+    v1.gate issues PASS.
+  context: 'Phase 1 Wave 1: package bootstrap, zero-DOM/zero-ANSI pure core (host-sys,
+    persona, sprites, ring-buffer, cito-model, normalize), passive host-sys/rex/cito
+    collectors, bundled Pi OSC 7501 producer extension (extensions/rex-status-bridge.ts),
+    read-only HTTP/SSE server, CLI version handover, and deterministic node --test
+    suite.'
+  steps:
+  - id: v1.1
+    name: Package Bootstrap & Pure Core State/Host-Sys/Sprite/Cito Models
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - `package.json`: `"name": "fleet-dashboard"`, `"version": "0.1.0"`, `"type":
+      "module"`, `"engines": { "node": ">=20.11.0" }`, `"bin": { "fleet-hub": "./bin/fleet-hub.mjs"
+      }`, `"pi": { "extensions": ["./extensions/rex-status-bridge.ts"] }`, `"dependencies":
+      {}`, `"scripts": { "start": "node bin/fleet-hub.mjs", "test": "node --test"
+      }`.
+
+      - `src/core/host-sys.mjs`: pure zero-I/O `parseDarwinHostMemory`, `parseLinuxMeminfo`,
+      `computeCpuPercent`, and `validHostSys` shared by `src/collectors/host-sys.mjs`
+      and `extensions/rex-status-bridge.ts` (zero duplicate parser code).
+
+      - `src/core/persona.mjs`: `personaBadge`, `personaIcon`, and deterministic callsign
+      assignment mapping personas to the 6 sprite archetypes (`commander`, `architect`,
+      `forgemaster`, `crab`, `detective`, `engineer`), degrading cleanly to default
+      `engineer` when `pi-larva` persona data is absent.
+
+      - `src/core/sprites.mjs`: `20x20` pixel matrices (`6 archetypes x 5 states [idle,
+      working, blocked, done, sleep] x 2 frames = 60 frames`), palette, and deterministic
+      content-hash `etag` exporting `{ v: 1, etag, width: 20, height: 20, palette,
+      sprites }`.
+
+      - `src/core/ring-buffer.mjs`: `HostHistoryRing` (`60` slots x `15s` = `15m`)
+      with monotonic admission (`-5000ms <= (nowMs - sys.ts) <= 45000ms` and advancing
+      `sys.ts`), encoding sleep/offline/`eco` gaps strictly as `null` (never zero-fill
+      or forward-fill).
+
+      - `src/core/cito-model.mjs`: bare v1 `pi/meta.mesh` decoder (stripping optional
+      legacy `"Cito · "` prefix); exact non-truncated `sid === listener.session_id`
+      binding first with `pid === listener.endpoint_pid` fallback ONLY when `sid`
+      is absent and `panel.host_id === citoHostId`; `pi/detail.cito_tx` reconciliation
+      never overriding inbound SQLite origins; bounded dual-rail layout (`<= 6` nodes/rail,
+      `<= 12` edges) and signal preview model.
+
+      - `src/core/normalize.mjs`: injective `panel_key = JSON.stringify([host_id,
+      block_id])`, `effectivePanelState` (`"blocked" | "error" | "unattended" | "working"
+      | "done" | "idle"`; stateless `done -> idle` at `age_sec >= 300` with zero viewer-shared
+      unread sets; `unattended` for orchestrator personas with incomplete `vectl/plan`,
+      `rem_claimed_steps > 0`, non-working/non-blocked/non-error raw state, `sub ===
+      0`, `rem === 0`), bounded `deltaEvents` ring, and canonical `FleetSnapshot`
+      envelope (`{ v: 1, seq, generated_at_ms, bootstrapping, stale, collector_mode,
+      frame_truncated, summary, hosts, panels, cito, events }`).
+
+      - `test/core-*.test.mjs`: deterministic unit tests covering all core modules,
+      host-sys parsers, edge boundaries, null-gap preservation, SID/PID binding, and
+      snapshot schema.
+
+
+      Implementation Notes:
+
+      - All `src/core/*` modules MUST remain strictly zero-DOM and zero-ANSI pure
+      data modules so `bin/fleet-hub.mjs` (Web), `extensions/rex-status-bridge.ts`,
+      and planned Phase 2/3 `bin/fleet-tui.mjs` consume them directly with zero drift.
+
+      - Never introduce a `--privacy` shadow redaction mode; rely on upstream OSC
+      7501 secret redaction.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: `package.json`, `src/core/*`, and core
+      unit tests; material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `package.json`, `src/core/host-sys.mjs`, `src/core/persona.mjs`,
+      `src/core/sprites.mjs`, `src/core/ring-buffer.mjs`, `src/core/cito-model.mjs`,
+      `src/core/normalize.mjs`, `test/core-*.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: `docs/ARCHITECTURE.md`, `AGENTS.md`.
+
+      - Checks: `node --test test/core-*.test.mjs` passes with 0 failures; `package.json`
+      has `dependencies: {}`, `engines.node >= 20.11.0`, and `pi.extensions`.
+
+      - Consumers: `v1.2`, `v1.3`, `v1.4`, `v2.1`, `v1.gate`.
+
+
+      Recovery:
+
+      - Fix failing core assertions in place and re-run `node --test test/core-*.test.mjs`;
+      escalate if a contract ambiguity conflicts with `docs/ARCHITECTURE.md`.'
+    verification: node --test test/core-*.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/core-*.test.mjs`
+
+      - Result: <pass/fail counts>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: software-engineer
+  - id: v1.2
+    name: Passive Host-Sys, Rex & Cito Collectors
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - `src/collectors/host-sys.mjs`: imports pure parsers (`parseDarwinHostMemory`,
+      `parseLinuxMeminfo`, `computeCpuPercent`, `validHostSys`) from `../core/host-sys.mjs`
+      (zero duplicate parser code) and provides pure in-memory monotonic TTL OS sampler
+      (`createHostSysSampler` + `resetBaseline`; zero `/tmp` files or locks) reusable
+      by both `fleet-hub` and `extensions/rex-status-bridge.ts`.
+
+      - `src/collectors/rex-collector.mjs`: validates host specs (`local`, `unix:///...`,
+      `https://...`, or registered host label; rejects bare `ssh://` URIs); spawns
+      `rex --autostart=false [-S <endpoint>] --timeout 4s do --json -e <COLLECT_LUA>`
+      (`5000ms` hard kill, strips `REX_SESSION`/`REX_WINDOW`/`REX_BLOCK`/`REX_SERVER`/`REX_CLIENT`);
+      reuses `session.attach` returned `att.view` directly (no redundant `session.view`
+      RPC); skips local HUD sessions (`🐾 Fleet`, `🐾 Fleet · Mobile *`) and HUD blocks
+      (`rex-pi-hud*`); surfaces `program_status_ok` / `process_ok` from `pcall` so
+      partial RPC timeouts retain prior panel snapshot + `stale: true` without false
+      state transitions; debounces `rex --autostart=false [-S <endpoint>] events --all
+      --json` (`100ms` client/window focus, `220ms` status/process/session changes);
+      enters `idle_sleep` after `30s` with `0` clients (terminating `rex events`,
+      pausing polls, resetting CPU baseline) and supports single-flight wake (`<=
+      2500ms` wait budget).
+
+      - `src/collectors/cito-collector.mjs`: passive `GET http://127.0.0.1:<port>/health`
+      (`400ms` timeout; precedence `--cito-port` > `CITO_DAEMON_PORT` > `~/.cito/config.json`
+      `daemonPort` > `4290`) + SQLite reader (`--cito-db auto|off|<path>`); uses `?immutable=1`
+      when no `-wal` exists, or stages `db + db-wal` (never `-shm`) into `mkdtemp(join(tmpdir(),
+      "fleet-hub-cito-"))` with pre/post `(dev, ino, size, mtimeNs, ctimeNs)` verification,
+      `LIMIT 200` bounds, and `finally` cleanup; degrades cleanly to `{ source: "osc_only",
+      db_status: "absent" }` when DB or `sqlite3` is missing without false `degraded`
+      alerts.
+
+      - `test/collectors-*.test.mjs`: hermetic mock-binary, mock-HTTP, and SQLite-fixture
+      tests verifying all collector paths, partial-RPC retention, `idle_sleep`/wake
+      lifecycle, WAL staging cleanup, and `osc_only` degradation.
+
+
+      Implementation Notes:
+
+      - All `src/collectors/*` modules MUST remain strictly zero-DOM and zero-ANSI
+      pure data modules reusable by both `bin/fleet-hub.mjs` and planned Phase 2/3
+      `bin/fleet-tui.mjs`.
+
+      - Make timeouts/debounce/`idle_sleep` thresholds injectable for fast hermetic
+      tests; settle all spawned child processes and temp dirs in `finally` blocks;
+      never share `/tmp` locks with external scripts.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: collector modules and collector tests;
+      material effects: repo files + ephemeral test tempdirs only; rollback: git revert.
+
+      - scope.allowed_paths: `src/collectors/host-sys.mjs`, `src/collectors/rex-collector.mjs`,
+      `src/collectors/cito-collector.mjs`, `test/collectors-*.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: `v1.1` core modules, `docs/ARCHITECTURE.md`, `AGENTS.md`.
+
+      - Checks: `node --test test/collectors-*.test.mjs` passes with 0 failures and
+      zero leaked child processes/tempdirs.
+
+      - Consumers: `v1.3`, `v1.4`, `v1.gate`.
+
+
+      Recovery:
+
+      - Fix failing collector assertions or resource leaks in place and re-run `node
+      --test test/collectors-*.test.mjs`; escalate if a host-tool contract contradicts
+      `docs/ARCHITECTURE.md`.'
+    verification: node --test test/collectors-*.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/collectors-*.test.mjs`
+
+      - Result: <pass/fail counts>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v1.1
+    agent: software-engineer
+  - id: v1.3
+    name: Read-Only HTTP/SSE Server & CLI Version Handover
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `src/server/http-server.mjs`:\n  -\
+      \ Accept `GET` and `HEAD` only (`405` + `Allow: GET, HEAD` otherwise); strict\
+      \ `Host` DNS-rebinding allowlist (`localhost`, local interface IPs, `os.hostname()`,\
+      \ `<hostname>.local`, configured hostnames, `--allowed-hosts`; `421` on mismatch);\
+      \ optional `--auth-token` bearer/query check; no wildcard CORS.\n  - Closed\
+      \ static asset allowlist (`/`, `/index.html`, `/styles.css`, `/app.mjs`, `/focus-controller.mjs`,\
+      \ `/canvas-widgets.mjs`, `/cito-graph.mjs`, plus `/favicon.ico` `204`) loaded\
+      \ from configurable `webDir` with content-hash `ETag` / `If-None-Match` `304`,\
+      \ returning `404` cleanly when an optional `webDir` asset does not exist yet\
+      \ (pending consumer: `v2.1` populates `web/*`).\n  - `/health`: O(1) in-memory\
+      \ status (never wakes `idle_sleep`) exposing `{ ok: true, app: \"fleet-hub\"\
+      , pid, version, collector_mode, bootstrapping, connected_clients, max_clients,\
+      \ hosts_reachable, hosts_total, rex_available, cito_lifecycle, cito_db_status,\
+      \ integrations: { larva, vectl, nunc, cito } }` where `integrations` booleans\
+      \ are derived passively from observed telemetry/collector state with zero hard\
+      \ dependencies.\n  - `/api/sprites` (`ETag` + `304`, `Cache-Control: public,\
+      \ max-age=86400, must-revalidate`); `/api/snapshot` (`Cache-Control: no-store`,\
+      \ wakes `idle_sleep` single-flight up to `2500ms`, distinguishing `bootstrapping`\
+      \ vs `stale`); `/api/stream` (SSE: `HEAD` checks admission without reserving\
+      \ a slot; `GET` reserves slot up to `--max-clients` `1..64` default `16` else\
+      \ `503` + `Retry-After: 5`; `id: <seq>` `event: snapshot` throttled `<= 1 Hz`;\
+      \ `<= 256 KB` cap shedding non-urgent idle `detail` with `detail_omitted: true`\
+      \ and `frame_truncated: true`; `: heartbeat <mono_ms>` every `15s`; `write()\
+      \ === false` backpressure coalescing until `drain` + `15s` stalled-client teardown).\n\
+      - `bin/fleet-hub.mjs`: CLI flags (`--bind`, `--port`, `--hosts`, `--config`,\
+      \ `--cito-db`, `--cito-port`, `--cito-host`, `--rex-bin`, `--max-clients`, `--allowed-hosts`,\
+      \ `--auth-token`, `--version`/`-v`), precedence `CLI > --config > defaults`,\
+      \ graceful `SIGINT`/`SIGTERM` shutdown settling child processes/timers/SSE sockets,\
+      \ and native non-container (`!existsSync(\"/.dockerenv\")`) `EADDRINUSE` handover\
+      \ (`GET /health` on matching family, verifying `app === \"fleet-hub\"`, `version\
+      \ !== currentVersion`, and same UID via `ps`/`/proc` before `SIGTERM` + `<=\
+      \ 3s` rebind; fail closed otherwise).\n- `test/server-*.test.mjs` and `test/cli-*.test.mjs`:\
+      \ integration tests exercising all HTTP/SSE/auth/Host/`integrations`/backpressure/truncation/CLI-precedence/version-handover\
+      \ contracts on ephemeral ports with fixture `webDir`.\n\nImplementation Notes:\n\
+      - Static allowlist entries for `web/*` are intentionally wired ahead of Phase\
+      \ `v2` (`v2.1`) so `v2.1` drops assets into `web/` without modifying `http-server.mjs`.\n\
+      - Runs in parallel with `v1.4` (`extensions/rex-status-bridge.ts`) on disjoint\
+      \ files. Never add write endpoints, capture endpoints, or `--privacy` flags.\n\
+      \nBoundary:\n- owner: software-engineer; authority: HTTP server, CLI entrypoint,\
+      \ and server/CLI integration tests; material effects: repo files + ephemeral\
+      \ localhost test sockets; rollback: git revert.\n- scope.allowed_paths: `src/server/http-server.mjs`,\
+      \ `bin/fleet-hub.mjs`, `test/server-*.test.mjs`, `test/cli-*.test.mjs`\n- scope.blocked_paths:\
+      \ `plan.yaml`, `package.json`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: `v1.1`,\
+      \ `v1.2`, `docs/ARCHITECTURE.md`, `AGENTS.md`.\n- Checks: `node --test test/server-*.test.mjs\
+      \ test/cli-*.test.mjs` passes with 0 failures and clean process shutdown.\n\
+      - Consumers: `v1.gate`, `v2.1`, `v2.2`.\n\nRecovery:\n- Fix failing HTTP/SSE/CLI\
+      \ checks in place and re-run targeted tests; escalate if handover or SSE wire\
+      \ semantics conflict with `docs/ARCHITECTURE.md`."
+    verification: node --test test/server-*.test.mjs test/cli-*.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/server-*.test.mjs test/cli-*.test.mjs`
+
+      - Result: <pass/fail counts>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v1.1
+    - v1.2
+    agent: software-engineer
+  - id: v1.4
+    name: Bundled Pi OSC 7501 Producer Extension (extensions/rex-status-bridge.ts)
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `extensions/rex-status-bridge.ts`:\
+      \ canonical bundled Pi OSC 7501 producer extension (exposed via `package.json`\
+      \ `pi.extensions`):\n  - Erasable TypeScript only: use `import type` for `@earendil-works/pi-coding-agent`\
+      \ and forbid TS `enum`, `namespace`, and parameter properties so both Node (`node\
+      \ --test`) and Pi `jiti` load it cleanly with `dependencies: {}`.\n  - Reuse\
+      \ `../src/core/host-sys.mjs`, `../src/core/persona.mjs`, and the in-memory sampler\
+      \ from `../src/collectors/host-sys.mjs` (zero duplicate parser code, zero `/tmp`\
+      \ lock files, zero imports outside repository root).\n  - Preserve OSC 7501\
+      \ `v: 1` compatibility: emit `<= 1800B` UTF-8 per record (`pi/meta`, `pi/detail`,\
+      \ `pi/nunc`, `vectl/plan`), emit `state=clear` on shutdown, and apply C7 credential\
+      \ & shell-arg secret redaction strictly before truncation.\n  - Zero runtime\
+      \ imports or hard dependencies on `pi-larva`, `vectl`, `pi-nunc`, or `cito`:\
+      \ probe each passively via Pi extension statuses, session entries, and `plan.yaml`\
+      \ file presence, degrading cleanly when absent (default `engineer` persona,\
+      \ `subagents: []`, omitted/cleared `pi/nunc` and `vectl/plan`, empty `mesh`/`cito_tx`).\n\
+      - `test/rex-status-bridge.test.mjs`: deterministic unit tests loading `extensions/rex-status-bridge.ts`\
+      \ directly under `node --test`, verifying OSC 7501 `v: 1` framing, `<= 1800B`\
+      \ UTF-8 budget, C7 redaction-before-truncation, shutdown `state=clear`, passive\
+      \ probing with all 4 optional integrations present vs absent, and zero runtime\
+      \ imports of optional packages.\n\nImplementation Notes:\n- Runs in parallel\
+      \ with `v1.3` on disjoint files (`extensions/rex-status-bridge.ts`, `test/rex-status-bridge.test.mjs`).\n\
+      - Keep extension runtime strictly scoped to repository files; never read external\
+      \ user config directories or share `/tmp` locks with legacy scripts.\n\nBoundary:\n\
+      - owner: software-engineer; authority: bundled Pi producer extension and its\
+      \ unit tests; material effects: repo files only; rollback: git revert.\n- scope.allowed_paths:\
+      \ `extensions/rex-status-bridge.ts`, `test/rex-status-bridge.test.mjs`\n- scope.blocked_paths:\
+      \ `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs:\
+      \ `v1.1`, `v1.2`, `docs/ARCHITECTURE.md`, `AGENTS.md`, `README.md`.\n- Checks:\
+      \ `node --test test/rex-status-bridge.test.mjs` passes with 0 failures under\
+      \ standard Node without build step or external npm deps.\n- Consumers: `v1.gate`,\
+      \ `v2.2`.\n\nRecovery:\n- Fix failing OSC 7501 framing, redaction, erasable-TS,\
+      \ or passive-degradation tests in place and re-run `node --test test/rex-status-bridge.test.mjs`;\
+      \ escalate if an upstream OSC 7501 seam conflicts with `docs/ARCHITECTURE.md`."
+    verification: node --test test/rex-status-bridge.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/rex-status-bridge.test.mjs`
+
+      - Result: <pass/fail counts>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    - README.md
+    depends_on:
+    - v1.1
+    - v1.2
+    agent: software-engineer
+  - id: v1.gate
+    name: Phase v1 Backend, Producer Extension & DSE Closure Gate
+    status: pending
+    description: 'step_type: gate
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v1` covering
+      `package.json`, `src/core/*`, `src/collectors/*`, `src/server/http-server.mjs`,
+      `bin/fleet-hub.mjs`, `extensions/rex-status-bridge.ts`, and `test/*`.
+
+      - Verify full `node --test` suite passes with zero failures, `package.json`
+      has `dependencies: {}` and `pi.extensions: ["./extensions/rex-status-bridge.ts"]`,
+      zero shared `/tmp` lock files or imports outside repo root, and strict English
+      generic-placeholder hygiene.
+
+      - Verify `src/core/*` and `src/collectors/*` remain strictly zero-DOM and zero-ANSI
+      pure data modules (reusable by future `bin/fleet-tui.mjs`), with zero duplicated
+      host-sys parser code between `src/core/host-sys.mjs`, `src/collectors/host-sys.mjs`,
+      and `extensions/rex-status-bridge.ts`.
+
+      - Verify `extensions/rex-status-bridge.ts` uses erasable TS only, enforces OSC
+      7501 `v: 1` (`<= 1800B` UTF-8, C7 redaction before truncation, `state=clear`),
+      and has zero hard runtime imports of `pi-larva`/`vectl`/`pi-nunc`/`cito`.
+
+      - Run live backend smoke verification of `bin/fleet-hub.mjs` (ephemeral port,
+      `--version`, `/health` including `integrations: { larva, vectl, nunc, cito }`,
+      `/api/sprites` ETag/304, `/api/snapshot`, `/api/stream` SSE + `HEAD` admission
+      + `405` non-GET/HEAD + `421` bad `Host`, and graceful `SIGTERM` teardown); treat
+      `web/*` static allowlist entries in `http-server.mjs` as intentional pending
+      seams consumed by Phase `v2` (`v2.1`).
+
+
+      Implementation Notes:
+
+      - Strictly read-only: do not modify repository files. Return actionable path:symbol
+      findings if FAIL.
+
+
+      Boundary:
+
+      - owner: gate-reviewer; authority: read-only inspection and test execution;
+      material effects: none (ephemeral test processes only); rollback: N/A.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `src/**`, `extensions/**`,
+      `test/**`
+
+
+      Admit:
+
+      - Inputs: completed `v1.1`, `v1.2`, `v1.3`, `v1.4`, `docs/ARCHITECTURE.md`,
+      `AGENTS.md`, `README.md`.
+
+      - Checks: full `node --test` pass + live backend smoke receipts + zero blocking
+      contract/DSE defects.
+
+      - Consumers: Phase `v2` unlock.
+
+
+      Recovery:
+
+      - On FAIL, emit structured blocking findings so the orchestrator routes bounded
+      writable remediation before re-running `v1.gate`.'
+    verification: node --test
+    evidence_template: '## Gate Verdict
+
+      - Verdict: PASS | FAIL
+
+      - Full Suite: `node --test` (<pass/fail counts>)
+
+      - Extension & Core Purity: <erasable-TS, zero-DOM/ANSI, zero-hard-dep verification>
+
+      - Live Smoke: <CLI/HTTP/SSE checks including /health integrations flags>
+
+      - Contract/DSE Findings: <none or blocking items>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    - README.md
+    depends_on:
+    - v1.3
+    - v1.4
+    agent: gate-reviewer
+- id: v2
+  name: Zero-Build ES2020 Web Wallboard, Responsive UI & Single-Container Delivery
+  status: locked
+  gate: All v2 steps DONE; full node --test suite (including focus-controller, ES2020/TV
+    static lint, extension, and live smoke tests) passes with 0 failures; headless
+    multi-viewport UI verification passes with zero console/page errors across 1920x1080
+    (?mode=tv), 1280x800, 820x1180, and 390x844 with zero install nag banners; Dockerfile
+    and README conform to docs/ARCHITECTURE.md and AGENTS.md; v2.gate issues PASS.
+  context: 'Phase 1 Wave 2: zero-build ES2020 TV wallboard (?mode=tv) and responsive
+    interactive web UI with quiet optional-integration degradation, ES2020/CSS compliance
+    lint gate, single multi-arch Dockerfile, README deployment docs, and live multi-viewport
+    smoke verification.'
+  depends_on:
+  - v1
+  steps:
+  - id: v2.1
+    name: Zero-Build ES2020 TV Wallboard & Responsive Web UI
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `web/index.html`, `web/styles.css`,\
+      \ `web/focus-controller.mjs`, `web/canvas-widgets.mjs`, `web/cito-graph.mjs`,\
+      \ `web/app.mjs`:\n  - Strict ES2020 & TV GPU compliance: zero `.at()`, `Object.hasOwn`,\
+      \ `structuredClone`, `toSorted`/`toReversed`/`toSpliced`, `Intl.Segmenter`,\
+      \ `/v` regex, `:has()`, `color-mix()`, CSS nesting, `backdrop-filter: blur()`,\
+      \ SVG `<feGaussianBlur>`, or `innerHTML`/`outerHTML`/`insertAdjacentHTML` (`textContent`\
+      \ and Canvas `fillText` only; progressive `height: 100vh; height: 100dvh;`).\n\
+      \  - `?mode=tv` 16:9 1920x1080 Gallery Dark wallboard (`#0B0E14` / `#131822`\
+      \ / `#1F2937`; font floor Hero `28-32px`, Card `22px`, Body `18-20px`, Badges/Axes\
+      \ `>= 16px`): Left 54% fixed `2 x 5` roster (max 10 cards/page) + D-pad pagination\
+      \ `[< Page k/N · +M more >]` + collapsed `[Idle K]` pill; Right 46% Top 56%\
+      \ Hero Spotlight (`120x120` 6x integer-scaled `<canvas>` offscreen-cached sprite\
+      \ with `imageSmoothingEnabled = false`, blocker callout, truncated intent/plan\
+      \ with `+N omitted`, tool trail, scrollable when `user_pinned`); Right 46% Bottom\
+      \ 44% SVG Cito dual-rail cubic-Bezier topology (`<= 6` nodes/rail, `<= 12` edges,\
+      \ `<= 6` particles, `1-2` signal summary lines, frozen dashed edges + `STALE`\
+      \ badge on stale/degraded) + Top-3 Host 15m `<canvas>` CPU/RAM sparklines (`DPR\
+      \ <= 2`, `null` gap breaks, explicit `Warming up` / `eco` / `Stale` / `Offline`\
+      \ states).\n  - Optional integrations UX (`pi-larva`, `vectl`, `pi-nunc`, `cito`):\
+      \ zero install nag banners or prompts on main or `?mode=tv` views; gracefully\
+      \ hide absent `Plan`/`Nunc`/`Cito` badges or sections when unused; render only\
+      \ a single understated muted status line when a user explicitly opens an empty\
+      \ `Plan` or `Cito` tab in interactive mode.\n  - `web/focus-controller.mjs`:\
+      \ single `FocusState` machine (`auto_carousel` `12s` -> `auto_preempt` `10s`\
+      \ on `blocked|error|unattended` -> `user_pinned` locking `$S_{pre}$` key on\
+      \ D-pad/Enter/click/`[Pause]` with non-stealing background blocker banner, `90s`\
+      \ idle release unless paused, `Escape`/`Backspace`/Tizen `10009` return-to-auto\
+      \ then yield at root).\n  - Burn-in & Gallery Dim: `180s` `+-2px` integer `translate3d`\
+      \ shift inside safe padding; `10m` continuous verified full-idle (`sseConnected\
+      \ && !bootstrapping && all hosts reachable & complete_inventory && working===0\
+      \ && blocked===0 && cito.unread_count===0`) switches to `--gallery-dim` semantic\
+      \ tokens (`>= 4.5:1` text contrast, `3px` focus ring, never root `opacity`),\
+      \ waking `< 150ms`.\n  - Default `/` responsive interactive mode: `>= 1024px`\
+      \ 2-column (`46% / 54%` with `Inspect | Plan | Cito | Hosts` tabs); `< 1024px`\
+      \ single-column (`744-1023px` 2-col cards, `< 744px` 1-col cards) + fixed bottom\
+      \ nav (`>= 44x44px` targets, `safe-area-inset-bottom`), preserving selection/tab/filter\
+      \ across resize.\n  - `web/app.mjs`: consumes `/api/sprites`, `/api/snapshot`,\
+      \ `/api/stream` (`FleetSnapshot` envelope from `v1.1`/`v1.3`), `35s` monotonic\
+      \ SSE heartbeat watchdog + `visibilitychange` resync.\n- `test/focus-controller.test.mjs`\
+      \ & `test/web-es2020-lint.test.mjs`: deterministic unit tests for `FocusState`\
+      \ transitions/idle-dim/pre-image pinning and static AST/regex compliance scanner\
+      \ across `web/*`.\n\nImplementation Notes:\n- Ensure all 6 static filenames\
+      \ match `src/server/http-server.mjs` closed allowlist verbatim.\n- Scope static\
+      \ compliance checks accurately so comments/legitimate identifiers do not cause\
+      \ false positives while reliably catching all forbidden ES2021+/CSS/DOM sinks.\n\
+      \nBoundary:\n- owner: frontend-engineer; authority: `web/*` and frontend unit/lint\
+      \ tests; material effects: repo files only; rollback: git revert.\n- scope.allowed_paths:\
+      \ `web/index.html`, `web/styles.css`, `web/focus-controller.mjs`, `web/canvas-widgets.mjs`,\
+      \ `web/cito-graph.mjs`, `web/app.mjs`, `test/focus-controller.test.mjs`, `test/web-es2020-lint.test.mjs`\n\
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\
+      \nAdmit:\n- Inputs: `v1` backend contract (`src/core/*`, `src/server/http-server.mjs`),\
+      \ `docs/ARCHITECTURE.md`, `AGENTS.md`.\n- Checks: `node --test test/focus-controller.test.mjs\
+      \ test/web-es2020-lint.test.mjs` passes with 0 failures.\n- Consumers: `v2.2`,\
+      \ `v2.gate`.\n\nRecovery:\n- Fix failing focus-state or ES2020/CSS compliance\
+      \ violations in place and re-run tests; escalate if a server wire seam mismatches\
+      \ `docs/ARCHITECTURE.md`."
+    verification: node --test test/focus-controller.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/focus-controller.test.mjs test/web-es2020-lint.test.mjs`
+
+      - Result: <pass/fail counts>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: frontend-engineer
+  - id: v2.2
+    name: Single-Container Dockerfile, Deployment Documentation & Live Smoke Verification
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `Dockerfile`: single multi-arch (`linux/arm64`,\
+      \ `linux/amd64`) image on `node:22-bookworm-slim` installing `sqlite3` and `ca-certificates`,\
+      \ running as non-root user, compatible with `docker run --network host -e HOME=/tmp`\
+      \ mounting host `rex` binary and read-only Rex config/Cito state dirs.\n- `.dockerignore`:\
+      \ excludes `.git`, `.vectl`, `node_modules`, `coverage`, `dist`, `tmp`, logs,\
+      \ and `.env*` files.\n- `README.md`: complete English documentation using generic\
+      \ placeholders (`alice`, `workstation`, `buildbox`, `https://rex.example.com`)\
+      \ covering:\n  - Core requirements (`Node.js >= 20.11`, Rex, and Pi for bundled\
+      \ `extensions/rex-status-bridge.ts`) vs Optional Integrations (`pi-larva`, `vectl`,\
+      \ `pi-nunc`, `cito` — zero hard runtime dependencies, automatic unlock when\
+      \ present, clean silent degradation when absent, quiet `/health` `integrations`\
+      \ capability flags).\n  - Native CLI launch, `--hosts` / `--config` JSON schema,\
+      \ Samsung The Frame (`?mode=tv`) & RPi Chromium kiosk setup, Tailscale mobile/desktop\
+      \ access, and single-container `docker run` deployment (keeping Phase 2/3 `deploy/tizen/`,\
+      \ `deploy/systemd/`, and `bin/fleet-tui.mjs` clearly marked as deferred scope).\n\
+      - `test/live-smoke.test.mjs`: automated live-server & packaging smoke test starting\
+      \ `bin/fleet-hub.mjs` on an ephemeral port and verifying `/`, `/?mode=tv`, `/health`\
+      \ (including `integrations` flags), `/api/sprites`, `/api/snapshot`, `/api/stream`,\
+      \ and Dockerfile contract invariants; also run headless browser/UI smoke verification\
+      \ across `1920x1080` (`?mode=tv`), `1280x800`, `820x1180`, and `390x844` confirming\
+      \ zero console/page errors, zero install nag banners, and rendered layout integrity.\n\
+      \nImplementation Notes:\n- Keep `Dockerfile` free of `docker-compose`, NAS-specific\
+      \ orchestration, or external npm downloads (`dependencies: {}`).\n- Tear down\
+      \ spawned `fleet-hub` server and headless browser processes in `try/finally`.\n\
+      \nBoundary:\n- owner: devops-engineer; authority: container manifest, README\
+      \ docs, and live smoke test; material effects: repo files + ephemeral localhost\
+      \ server/headless browser checks; rollback: git revert.\n- scope.allowed_paths:\
+      \ `Dockerfile`, `.dockerignore`, `README.md`, `test/live-smoke.test.mjs`\n-\
+      \ scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\
+      \nAdmit:\n- Inputs: `v1`, `v2.1`, `docs/ARCHITECTURE.md`, `AGENTS.md`, `README.md`.\n\
+      - Checks: `node --test test/live-smoke.test.mjs` passes with 0 failures + headless\
+      \ multi-viewport verification receipt across all 4 viewports.\n- Consumers:\
+      \ `v2.gate`.\n\nRecovery:\n- Fix Dockerfile/README/smoke-test issues in place\
+      \ and re-verify; if headless browser binary is unavailable on host, record exact\
+      \ probe gap and escalate instead of claiming UI runtime coverage."
+    verification: node --test test/live-smoke.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/live-smoke.test.mjs`
+
+      - Headless UI Smoke: <1920x1080 ?mode=tv, 1280x800, 820x1180, 390x844 error
+      counts>
+
+      - Container Check: <Dockerfile verification>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    - README.md
+    depends_on:
+    - v2.1
+    agent: devops-engineer
+  - id: v2.gate
+    name: Phase v2 Full-Stack UI, ES2020/TV Compliance, Packaging & DSE Closure Gate
+    status: pending
+    description: 'step_type: gate
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v2` and
+      complete Phase 1 delivery across `web/*`, `Dockerfile`, `.dockerignore`, `README.md`,
+      and full-stack integration with `v1` (including `extensions/rex-status-bridge.ts`).
+
+      - Verify full `node --test` suite passes with zero failures (core, collectors,
+      server/CLI, producer extension, focus-controller, ES2020/TV lint, and live smoke).
+
+      - Verify zero prohibited ES2021+/CSS/DOM patterns in `web/*`, Gallery Dark /
+      `--gallery-dim` contrast and focus-ring invariants, `FocusState` transitions,
+      burn-in pixel shift, optional-integration UX cleanliness (zero install nag banners
+      on TV/main views, quiet muted copy only on explicitly opened empty `Plan`/`Cito`
+      tabs), and responsive breakpoint coverage with zero console/page errors across
+      `1920x1080` (`?mode=tv`), `1280x800`, `820x1180`, and `390x844`.
+
+      - Verify `Dockerfile` (multi-arch `node:22-bookworm-slim`, `sqlite3`, `ca-certificates`,
+      non-root, `--network host -e HOME=/tmp` compatibility), `.dockerignore`, `README.md`
+      (English-only, generic placeholders, Core vs Optional Integrations parity, Phase
+      2/3 deferred scope), and end-to-end `(D, S, E)` closure.
+
+
+      Implementation Notes:
+
+      - Strictly read-only: do not modify repository files. Return actionable path:symbol
+      findings if FAIL.
+
+
+      Boundary:
+
+      - owner: gate-reviewer; authority: read-only inspection, test execution, and
+      live smoke verification; material effects: none (ephemeral processes only);
+      rollback: N/A.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `src/**`, `extensions/**`,
+      `web/**`, `test/**`, `Dockerfile`, `.dockerignore`, `README.md`
+
+
+      Admit:
+
+      - Inputs: completed `v1`, `v2.1`, `v2.2`, `docs/ARCHITECTURE.md`, `AGENTS.md`,
+      `README.md`.
+
+      - Checks: full `node --test` pass + multi-viewport live UI smoke + ES2020/TV
+      & packaging compliance + zero blocking DSE defects.
+
+      - Consumers: Phase 1 release acceptance.
+
+
+      Recovery:
+
+      - On FAIL, emit structured blocking findings so the orchestrator routes bounded
+      writable remediation before re-running `v2.gate`.'
+    verification: node --test
+    evidence_template: '## Gate Verdict
+
+      - Verdict: PASS | FAIL
+
+      - Full Suite: `node --test` (<pass/fail counts>)
+
+      - ES2020/TV & Optional UX Compliance: <result>
+
+      - Multi-Viewport Live UI Smoke: <1920x1080 ?mode=tv, 1280x800, 820x1180, 390x844
+      receipts>
+
+      - Packaging & Docs Audit: <Dockerfile, .dockerignore, README.md result>
+
+      - Contract/DSE Findings: <none or blocking items>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    - README.md
+    depends_on:
+    - v2.1
+    - v2.2
+    agent: gate-reviewer
