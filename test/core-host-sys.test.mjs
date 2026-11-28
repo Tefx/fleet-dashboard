@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { computeCpuPercent, parseDarwinHostMemory, parseLinuxMeminfo, validHostSys } from '../src/core/host-sys.mjs';
+import { classifyHostLoad, computeCpuPercent, parseDarwinHostMemory, parseLinuxMeminfo, validHostSys } from '../src/core/host-sys.mjs';
 
 const vmStat = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
 Pages free:                           100.
@@ -41,6 +41,20 @@ test('Linux prefers MemAvailable and falls back to free, buffers and cached in K
   assert.equal(parseLinuxMeminfo('MemTotal: 0 kB\nMemFree: 0 kB\n'), null);
 });
 
+test('memory parsers preserve measured telemetry and Linux reports used swap in GiB', () => {
+  const telemetry = { load1: 1.5, cores: 4, pressure: 'warn', swap_gb: 2 };
+  assert.deepEqual(parseDarwinHostMemory(vmStat, 100 * 16_384, telemetry), {
+    mem_used_bytes: 50 * 16_384, mem_total_bytes: 100 * 16_384, mem_pct: 50, ...telemetry,
+  });
+  const linux = 'MemTotal: 1024 kB\nMemAvailable: 768 kB\n';
+  assert.deepEqual(parseLinuxMeminfo(linux + 'SwapTotal: 3145728 kB\nSwapFree: 524288 kB\n', telemetry), {
+    mem_used_bytes: 262_144, mem_total_bytes: 1_048_576, mem_pct: 25, ...telemetry, swap_gb: 2.5,
+  });
+  assert.equal(parseLinuxMeminfo(linux + 'SwapTotal: 0 kB\nSwapFree: 0 kB\n').swap_gb, 0);
+  assert.equal(parseLinuxMeminfo(linux + 'SwapTotal: 0 kB\nSwapFree: 1 kB\n').swap_gb, undefined);
+  assert.equal(parseLinuxMeminfo(linux + 'SwapTotal: 3145728 kB\n').swap_gb, undefined);
+});
+
 test('CPU utilization includes optional IRQs and rejects stalled or individually reversed counters', () => {
   const prev = { user: 10, nice: 2, sys: 11, idle: 27, irq: 5 };
   const curr = { user: 17, nice: 3, sys: 12, idle: 37, irq: 6 };
@@ -62,6 +76,7 @@ test('CPU utilization includes optional IRQs and rejects stalled or individually
 test('host samples validate unavailable metrics, finite positive timestamps and physical bounds', () => {
   const sample = { ts: 1, cpu_pct: 0, mem_pct: 100, mem_used_bytes: 256, mem_total_bytes: 256, load_avg: [0, 1.5, 2] };
   assert.equal(validHostSys(sample), true);
+  assert.equal(validHostSys({ ...sample, load1: 0, cores: 1, swap_gb: 0, pressure: 'normal' }), true);
   assert.equal(validHostSys({ ts: 1, cpu_pct: null, mem_pct: null }), true);
   for (const patch of [
     { ts: 0 }, { ts: NaN }, { ts: Infinity }, { ts: '1' },
@@ -69,5 +84,26 @@ test('host samples validate unavailable metrics, finite positive timestamps and 
     { mem_pct: NaN }, { mem_pct: -0.01 }, { mem_pct: Infinity }, { mem_pct: 100.01 },
     { mem_used_bytes: -1 }, { mem_used_bytes: 257 }, { mem_total_bytes: 0 },
     { load_avg: [1, 2, Infinity] }, { load_avg: [-1, 2, 3] }, { load_avg: [1, 2] },
+    { load1: -1 }, { load1: '1' }, { cores: 0 }, { cores: 1.5 }, { cores: Infinity },
+    { swap_gb: Infinity }, { swap_gb: -0.001 }, { pressure: 'high' },
   ]) assert.equal(validHostSys({ ...sample, ...patch }), false);
+});
+
+test('host load classification uses HUD thresholds, sample freshness and eco without a measurement', () => {
+  const sample = { ts: 1_000, cpu_pct: 69.99, mem_pct: 79.99, cores: 4, load1: 3.39, swap_gb: 1.99 };
+  const host = { reachable: true, sys: sample };
+  assert.equal(classifyHostLoad({ ...host, reachable: false }), 'offline');
+  assert.equal(classifyHostLoad({ reachable: true }), 'unavailable');
+  assert.equal(classifyHostLoad({ reachable: true, sys: { ts: 1, cpu_pct: null, mem_pct: null } }), 'unavailable');
+  assert.equal(classifyHostLoad({ reachable: true, eco: true }), 'eco');
+  assert.equal(classifyHostLoad(host, 46_000), 'nominal');
+  assert.equal(classifyHostLoad(host, 46_001), 'stale');
+  for (const patch of [{ cpu_pct: 70 }, { cpu_pct: 84.99 }, { mem_pct: 80 }, { load1: 3.4 },
+    { swap_gb: 2 }, { pressure: 'warn' }, { load1: undefined, load_avg: [3.4, 0, 0] }]) {
+    assert.equal(classifyHostLoad({ ...host, eco: true, sys: { ...sample, ...patch } }), 'elevated');
+  }
+  for (const patch of [{ cpu_pct: 85 }, { mem_pct: 90 }, { load1: 4.6 }, { pressure: 'critical' }]) {
+    assert.equal(classifyHostLoad({ ...host, sys: { ...sample, ...patch } }, 46_001), 'overloaded');
+  }
+  assert.equal(classifyHostLoad({ ...host, sys: { ...sample, cores: undefined, load1: undefined, load_avg: [8, 8, 8] } }), 'nominal');
 });

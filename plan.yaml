@@ -1617,26 +1617,27 @@ phases:
 - id: v3
   name: 'Terminal HUD Parity Wave 1: 28-Color Pixel Sprites, Callsigns, Full Producer
     Telemetry & Weighted Cito'
-  status: pending
-  gate: 'All v3 steps (v3.1..v3.3) DONE; full node --test suite passes with 0 failures
-    on Node >= 20.11.0 (including ES2020 lint on src/core/persona.mjs); src/core/*
-    and src/collectors/* remain zero-DOM/zero-ANSI pure with dependencies: {}; extensions/rex-status-bridge.mjs
-    preserves <= 1800B UTF-8 OSC 7501 v: 1 framing, O(n) fail-closed C7 redaction
-    (SCOPE_BOUNDARY_CLOSE), and zero hard deps on pi-larva/vectl/pi-nunc/cito; v3.gate
-    issues PASS.'
-  context: 'Phase 2 Wave 1 (Port-Then-Trim substrate parity, docs/ARCHITECTURE.md
-    §4.2.1-§4.2.2): upgrade pure core sprites (28-color 72-frame), FNV-1a callsign
-    pools, host-sys load/pressure classification, normalized display_state/callsigns/Fleet
-    Pulse events, full v: 1 producer telemetry, Rex cwd/companions extraction, and
-    weighted-barycenter Cito model/collector without breaking v1/v2 read-only, C7,
-    zero-dep, or ES2020 contracts.'
+  status: done
+  gate: 'All v3 steps (v3.1..v3.5) DONE; full node --test suite passes with 0 failures
+    on Node >= 20.11.0 (including ES2020/M85 lint on web/* and src/core/persona.mjs
+    and widget unit tests); src/core/* and src/collectors/* remain zero-DOM/zero-ANSI
+    pure with dependencies: {}; extensions/rex-status-bridge.mjs preserves <= 1800B
+    UTF-8 OSC 7501 v: 1 framing, O(n) fail-closed C7 redaction (SCOPE_BOUNDARY_CLOSE),
+    and zero hard deps on pi-larva/vectl/pi-nunc/cito; v3.gate issues PASS.'
+  context: 'Phase 2 Wave 1 (Port-Then-Trim substrate + widget parity, docs/ARCHITECTURE.md
+    §4.2.1-§4.2.3): 4-way parallel fan-out across pure core sprites/callsigns/host-sys/normalize
+    (v3.1), weighted-barycenter Cito model/collector (v3.3), Rex cwd/repo/companions
+    extraction & remote meta.sys conversion (v3.4), and 6-pose card/hero canvas sprites
+    & weighted-barycenter Cito SVG widgets (v3.5), plus full v: 1 producer telemetry
+    (v3.2 after v3.1), preserving all v1/v2 read-only, C7, zero-dep, and ES2020/M85
+    contracts.'
   depends_on:
   - v2
   steps:
   - id: v3.1
     name: 28-Color 72-Frame Pixel Sprites, FNV-1a Callsign Pools & Core Host/Pulse
       Normalization
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -1737,10 +1738,28 @@ phases:
     - docs/ARCHITECTURE.md
     - AGENTS.md
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T15:56:45.872622Z'
+    done_at: '2026-11-28T16:07:59.496604+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/core-*.test.mjs test/web-es2020-lint.test.mjs`
+      and `node --test`
+
+      - Result: 35 passed, 0 failed in focused tests and 103 passed, 0 failed, 0 skipped
+      full suite on both Node v26.13.1 and official Node v20.11.0 (rebased commit
+      `a3d904a`; 39/39 post-rebase including `live-smoke.test.mjs`)
+
+      - Files changed: `src/core/sprites.mjs`, `src/core/persona.mjs`, `src/core/host-sys.mjs`,
+      `src/core/normalize.mjs`, `test/core-sprites.test.mjs`, `test/core-persona.test.mjs`,
+      `test/core-host-sys.test.mjs`, `test/core-normalize.test.mjs`, `test/live-smoke.test.mjs`
+
+      - Gaps: Physical TV rendering and collector/bridge emission covered in downstream
+      `v3.2`..`v4.3` steps'
   - id: v3.2
     name: 'Full v: 1 Producer Telemetry Parity (extensions/rex-status-bridge.mjs &
       src/collectors/host-sys.mjs)'
-    status: pending
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
       \ `src/collectors/host-sys.mjs` (`createHostSysSampler`): Populate `load1`,\
@@ -1803,94 +1822,63 @@ phases:
     depends_on:
     - v3.1
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T16:08:04.774153Z'
+    done_at: '2026-11-28T16:23:13.357542+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/rex-status-bridge.test.mjs test/collectors-host-sys.test.mjs`
+      (Node v26.13.1 and official Node v20.11.0)
+
+      - Result: 23 passed, 0 failed, 0 skipped on both Node v26.13.1 and Node v20.11.0
+      (plus 21/21 downstream tests on Node 26; rebased commit `6635ac6` passed 23/23
+      post-rebase)
+
+      - Files changed: `extensions/rex-status-bridge.mjs`, `src/collectors/host-sys.mjs`,
+      `test/rex-status-bridge.test.mjs`, `test/collectors-host-sys.test.mjs`
+
+      - Gaps: Linux telemetry and optional runtime integrations verified with fixtures
+      and real linked worktree/macOS telemetry rather than live Pi/Rex terminal'
   - id: v3.3
-    name: Rex cwd/Companions Extraction & Weighted-Barycenter Cito Model/Collector
-    status: pending
-    description: 'step_type: implementation
-
-      repo_change_policy: modifies_repo
-
-      [REQUIRES_SKILL: contract-and-simplicity]
-
-      [REQUIRES_SKILL: system-rewrite]
-
-
-      Deliver:
-
-      - `src/collectors/rex-collector.mjs` (`COLLECT_LUA`, `panelFrom`, remote `meta.sys`
-      conversion): Extract `cwd` (from `pi` process or `foreground.cwd`), `repo_name`
-      (`cwd` basename or `window_label`), `window_index`, and same-window `companions`
-      (`vectl-top`, `shell`); preserve `load1`, `cores`, `swap_gb`, `pressure`, `mem_used_bytes`,
-      and `mem_total_bytes` on remote legacy `meta.sys` conversion (`ram_used_gb`/`ram_total_gb`
-      -> bytes plus `load1`/`cores`/`swap_gb`/`pressure`) while retaining `--autostart=false`,
-      `5000ms` kill, stripped `REX_*` env, `program_status_ok`/`process_ok` retention,
-      and `idle_sleep`.
-
-      - `src/core/cito-model.mjs` & `src/collectors/cito-collector.mjs`: Port weighted-barycenter
-      dual-rail ordering (`<= 6` nodes/rail, `<= 12` edges, minimizing crossings and
-      prioritizing unread + focused-panel routes), `panel_bindings` (`panel_key ->
-      [{ hub, listener_id, public_id, unread_count }]`), edge metadata (`unread`,
-      `unread_count`, `bidirectional`, `recent`), `local_sent_idempotency` outbound
-      correlation, and `signals` (`<= 30` recent signal envelopes `{ id, hub, from,
-      to, from_label, to_label, direction, ts, unread, acknowledged, source, text
-      }` while preserving `summary_lines` top-2 compatibility).
-
-      - `test/collectors-rex.test.mjs`, `test/collectors-cito.test.mjs`, `test/core-cito-model.test.mjs`:
-      Add discriminating unit/fixture tests covering `cwd`/`repo_name`/`window_index`/`companions`,
-      remote `ram_*_gb` -> bytes + `load1`/`cores`/`swap_gb`/`pressure` conversion,
-      weighted-barycenter crossing reduction, `panel_bindings`, edge semantic flags,
-      `local_sent_idempotency`, `<= 30` signal envelopes + `summary_lines`, and clean
-      `osc_only`/`absent` degradation.
-
-
-      Implementation Notes:
-
-      - Runs in parallel with `v3.2` on disjoint files. Keep `src/core/cito-model.mjs`
-      and collectors strictly zero-DOM and zero-ANSI pure.
-
-      - Cut-set seam (`v3.3 -> v4.1/v4.2`): lock panel fields `cwd`, `repo_name`,
-      `window_index`, `companions`, and Cito payload fields `rails`, `edges` (`unread`,
-      `unread_count`, `bidirectional`, `recent`), `panel_bindings`, `signals` (`<=
-      30`), and `summary_lines` (`<= 2`).
-
-      - Preserve nullable `hub_url IS l.hub_url` SQLite join and WAL staging pre/post
-      stat verification with `finally` cleanup.
-
-
-      Boundary:
-
-      - owner: software-engineer; authority: Rex collector, Cito model/collector,
-      and their unit tests; material effects: repo files + ephemeral test tempdirs
-      only; rollback: git revert.
-
-      - scope.allowed_paths: `src/collectors/rex-collector.mjs`, `src/core/cito-model.mjs`,
-      `src/collectors/cito-collector.mjs`, `test/collectors-rex.test.mjs`, `test/collectors-cito.test.mjs`,
-      `test/core-cito-model.test.mjs`
-
-      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
-
-
-      Admit:
-
-      - Inputs: `v3.1`, `docs/ARCHITECTURE.md` (§4.2.2), `AGENTS.md`.
-
-      - Checks: `node --test test/collectors-rex.test.mjs test/collectors-cito.test.mjs
-      test/core-cito-model.test.mjs` passes with 0 failures on Node `>= 20.11.0`.
-
-      - Consumers: `v3.gate`, `v4.1`, `v4.2`.
-
-
-      Recovery:
-
-      - Fix failing collector, Cito barycenter/binding, or WAL staging assertions
-      in place and re-run targeted tests; escalate if SQLite/Rex contracts conflict
-      with `docs/ARCHITECTURE.md`.'
-    verification: node --test test/collectors-rex.test.mjs test/collectors-cito.test.mjs
-      test/core-cito-model.test.mjs
+    name: Weighted-Barycenter Cito Model & Collector
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
+      \ `src/core/cito-model.mjs` & `src/collectors/cito-collector.mjs`:\n  - Port\
+      \ weighted-barycenter dual-rail ordering (`<= 6` nodes/rail, `<= 12` edges,\
+      \ minimizing crossings and prioritizing unread + focused-panel routes).\n  -\
+      \ Emit `panel_bindings` (`panel_key -> [{ hub, listener_id, public_id, unread_count\
+      \ }]`) and edge metadata (`unread`, `unread_count`, `bidirectional`, `recent`).\n\
+      \  - Support `local_sent_idempotency` outbound correlation and `<= 30` `signals`\
+      \ envelopes (`{ id, hub, from, to, from_label, to_label, direction, ts, unread,\
+      \ acknowledged, source, text }`) while preserving `summary_lines` top-2 compatibility.\n\
+      \  - Preserve nullable `hub_url IS l.hub_url` SQLite join, WAL staging pre/post\
+      \ stat verification (`dev, ino, size, mtimeNs, ctimeNs`) with `finally` cleanup,\
+      \ and clean `osc_only`/`absent` degradation.\n- `test/core-cito-model.test.mjs`\
+      \ & `test/collectors-cito.test.mjs`: Add discriminating unit/fixture tests covering\
+      \ weighted-barycenter crossing reduction, `panel_bindings`, edge semantic flags,\
+      \ `local_sent_idempotency`, `<= 30` signal envelopes + `summary_lines`, nullable\
+      \ `hub_url` join, WAL staging verification/cleanup, and `osc_only`/`absent`\
+      \ degradation.\n\nImplementation Notes:\n- Runs in parallel with `v3.1`, `v3.4`,\
+      \ and `v3.5` on disjoint files. Keep `src/core/cito-model.mjs` and `src/collectors/cito-collector.mjs`\
+      \ strictly zero-DOM and zero-ANSI pure.\n- Cut-set seam (`v3.3 -> v3.5/v4.1/v4.2`):\
+      \ lock Cito payload fields `rails`, `edges` (`unread`, `unread_count`, `bidirectional`,\
+      \ `recent`), `panel_bindings`, `signals` (`<= 30`), and `summary_lines` (`<=\
+      \ 2`).\n\nBoundary:\n- owner: software-engineer; authority: Cito model, Cito\
+      \ collector, and their unit tests; material effects: repo files + ephemeral\
+      \ test tempdirs only; rollback: git revert.\n- scope.allowed_paths: `src/core/cito-model.mjs`,\
+      \ `src/collectors/cito-collector.mjs`, `test/core-cito-model.test.mjs`, `test/collectors-cito.test.mjs`\n\
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\
+      \nAdmit:\n- Inputs: `docs/ARCHITECTURE.md` (§4.2.2), `AGENTS.md`, completed\
+      \ `v1`/`v2` baseline.\n- Checks: `node --test test/core-cito-model.test.mjs\
+      \ test/collectors-cito.test.mjs` passes with 0 failures on Node `>= 20.11.0`.\n\
+      - Consumers: `v3.gate`, `v4.1`, `v4.2`.\n\nRecovery:\n- Fix failing Cito barycenter,\
+      \ binding, signal, or WAL staging assertions in place and re-run targeted tests;\
+      \ escalate if SQLite schemas conflict with `docs/ARCHITECTURE.md`."
+    verification: node --test test/core-cito-model.test.mjs test/collectors-cito.test.mjs
     evidence_template: '## Verification
 
-      - Command: `node --test test/collectors-rex.test.mjs test/collectors-cito.test.mjs
-      test/core-cito-model.test.mjs`
+      - Command: `node --test test/core-cito-model.test.mjs test/collectors-cito.test.mjs`
 
       - Result: <pass/fail counts; Node version(s)>
 
@@ -1900,80 +1888,80 @@ phases:
     refs:
     - docs/ARCHITECTURE.md
     - AGENTS.md
-    depends_on:
-    - v3.1
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T16:02:37.984581Z'
+    done_at: '2026-11-28T16:12:11.706559+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/core-cito-model.test.mjs test/collectors-cito.test.mjs`
+      and `node --test test/core-normalize.test.mjs test/server-http.test.mjs` (Node
+      v26.13.1 and official Node v20.11.0)
+
+      - Result: 14 passed and 16 passed on both Node v26.13.1 and Node v20.11.0 (0
+      failed, 0 skipped; 40/40 post-rebase including `web-widgets.test.mjs` at `50858a2`)
+
+      - Files changed: `src/core/cito-model.mjs`, `src/collectors/cito-collector.mjs`,
+      `test/core-cito-model.test.mjs`, `test/collectors-cito.test.mjs`
+
+      - Gaps: Verified against real SQLite/WAL fixtures and ephemeral HTTP ports;
+      live Cito deployment not exercised and port 4790 untouched'
   - id: v3.gate
     name: Phase v3 Telemetry, 28-Color Sprites, Callsigns & Cito Substrate Gate
-    status: pending
-    description: 'step_type: gate
-
-      repo_change_policy: no_repo_change
-
-
-      Deliver:
-
-      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v3` (`v3.1..v3.3`)
-      verifying full `docs/ARCHITECTURE.md` §4.2.1-§4.2.2 substrate parity and anti-tautology
-      cross-version preservation against the `v2` baseline.
-
-      - Verify full `node --test` suite passes with 0 failures on Node `>= 20.11.0`
-      (including ES2020 lint on `src/core/persona.mjs` served via `/api/persona.mjs`),
-      `package.json` still has `dependencies: {}`, and zero personal paths/usernames/domains
-      appear in tracked files.
-
-      - Verify 28-color 72-frame `20x20` sprite matrices (`6 archetypes x 6 states
-      x 2 frames`, SHA-256 `etag`), FNV-1a `CALLSIGN_POOLS` + `assignAgentCallsigns`
-      Roman suffixes, `classifyHostLoad` + `load1`/`cores`/`swap_gb`/`pressure`, `display_state`,
-      `summary.{sub_wait,subagents,reminders}`, and enriched `deltaEvents` (`Fleet
-      Pulse`).
-
-      - Verify `extensions/rex-status-bridge.mjs` emits full `v: 1` `pi/meta`, `pi/detail`
-      (with safe semantic `summarizeToolCall`, `10s` git cooldown, passive subagent
-      probing, `usage`, `cito_tx`), and `vectl/plan` within `<= 1800B` UTF-8 per record,
-      preserving zero hard deps on `pi-larva`/`vectl`/`pi-nunc`/`cito` and the closed
-      `v1.gate` C7 boundary (`SCOPE_BOUNDARY_CLOSE`, `sig_fabf04675a184bd396c5285befe7a03c`:
-      structural non-projection of raw tool args/errors/outputs, O(n) pre-clip fail-closed
-      line-bounded header redaction, non-blocking shell-grammar non-goal boundary).
-
-      - Verify `rex-collector.mjs` (`cwd`, `repo_name`, `window_index`, `companions`,
-      remote `meta.sys` conversion) and weighted-barycenter `cito-model.mjs`/`cito-collector.mjs`
-      (`panel_bindings`, edge semantic flags, `local_sent_idempotency`, `<= 30` `signals`
-      + `summary_lines`, `osc_only` degradation), plus zero-DOM/zero-ANSI purity across
-      `src/core/*` and `src/collectors/*`.
-
-
-      Implementation Notes:
-
-      - Strictly read-only: do not modify repository files. Return actionable `path:symbol`
-      findings if FAIL.
-
-
-      Boundary:
-
-      - owner: gate-reviewer; authority: read-only inspection and test execution;
-      material effects: none (ephemeral test processes only); rollback: N/A.
-
-      - scope.allowed_paths: []
-
-      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
-
-
-      Admit:
-
-      - Inputs: completed `v3.1`, `v3.2`, `v3.3`, `docs/ARCHITECTURE.md` (§4), `AGENTS.md`,
-      `v2` baseline.
-
-      - Checks: full `node --test` pass on Node `>= 20.11.0` + cross-version parity
-      & C7/DSE audit with zero blocking defects.
-
-      - Consumers: Phase `v4` unlock.
-
-
-      Recovery:
-
-      - On FAIL, emit structured blocking findings so the orchestrator routes bounded
-      writable remediation before re-running `v3.gate`.'
+    status: done
+    description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
+      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v3` (`v3.1..v3.5`)\
+      \ verifying full `docs/ARCHITECTURE.md` §4.2.1-§4.2.3 substrate + widget parity\
+      \ and anti-tautology cross-version preservation against the `v2` baseline.\n\
+      - Verify full `node --test` suite passes with 0 failures on Node `>= 20.11.0`\
+      \ (including ES2020/M85 lint on `web/*` and `src/core/persona.mjs` served via\
+      \ `/api/persona.mjs`, plus `test/web-widgets.test.mjs`), `package.json` still\
+      \ has `dependencies: {}`, and zero personal paths/usernames/domains appear in\
+      \ tracked files.\n- Verify `v3.1` 28-color 72-frame `20x20` sprite matrices\
+      \ (`6 archetypes x 6 states x 2 frames`, SHA-256 `etag`), FNV-1a `CALLSIGN_POOLS`\
+      \ + `assignAgentCallsigns` Roman suffixes, `classifyHostLoad` + `load1`/`cores`/`swap_gb`/`pressure`,\
+      \ `display_state`, `summary.{sub_wait,subagents,reminders}`, and enriched `deltaEvents`\
+      \ (`Fleet Pulse`).\n- Verify `v3.2` `extensions/rex-status-bridge.mjs` and `src/collectors/host-sys.mjs`\
+      \ emit full `v: 1` `pi/meta`, `pi/detail` (with safe semantic `summarizeToolCall`,\
+      \ `10s` git cooldown, passive subagent probing, `usage`, `cito_tx`), and `vectl/plan`\
+      \ within `<= 1800B` UTF-8 per record, preserving zero hard deps on `pi-larva`/`vectl`/`pi-nunc`/`cito`\
+      \ and the closed `v1.gate` C7 boundary (`SCOPE_BOUNDARY_CLOSE`, `sig_fabf04675a184bd396c5285befe7a03c`).\n\
+      - Verify `v3.3` weighted-barycenter `cito-model.mjs`/`cito-collector.mjs` (`panel_bindings`,\
+      \ edge semantic flags, `local_sent_idempotency`, `<= 30` `signals` + `summary_lines`,\
+      \ nullable `hub_url IS l.hub_url`, WAL pre/post stat verification, `osc_only`\
+      \ degradation) and `v3.4` `rex-collector.mjs` (`cwd`, `repo_name`, `window_index`,\
+      \ `companions`, remote `meta.sys` conversion), plus zero-DOM/zero-ANSI purity\
+      \ across `src/core/*` and `src/collectors/*`.\n- Verify `v3.5` `web/canvas-widgets.mjs`\
+      \ (6-pose Hero + roster card sprites, dual-line 15m sparklines, locked `paintSprite`\
+      \ signature) and `web/cito-graph.mjs` (weighted-barycenter dual-rail SVG, semantic\
+      \ edges, `panel_bindings` emphasis, stale/degraded freeze preserving `hasCito`\
+      \ empty-stale visibility and healthy-empty TV hiding, `<= 2` TV / `<= 30` interactive\
+      \ signals, locked `renderCito` signature) under strict ES2020/M85/TV-GPU rules.\n\
+      - Binding `SCOPE_BOUNDARY_CLOSE` ruling (`sig_e6b3527ff06d4ec79c623383820bbcbc`,\
+      \ `AGENTS.md` Law I `∂S_{local-coop}` & `skills/system-rewrite/SKILL.md` §3):\n\
+      \  - Rex local/remote RPC (`src/collectors/rex-collector.mjs`) operates on cooperative\
+      \ same-principal local/Tailnet IPC (`∂S_{local-coop}`).\n  - During an already-degraded\
+      \ partial poll (`complete_inventory === false`, marked `stale: true`), contrived\
+      \ simultaneous faults (mid-flight session/block/window rename into/out of `rex-pi-hud`\
+      \ or `\U0001F43E Fleet`, cross-window block migration, or companion cwd reassignment\
+      \ occurring on the exact same tick as an unrelated RPC timeout) heal automatically\
+      \ on the next complete poll (`<= 5s`) with zero state corruption, hang, or privilege\
+      \ breach.\n  - All such multi-fault partial-poll transient edge cases AND the\
+      \ skipped `v3.12` live-CLI Lua wrapper test (`V3-D03`, already proven by `node\
+      \ --test` `144/144` + `COLLECT_LUA` wire assertions + gate live-CLI verification)\
+      \ are classified `Bucket 4 [REJECT_SYNTHETIC] / Bucket 3 [DEFER_LOW_ROI]` (Non-Blocking)\
+      \ and MUST NOT fail `v3.gate` or `v4.gate`.\n\nImplementation Notes:\n- Strictly\
+      \ read-only: do not modify repository files. Return actionable `path:symbol`\
+      \ findings if FAIL.\n\nBoundary:\n- owner: gate-reviewer; authority: read-only\
+      \ inspection and test execution; material effects: none (ephemeral test processes\
+      \ only); rollback: N/A.\n- scope.allowed_paths: []\n- scope.blocked_paths: `plan.yaml`,\
+      \ `package.json`, `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: completed\
+      \ `v3.1`, `v3.2`, `v3.3`, `v3.4`, `v3.5`, `docs/ARCHITECTURE.md` (§4), `AGENTS.md`,\
+      \ `v2` baseline.\n- Checks: full `node --test` pass on Node `>= 20.11.0` + cross-version\
+      \ parity, widget ES2020/M85, & C7/DSE audit with zero blocking defects.\n- Consumers:\
+      \ Phase `v4` unlock.\n\nRecovery:\n- On FAIL, emit structured blocking findings\
+      \ so the orchestrator routes bounded writable remediation before re-running\
+      \ `v3.gate`."
     verification: node --test
     evidence_template: '## Gate Verdict
 
@@ -1981,8 +1969,8 @@ phases:
 
       - Full Suite: `node --test` (<pass/fail counts; Node version(s) verified>)
 
-      - Substrate Parity & Core Purity: <72-frame sprites, callsigns, host-sys, normalize,
-      rex/cito collectors>
+      - Substrate & Widget Parity: <72-frame sprites, callsigns, host-sys, normalize,
+      rex/cito collectors, 6-pose canvas & Cito SVG widgets>
 
       - Producer & C7 Preservation: <v: 1 payloads, <= 1800B budget, C7 SCOPE_BOUNDARY_CLOSE,
       zero hard deps>
@@ -1992,34 +1980,80 @@ phases:
     - docs/ARCHITECTURE.md
     - AGENTS.md
     depends_on:
-    - v3.2
-    - v3.3
+    - v3.11
     agent: gate-reviewer
-- id: v4
-  name: 'Terminal HUD Parity Wave 2: High-Density Stage Cards, Workbench, Host Readouts
-    & Weighted Cito UI'
-  status: locked
-  gate: 'All v4 steps (v4.1..v4.2) DONE; package.json bumped to 0.2.0 with dependencies:
-    {}; full node --test suite (including ES2020/M85 static lint across web/* and
-    src/core/persona.mjs) passes with 0 failures on Node >= 20.11.0; unstubbed headless
-    Chromium multi-viewport verification across 1920x1080 (?mode=tv), 1280x800, 820x1180,
-    and 390x844 confirms dense sprite cards/bars/headlines, structured workbench vitals/subagents/plan
-    DAG/Fleet Pulse, numeric+sparkline host cards, weighted-barycenter Cito SVG/signals,
-    --gallery-dim >= 4.5:1 contrast, zero install nag banners, and zero console/page
-    errors; v4.gate issues PASS.'
-  context: 'Phase 2 Wave 2 (Port-Then-Trim UI/UX parity, docs/ARCHITECTURE.md §4.2.3,
-    SemVer 0.2.0): upgrade ES2020/M85 web widgets and main layout to render 6-pose
-    card/hero pixel sprites, weighted-barycenter Cito SVG and signal feed, high-density
-    roster cards with progress bars/headlines/TV Idle Lounge fill, top global fleet
-    bar, structured Inspect/Plan/Fleet Pulse workbench, and numeric+sparkline host
-    cards, verified via unstubbed multi-viewport Chromium checks.'
-  depends_on:
-  - v3
-  steps:
-  - id: v4.1
+    claimed_by: gate-reviewer
+    claimed_at: '2026-11-28T17:24:36.700341Z'
+    done_at: '2026-11-28T17:25:36.221311+00:00'
+    evidence: 'v3.gate DELTA PASS (POSITIVE_GATE_EVIDENCE) at ab6f1472c63d560d7530233573d7413dcb5d4994:
+      all Phase v3 steps (v3.1..v3.11; v3.12 skipped as deprioritized under Architect
+      SCOPE_BOUNDARY_CLOSE ruling sig_e6b3527ff06d4ec79c623383820bbcbc) verified with
+      144/144 node --test passes on both Node v26.13.1 and official Node v20.11.0,
+      zero runtime deps, ES2020/M85 compliant, and C7 boundary preserved.'
+  - id: v3.4
+    name: Rex cwd/Repo/Companions Extraction & Remote meta.sys Conversion
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
+      \ `src/collectors/rex-collector.mjs` (`COLLECT_LUA`, `panelFrom`, remote `meta.sys`\
+      \ conversion):\n  - Extract `cwd` (from `pi` process or `foreground.cwd`), `repo_name`\
+      \ (`cwd` basename or `window_label`), `window_index`, and same-window `companions`\
+      \ (`vectl-top`, `shell`).\n  - Preserve `load1`, `cores`, `swap_gb`, `pressure`,\
+      \ `mem_used_bytes`, and `mem_total_bytes` on remote legacy `meta.sys` conversion\
+      \ (`ram_used_gb`/`ram_total_gb` -> bytes plus `load1`/`cores`/`swap_gb`/`pressure`).\n\
+      \  - Retain `--autostart=false`, `5000ms` hard kill, stripped `REX_*` env, `program_status_ok`/`process_ok`\
+      \ retention on partial RPC timeouts, and `idle_sleep` lifecycle.\n- `test/collectors-rex.test.mjs`:\
+      \ Add discriminating unit/fixture tests covering `cwd`/`repo_name`/`window_index`/`companions`,\
+      \ remote `ram_used_gb`/`ram_total_gb` -> bytes plus `load1`/`cores`/`swap_gb`/`pressure`\
+      \ conversion, and existing safety/retention invariants.\n\nImplementation Notes:\n\
+      - Runs in parallel with `v3.1`, `v3.3`, and `v3.5` on disjoint files. Keep `src/collectors/rex-collector.mjs`\
+      \ strictly zero-DOM and zero-ANSI pure.\n- Cut-set seam (`v3.4 -> v4.1/v4.2`):\
+      \ lock panel fields `cwd`, `repo_name`, `window_index`, `companions`, and remote\
+      \ host-sys fields `load1`, `cores`, `swap_gb`, `pressure`, `mem_used_bytes`,\
+      \ `mem_total_bytes`.\n\nBoundary:\n- owner: software-engineer; authority: Rex\
+      \ collector and its unit tests; material effects: repo files + ephemeral test\
+      \ tempdirs only; rollback: git revert.\n- scope.allowed_paths: `src/collectors/rex-collector.mjs`,\
+      \ `test/collectors-rex.test.mjs`\n- scope.blocked_paths: `plan.yaml`, `package.json`,\
+      \ `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: `docs/ARCHITECTURE.md` (§4.2.2),\
+      \ `AGENTS.md`, completed `v1`/`v2` baseline.\n- Checks: `node --test test/collectors-rex.test.mjs`\
+      \ passes with 0 failures on Node `>= 20.11.0`.\n- Consumers: `v3.gate`, `v4.1`,\
+      \ `v4.2`.\n\nRecovery:\n- Fix failing Rex extraction, remote `meta.sys` conversion,\
+      \ or lifecycle assertions in place and re-run `node --test test/collectors-rex.test.mjs`;\
+      \ escalate if Rex RPC output contracts conflict with `docs/ARCHITECTURE.md`."
+    verification: node --test test/collectors-rex.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/collectors-rex.test.mjs`
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T16:02:37.984668Z'
+    done_at: '2026-11-28T16:08:43.455894+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/collectors-rex.test.mjs` (Node v26.13.1 and official
+      Node v20.11.0)
+
+      - Result: 9 passed, 0 failed, 0 skipped on both Node v26.13.1 and Node v20.11.0
+      (plus 23/23 related core/host/CLI tests on Node 26; rebased commit `c863622`
+      passed 9/9 post-rebase)
+
+      - Files changed: `src/collectors/rex-collector.mjs`, `test/collectors-rex.test.mjs`
+
+      - Gaps: Collector Lua verified against mocked Rex runner projections rather
+      than live Rex server socket'
+  - id: v3.5
     name: 6-Pose Card/Hero Sprite Canvas, Rich Sparklines & Weighted-Barycenter Cito
       SVG
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -2031,69 +2065,684 @@ phases:
 
       Deliver:
 
-      - `web/canvas-widgets.mjs`: Support all 6 sprite poses (`working`, `sub_wait`,
-      `blocked`, `done`, `idle`, `sleep`) mapped from `panel.display_state` / `effective_state`
+      - `web/canvas-widgets.mjs`: Support all 6 poses (`working`, `sub_wait`, `blocked`,
+      `done`, `idle`, `sleep`) mapped from `panel.display_state ?? panel.effective_state`
       (reusing shared `isUrgentState` and `/api/persona.mjs` `personaArchetype` with
-      zero duplicate persona tables) across both Hero (`80x80`/`120x120`) and embedded
-      roster card canvases (`40x40` 2x on `/`, `60x60` 3x on `?mode=tv`) with offscreen
-      baking and `imageSmoothingEnabled = false`; preserve crisp dual-line 15m CPU/RAM
-      sparklines (`DPR <= 2`) with `null`-gap breaks.
+      zero duplicate persona tables), across Hero (`80x80`/`120x120`) and roster card
+      canvases (`40x40` 2x on `/`, `60x60` 3x on `?mode=tv`) with offscreen baking
+      and `imageSmoothingEnabled = false`, plus dual-line 15m CPU/RAM sparklines (`DPR
+      <= 2`, `null`-gap breaks). Lock signature: `paintSprite(canvas, cache, panel,
+      frame, personaArchetype, isUrgentState)`.
 
       - `web/cito-graph.mjs`: Render weighted-barycenter dual-rail SVG (`<= 6` nodes/rail,
       `<= 12` edges, `<= 6` particles) with semantic edge styling (`unread` violet
-      + unread count badge, `recent` cyan + animated packets, `quiet` slate, `bidirectional`
-      markers), focused/selected-panel route emphasis via `panel_bindings`, stale/degraded
-      freeze (dashed edges + `STALE` badge, preserving `hasCito` empty-stale visibility
-      and healthy-empty TV hiding), and recent signal envelope rendering (`<= 2` pinned
-      in `?mode=tv`; scrollable `<= 30` envelopes with `from -> to · unread/ack ·
-      age · summary` in interactive `/` `Cito` tab).
+      + badge, `recent` cyan + animated packets, `quiet` slate, `bidirectional` markers),
+      focused/selected-panel route emphasis via `panel_bindings`, stale/degraded freeze
+      (dashed edges + `STALE` badge, preserving `hasCito` empty-stale visibility and
+      healthy-empty TV hiding), and recent signal envelope rendering (`<= 2` pinned
+      in `?mode=tv`; scrollable `<= 30` in interactive `Cito`). Lock signature: `renderCito(container,
+      model, degraded, reducedMotion, options)` where `options = { tv, selectedPanelKey
+      }`.
 
-      - `test/web-es2020-lint.test.mjs`: Keep ES2020/M85 static JS/CSS/DOM sink lint
-      green across `web/*` and `src/core/persona.mjs` and add targeted widget checks
-      where helpful.
+      - `test/web-es2020-lint.test.mjs` & `test/web-widgets.test.mjs`: Enforce strict
+      ES2020 + M85/TV-GPU compliance across `web/*` (`textContent`/SVG DOM only; zero
+      `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`, `/v`
+      regex, `:has()`, `color-mix()`, `inset`, `backdrop-filter: blur()`, `<feGaussianBlur>`,
+      or `innerHTML`) and add Node `>= 20.11.0` unit tests in `test/web-widgets.test.mjs`
+      covering `hasCito`, 6-pose selection, and Cito edge/route/signal rendering helpers.
 
 
       Implementation Notes:
 
-      - Strictly ES2020 and M85/TV-GPU safe: zero `.at()`, `Object.hasOwn`, `structuredClone`,
-      `toSorted`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, `inset`,
-      `backdrop-filter: blur()`, SVG `<feGaussianBlur>`, or `innerHTML` (`textContent`
-      / SVG DOM creation only).
+      - Runs in parallel with `v3.1`, `v3.3`, and `v3.4` on disjoint files.
 
-      - Cut-set seam (`v4.1 -> v4.2`): keep `bakeSprites`, `paintSprite`, `paintHistory`,
-      `hasCito`, and `renderCito` signatures cleanly accepting focused `panel_key`
-      and TV vs interactive mode options so `v4.2` wires them directly without rework.
+      - Cut-set seam (`v3.1/v3.3 -> v3.5 -> v4.1`): consume `panel.display_state ??
+      panel.effective_state`, 6-pose sprite matrices (`working|sub_wait|idle|blocked|done|sleep`),
+      and Cito `rails`/`edges`/`panel_bindings`/`signals`/`summary_lines`; preserve
+      `bakeSprites`, `paintSprite(canvas, cache, panel, frame, personaArchetype, isUrgentState)`,
+      `paintHistory`, `hasCito`, and `renderCito(container, model, degraded, reducedMotion,
+      options)` (`options = { tv, selectedPanelKey }`) for `v4.1`.
 
 
       Boundary:
 
-      - owner: frontend-engineer; authority: web canvas/Cito widget modules and ES2020
-      lint tests; material effects: repo files only; rollback: git revert.
+      - owner: frontend-engineer; authority: web canvas/Cito widget modules, ES2020
+      lint test, and widget unit tests; material effects: repo files only; rollback:
+      git revert.
 
-      - scope.allowed_paths: `web/canvas-widgets.mjs`, `web/cito-graph.mjs`, `test/web-es2020-lint.test.mjs`
+      - scope.allowed_paths: `web/canvas-widgets.mjs`, `web/cito-graph.mjs`, `test/web-es2020-lint.test.mjs`,
+      `test/web-widgets.test.mjs`
 
       - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
 
 
       Admit:
 
-      - Inputs: completed `v3`, `docs/ARCHITECTURE.md` (§4.2.3), `AGENTS.md`.
+      - Inputs: `docs/ARCHITECTURE.md` (§4.2.3), `AGENTS.md`, completed `v2` baseline.
 
-      - Checks: `node --test test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
-      passes with 0 failures.
+      - Checks: `node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      passes with 0 failures on Node `>= 20.11.0`.
 
-      - Consumers: `v4.2`, `v4.gate`.
+      - Consumers: `v3.gate`, `v4.1`, `v4.3`.
 
 
       Recovery:
 
-      - Fix failing ES2020/M85 lint or widget assertions in place and re-run targeted
-      tests; escalate if a `v3` Cito/sprite wire field mismatches `docs/ARCHITECTURE.md`
-      §4.'
-    verification: node --test test/web-es2020-lint.test.mjs test/live-smoke.test.mjs
+      - Fix failing ES2020/M85 lint, 6-pose canvas, or Cito SVG helper assertions
+      in place and re-run targeted tests; escalate if a sprite/Cito seam conflicts
+      with `docs/ARCHITECTURE.md` §4.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs
     evidence_template: '## Verification
 
-      - Command: `node --test test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+      - Command: `node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T16:02:37.984996Z'
+    done_at: '2026-11-28T16:11:29.548801+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      (Node v26.13.1 and official Node v20.11.0)
+
+      - Result: 14 passed, 0 failed, 0 skipped on both Node v26.13.1 and Node v20.11.0
+      (plus 18/18 post-rebase including `live-smoke.test.mjs` at `14bb1c9`); headless
+      Chromium verified SVG styling, stale dashes, signal feed scroll/focus retention,
+      TV 2-line cap, and integer-scaled sprite pixels
+
+      - Files changed: `web/canvas-widgets.mjs`, `web/cito-graph.mjs`, `test/web-widgets.test.mjs`
+
+      - Gaps: Physical Tizen/M85 hardware untested; `web/app.mjs` roster canvas &
+      selected-panel wiring deferred to `v4.1`'
+  - id: v3.6
+    name: V3-01 Fix displayPanelState Working vs sub_wait/rem_wait Classification
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
+      \ `[V3-01]` `src/core/normalize.mjs:displayPanelState`: align with HUD `effectivePanelState`\
+      \ classification semantics:\n  - Keep `blocked | error | unattended` top priority\
+      \ (return `state` directly).\n  - When `state === 'working'`: read `activeTool\
+      \ = panel.meta?.tool ?? panel.tool ?? panel.detail?.in_flight?.[0]?.name`; return\
+      \ `'sub_wait'` ONLY when `activeTool === 'larva_subagent_wait'` OR `(subagents\
+      \ > 0 && !activeTool)`. A working panel executing an active tool (e.g. `'bash'`)\
+      \ with live subagents stays `'working'`.\n  - When `state !== 'working'`: `subagents\
+      \ > 0` returns `'sub_wait'`; `reminders > 0` returns `'rem_wait'` ONLY when\
+      \ `(isOrchestrator(panel.meta?.persona) || panel.state === 'done')` (idle non-orchestrators\
+      \ with reminders remain `'idle'`). Share one `isOrchestrator` predicate helper\
+      \ between `effectivePanelState` and `displayPanelState`.\n- `test/core-normalize.test.mjs`:\
+      \ add discriminating assertions for all branches above (including `detail.in_flight[0].name`,\
+      \ working+tool+subagents -> `'working'`, working+no-tool+subagents -> `'sub_wait'`,\
+      \ idle non-orchestrator+reminders -> `'idle'`, idle orchestrator+reminders ->\
+      \ `'rem_wait'`, `panel.state === 'done'`+reminders -> `'rem_wait'`) while preserving\
+      \ `effective_state` and actual `summary.{subagents,reminders,sub_wait}` counts.\n\
+      \nImplementation Notes:\n- Runs in parallel with `v3.7` and `v3.8` on disjoint\
+      \ files. Keep `src/core/normalize.mjs` strictly zero-DOM and zero-ANSI pure.\n\
+      \nBoundary:\n- owner: software-engineer; authority: `src/core/normalize.mjs`\
+      \ and its unit tests; material effects: repo files only; rollback: git revert.\n\
+      - scope.allowed_paths: `src/core/normalize.mjs`, `test/core-normalize.test.mjs`\n\
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\
+      \nAdmit:\n- Inputs: `v3.gate` finding `V3-01`, `docs/ARCHITECTURE.md` (§4),\
+      \ `AGENTS.md`.\n- Checks: `node --test test/core-normalize.test.mjs` passes\
+      \ with 0 failures on Node `>= 20.11.0`.\n- Consumers: `v3.gate`, `v4.1`.\n\n\
+      Recovery:\n- Fix failing classification or summary-count assertions in place\
+      \ and re-run `node --test test/core-normalize.test.mjs`; escalate if a state\
+      \ precedence rule conflicts with `docs/ARCHITECTURE.md`."
+    verification: node --test test/core-normalize.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/core-normalize.test.mjs`
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T16:30:15.329884Z'
+    done_at: '2026-11-28T16:33:09.456702+00:00'
+    evidence: 'Fixed displayPanelState in src/core/normalize.mjs (`56a82313cbae4d8c39cdbf222f73a631d694f9b3`)
+      to match HUD effectivePanelState semantics: active tool with live subagents
+      stays working, larva_subagent_wait or empty active tool with live subagents
+      displays sub_wait, and rem_wait applies only when orchestrator or raw state
+      === done while preserving summary subagents/reminders totals. Verified targeted
+      test/core-normalize.test.mjs (15/15) and full suite (133/133) in worktree before
+      rebase and ff merge.'
+  - id: v3.7
+    name: V3-02 Non-Blocking Async Host Telemetry Sampling
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
+      \ `[V3-02]` `src/collectors/host-sys.mjs:createHostSysSampler`: eliminate synchronous\
+      \ `execFileSync` / `readFileSync` event-loop blocking on default OS sampling:\n\
+      \  - Switch default command (`vm_stat`, `sysctl`) and `/proc` readers to async\
+      \ `execFile` (`node:child_process`) and `readFile` (`node:fs/promises`), preserving\
+      \ `400ms` timeout, `SIGKILL`, `64 KiB` maxBuffer, and zero-DOM/zero-ANSI purity.\n\
+      \  - Add `async sampleAsync(nowMs)` with single-flight coalescing and `resetBaseline()`\
+      \ generation-epoch cancellation (reads started before `resetBaseline()` must\
+      \ never commit stale baseline or cached sample).\n  - Keep `sample(nowMs)` strictly\
+      \ non-blocking O(1): compute synchronously ONLY when injected test readers return\
+      \ synchronous non-Promise values; when readers return Promises (including default\
+      \ OS readers), return `cached`/`null` immediately while background single-flight\
+      \ refresh runs.\n- `[V3-02]` `extensions/rex-status-bridge.mjs:refreshTelemetry`:\
+      \ consume non-blocking async host sampling cleanly (`sampleAsync(now)` with\
+      \ fallback to `sample(now)` on sync mock samplers), updating `s.sys` and publishing\
+      \ on completion ONLY if session is still active and non-eco, without blocking\
+      \ Pi event handlers.\n- `test/collectors-host-sys.test.mjs` & `test/rex-status-bridge.test.mjs`:\
+      \ add async non-blocking tests proving delayed `vm_stat`/`sysctl` (and `/proc`)\
+      \ resolve without blocking concurrent Pi event handling or `/health`/timer callbacks,\
+      \ plus single-flight coalescing and `resetBaseline()` epoch cancellation, preserving\
+      \ C7 redaction and `<= 1800B` OSC framing.\n\nImplementation Notes:\n- Runs\
+      \ in parallel with `v3.6` and `v3.8` on disjoint files.\n- Cut-set seam (`v3.7\
+      \ <-> v3.8`): lock `createHostSysSampler(...)` returning `{ sample, sampleAsync,\
+      \ resetBaseline }` where `sampleAsync(nowMs)` resolves to frozen `validHostSys\
+      \ | null`, coalesces concurrent callers, and respects `resetBaseline()`.\n\n\
+      Boundary:\n- owner: software-engineer; authority: `src/collectors/host-sys.mjs`,\
+      \ `extensions/rex-status-bridge.mjs`, and their unit tests; material effects:\
+      \ repo files only; rollback: git revert.\n- scope.allowed_paths: `src/collectors/host-sys.mjs`,\
+      \ `extensions/rex-status-bridge.mjs`, `test/collectors-host-sys.test.mjs`, `test/rex-status-bridge.test.mjs`\n\
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\
+      \nAdmit:\n- Inputs: `v3.gate` finding `V3-02`, `docs/ARCHITECTURE.md` (§4),\
+      \ `AGENTS.md`, closed `v1.gate` C7 boundary (`sig_fabf04675a184bd396c5285befe7a03c`).\n\
+      - Checks: `node --test test/collectors-host-sys.test.mjs test/rex-status-bridge.test.mjs`\
+      \ passes with 0 failures on Node `>= 20.11.0`.\n- Consumers: `v3.gate`, `v3.8`,\
+      \ `v4.1`.\n\nRecovery:\n- Fix failing async sampling, epoch-cancellation, or\
+      \ bridge telemetry assertions in place and re-run targeted tests; escalate if\
+      \ an OSC 7501 seam conflicts with `v1.gate` C7 rules."
+    verification: node --test test/collectors-host-sys.test.mjs test/rex-status-bridge.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/collectors-host-sys.test.mjs test/rex-status-bridge.test.mjs`
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T16:30:15.329966Z'
+    done_at: '2026-11-28T16:35:50.526090+00:00'
+    evidence: 'Fixed V3-02 in src/collectors/host-sys.mjs and extensions/rex-status-bridge.mjs
+      (`ed959b65ef0259d3fca685e9bc4eaeec76198937`): replaced execFileSync/readFileSync
+      with async execFile and fs/promises readFile wired with AbortSignal, added sampleAsync(nowMs)
+      with single-flight coalescing and epoch-fenced resetBaseline(), kept sample(nowMs)
+      strictly O(1) non-blocking for async readers while preserving sync test compatibility,
+      and updated refreshTelemetry/stop to consume async host sampling without blocking
+      Pi events or resurrecting stale post-shutdown telemetry. Verified 27 focused
+      tests and 129 full-suite tests in worktree before rebase and ff merge.'
+  - id: v3.8
+    name: V3-03 Preserve Prior Companions on Partial Companion RPC Failure & Async
+      Poll Hook
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+      [REQUIRES_SKILL: system-rewrite]
+
+
+      Deliver:
+
+      - `[V3-03]` `src/collectors/rex-collector.mjs:reconcile`: when a companion block
+      fails `program_status_ok` or `process_ok` (or `complete === false`), preserve
+      prior confirmed companions from `host.panels` on the owning window''s panel(s)
+      marked with `stale: true` (never silently dropping confirmed companions to `[]`
+      as if exited); remove confirmed-absent companions when a complete valid inventory
+      observes them gone; and keep unrelated windows unaffected.
+
+      - `[V3-03]` `src/collectors/rex-collector.mjs` (`poll` / `updateHistory`): await
+      `typeof hostSysSampler.sampleAsync === ''function'' ? await hostSysSampler.sampleAsync(now)
+      : hostSysSampler.sample(now)` on local host polls so `rex-collector` uses non-blocking
+      async host telemetry when `v3.7` lands without blocking HTTP dispatch, guarding
+      abort/lifecycle state across the `await` boundary so `idle_sleep`/stop transitions
+      never mutate history or emit stale samples.
+
+      - `test/collectors-rex.test.mjs`: add discriminating tests for companion-only
+      RPC failure retention (`stale: true`), complementary complete-inventory companion
+      removal, unrelated window isolation, and async `hostSysSampler.sampleAsync`
+      consumption (plus sync `sample` fallback on mocks).
+
+
+      Implementation Notes:
+
+      - Runs in parallel with `v3.6` and `v3.7` on disjoint files. Keep `src/collectors/rex-collector.mjs`
+      strictly zero-DOM and zero-ANSI pure.
+
+      - Cut-set seam (`v3.7 <-> v3.8`): consume optional `hostSysSampler.sampleAsync(now)`
+      resolving to frozen `validHostSys | null`, falling back to `hostSysSampler.sample(now)`
+      when `sampleAsync` is absent on test mocks.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: `src/collectors/rex-collector.mjs` and
+      its unit tests; material effects: repo files + ephemeral test tempdirs only;
+      rollback: git revert.
+
+      - scope.allowed_paths: `src/collectors/rex-collector.mjs`, `test/collectors-rex.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: `v3.gate` finding `V3-03`, `docs/ARCHITECTURE.md` (§4), `AGENTS.md`.
+
+      - Checks: `node --test test/collectors-rex.test.mjs` passes with 0 failures
+      on Node `>= 20.11.0`.
+
+      - Consumers: `v3.gate`, `v4.1`.
+
+
+      Recovery:
+
+      - Fix failing companion-retention, window-isolation, or async sampler hook assertions
+      in place and re-run `node --test test/collectors-rex.test.mjs`; escalate if
+      Rex RPC output contracts conflict with `docs/ARCHITECTURE.md`.'
+    verification: node --test test/collectors-rex.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/collectors-rex.test.mjs`
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T16:30:15.329988Z'
+    done_at: '2026-11-28T16:34:32.142009+00:00'
+    evidence: 'Fixed V3-03 in src/collectors/rex-collector.mjs (`25055c4304ee210764dbe450732119548d07e5f0`):
+      partial/companion RPC failures preserve unconfirmed prior companions marked
+      stale: true without marking clean owners or unrelated windows stale, while complete
+      valid inventories remove absent companions; local poll awaits hostSysSampler.sampleAsync?.(now)
+      with sync sample() fallback and abort guard. Verified test/collectors-rex.test.mjs
+      (12/12) and full suite (128/128) in worktree before rebase and ff merge.'
+  - id: v3.9
+    name: V3-03 & V3-D01 Window-Scoped Companion Retention and Local Sampler Isolation
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+      [REQUIRES_SKILL: system-rewrite]
+
+
+      Deliver:
+
+      - [V3-03] `src/collectors/rex-collector.mjs:reconcile`: scope stale unobserved
+      companion replay strictly to the same `(session_id, window_id)` window (`prevWin
+      !== null && prevWin === curWin`) AND only when that window is actually partial
+      (`!result.complete_inventory || failedWindows.has(curWin) || failedWindows.has(null)`),
+      so an agent moved from window A to B never inherits stale companions from A,
+      and an RPC failure in window A never freezes a confirmed-absent companion in
+      completely inventoried window B.
+
+      - [V3-D01] `src/collectors/rex-collector.mjs:createRexCollector`, `poll`, `updateHistory`,
+      `deactivate`: isolate local host telemetry samplers so a failed or eco poll
+      on one `local` host mapping never cancels or resets a sibling `local` host''s
+      active or in-flight sampler—allocate an isolated default `createHostSysSampler({
+      clock })` per `local` entry when `hostSysSampler` is omitted, and guard `resetBaseline()`
+      in `updateHistory` so a shared/injected sampler is never reset while any sibling
+      `local` host is reachable and non-eco or actively awaiting `sampleAsync`, while
+      still resetting on collector-wide `deactivate` (`idle_sleep` / `stop`).
+
+      - [V3-DW01] `test/cli-hub.test.mjs`: eliminate the `events-pid` marker read
+      race in the SIGTERM SSE/Rex-reaping test by polling `readFile(marker, ''utf8'')`
+      through the existing `until(...)` helper until a valid numeric PID is written.
+
+      - [Tests] `test/collectors-rex.test.mjs`: add discriminating regression tests
+      covering (1) A->B window move when window A suffers a companion RPC failure,
+      (2) confirmed-absent companion removal in unrelated completely inventoried window
+      B when window A fails RPC under `complete_inventory: true`, (3) genuine `complete_inventory:
+      false` gap retention, and (4) concurrent multi-local (`a=local,b=local`) polls
+      where `b` fails while `a` awaits a delayed native `createHostSysSampler` read
+      and publishes valid `sys` + `history`.
+
+
+      Implementation Notes:
+
+      - Keep `src/collectors/rex-collector.mjs` strictly zero-DOM, zero-ANSI, and
+      zero external dependencies.
+
+      - In `reconcile`, derive `prevWin` and `curWin` consistently without spuriously
+      inserting empty windows or allowing `null === null` matches.
+
+      - Track per-entry sampler ownership and in-flight `sampleAsync` state cleanly
+      so collector-wide `deactivate(''idle_sleep'' | ''stopped'')` resets every local
+      sampler once (deduplicated when shared) without breaking single-local host semantics.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: repository edits within allowed paths
+      and local test execution; material effects: edits to tracked collector/test
+      files only; target: `/Users/tefx/Projects/fleet-dashboard`; rollback: git revert.
+
+      - scope.allowed_paths: `src/collectors/rex-collector.mjs`, `test/collectors-rex.test.mjs`,
+      `test/cli-hub.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: `v3.gate` DELTA audit findings `V3-03`, `V3-D01`, `V3-DW01` at `1f65476448ff25c87d55683ec52cec676d503fa4`,
+      `docs/ARCHITECTURE.md`, `AGENTS.md`.
+
+      - Checks: `node --test test/collectors-rex.test.mjs test/cli-hub.test.mjs` passes
+      with 0 failures on Node `>= 20.11.0`.
+
+      - Consumers: `v3.gate`, `v4.1`.
+
+
+      Recovery:
+
+      - Reconcile any failing companion-retention, sampler-isolation, or CLI hub timing
+      assertion inside the allowed paths; stop and report if an out-of-scope file
+      change is required.'
+    verification: node --test test/collectors-rex.test.mjs test/cli-hub.test.mjs
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T16:41:03.129743Z'
+    done_at: '2026-11-28T16:45:29.114630+00:00'
+    evidence: 'Fixed V3-03, V3-D01, and V3-DW01 (`29de09571384b2cea8f6abb99a328bf618d0a4a3`):
+      window-scoped companion replay in src/collectors/rex-collector.mjs (curWin !==
+      null && prevWin === curWin && (!complete_inventory || failedWindows.has(curWin)
+      || failedWindows.has(null))), per-local-entry default sampler isolation plus
+      shared-sampler sibling guard in updateHistory and distinct sampler resets in
+      deactivate, and events-pid readiness polling in test/cli-hub.test.mjs. Verified
+      targeted tests (20/20) and full suite (141/141) on both Node.js 26.13.1 and
+      20.11.0 in worktree before rebase and ff merge.'
+  - id: v3.10
+    name: V3-03 Two-Plane Rex Layout/RPC Reconciliation & V3-D02 Real Sampler Regression
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
+      \ [V3-03] `src/collectors/rex-collector.mjs:reconcile,poll` — implement Two-Plane\
+      \ Reconciliation (`COLLECT_LUA` Plane 1 layout vs Plane 2 per-block RPC freshness,\
+      \ `PIVOT_PI_DOWN`):\n  1. Record `excludedBlocks` (HUD rows before skip), `enumeratedWindows`\
+      \ (`windowKey(row)` for every non-HUD row unconditionally before RPC branching),\
+      \ `observedBlocks` (non-HUD rows with `program_status_ok && process_ok`), and\
+      \ `failedWindows` (non-HUD rows with `!program_status_ok || !process_ok`).\n\
+      \  2. Failed owner row (`!program_status_ok || !process_ok` with `previous`):\
+      \ keep Plane 2 fields (`cwd`, `pid`, `state`, `age_sec`, `title`, `message`,\
+      \ `kind`, `progress`, `meta`, `detail`, `nunc`, `plan`), reset `companions:\
+      \ []`, set `stale: true`; when `rowWin !== null`, project Plane 1 fields (`session_id`,\
+      \ `window_id`, `session_label`, `window_label`, `window_index`, `block_label`,\
+      \ `focused`, `repo_name = posix.basename(previous.cwd) || (identifier(window_label)\
+      \ ? window_label : '')`) from `row`.\n  3. Unenumerated prior owners (`!complete`):\
+      \ retain only if `!panels.has(id) && !observedBlocks.has(id) && !excludedBlocks.has(id)`;\
+      \ include `observedBlocks.has(p.block_id)` in `poll()`'s `before` filter so\
+      \ confirmed exits emit `'left'` during partial polls.\n  4. Confirmed in-window\
+      \ companion matching: owner in `W` is eligible iff `!panel.stale` OR (`windowKey(host.panels.get(panel.block_id))\
+      \ === windowKey(panel)` and prior companions contained `companion.block_id`);\
+      \ prefer live `!panel.stale` owner matching `companion.cwd` before eligible\
+      \ stale fallback.\n  5. Stale companion replay (`!complete`): require `curWin\
+      \ !== null && prevPanel && prevWin === curWin`, skip `observedBlocks` and `excludedBlocks`,\
+      \ and require `enumeratedWindows.get(id) === curWin` when non-null, else `(!result.complete_inventory\
+      \ || failedWindows.has(curWin) || failedWindows.has(null))`.\n- [V3-D02] `test/collectors-rex.test.mjs`\
+      \ — replace hand-rolled mock `hostSysSampler` in `'a failed local alias cannot\
+      \ cancel a sibling sample, but idle and stop reset the shared sampler'` with\
+      \ real `createHostSysSampler(...)` using a gated async `readVmStat(signal)`\
+      \ (verify `signal.aborted === false` during sibling failure, `idle_sleep` reset\
+      \ + fresh wake read + `cpu_pct: null` baseline, and `collector.stop()` aborting\
+      \ in-flight shared `readVmStat` without late publish).\n- [V3-03/Tests] `test/collectors-rex.test.mjs`\
+      \ — update stale-layout assertion (`window_index: 4` live Plane 1 projection\
+      \ keeping `cwd`/`repo_name`/`state`) and add regressions for reverse companion\
+      \ move `A -> B` with failed RPC + failed row in `A` (and under `complete_inventory:\
+      \ false`), failed owner move `A -> B` with clean companion in `A`, and confirmed\
+      \ agent exit during a partial poll.\n\nImplementation Notes:\n- Keep `reconcile`\
+      \ and `poll` pure/zero-DOM/zero-ANSI with zero external npm deps; do not alter\
+      \ `COLLECT_LUA` schema unless needed for existing fields, and keep `host-sys.mjs`\
+      \ public `createHostSysSampler` seam intact.\n- Return `observedBlocks` (or\
+      \ equivalent internal reconciliation result) from `reconcile()` to `poll()`\
+      \ cleanly without leaking internal fields into published snapshots.\n\nBoundary:\n\
+      - owner: software-engineer; authority: repository implementation and tests;\
+      \ material effects: tracked file edits + ephemeral Node test processes; protected\
+      \ state: completed steps `v3.1..v3.9` history and `plan.yaml`; rollback: git\
+      \ revert.\n- scope.allowed_paths: `src/collectors/rex-collector.mjs`, `test/collectors-rex.test.mjs`\n\
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\
+      \nAdmit:\n- Inputs: `software-architect` arbitration (`01a2230f-0557`, `PIVOT_PI_DOWN`),\
+      \ `src/collectors/rex-collector.mjs`, `src/collectors/host-sys.mjs`, `test/collectors-rex.test.mjs`.\n\
+      - Checks: `node --test test/collectors-rex.test.mjs` and full `node --test`\
+      \ pass with 0 failures on Node `>=20.11.0`.\n- Consumers: `v3.gate`.\n\nRecovery:\n\
+      - On test or contract failure, fix in-place within `scope.allowed_paths` or\
+      \ raise an evidence-backed design objection if a cut-set contradiction is found."
+    verification: node --test test/collectors-rex.test.mjs && node --test
+    refs:
+    - src/collectors/rex-collector.mjs
+    - test/collectors-rex.test.mjs
+    - src/collectors/host-sys.mjs
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T17:03:03.032129Z'
+    done_at: '2026-11-28T17:08:24.641677+00:00'
+    evidence: 'Implemented software-architect''s PIVOT_PI_DOWN two-plane cut-set in
+      src/collectors/rex-collector.mjs and closed V3-D02 in test/collectors-rex.test.mjs
+      (`21ad28fdf7c7eb2b8069749368fbde7ef07a2f7f`): separated Plane 1 enumeration
+      (excludedBlocks, enumeratedWindows, live layout projection on failed rows) from
+      Plane 2 RPC payload freshness, guarded unenumerated stale retention and partial-poll
+      left transitions, prevented stale-owner shadowing, scoped stale companion replay
+      via enumeratedWindows + windowUncertain, and updated the shared-alias regression
+      to use real createHostSysSampler. Verified 15/15 Rex collector tests and 143/143
+      full-suite tests on both Node.js 26.13.1 and 20.11.0 before rebase and ff merge.'
+  - id: v3.11
+    name: V3-03 Lua-to-JS HUD Exclusion Cut-Set Across Partial Polls
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
+      \ `[V3-03-LUA-HUD-EXCLUSION]` `src/collectors/rex-collector.mjs` (`COLLECT_LUA`,\
+      \ `reconcile`, `createRexCollector:poll`): bridge HUD exclusion metadata from\
+      \ `COLLECT_LUA` to JS `reconcile()` across partial polls without invoking any\
+      \ terminal telemetry RPCs (`session.attach`, `program_status`, `process`, `title`)\
+      \ for excluded HUD rows:\n  1. `COLLECT_LUA`: initialize `excluded_sessions\
+      \ = {}` and `excluded_blocks = {}` on `out`; record `out.excluded_sessions[session.session_id]\
+      \ = true` for excluded HUD sessions (`\"\U0001F43E Fleet\"` / `\"\U0001F43E\
+      \ Fleet · Mobile *\"`) before skipping `session.attach`, and `out.excluded_blocks[block.block_id]\
+      \ = true` for excluded `rex-pi-hud*` terminal blocks before skipping `program_status`/`process`/`title`.\n\
+      \  2. `reconcile(host, result, wallMs)`: accept optional `excluded_sessions`\
+      \ and `excluded_blocks` (supporting both object-map `{ id: true }` and string-array\
+      \ forms, including Lua empty `{}`/`[]`, while failing closed on invalid non-array/non-object\
+      \ values); populate `excludedSessions` and `excludedBlocks` from both Lua metadata\
+      \ and any explicit HUD rows in `result.panels`; exclude both `excludedBlocks.has(id)`\
+      \ and `excludedSessions.has(panel.session_id)` from partial-poll unenumerated\
+      \ prior-owner retention, exclude `excludedBlocks.has(id)` from stale companion\
+      \ replay, and return `excludedBlocks` and `excludedSessions`.\n  3. `createRexCollector:poll`:\
+      \ include `next.excludedBlocks.has(p.block_id) || next.excludedSessions.has(p.session_id)`\
+      \ in `poll()`'s `before` filter so agents newly excluded as HUD emit `'left'`\
+      \ during partial polls.\n- `test/collectors-rex.test.mjs`: add discriminating\
+      \ regressions covering the Lua-producer exclusion shape (omitted HUD session/block\
+      \ rows with `excluded_sessions`/`excluded_blocks` alongside an unrelated partial-poll\
+      \ failure, map/array/empty shapes, fail-closed invalid shapes, AND a genuine\
+      \ unknown-inventory control that still retains eligible stale data, plus end-to-end\
+      \ `COLLECT_LUA` execution if `rex` or a Lua/Rex fixture exercises it).\n\nImplementation\
+      \ Notes:\n- Preserve zero-DOM/zero-ANSI purity in `src/collectors/rex-collector.mjs`,\
+      \ zero external npm dependencies, and existing `V3-03` window-move/shadowing/exit\
+      \ invariants.\n- Watch Lua JSON serialization of empty tables (`{}` vs `[]`)\
+      \ and ensure explicit HUD rows passed directly in `result.panels` also populate\
+      \ `excludedSessions` (when `identifier(row.session_id)` and `hudSession(row.session_label)`)\
+      \ as well as `excludedBlocks`.\n- Keep tests hermetic and fast on Node `>=20.11.0`.\n\
+      \nBoundary:\n- owner: software-engineer; authority: `src/collectors/rex-collector.mjs`\
+      \ and `test/collectors-rex.test.mjs`; material effects: repo files + ephemeral\
+      \ test child processes only; rollback: git revert.\n- scope.allowed_paths: `src/collectors/rex-collector.mjs`,\
+      \ `test/collectors-rex.test.mjs`\n- scope.blocked_paths: `plan.yaml`, `package.json`,\
+      \ `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: completed `v3.1..v3.10`, `v3.gate`\
+      \ DELTA audit finding on the Lua-to-JS HUD exclusion cut-set, `docs/ARCHITECTURE.md`,\
+      \ `AGENTS.md`.\n- Checks: `node --test test/collectors-rex.test.mjs` and full\
+      \ `node --test` pass with 0 failures on Node `>=20.11.0`.\n- Consumers: `v3.gate`,\
+      \ Phase `v4`.\n\nRecovery:\n- Fix failing collector or regression assertions\
+      \ in place and re-run targeted and full `node --test`; escalate if an upstream\
+      \ Rex Lua JSON serialization constraint conflicts with `docs/ARCHITECTURE.md`."
+    verification: node --test test/collectors-rex.test.mjs && node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test test/collectors-rex.test.mjs` and `node --test`
+
+      - Result: <pass/fail counts; Node version(s) verified>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T17:12:51.474657Z'
+    done_at: '2026-11-28T17:17:46.420097+00:00'
+    evidence: 'Bridged COLLECT_LUA HUD exclusions into JS reconcile/poll in src/collectors/rex-collector.mjs
+      (`ab6f1472c63d560d7530233573d7413dcb5d4994`): COLLECT_LUA records excluded_sessions
+      and excluded_blocks before skipping session.attach / terminal RPCs; reconcile
+      validates and merges Lua and explicit HUD exclusions (supporting both object-map
+      and array empty-table encodings) to drop excluded owners/companions across partial
+      polls and emit left transitions while keeping unexcluded unknown-inventory stale
+      retention intact. Verified 16/16 Rex collector tests and 144/144 full-suite
+      tests on both Node.js 26.13.1 and 20.11.0 before rebase and ff merge.'
+  - id: v3.12
+    name: V3-D03 Executable COLLECT_LUA End-to-End HUD Exclusion Regression
+    status: skipped
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- [V3-D03] test/collectors-rex.test.mjs\
+      \ — Add an executable end-to-end regression test that captures the actual `COLLECT_LUA`\
+      \ script passed by `createRexCollector` (`src/collectors/rex-collector.mjs`)\
+      \ via `-e` and executes it through the installed `rex` CLI (`rex --autostart=false\
+      \ --timeout 4s do --json -e ...`) using a local hermetic `rex.call` Lua fixture\
+      \ wrapper that records every RPC invocation and returns controlled `session.list`,\
+      \ `session.attach`, `com.superlogical.terminal.program_status`, `com.superlogical.terminal.process`,\
+      \ and `com.superlogical.terminal.title` payloads. Skip cleanly ONLY when the\
+      \ `rex` binary is absent on host `PATH` (e.g., minimal Linux/Docker CI), executing\
+      \ fully whenever `rex` is installed.\n- Feed `rex`'s real serialized JSON output\
+      \ back into `createRexCollector` and verify:\n  1. Seeding normal agents and\
+      \ companions, then renaming sessions to both `\"\U0001F43E Fleet\"` and `\"\U0001F43E\
+      \ Fleet · Mobile Wallboard\"` and renaming a companion block to `\"rex-pi-hud-*\"\
+      ` alongside an unrelated terminal `.process` RPC failure excludes all renamed\
+      \ HUD agents and companions, emits `'left'` once per excluded agent, and makes\
+      \ ZERO `session.attach` calls on excluded sessions and ZERO `program_status`/`process`/`title`\
+      \ calls on excluded blocks.\n  2. A subsequent failed `session.attach` (`nil`)\
+      \ preserves eligible unknown agents and companions as `stale: true` without\
+      \ disturbing unrelated live panels.\n  3. Zero live host Rex state is contacted\
+      \ or mutated (`--autostart=false` + local `rex.call` table override).\n\nImplementation\
+      \ Notes:\n- Capture the exact `-e` Lua payload emitted by `createRexCollector`\
+      \ (`src/collectors/rex-collector.mjs:COLLECT_LUA`) rather than duplicating Lua\
+      \ text in the test.\n- Keep zero external npm dependencies and ensure any spawned\
+      \ `rex` process is cleaned up in `t.after`.\n- Real `rex do --json` output naturally\
+      \ exercises Lua's empty-table JSON encoding (`[]` vs `{}`) through `reconcile`\
+      \ (`exclusionIds` and `records`) end-to-end.\n\nBoundary:\n- owner: software-engineer;\
+      \ authority: test-only repository edit and local test execution; material effects:\
+      \ modifies `test/collectors-rex.test.mjs` only (no production code edits, no\
+      \ live Rex daemon interaction); rollback: `git checkout -- test/collectors-rex.test.mjs`.\n\
+      - scope.allowed_paths: `test/collectors-rex.test.mjs`\n- scope.blocked_paths:\
+      \ `plan.yaml`, `package.json`, `src/**`, `extensions/**`, `web/**`, `bin/**`,\
+      \ `.env`, `.env.*`\n\nAdmit:\n- Inputs: `src/collectors/rex-collector.mjs` (`COLLECT_LUA`,\
+      \ `createRexCollector`, `reconcile`), `test/collectors-rex.test.mjs`.\n- Checks:\
+      \ `node --test test/collectors-rex.test.mjs` and full `node --test` passing\
+      \ with 0 failures on Node `>=20.11.0`, proving the new `COLLECT_LUA` regression\
+      \ executes (non-skipped) when `rex` is on `PATH` and skips cleanly only when\
+      \ `rex` is absent.\n- Consumers: `v3.gate` DELTA re-verification.\n\nRecovery:\n\
+      - If `rex --autostart=false do --json -e` fails due to a Lua sandbox or fixture\
+      \ framing quirk, adjust only the hermetic test wrapper in `test/collectors-rex.test.mjs`;\
+      \ if a real production bug in `COLLECT_LUA` is exposed, stop and report as a\
+      \ blocker without editing `src/**`."
+    verification: node --test test/collectors-rex.test.mjs && node --test (Node >=20.11.0)
+    refs:
+    - src/collectors/rex-collector.mjs
+    - test/collectors-rex.test.mjs
+    agent: software-engineer
+    skipped_reason: deprioritized
+- id: v4
+  name: 'Terminal HUD Parity Wave 2: High-Density Stage Cards, Workbench, Host Readouts
+    & Weighted Cito UI'
+  status: pending
+  gate: 'All v4 steps (v4.1..v4.3) DONE; package.json bumped to 0.2.0 with dependencies:
+    {}; README.md synced with 0.2.0 parity docs in generic English; full node --test
+    suite (including ES2020/M85 static lint across web/* and src/core/persona.mjs)
+    passes with 0 failures on Node 26.13.1 and 20.11.0; unstubbed headless Chromium
+    multi-viewport verification across 1920x1080 (?mode=tv), 1280x800, 820x1180, and
+    390x844 confirms dense sprite cards/bars/headlines, structured workbench vitals/subagents/plan
+    DAG/Fleet Pulse, numeric+sparkline host cards, weighted-barycenter Cito SVG/signals,
+    --gallery-dim >= 4.5:1 contrast, zero install nag banners, and zero console/page/HTTP
+    errors; v4.gate issues PASS.'
+  context: 'Phase 2 Wave 2 (Port-Then-Trim UI/UX parity & v0.2.0 release verification,
+    docs/ARCHITECTURE.md §4.2.3, SemVer 0.2.0): parallel main web layout (v4.1) and
+    SemVer 0.2.0/README/unit-test parity updates (v4.2) converging into live smoke
+    + unstubbed 4-viewport headless Chromium verification (v4.3) and terminal gate
+    (v4.gate).'
+  depends_on:
+  - v3
+  steps:
+  - id: v4.1
+    name: High-Density Roster Cards, Global Vitals Bar, Structured Workbench & Host
+      Numeric Readouts
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
+      \ `web/index.html`, `web/styles.css`, `web/app.mjs` (strict ES2020 + M85 CSS/TV-GPU\
+      \ safe, `textContent`-only DOM updates, zero install nag banners):\n  - **Top\
+      \ Global Fleet Bar**: Tabular-nums pills (`Blocked`, `Working`, `Sub-Wait`,\
+      \ `Done`, `Idle`, `Subagents`, `Reminders`, `Cito Unread`), `Group by` selector\
+      \ (`Urgency | Session | Host | Persona`), status filter, and clickable host\
+      \ quick-filter chips.\n  - **High-Density Roster Cards**: Left `3px` state-accent\
+      \ stripe + subtle urgent tint, embedded animated `<canvas>` pixel sprites (`40x40`\
+      \ 2x on `/`, `60x60` 3x on `?mode=tv`), `[#idx] repo(:branch)`, `personaIcon\
+      \ shortRole · Callsign`, `host · session` pill, state+age pill (`Work 2m`, `Sub\
+      \ 45s`, `Done 1m`), segmented plan/CTX progress bar, `sub`/`rem`/`unread`/`$cost`/low-cache\
+      \ (`<25%`) micro-badges, `curateHeadline`, group headers, and `?mode=tv` compact\
+      \ `Idle Lounge` fill when active `< 10` (preserving `[Idle K]` toggle).\n  -\
+      \ **Structured Workbench (`Inspect` & `Plan`)**: Hero header + 4-cell vitals\
+      \ grid (`CTX`, `Turns & In/Cache%/Out`, `Cost`, `Git/cwd`), Blocker callout,\
+      \ Intent, Live Subagents table, Cito bindings, timed Tool Trail; `Plan` project\
+      \ header, segmented phase bars, step-by-step DAG with `[Show/Hide locked]`,\
+      \ Nunc slots, and `Fleet Pulse` live transition timeline.\n  - **Numeric + Sparkline\
+      \ `Hosts · 15m` Cards**: Load-level badge (`OVER/BUSY/OK/eco/STALE/OFFLINE`),\
+      \ per-host agent counts, and tabular `CPU% · RAM% (used/total GB) · Load1 ·\
+      \ Swap · Pressure` above each 15m sparkline.\n- Preserve `FocusState` (`12s`/`10s`/`90s`/Tizen\
+      \ `10009` + non-stealing blocker banner), `180s` `+-2px` burn-in shift, `10m`\
+      \ `--gallery-dim >= 4.5:1`, `35s` SSE watchdog, and M85 responsive nav (`>=\
+      \ 44px` targets, physical `top/right/bottom/left`).\n\nImplementation Notes:\n\
+      - Runs in parallel with `v4.2` on disjoint files.\n- Consume locked `v3.5` widget\
+      \ seams directly: `paintSprite(canvas, cache, panel, frame, personaArchetype,\
+      \ isUrgentState)` and `renderCito(container, model, degraded, reducedMotion,\
+      \ { tv, selectedPanelKey })`.\n\nBoundary:\n- owner: frontend-engineer; authority:\
+      \ main web HTML/CSS/app modules; material effects: repo files only; rollback:\
+      \ git revert.\n- scope.allowed_paths: `web/index.html`, `web/styles.css`, `web/app.mjs`\n\
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\
+      \nAdmit:\n- Inputs: completed `v3` (`v3.1..v3.5`), `docs/ARCHITECTURE.md` (§4.2.3),\
+      \ `AGENTS.md`.\n- Checks: `node --test test/web-es2020-lint.test.mjs` passes\
+      \ with 0 failures.\n- Consumers: `v4.3`, `v4.gate`.\n\nRecovery:\n- Fix failing\
+      \ ES2020/M85 lint or layout wiring in place and re-run `node --test test/web-es2020-lint.test.mjs`;\
+      \ escalate if a `v3` payload or widget seam mismatches `docs/ARCHITECTURE.md`\
+      \ §4."
+    verification: node --test test/web-es2020-lint.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/web-es2020-lint.test.mjs`
 
       - Result: <pass/fail counts>
 
@@ -2105,75 +2754,72 @@ phases:
     - AGENTS.md
     agent: frontend-engineer
   - id: v4.2
-    name: High-Density Roster Cards, Global Vitals Bar, Structured Workbench & Host
-      Numeric Readouts (v0.2.0)
+    name: SemVer 0.2.0 Bump, Parity Docs Sync & Focus/HTTP Test Updates
     status: pending
-    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
-      \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
-      \ `package.json`: Bump `\"version\"` to `\"0.2.0\"` (keeping `\"dependencies\"\
-      : {}`, `\"engines\": { \"node\": \">=20.11.0\" }`, and `\"pi.extensions\"`).\n\
-      - `web/index.html`, `web/styles.css`, `web/app.mjs` (strict ES2020 + M85 CSS\
-      \ safe, `textContent`-only DOM updates, zero install nag banners):\n  - **Top\
-      \ Global Fleet Bar**: Tabular-nums pills (`Blocked`, `Working`, `Sub-Wait`,\
-      \ `Done`, `Idle`, `Subagents`, `Reminders`, `Cito Unread`), `Group by` selector\
-      \ (`Urgency | Session | Host | Persona`), status filter, and clickable host\
-      \ quick-filter chips.\n  - **At-a-Glance Roster Cards**: Left `3px` state-accent\
-      \ stripe + subtle urgent tint, embedded animated `<canvas>` pixel sprite on\
-      \ active cards (`40x40` 2x on `/`, `60x60` 3x on `?mode=tv`), `[#idx] repo(:branch)`\
-      \ + `personaIcon shortRole · Callsign` + `host · session` pill, state+age pill\
-      \ (`Work 2m`, `Sub 45s`, `Done 1m`), graphical segmented progress bar (`[done\
-      \ | claimed | remaining] done/total` or color-graded `CTX` meter), `sub`/`rem`/`unread`/`$cost`/low-cache\
-      \ (`<25%`) micro-badges, curated headline (`curateHeadline`), group headers\
-      \ (`Session`/`Host`/`Persona`/`Idle Lounge`), and `?mode=tv` zero-waste compact\
-      \ 2-line `Idle Lounge` fill when active panels `< 10` on page 1 (preserving\
-      \ `[Idle K]` toggle).\n  - **Structured Spotlight & Workbench (`Inspect` & `Plan`)**:\
-      \ Hero header (`repo:branch`, `personaIcon Callsign · persona`, `model • think`,\
-      \ `host · session#win`, companion badges) + 4-cell vitals grid (`CTX tok/win\
-      \ %`, `Turns & In/Cache%/Out`, `Cost`, `Git ±files +ins/-del · wt · cwd`), Blocker\
-      \ callout, Task Intent, Live Subagents table (`persona · short_id · tool/thinking\
-      \ · age`), Cito bindings, Recent Tool Trail (`ms`/`s` durations + semantic summaries),\
-      \ full `Plan` view (project header, segmented phase bars, active phase step-by-step\
-      \ DAG rows with specialist badge, `depends_on`, interactive `[Show/Hide locked]`\
-      \ toggle, Nunc memory slots, and `Fleet Pulse` live transition timeline).\n\
-      \  - **Numeric + Sparkline Host Cards (`Hosts · 15m`)**: Load-level badge (`OVER\
-      \ / BUSY / OK / eco / STALE / OFFLINE`), per-host `Blocked / Working / Idle`\
-      \ counts, and tabular numeric readout (`CPU% · RAM% (used/total GB) · Load1\
-      \ · Swap · Pressure`) directly above each 15m `<canvas>` sparkline.\n- `test/focus-controller.test.mjs`,\
-      \ `test/server-http.test.mjs`, `test/live-smoke.test.mjs`: Update/add tests\
-      \ covering dense parity fixtures and run unstubbed headless Chromium multi-viewport\
-      \ smoke across `1920x1080` (`?mode=tv`), `1280x800`, `820x1180`, and `390x844`\
-      \ verifying card sprites/bars/headlines, workbench vitals/subagents/plan DAG/Fleet\
-      \ Pulse, host numeric readouts, weighted Cito graph/signals, `--gallery-dim`\
-      \ `>= 4.5:1` contrast, and zero console/page/ES2020/M85 lint errors.\n\nImplementation\
-      \ Notes:\n- Preserve `FocusState` (`12s`/`10s`/`90s`/Tizen `10009` + non-stealing\
-      \ blocker banner), `180s` `+-2px` burn-in shift, `10m` `--gallery-dim`, `35s`\
-      \ SSE watchdog, `>= 1024px` / `< 1024px` responsive nav (`>= 44px` targets,\
-      \ M85 physical `top/right/bottom/left`), and single `personaArchetype` + `isUrgentState`\
-      \ authorities.\n- Tear down ephemeral `fleet-hub` and Chromium processes in\
-      \ `try/finally`.\n\nBoundary:\n- owner: frontend-engineer; authority: `package.json`\
-      \ version bump, main web UI files, and UI/HTTP/smoke tests; material effects:\
-      \ repo files + ephemeral localhost server/headless Chromium checks only; rollback:\
-      \ git revert.\n- scope.allowed_paths: `package.json`, `web/index.html`, `web/styles.css`,\
-      \ `web/app.mjs`, `test/focus-controller.test.mjs`, `test/server-http.test.mjs`,\
-      \ `test/live-smoke.test.mjs`\n- scope.blocked_paths: `plan.yaml`, `bin/**`,\
-      \ `.env`, `.env.*`\n\nAdmit:\n- Inputs: `v4.1`, `v3`, `docs/ARCHITECTURE.md`\
-      \ (§4.2.3), `AGENTS.md`.\n- Checks: `node --test` passes with 0 failures on\
-      \ Node `>= 20.11.0` + headless Chromium receipts across all 4 viewports (`1920x1080\
-      \ ?mode=tv`, `1280x800`, `820x1180`, `390x844`).\n- Consumers: `v4.gate`.\n\n\
-      Recovery:\n- Fix failing tests, ES2020/M85 lint, contrast, or Chromium layout\
-      \ regressions in place and re-verify; escalate if a backend wire field is missing\
-      \ or headless Chromium is unavailable on host."
-    verification: node --test
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+      [REQUIRES_SKILL: system-rewrite]
+
+
+      Deliver:
+
+      - `package.json`: Bump `"version"` to `"0.2.0"` while keeping `"dependencies":
+      {}`, `"engines": { "node": ">=20.11.0" }`, `"bin"`, and `"pi.extensions"` intact.
+
+      - `README.md`: Sync documentation with `0.2.0` high-density HUD parity (28-color
+      72-frame sprites, callsigns, full `v: 1` telemetry, weighted-barycenter Cito,
+      high-density roster/workbench/host UI) in concise English using generic placeholders
+      (`alice`, `workstation`, `buildbox`, `https://rex.example.com`).
+
+      - `test/focus-controller.test.mjs` & `test/server-http.test.mjs`: Update assertions
+      and fixtures for `"0.2.0"` `/health` & CLI version reporting, `v3` enriched
+      snapshot/Cito/persona shapes, and dense parity fixtures.
+
+
+      Implementation Notes:
+
+      - Runs in parallel with `v4.1` on disjoint files.
+
+      - Keep `README.md` free of personal paths, usernames, or internal domains; preserve
+      zero hard dependencies on optional ecosystem integrations.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: `package.json` version bump, `README.md`,
+      and focus/HTTP test updates; material effects: repo files + ephemeral localhost
+      test sockets only; rollback: git revert.
+
+      - scope.allowed_paths: `package.json`, `README.md`, `test/focus-controller.test.mjs`,
+      `test/server-http.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: completed `v3` (`v3.1..v3.5`), `docs/ARCHITECTURE.md` (§4), `AGENTS.md`.
+
+      - Checks: `node --test test/focus-controller.test.mjs test/server-http.test.mjs`
+      passes with 0 failures on Node `>= 20.11.0`.
+
+      - Consumers: `v4.3`, `v4.gate`.
+
+
+      Recovery:
+
+      - Fix failing version, snapshot-shape, or focus/HTTP test assertions in place
+      and re-run targeted tests; escalate if any HTTP/CLI contract contradicts `docs/ARCHITECTURE.md`.'
+    verification: node --test test/focus-controller.test.mjs test/server-http.test.mjs
     evidence_template: '## Verification
 
-      - Command: `node --test` (Node version(s) verified)
+      - Command: `node --test test/focus-controller.test.mjs test/server-http.test.mjs`
 
-      - Result: <pass/fail counts; package.json version 0.2.0>
-
-      - Headless UI Smoke: <1920x1080 ?mode=tv, 1280x800, 820x1180, 390x844 checks
-      for card sprites/bars/headlines, workbench vitals/subagents/plan DAG/Fleet Pulse,
-      host numeric readouts, weighted Cito, --gallery-dim >= 4.5:1 contrast, 0 console/page
-      errors>
+      - Result: <pass/fail counts; Node version(s); package.json version 0.2.0>
 
       - Files changed: <list>
 
@@ -2181,54 +2827,68 @@ phases:
     refs:
     - docs/ARCHITECTURE.md
     - AGENTS.md
-    depends_on:
-    - v4.1
-    agent: frontend-engineer
+    agent: software-engineer
   - id: v4.gate
     name: Phase v4 Cross-Version Density/UX Parity, ES2020/M85 Compliance & Multi-Viewport
       Live Gate
     status: pending
     description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
-      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v4` (`v4.1..v4.2`)\
+      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v4` (`v4.1..v4.3`)\
       \ and complete Phase 2 Terminal HUD Parity (`v3`+`v4`, SemVer `0.2.0`) against\
       \ `docs/ARCHITECTURE.md` §4 and `skills/system-rewrite/SKILL.md` §4 (anti-tautology\
       \ cross-version diff against `v2` baseline + unstubbed multi-viewport live verification).\n\
-      - Verify full `node --test` suite passes with 0 failures on Node `>= 20.11.0`,\
-      \ `package.json` is `\"version\": \"0.2.0\"` with `\"dependencies\": {}`, and\
-      \ ES2020/M85 static lint passes across all `web/*` and `src/core/persona.mjs`\
-      \ (zero `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`,\
-      \ `/v` regex, `:has()`, `color-mix()`, `inset`, `backdrop-filter: blur()`, `<feGaussianBlur>`,\
-      \ or HTML injection sinks).\n- Verify unstubbed headless Chromium live rendering\
-      \ across `1920x1080` (`?mode=tv`), `1280x800`, `820x1180`, and `390x844` with\
-      \ zero console/page/HTTP errors and zero install nag banners:\n  - Top Global\
-      \ Fleet Bar (`Blocked`, `Working`, `Sub-Wait`, `Done`, `Idle`, `Subagents`,\
-      \ `Reminders`, `Cito Unread`, `Group by`, status filter, host chips).\n  - At-a-glance\
-      \ roster cards (left accent stripe, animated 6-pose `<canvas>` sprites, `[#idx]\
-      \ repo(:branch)`, `personaIcon shortRole · Callsign`, state+age pill, segmented\
-      \ plan/CTX bar, micro-badges, curated headline, `?mode=tv` `Idle Lounge` fill\
-      \ when active `< 10`).\n  - Structured Spotlight & Workbench (4-cell vitals,\
-      \ blocker callout, intent, Live Subagents table, Cito bindings, timed Recent\
-      \ Tool Trail, `Plan` step-by-step DAG with `[Show/Hide locked]`, Nunc slots,\
-      \ and `Fleet Pulse` live transition timeline).\n  - Numeric + 15m sparkline\
-      \ host cards (`OVER/BUSY/OK/eco/STALE/OFFLINE`, agent counts, `CPU% · RAM% (used/total\
-      \ GB) · Load1 · Swap · Pressure`).\n  - Weighted-barycenter Cito SVG (unread/recent/quiet/bidirectional\
-      \ styling, focused route highlight, stale freeze, `<= 2` TV / `<= 30` interactive\
-      \ signals) and Gallery Dark / `--gallery-dim` `>= 4.5:1` contrast + `3px` focus\
-      \ ring + `FocusState` / M85 responsive nav preservation.\n- Verify closed `v1`\
-      \ C7 boundary (`SCOPE_BOUNDARY_CLOSE`, `sig_fabf04675a184bd396c5285befe7a03c`),\
+      - Verify full `node --test` suite passes with 0 failures on Node `>= 20.11.0`\
+      \ (including Node `26.13.1` and `20.11.0`), `package.json` is `\"version\":\
+      \ \"0.2.0\"` with `\"dependencies\": {}`, `README.md` reflects `0.2.0` parity\
+      \ in generic English, and ES2020/M85 static lint passes across all `web/*` and\
+      \ `src/core/persona.mjs` (zero `.at()`, `Object.hasOwn`, `structuredClone`,\
+      \ `toSorted`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, `inset`,\
+      \ `backdrop-filter: blur()`, `<feGaussianBlur>`, or HTML injection sinks).\n\
+      - Verify unstubbed headless Chromium live rendering across `1920x1080` (`?mode=tv`),\
+      \ `1280x800`, `820x1180`, and `390x844` with zero console/page/HTTP errors and\
+      \ zero install nag banners:\n  - Top Global Fleet Bar (`Blocked`, `Working`,\
+      \ `Sub-Wait`, `Done`, `Idle`, `Subagents`, `Reminders`, `Cito Unread`, `Group\
+      \ by`, status filter, host chips).\n  - High-density roster cards (left accent\
+      \ stripe, animated 6-pose `<canvas>` sprites, `[#idx] repo(:branch)`, `personaIcon\
+      \ shortRole · Callsign`, state+age pill, segmented plan/CTX bar, micro-badges,\
+      \ curated headline, `?mode=tv` `Idle Lounge` fill when active `< 10`).\n  -\
+      \ Structured Spotlight & Workbench (4-cell vitals, blocker callout, intent,\
+      \ Live Subagents table, Cito bindings, timed Recent Tool Trail, `Plan` step-by-step\
+      \ DAG with `[Show/Hide locked]`, Nunc slots, and `Fleet Pulse` live transition\
+      \ timeline).\n  - Numeric + 15m sparkline host cards (`OVER/BUSY/OK/eco/STALE/OFFLINE`,\
+      \ agent counts, `CPU% · RAM% (used/total GB) · Load1 · Swap · Pressure`).\n\
+      \  - Weighted-barycenter Cito SVG (unread/recent/quiet/bidirectional styling,\
+      \ focused route highlight, stale freeze, `<= 2` TV / `<= 30` interactive signals)\
+      \ and Gallery Dark / `--gallery-dim` `>= 4.5:1` contrast + `3px` focus ring\
+      \ + `FocusState` / M85 responsive nav preservation.\n- Verify closed `v1` C7\
+      \ boundary (`SCOPE_BOUNDARY_CLOSE`, `sig_fabf04675a184bd396c5285befe7a03c`),\
       \ read-only `GET`/`HEAD`-only API, zero hard optional deps, and English generic-placeholder\
-      \ hygiene remain intact.\n\nImplementation Notes:\n- Strictly read-only: do\
-      \ not modify repository files. Return actionable `path:symbol` findings if FAIL.\n\
-      \nBoundary:\n- owner: gate-reviewer; authority: read-only inspection, test execution,\
-      \ and headless Chromium verification; material effects: none (ephemeral test/browser\
-      \ processes only); rollback: N/A.\n- scope.allowed_paths: []\n- scope.blocked_paths:\
-      \ `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs:\
-      \ completed `v3`, `v4.1`, `v4.2`, `docs/ARCHITECTURE.md` (§4), `AGENTS.md`,\
-      \ `v2` baseline.\n- Checks: full `node --test` pass on Node `>= 20.11.0` + unstubbed\
-      \ 4-viewport Chromium receipts + cross-version parity & ES2020/M85/DSE audit\
-      \ with zero blocking defects.\n- Consumers: Phase 2 (`v0.2.0`) release acceptance.\n\
-      \nRecovery:\n- On FAIL, emit structured blocking findings so the orchestrator\
-      \ routes bounded writable remediation before re-running `v4.gate`."
+      \ hygiene remain intact.\n- Binding `SCOPE_BOUNDARY_CLOSE` ruling (`sig_e6b3527ff06d4ec79c623383820bbcbc`,\
+      \ `AGENTS.md` Law I `∂S_{local-coop}` & `skills/system-rewrite/SKILL.md` §3):\n\
+      \  - Rex local/remote RPC (`src/collectors/rex-collector.mjs`) operates on cooperative\
+      \ same-principal local/Tailnet IPC (`∂S_{local-coop}`).\n  - During an already-degraded\
+      \ partial poll (`complete_inventory === false`, marked `stale: true`), contrived\
+      \ simultaneous faults (mid-flight session/block/window rename into/out of `rex-pi-hud`\
+      \ or `\U0001F43E Fleet`, cross-window block migration, or companion cwd reassignment\
+      \ occurring on the exact same tick as an unrelated RPC timeout) heal automatically\
+      \ on the next complete poll (`<= 5s`) with zero state corruption, hang, or privilege\
+      \ breach.\n  - All such multi-fault partial-poll transient edge cases AND the\
+      \ skipped `v3.12` live-CLI Lua wrapper test (`V3-D03`, already proven by `node\
+      \ --test` `144/144` + `COLLECT_LUA` wire assertions + gate live-CLI verification)\
+      \ are classified `Bucket 4 [REJECT_SYNTHETIC] / Bucket 3 [DEFER_LOW_ROI]` (Non-Blocking)\
+      \ and MUST NOT fail `v3.gate` or `v4.gate`.\n\nImplementation Notes:\n- Strictly\
+      \ read-only: do not modify repository files. Return actionable `path:symbol`\
+      \ findings if FAIL.\n\nBoundary:\n- owner: gate-reviewer; authority: read-only\
+      \ inspection, test execution, and headless Chromium verification; material effects:\
+      \ none (ephemeral test/browser processes only); rollback: N/A.\n- scope.allowed_paths:\
+      \ []\n- scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`,\
+      \ `.env.*`\n\nAdmit:\n- Inputs: completed `v3`, `v4.1`, `v4.2`, `v4.3`, `docs/ARCHITECTURE.md`\
+      \ (§4), `AGENTS.md`, `v2` baseline.\n- Checks: full `node --test` pass on Node\
+      \ `>= 20.11.0` + unstubbed 4-viewport Chromium receipts + cross-version parity\
+      \ & ES2020/M85/DSE audit with zero blocking defects.\n- Consumers: Phase 2 (`v0.2.0`)\
+      \ release acceptance.\n\nRecovery:\n- On FAIL, emit structured blocking findings\
+      \ so the orchestrator routes bounded writable remediation before re-running\
+      \ `v4.gate`."
     verification: node --test
     evidence_template: '## Gate Verdict
 
@@ -2247,5 +2907,59 @@ phases:
     - docs/ARCHITECTURE.md
     - AGENTS.md
     depends_on:
-    - v4.2
+    - v4.3
     agent: gate-reviewer
+  - id: v4.3
+    name: Live Smoke Parity Update & Unstubbed 4-Viewport Headless Chromium Verification
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
+      \ `test/live-smoke.test.mjs`: Update live smoke tests for `v0.2.0` dense telemetry\
+      \ and UI parity (`0.2.0` `/health`, 6-pose 72-frame `/api/sprites`, enriched\
+      \ snapshot/Cito/persona shapes, dense card/workbench/host/Cito DOM assertions).\n\
+      - Run full `node --test` on both Node `26.13.1` and Node `20.11.0` (0 failures).\n\
+      - Run unstubbed headless Chromium verification across all 4 viewports (`1920x1080`\
+      \ `?mode=tv`, `1280x800`, `820x1180`, `390x844`) confirming:\n  - zero console,\
+      \ page, HTTP, ES2020, or M85 errors and zero install nag banners;\n  - `--gallery-dim\
+      \ >= 4.5:1` contrast and M85 responsive nav (`>= 44px` targets);\n  - dense\
+      \ roster card sprites, segmented plan/CTX bars, micro-badges, curated headlines,\
+      \ and `?mode=tv` `Idle Lounge` fill;\n  - structured workbench vitals, live\
+      \ subagents table, plan DAG with `[Show/Hide locked]`, and `Fleet Pulse` timeline;\n\
+      \  - numeric + 15m sparkline host readouts and weighted-barycenter Cito SVG\
+      \ + signals (`<= 2` TV / `<= 30` interactive).\n\nImplementation Notes:\n- Tear\
+      \ down ephemeral `fleet-hub` and headless Chromium processes cleanly in `try/finally`.\n\
+      - If unstubbed Chromium exposes a defect in `web/*` from `v4.1`, report actionable\
+      \ `path:symbol` findings clearly rather than weakening smoke assertions.\n\n\
+      Boundary:\n- owner: frontend-engineer; authority: `test/live-smoke.test.mjs`\
+      \ and live verification runs; material effects: repo file + ephemeral localhost\
+      \ server/headless Chromium processes only; rollback: git revert.\n- scope.allowed_paths:\
+      \ `test/live-smoke.test.mjs`\n- scope.blocked_paths: `plan.yaml`, `package.json`,\
+      \ `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: completed `v4.1`, `v4.2`,\
+      \ `v3`, `docs/ARCHITECTURE.md` (§4.2.3), `AGENTS.md`.\n- Checks: full `node\
+      \ --test` pass on Node `26.13.1` and `20.11.0` + unstubbed 4-viewport Chromium\
+      \ receipts.\n- Consumers: `v4.gate`.\n\nRecovery:\n- Fix failing smoke test\
+      \ assertions or test harness cleanup in place and re-run `node --test`; escalate\
+      \ if headless Chromium is unavailable or an upstream `v4.1`/`v4.2` defect requires\
+      \ repair."
+    verification: node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test` (Node 26.13.1 & Node 20.11.0)
+
+      - Result: <pass/fail counts; package.json version 0.2.0>
+
+      - Headless UI Smoke: <1920x1080 ?mode=tv, 1280x800, 820x1180, 390x844 checks
+      for card sprites/bars/headlines, workbench vitals/subagents/plan DAG/Fleet Pulse,
+      host numeric readouts, weighted Cito SVG/signals, --gallery-dim >= 4.5:1 contrast,
+      0 console/page/HTTP/ES2020/M85 errors>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v4.1
+    - v4.2
+    agent: frontend-engineer

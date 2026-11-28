@@ -19,14 +19,21 @@ export function bakeSprites({ width, height, palette, sprites }) {
   return cache;
 }
 
+export function spritePose(panel, isUrgentState) {
+  if (panel.stale) return 'sleep';
+  const state = panel.display_state ?? panel.effective_state;
+  if (isUrgentState(state)) return 'blocked';
+  // The terminal HUD uses the radio-wave pose for both kinds of wait.
+  if (state === 'sub_wait' || state === 'rem_wait') return 'sub_wait';
+  return state === 'done' || state === 'idle' ? state : 'working';
+}
+
 export function paintSprite(canvas, cache, panel, frame, personaArchetype, isUrgentState) {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!cache || !panel) return;
   const archetype = cache.get(personaArchetype(panel.meta?.persona));
-  const state = panel.effective_state;
-  const pose = isUrgentState(state) ? 'blocked' : state;
-  const frames = archetype?.get(panel.stale ? 'sleep' : pose);
+  const frames = archetype?.get(spritePose(panel, isUrgentState)) ?? archetype?.get('working');
   if (!frames?.length) return;
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(frames[frame % frames.length], 0, 0, canvas.width, canvas.height);

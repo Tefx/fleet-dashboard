@@ -89,13 +89,14 @@ function assertInventory(snapshot) {
   assert.equal(snapshot.v, 1);
   assert.equal(snapshot.summary.complete_inventory, true);
   assert.equal(snapshot.summary.working, 1);
+  assert.deepEqual([snapshot.summary.sub_wait, snapshot.summary.subagents, snapshot.summary.reminders], [0, 0, 0]);
   assert.deepEqual(snapshot.hosts.map(({ host_id, reachable }) => [host_id, reachable]), [['local', true]]);
-  assert.deepEqual(snapshot.panels.map(({ panel_key, title, effective_state }) => [panel_key, title, effective_state]),
-    [['["local","panel"]', 'Agent work', 'working']]);
+  assert.deepEqual(snapshot.panels.map(({ panel_key, title, effective_state, display_state, callsign }) =>
+    [panel_key, title, effective_state, display_state, callsign]), [['["local","panel"]', 'Agent work', 'working', 'working', 'Altair']]);
   assert.deepEqual(snapshot.cito.rails, { local: [], remote: [] });
   assert.equal(snapshot.cito.unread_count, 0);
-  assert.ok(snapshot.events.some(({ panel_key, from, to }) => panel_key === '["local","panel"]' &&
-    from === null && to === 'working'));
+  assert.ok(snapshot.events.some(({ panel_key, from, to, kind, text }) => panel_key === '["local","panel"]' &&
+    from === null && to === 'working' && kind === 'joined' && text === 'Agent work joined'));
 }
 
 test('shipped hub serves the dashboard and gracefully shuts down a live SSE client', { timeout: 27_000 }, async () => {
@@ -173,21 +174,24 @@ esac
     assert.deepEqual([sprites.width, sprites.height], [20, 20]);
     assert.equal(sprites.palette['.'], null);
     const colors = Object.entries(sprites.palette).filter(([key]) => key !== '.');
-    assert.ok(colors.length > 0);
+    assert.equal(colors.length, 28);
     for (const [, color] of colors) assert.match(color, /^#[0-9a-f]{6}$/i);
     assert.deepEqual(Object.keys(sprites.sprites).sort(),
       ['architect', 'commander', 'crab', 'detective', 'engineer', 'forgemaster']);
+    const framesSeen = new Set();
     for (const poses of Object.values(sprites.sprites)) {
-      assert.deepEqual(Object.keys(poses).sort(), ['blocked', 'done', 'idle', 'sleep', 'working']);
+      assert.deepEqual(Object.keys(poses).sort(), ['blocked', 'done', 'idle', 'sleep', 'sub_wait', 'working']);
       for (const pair of Object.values(poses)) {
         assert.equal(pair.length, 2);
         for (const image of pair) {
           assert.equal(image.length, 20);
           assert.ok(image.every((row) => row.length === 20 && [...row].every((key) => Object.hasOwn(sprites.palette, key))));
           assert.ok(image.some((row) => /[^.]/.test(row)), 'A sprite must not be fully transparent');
+          framesSeen.add(image.join('\n'));
         }
       }
     }
+    assert.equal(framesSeen.size, 72);
     const spriteTag = spriteResponse.headers.get('etag');
     assert.match(spriteTag, /^"[a-f0-9]{64}"$/);
     assert.equal(spriteTag, `"${sprites.etag}"`);

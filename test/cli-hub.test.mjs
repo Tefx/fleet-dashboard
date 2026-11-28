@@ -146,7 +146,7 @@ if (process.argv.includes('events')) {
   assert.equal(model.pid, running.proc.pid);
   assert.equal(model.version, version);
   assert.equal(model.max_clients, 1);
-  const pid = Number(await readFile(marker, 'utf8'));
+  const pid = Number(await until(() => readFile(marker, 'utf8').catch(() => null)));
   assert.doesNotThrow(() => process.kill(pid, 0));
   const response = await fetch(`http://${loopback}:${port}/api/stream`, { headers, signal: AbortSignal.timeout(5_000) });
   const reader = response.body.getReader();

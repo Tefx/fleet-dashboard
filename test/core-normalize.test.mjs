@@ -51,14 +51,42 @@ test('delta events track state and topology changes independently by host and bo
   assert.equal(updated.length, DELTA_EVENT_LIMIT);
   assert.equal(updated[0].ts, 3);
   assert.deepEqual(updated.slice(-3), [
-    { panel_key: panelKey('buildbox', 'alice'), ts: at, from: 'done', to: 'idle' },
-    { panel_key: panelKey('workstation', 'new'), ts: at, from: null, to: 'blocked' },
-    { panel_key: panelKey('buildbox', 'old'), ts: at, from: 'idle', to: null },
+    { kind: 'state_changed', panel_key: panelKey('buildbox', 'alice'), ts: at, from: 'done', to: 'idle', text: 'Agent is idle' },
+    { kind: 'joined', panel_key: panelKey('workstation', 'new'), ts: at, from: null, to: 'blocked', text: 'Agent joined' },
+    { kind: 'left', panel_key: panelKey('buildbox', 'old'), ts: at, from: 'idle', to: null, text: 'Agent left' },
   ]);
   assert.equal(old[0].ts, 0);
   assert.deepEqual(deltaEvents(current, current, updated, at + 1), updated);
   const excess = [...old, ...updated.slice(-3)];
   assert.deepEqual(normalizeFleetSnapshot({ events: excess }).events, updated);
+});
+
+test('Fleet Pulse emits structured state and progress transitions from comparable observations', () => {
+  const entry = panel('workstation', 'alice', 'idle', { repo_name: 'Build', meta: { sub: 1 } });
+  const old = { ...entry, plan: { project: 'build', done_steps: 3 } };
+  const active = { ...old, state: 'working', plan: { project: 'build', done_steps: 5 }, detail: { subagents: [{}, {}, {}] } };
+  const blocked = { ...active, state: 'blocked', message: 'Needs\nconfirmation' };
+  const failed = { ...active, state: 'error' };
+  const finished = { ...active, state: 'done', age_sec: 0, meta: { last: 'Ready' } };
+  const key = panelKey('workstation', 'alice');
+  const event = (kind, ts, from, to, text) => ({ kind, panel_key: key, ts, from, to, text: `Build ${text}` });
+  assert.deepEqual(deltaEvents([old], [active], [], 1), [
+    event('started_working', 1, 'idle', 'working', 'started working'),
+    event('vectl_progress', 1, 'idle', 'working', 'completed +2 Vectl steps'),
+    event('subagents_spawned', 1, 'idle', 'working', 'spawned 2 subagents'),
+  ]);
+  assert.deepEqual(deltaEvents([{ ...old, state: 'working' }], [active], [], 2), [
+    event('vectl_progress', 2, 'working', 'working', 'completed +2 Vectl steps'),
+    event('subagents_spawned', 2, 'working', 'working', 'spawned 2 subagents'),
+  ]);
+  assert.deepEqual(deltaEvents([active], [blocked], [], 3), [event('blocked', 3, 'working', 'blocked', 'blocked: Needs confirmation')]);
+  assert.deepEqual(deltaEvents([blocked], [failed], [], 4), [event('error', 4, 'blocked', 'error', 'error: failed')]);
+  assert.deepEqual(deltaEvents([failed], [finished], [], 5), [event('finished', 5, 'error', 'done', 'finished: Ready')]);
+  assert.deepEqual(deltaEvents([active], [{ ...active, plan: { project: 'other', done_steps: 10 } }], [], 6), []);
+  const legacy = (rem_done_steps, done_phases) => ({ ...entry, plan: { rem_done_steps, done_phases, rem_total_steps: 4 } });
+  assert.deepEqual(deltaEvents([legacy(1, 0)], [legacy(2, 0)], [], 7),
+    [event('vectl_progress', 7, 'idle', 'idle', 'completed +1 Vectl step')]);
+  assert.deepEqual(deltaEvents([legacy(1, 0)], [legacy(2, 1)], [], 8), []);
 });
 
 test('FleetSnapshot preserves collector status and derives a coherent summary and projection', () => {
@@ -74,14 +102,64 @@ test('FleetSnapshot preserves collector status and derives a coherent summary an
   const status = { seq: 3, generated_at_ms: 5000, bootstrapping: true, stale: true,
     collector_mode: 'idle_sleep', frame_truncated: true };
   const snapshot = normalizeFleetSnapshot({ ...status, hosts, panels, cito, events });
-  assert.deepEqual(snapshot, { v: 1, ...status,
-    summary: { total_panels: 6, working: 1, blocked: 1, error: 1, unattended: 1, done: 1, idle: 1,
-      hosts_total: 2, hosts_reachable: 1, complete_inventory: false },
-    hosts, panels: panels.map((entry, i) => ({ ...entry, panel_key: panelKey(entry.host_id, entry.block_id),
-      effective_state: ['working', 'blocked', 'error', 'done', 'idle', 'unattended'][i] })), cito, events });
+  const { panels: normalized, ...envelope } = snapshot;
+  assert.deepEqual(envelope, { v: 1, ...status,
+    summary: { total_panels: 6, working: 1, sub_wait: 0, blocked: 1, error: 1, unattended: 1, done: 1, idle: 1,
+      subagents: 0, reminders: 0, hosts_total: 2, hosts_reachable: 1, complete_inventory: false },
+    hosts: [{ ...hosts[0], load_level: 'unavailable' }, { ...hosts[1], load_level: 'offline' }], cito, events });
+  assert.deepEqual(normalized.map(({ callsign, ...entry }) => entry), panels.map((entry, i) => {
+    const state = ['working', 'blocked', 'error', 'done', 'idle', 'unattended'][i];
+    return { ...entry, panel_key: panelKey(entry.host_id, entry.block_id), effective_state: state, display_state: state };
+  }));
+  assert.equal(new Set(normalized.map(({ callsign }) => callsign)).size, panels.length);
   assert.equal(panels[4].panel_key, 'ignored');
   assert.equal(normalizeFleetSnapshot({ hosts: hosts.slice(0, 1) }).summary.complete_inventory, true);
   const empty = normalizeFleetSnapshot();
   assert.equal(empty.summary.complete_inventory, false);
   assert.equal(empty.cito.lifecycle, 'unloaded');
 });
+
+test('display waits use counts and detail without reclassifying legacy summary buckets', () => {
+  const input = [
+    panel('workstation', 'alice', 'working', { repo_name: 'Alice', display_state: 'blocked', callsign: 'ignored',
+      meta: { persona: 'orchestrator', sub: 2, rem: 1, tool: 'bash' }, detail: { subagents: [{}] } }),
+    panel('buildbox', 'alice', 'idle', { repo_name: 'alice', meta: { persona: 'Orchestrator', rem: 1 } }),
+    panel('buildbox', 'bob', 'idle', { meta: { rem: 1 }, detail: { subagents: [{}] } }),
+    panel('buildbox', 'review', 'idle', { meta: { persona: 'engineer', sub: '2', rem: 2 } }),
+    panel('buildbox', 'blocked', 'blocked', { subagents: [{}], meta: { rem: 2 } }),
+  ];
+  const { panels, summary } = normalizeFleetSnapshot({ panels: input });
+  assert.deepEqual(panels.map((p) => [p.effective_state, p.display_state]), [
+    ['working', 'working'], ['idle', 'rem_wait'], ['idle', 'sub_wait'], ['idle', 'idle'], ['blocked', 'blocked'],
+  ]);
+  assert.deepEqual(panels.slice(0, 2).map((p) => p.callsign), ['Augustus II', 'Augustus I']);
+  assert.equal(input[0].callsign, 'ignored');
+  assert.equal(input[0].display_state, 'blocked');
+  assert.deepEqual(summary, { total_panels: 5, working: 1, sub_wait: 1, blocked: 1, error: 0, unattended: 0,
+    done: 0, idle: 3, subagents: 4, reminders: 7, hosts_total: 0, hosts_reachable: 0, complete_inventory: false });
+});
+
+for (const [label, state, extra, effective, display, subagents, reminders] of [
+  ['explicit subagent wait without live children', 'working', { meta: { tool: 'larva_subagent_wait' } }, 'working', 'sub_wait', 0, 0],
+  ['empty meta tool overrides fallback tools', 'working', { meta: { sub: 2, tool: ' ' }, tool: 'bash',
+    detail: { in_flight: [{ name: 'read' }] } }, 'working', 'sub_wait', 2, 0],
+  ['flat active tool overrides in-flight tool', 'working', { meta: { sub: 1 }, tool: 'read',
+    detail: { in_flight: [{ name: 'larva_subagent_wait' }] } }, 'working', 'working', 1, 0],
+  ['first in-flight tool is trimmed', 'working', { detail: { in_flight: [{ name: ' larva_subagent_wait ' }, { name: 'bash' }] } },
+    'working', 'sub_wait', 0, 0],
+  ['recent done panel with reminders', 'done', { age_sec: 1, meta: { persona: 'engineer', rem: 2 } }, 'done', 'rem_wait', 0, 2],
+  ['expired done panel still displays reminder wait', 'done', { age_sec: 300, meta: { rem: 1 } }, 'idle', 'rem_wait', 0, 1],
+  ['error takes precedence over wait states', 'error', { meta: { sub: 1, rem: 1 } }, 'error', 'error', 1, 1],
+  ['unattended takes precedence over flat subagents', 'idle', { meta: { persona: 'orchestrator', sub: 0, rem: 0 },
+    plan: { complete: false, rem_claimed_steps: 1 }, subagents: [{}] }, 'unattended', 'unattended', 1, 0],
+]) {
+  test(`display state: ${label}`, () => {
+    const { panels: [entry], summary } = normalizeFleetSnapshot({ panels: [panel('workstation', 'alice', state, extra)] });
+    assert.equal(entry.effective_state, effective);
+    assert.equal(entry.display_state, display);
+    assert.equal(summary[effective], 1);
+    assert.equal(summary.sub_wait, display === 'sub_wait' ? 1 : 0);
+    assert.equal(summary.subagents, subagents);
+    assert.equal(summary.reminders, reminders);
+  });
+}

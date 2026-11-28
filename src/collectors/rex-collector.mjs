@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { setMaxListeners } from 'node:events';
+import { posix } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { validHostSys } from '../core/host-sys.mjs';
 import { deltaEvents, effectivePanelState, normalizeFleetSnapshot } from '../core/normalize.mjs';
@@ -62,42 +63,75 @@ local function observe(method, args)
   local ok, value = pcall(rex.call, method, args)
   if ok and type(value) == "table" then return value end
 end
+-- Project process fields, never argv lists or the full process RPC payload.
+local function process_fields(proc)
+  if type(proc) ~= "table" then return nil end
+  return {
+    cwd = proc.cwd, pid = proc.pid, name = proc.name,
+    argv0 = proc.argv0 == "pi" and "pi" or nil,
+    script_name = type(proc.script) == "string" and string.match(proc.script, "/([^/]+)$") or nil
+  }
+end
 local inventory = observe("session.list", {})
 if not inventory or type(inventory.sessions) ~= "table" then error("session inventory unavailable") end
-local out = { complete_inventory = true, panels = {} }
+local out = { complete_inventory = true, panels = {}, excluded_sessions = {}, excluded_blocks = {} }
 for _, session in ipairs(inventory.sessions) do
   local label = session.label or ""
-  if label ~= "🐾 Fleet" and string.sub(label, 1, #mobile) ~= mobile then
+  if label == "🐾 Fleet" or string.sub(label, 1, #mobile) == mobile then
+    if type(session.session_id) == "string" and session.session_id ~= "" then
+      out.excluded_sessions[session.session_id] = true
+    end
+  else
     local att = observe("session.attach", { session_id = session.session_id })
     local view = att and att.view
     if type(view) ~= "table" then
       out.complete_inventory = false
     else
-      for _, window in ipairs(list(view.windows)) do
+      for window_index, window in ipairs(list(view.windows)) do
         for _, layer in ipairs(list(window.layers)) do
           for _, block in ipairs(list(layer.blocks)) do
-            if block.creator_name == terminal and string.sub(block.label or "", 1, #"rex-pi-hud") ~= "rex-pi-hud" then
+            if block.creator_name == terminal and string.sub(block.label or "", 1, #"rex-pi-hud") == "rex-pi-hud" then
+              if type(block.block_id) == "string" and block.block_id ~= "" then
+                out.excluded_blocks[block.block_id] = true
+              end
+            elseif block.creator_name == terminal then
               local args = { session_id = session.session_id, block_id = block.block_id, args = {} }
               local status = observe(terminal .. ".program_status", args)
               local process = observe(terminal .. ".process", args)
               local records = status and status.records
               local observed = type(records) == "table"
               local pi = {}
+              local has_agent_record = false
               for _, record in ipairs(list(records)) do
                 local id = record.id or ""
-                if (id == "" and record.app == "pi") or id == "pi/meta" or id == "pi/detail" or
-                    id == "pi/nunc" or id == "vectl/plan" then
+                local agent_record = (id == "" and record.app == "pi") or id == "pi/meta"
+                has_agent_record = has_agent_record or agent_record
+                if agent_record or id == "pi/detail" or id == "pi/nunc" or id == "vectl/plan" then
                   table.insert(pi, record)
                 end
               end
-              local panel = {
+              local foreground = process and process_fields(process.foreground)
+              local pi_ancestor
+              for _, proc in ipairs(list(process and process.ancestors)) do
+                local fields = process_fields(proc)
+                if fields and (fields.argv0 == "pi" or fields.script_name == "pi") then
+                  pi_ancestor = fields
+                  break
+                end
+              end
+              -- A companion can advertise vectl top by title instead of script.
+              local title
+              if observed and process and not has_agent_record and (not foreground or foreground.script_name ~= "vectl") then
+                local observation = observe(terminal .. ".title", args)
+                title = observation and observation.title
+              end
+              out.panels[block.block_id] = {
                 session_id = session.session_id, session_label = label,
-                window_id = window.window_id, window_label = window.label, block_label = block.label,
+                window_id = window.window_id, window_label = window.label, window_index = window_index, block_label = block.label,
                 focused = window.window_id == view.active_window_id and window.focused_block_id == block.block_id,
                 program_status_ok = observed, process_ok = process ~= nil,
-                records = pi, pid = process and type(process.foreground) == "table" and process.foreground.pid or nil
+                records = pi, foreground = foreground, pi_ancestor = pi_ancestor, title = title
               }
-              out.panels[block.block_id] = panel
             end
           end
         end
@@ -116,16 +150,22 @@ function metadata(record) {
   } catch { return null; }
 }
 
-function panelFrom(hostId, blockId, row, wallMs) {
+const repoName = (cwd, windowLabel) => posix.basename(cwd) || (identifier(windowLabel) ? windowLabel : '');
+
+function panelFrom(hostId, blockId, row, pi, wallMs) {
   const records = Array.isArray(row.records) ? row.records.filter(object) : [];
   const root = records.find((r) => !r.id && r.app === 'pi');
   const meta = metadata(records.find((r) => r.id === 'pi/meta'));
   if (!root && !meta) return null;
   const updated = Date.parse(root?.updated_at);
   const plan = metadata(records.find((r) => r.id === 'vectl/plan'));
-  const { session_id, session_label, window_id, window_label, block_label, focused, pid } = row;
+  const { session_id, session_label, window_id, window_label, window_index, block_label, focused } = row;
+  const cwd = identifier(pi?.cwd) ? pi.cwd : identifier(row.foreground?.cwd) ? row.foreground.cwd : '';
   return { host_id: hostId, block_id: blockId, session_id, session_label, window_id, window_label, block_label,
-    focused: focused === true, pid: [root?.owner?.pid, pid].find((value) => Number.isSafeInteger(value) && value > 0) ?? null,
+    cwd, repo_name: repoName(cwd, window_label), companions: [],
+    window_index: Number.isSafeInteger(window_index) && window_index > 0 ? window_index : null,
+    focused: focused === true, pid: [root?.owner?.pid, pi?.pid, row.foreground?.pid, row.pid]
+      .find((value) => Number.isSafeInteger(value) && value > 0) ?? null,
     state: root?.state ?? 'idle', age_sec: Number.isFinite(updated) ? Math.max(0, (wallMs - updated) / 1_000) : null,
     title: root?.title, message: root?.msg, kind: root?.kind, progress: root?.progress, meta,
     detail: metadata(records.find((r) => r.id === 'pi/detail')),
@@ -135,32 +175,136 @@ function panelFrom(hostId, blockId, row, wallMs) {
     program_status_ok: true, process_ok: true, stale: false };
 }
 
-// Compare only confirmed observations. Missing panels on an incomplete host
-// inventory are not removals; a block with either failed RPC keeps its preimage.
+function windowKey(row) {
+  return identifier(row?.session_id) && identifier(row?.window_id) ? JSON.stringify([row.session_id, row.window_id]) : null;
+}
+
+// Empty Lua tables can decode as arrays or plain objects; older polls omit the fields.
+function exclusionIds(value) {
+  if (value === undefined) return new Set();
+  if (Array.isArray(value)) return new Set(value.filter(identifier));
+  if (!object(value)) return null;
+  const ids = new Set();
+  for (const [id, excluded] of Object.entries(value)) {
+    if (excluded === true && identifier(id)) ids.add(id);
+  }
+  return ids;
+}
+
+// Enumeration supplies layout even when RPC payloads fail. Only confirmed
+// payloads can change a block's role or agent state.
 function reconcile(host, result, wallMs) {
   if (!object(result) || !object(result.panels) || typeof result.complete_inventory !== 'boolean') return null;
-  const panels = new Map();
-  let complete = result.complete_inventory;
-  for (const [id, row] of Object.entries(result.panels)) {
+  const excludedSessions = exclusionIds(result.excluded_sessions);
+  const excludedBlocks = exclusionIds(result.excluded_blocks);
+  if (!excludedSessions || !excludedBlocks) return null;
+  const rows = Object.entries(result.panels);
+  // Resolve session-wide exclusions before processing any rows, regardless of order.
+  for (const [id, row] of rows) {
     if (!identifier(id) || !object(row) || typeof row.program_status_ok !== 'boolean' || typeof row.process_ok !== 'boolean' ||
         (row.program_status_ok && !Array.isArray(row.records) && !(object(row.records) && !Object.keys(row.records).length))) return null;
-    if (hudSession(row.session_label) || hudBlock(row.block_label)) continue;
+    if (hudSession(row.session_label)) {
+      excludedBlocks.add(id);
+      if (identifier(row.session_id)) excludedSessions.add(row.session_id);
+    } else if (hudBlock(row.block_label)) excludedBlocks.add(id);
+  }
+  const panels = new Map();
+  const windows = new Map();
+  function windowFor(key) {
+    if (key === null) return null;
+    if (!windows.has(key)) windows.set(key, { owners: [], companions: [] });
+    return windows.get(key);
+  }
+  const enumeratedWindows = new Map();
+  const failedWindows = new Set();
+  const observedBlocks = new Set();
+  for (const [id, row] of rows) {
+    if (excludedBlocks.has(id) || excludedSessions.has(row.session_id)) {
+      excludedBlocks.add(id);
+      continue;
+    }
+    const rowWin = windowKey(row);
+    enumeratedWindows.set(id, rowWin);
     if (!row.program_status_ok || !row.process_ok) {
-      complete = false;
+      // Even a row without a usable window identity makes the poll partial.
+      failedWindows.add(rowWin);
       const previous = host.panels.get(id);
-      if (previous) panels.set(id, { ...previous, program_status_ok: row.program_status_ok,
-        process_ok: row.process_ok, stale: true });
+      if (!previous) continue;
+      const panel = { ...previous, companions: [], program_status_ok: row.program_status_ok,
+        process_ok: row.process_ok, stale: true };
+      if (rowWin !== null) {
+        const sameWindow = windowKey(previous) === rowWin;
+        const window_label = 'window_label' in row ? row.window_label : sameWindow ? previous.window_label : undefined;
+        Object.assign(panel, {
+          session_id: row.session_id, window_id: row.window_id,
+          session_label: typeof row.session_label === 'string' ? row.session_label : previous.session_label,
+          window_label,
+          window_index: Number.isSafeInteger(row.window_index) && row.window_index > 0 ? row.window_index :
+            sameWindow ? previous.window_index : null,
+          block_label: typeof row.block_label === 'string' ? row.block_label : previous.block_label,
+          focused: typeof row.focused === 'boolean' ? row.focused : sameWindow ? previous.focused : false,
+          repo_name: repoName(previous.cwd, window_label),
+        });
+      }
+      if (!excludedSessions.has(panel.session_id)) panels.set(id, panel);
     } else {
-      const panel = panelFrom(host.host_id, id, row, wallMs);
+      observedBlocks.add(id);
+      const { foreground, pi_ancestor, title } = row;
+      const pi = foreground?.argv0 === 'pi' || foreground?.script_name === 'pi' ? foreground : pi_ancestor;
+      const panel = panelFrom(host.host_id, id, row, pi, wallMs);
       if (panel) panels.set(id, panel);
+      else if (!pi) {
+        const window = windowFor(rowWin);
+        if (!window) continue;
+        const cwd = identifier(foreground?.cwd) ? foreground.cwd : '';
+        const vectl = foreground?.script_name === 'vectl' || (typeof title === 'string' && title.includes('vectl top'));
+        const shell = [foreground?.name, row.block_label].find(identifier) ?? 'shell';
+        window.companions.push({ block_id: id, cwd, kind: vectl ? 'vectl-top' : 'shell', label: vectl ? 'vectl top' : shell });
+      }
+    }
+  }
+  const complete = result.complete_inventory && failedWindows.size === 0;
+  if (!complete) {
+    for (const [id, panel] of host.panels) {
+      if (!panels.has(id) && !observedBlocks.has(id) && !excludedBlocks.has(id) && !excludedSessions.has(panel.session_id)) {
+        panels.set(id, { ...panel, companions: [], stale: true });
+      }
+    }
+  }
+  for (const panel of panels.values()) windowFor(windowKey(panel))?.owners.push(panel);
+  for (const [key, { owners, companions }] of windows) {
+    for (const companion of companions) {
+      // A stale owner can only keep a reconfirmed companion in the same window.
+      const eligible = (panel) => {
+        if (!panel.stale) return true;
+        const previous = host.panels.get(panel.block_id);
+        return windowKey(previous) === key && previous.companions.some(({ block_id }) => block_id === companion.block_id);
+      };
+      // A shell without a cwd is unambiguous only when there is a single agent.
+      const owner = companion.cwd ?
+        owners.find((panel) => !panel.stale && panel.cwd === companion.cwd) ??
+          owners.find((panel) => panel.cwd === companion.cwd && eligible(panel)) :
+        owners.length === 1 && companion.kind === 'shell' && eligible(owners[0]) ? owners[0] : null;
+      owner?.companions.push(companion);
     }
   }
   if (!complete) {
-    for (const [id, panel] of host.panels) {
-      if (!panels.has(id)) panels.set(id, { ...panel, stale: true });
+    for (const panel of panels.values()) {
+      const prevPanel = host.panels.get(panel.block_id);
+      const curWin = windowKey(panel);
+      if (curWin === null || !prevPanel || windowKey(prevPanel) !== curWin) continue;
+      const windowUncertain = !result.complete_inventory || failedWindows.has(curWin) || failedWindows.has(null);
+      // An unattached HUD session cannot identify destination blocks. An omitted
+      // companion from another session is unknown unless its block was excluded.
+      for (const companion of prevPanel.companions) {
+        const id = companion.block_id;
+        if (observedBlocks.has(id) || excludedBlocks.has(id)) continue;
+        const compWin = enumeratedWindows.get(id);
+        if (compWin != null ? compWin === curWin : windowUncertain) panel.companions.push({ ...companion, stale: true });
+      }
     }
   }
-  return { panels, complete };
+  return { panels, complete, observedBlocks, excludedBlocks, excludedSessions };
 }
 
 function eventDelay(event, focusMs, statusMs) {
@@ -184,6 +328,23 @@ function eventDelay(event, focusMs, statusMs) {
     'window_closed', 'window_label_changed', 'block_created', 'block_closed', 'program_status_changed', 'program_status_removed',
     'process_changed', 'child_exited'].includes(type)) return statusMs;
   return null;
+}
+
+// Legacy OSC names use GiB (despite the _gb suffix). Native byte fields
+// and percentages, including explicit nulls, take precedence over aliases.
+function remoteSample(sys) {
+  if (!object(sys) || sys.eco === true) return null;
+  const { cpu, ram_pct, ram_used_gb, ram_total_gb, ...sample } = sys;
+  if (cpu !== undefined || ram_pct !== undefined || ram_used_gb != null || ram_total_gb != null) {
+    if (sample.cpu_pct === undefined) sample.cpu_pct = cpu ?? null;
+    if (sample.mem_pct === undefined) sample.mem_pct = ram_pct ?? null;
+    for (const [field, gib] of [['mem_used_bytes', ram_used_gb], ['mem_total_bytes', ram_total_gb]]) {
+      if (sample[field] === undefined && gib != null) {
+        sample[field] = Number.isFinite(gib) && gib >= 0 ? Math.round(gib * 2 ** 30) : NaN;
+      }
+    }
+  }
+  return validHostSys(sample) ? sample : null;
 }
 
 function launch(bin, args, env, { signal, termMs, killMs, onData }) {
@@ -218,7 +379,7 @@ function launch(bin, args, env, { signal, termMs, killMs, onData }) {
 /** Data-only Rex collector. Snapshots are read-only by convention; stop waits for child reaping. */
 export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', env = process.env,
   clock = () => performance.timeOrigin + performance.now(), wallClock = Date.now,
-  hostSysSampler = createHostSysSampler({ clock }),
+  hostSysSampler,
   pollMs = 5_000, idleMs = 30_000, wakeMs = 2_500, focusMs = 100, statusMs = 220,
   hardKillMs = 5_000,
 } = {}) {
@@ -227,6 +388,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
   const entries = validateHosts(hosts).map(({ host_id, endpoint }) => ({
     host_id, endpoint, panels: new Map(), history: new HostHistoryRing(), reachable: false, complete: false,
     sys: null, eco: false, lastRemoteSample: null,
+    sampler: endpoint === 'local' ? hostSysSampler ?? createHostSysSampler({ clock }) : null, samplingLocal: false,
     cliAvailable: null, args: ['--autostart=false', ...(endpoint === 'local' ? [] : ['-S', endpoint])],
     poll: null, stream: null, timers: new Map(), queued: false,
   }));
@@ -263,12 +425,8 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
   function remoteSys(host, producers, now, wallMs) {
     let newest = null;
     for (const panel of producers) {
-      let sample = panel.meta?.sys;
-      if (!object(sample) || sample.eco === true) continue;
-      if (!('cpu_pct' in sample || 'mem_pct' in sample) && ('cpu' in sample || 'ram_pct' in sample)) {
-        sample = { ts: sample.ts, cpu_pct: sample.cpu ?? null, mem_pct: sample.ram_pct ?? null };
-      }
-      if (!validHostSys(sample)) continue;
+      const sample = remoteSample(panel.meta?.sys);
+      if (!sample) continue;
       // Both clocks look like epoch milliseconds, but they can diverge after sleep.
       const monoAge = now - sample.ts;
       const wallAge = wallMs - sample.ts;
@@ -292,25 +450,21 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     return { ...sample, ts };
   }
 
-  function updateHistory(host, now, wallMs) {
+  function updateHistory(host, now, wallMs, producers, explicitEco, localSys) {
     host.sys = null;
     host.eco = false;
-    const local = host.endpoint === 'local';
-    if (!host.reachable) {
-      host.history.markGap('offline', now);
-      if (local) hostSysSampler.resetBaseline();
-      return;
+    const { sampler } = host;
+    if (host.reachable) {
+      const sys = explicitEco ? null : sampler ? localSys : remoteSys(host, producers, now, wallMs);
+      host.eco = explicitEco || (!sampler && !sys && producers.length > 0 && producers.every((p) => {
+        const state = effectivePanelState(p);
+        return (state === 'idle' || state === 'done') && !(p.meta?.sub > 0);
+      }));
+      host.sys = validHostSys(sys) ? sys : null;
     }
-    const producers = [...host.panels.values()].filter((p) => !p.stale);
-    const explicitEco = producers.length > 0 && producers.every((p) => p.meta?.sys?.eco === true);
-    const sys = explicitEco ? null : local ? hostSysSampler.sample(now) : remoteSys(host, producers, now, wallMs);
-    host.eco = explicitEco || (!local && !sys && producers.length > 0 && producers.every((p) => {
-      const state = effectivePanelState(p);
-      return (state === 'idle' || state === 'done') && !(p.meta?.sub > 0);
-    }));
-    host.sys = validHostSys(sys) ? sys : null;
-    host.history.markGap(host.eco ? 'eco' : null, now);
-    if (host.eco && local) hostSysSampler.resetBaseline();
+    host.history.markGap(!host.reachable ? 'offline' : host.eco ? 'eco' : null, now);
+    if (sampler && (!host.reachable || host.eco) && !entries.some((other) => other !== host &&
+      other.sampler === sampler && ((other.reachable && !other.eco) || other.samplingLocal))) sampler.resetBaseline();
     if (host.sys) host.history.push(host.sys, now);
   }
 
@@ -330,9 +484,8 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
         if (bytes > MAX_OUTPUT_BYTES) stop();
         else chunks.push(chunk);
       },
-    }).then(({ code, error }) => {
+    }).then(async ({ code, error }) => {
       if (signal.aborted) return;
-      host.cliAvailable = error === null;
       const wallMs = wallClock();
       let next = null;
       if (code === 0 && bytes <= MAX_OUTPUT_BYTES) {
@@ -340,17 +493,34 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
         catch { /* Invalid or truncated output is not an empty inventory. */ }
       }
       const now = clock();
+      const producers = next ? [...next.panels.values()].filter((p) => !p.stale) : [];
+      const explicitEco = producers.length > 0 && producers.every((p) => p.meta?.sys?.eco === true);
+      let localSys = null;
+      const { sampler } = host;
+      if (next && sampler && !explicitEco) {
+        host.samplingLocal = true;
+        try {
+          localSys = typeof sampler.sampleAsync === 'function' ? await sampler.sampleAsync(now) : sampler.sample(now);
+        } catch { /* Missing telemetry does not invalidate the Rex observation. */ }
+        finally { host.samplingLocal = false; }
+      }
+      if (signal.aborted) return;
+      host.cliAvailable = error === null;
       host.reachable = next !== null;
       host.complete = next?.complete === true;
       if (next) {
-        const before = [...host.panels.values()].filter((p) => next.complete || next.panels.get(p.block_id)?.stale === false);
-        const after = [...next.panels.values()].filter((p) => !p.stale);
-        events = deltaEvents(before, after, events, now);
+        const before = [...host.panels.values()].filter((p) => {
+          const current = next.panels.get(p.block_id);
+          // A failed observation can still report a move out of an excluded session.
+          return next.complete || next.observedBlocks.has(p.block_id) || current?.stale === false ||
+            (!current && (next.excludedBlocks.has(p.block_id) || next.excludedSessions.has(p.session_id)));
+        });
+        events = deltaEvents(before, producers, events, now);
         host.panels = next.panels;
       } else {
         host.panels = new Map([...host.panels].map(([id, p]) => [id, { ...p, stale: true }]));
       }
-      updateHistory(host, now, wallMs);
+      updateHistory(host, now, wallMs, producers, explicitEco, localSys);
       publish();
     }).finally(() => {
       host.poll = null;
@@ -402,7 +572,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       host.history.markGap('sleep', clock());
       return [host.poll, host.stream];
     })]).then(() => {});
-    hostSysSampler.resetBaseline();
+    for (const sampler of new Set(entries.map((host) => host.sampler).filter(Boolean))) sampler.resetBaseline();
     publish();
     return drain;
   }

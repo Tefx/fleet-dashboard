@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import configure from '../extensions/rex-status-bridge.mjs';
+import configure, { summarizeToolCall } from '../extensions/rex-status-bridge.mjs';
+import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
 import { decodeMesh } from '../src/core/cito-model.mjs';
 import { validHostSys } from '../src/core/host-sys.mjs';
 import { personaIcon } from '../src/core/persona.mjs';
@@ -33,14 +35,23 @@ function decode(raw) {
   return fields;
 }
 
-async function harness(t, { nativeRoot = false, plan = '', branch = [], statuses = [], mode = 'tui', name = 'Build ready', sid = 'session-alice' } = {}) {
+const EPOCH = 1_700_000_000_000;
+const flush = () => new Promise(setImmediate);
+
+async function harness(t, { nativeRoot = false, plan = '', branch = [], entries = branch, gitBranch = 'work', statuses = [], mode = 'tui',
+  name = 'Build ready', sid = 'session-alice', model = { id: 'test-model', provider: 'example' }, thinkingLevel = 'medium',
+  getContextUsage = () => ({ percent: 20 }), options = {}, prepare } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'fleet-bridge-'));
   const cwd = join(root, 'src');
   const planPath = join(root, 'plan.yaml');
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(cwd);
-  await writeFile(join(root, '.git'), 'gitdir: example\n');
+  if (prepare) await prepare(root);
+  else await writeFile(join(root, '.git'), 'gitdir: example\n');
   if (plan) await writeFile(planPath, plan);
+  let now = 0;
+  let interval;
+  const timeouts = new Map();
   const records = [];
   const rawFrames = [];
   t.after(() => rawFrames.forEach(decode));
@@ -61,12 +72,26 @@ async function harness(t, { nativeRoot = false, plan = '', branch = [], statuses
   };
   const ctx = {
     mode, hasUI: mode === 'tui', cwd,
-    model: { id: 'test-model', provider: 'example' }, thinkingLevel: 'medium',
-    getContextUsage: () => ({ percent: 20 }),
-    sessionManager: { getBranch: () => branch, getSessionId: () => sid, getSessionName: () => name },
-    ui: { setFooter(factory) { factory({ terminal }, {}, { getExtensionStatuses: () => statusMap }); } },
+    model, thinkingLevel,
+    getContextUsage,
+    sessionManager: { getBranch: () => branch, getLeafId: () => branch.at(-1)?.id ?? null,
+      getEntries: () => entries, getEntryCount: () => entries.length, getSessionId: () => sid, getSessionName: () => name },
+    ui: { setFooter(factory) { factory({ terminal }, {}, { getExtensionStatuses: () => statusMap, getGitBranch: () => gitBranch }); } },
   };
-  configure({ on(event, handler) { assert.ok(!handlers.has(event)); handlers.set(event, handler); } });
+  configure({ on(event, handler) { assert.ok(!handlers.has(event)); handlers.set(event, handler); } }, {
+    wallClock: () => EPOCH + now, monotonicClock: () => now,
+    scheduleInterval(callback, ms) { assert.equal(ms, 5_000); return (interval = callback); },
+    cancelInterval(callback) { if (interval === callback) interval = undefined; },
+    scheduleTimeout(callback, ms) { timeouts.set(callback, now + ms); return callback; },
+    cancelTimeout(callback) { timeouts.delete(callback); },
+    runGit: async () => { throw new Error('Not a Git repository'); },
+    createSampler: () => createHostSysSampler({ platform: 'darwin', clock: () => EPOCH + now,
+      readCpus: () => [{ times: { user: now, nice: 0, sys: 0, idle: now, irq: 0 } }],
+      readVmStat: () => 'Mach Virtual Memory Statistics: (page size of 4096 bytes)\nPages active: 2.\nPages wired down: 1.\nPages occupied by compressor: 1.',
+      readSysctl: () => '2\ntotal = 2048M used = 1024M free = 1024M\n',
+      readTotalMemory: () => 32768, readLoad: () => [0.5, 1, 1.5],
+    }), ...options,
+  });
   const emit = (event, data = {}) => handlers.get(event)({ type: event, ...data }, ctx);
   t.after(() => emit('session_shutdown'));
   await emit('session_start');
@@ -78,7 +103,12 @@ async function harness(t, { nativeRoot = false, plan = '', branch = [], statuses
     };
     frameListeners.add(listener);
   });
-  return { planPath, records, live, statusMap, emit, nextFrame, setSid: (value) => { sid = value; },
+  return { root, planPath, records, live, statusMap, emit, nextFrame, setSid: (value) => { sid = value; },
+    pulse: () => interval?.(), pendingTimers: () => timeouts.size + Number(Boolean(interval)),
+    advance(ms) {
+      now += ms;
+      for (const [callback, due] of timeouts) if (now >= due) { timeouts.delete(callback); callback(); }
+    },
     payload: (id) => live.get(id)?.payload };
 }
 
@@ -88,7 +118,7 @@ test('Pi entrypoint is an erasable wrapper around the standalone bridge', async 
   const js = await readFile(new URL('../extensions/rex-status-bridge.mjs', import.meta.url), 'utf8');
   const imports = [...js.matchAll(/^import\s+.*?['"]([^'"]+)['"];$/gm)].map((m) => m[1]);
   assert.equal([...js.matchAll(/\bimport\b/g)].length, imports.length);
-  assert.deepEqual(imports.sort(), ['node:fs', 'node:fs/promises', 'node:path', 'node:util',
+  assert.deepEqual(imports.sort(), ['node:child_process', 'node:fs', 'node:fs/promises', 'node:path', 'node:util',
     '../src/core/host-sys.mjs', '../src/core/persona.mjs', '../src/collectors/host-sys.mjs'].sort());
   assert.doesNotMatch(js, /\brequire\s*\(/);
   if (Boolean(process.features?.typescript)) {
@@ -141,27 +171,108 @@ test('absent integrations preserve root lifecycle and shared host sampling; shut
   h.emit('agent_start');
   assert.equal(h.live.size, 0);
   assert.deepEqual(h.records.slice(end), ['', 'pi/meta', 'pi/detail'].map((id) => ({ id, state: 'clear' })));
+  assert.doesNotMatch(JSON.stringify(h.records), /provider-secret|dialog-secret/);
+});
+
+test('delayed native host sampling leaves Pi events and pulses live, then publishes sys without another trigger', async (t) => {
+  const reads = [];
+  const h = await harness(t, { options: { createSampler: () => createHostSysSampler({
+    platform: 'darwin', readCpus: () => [], readLoad: () => [0, 0, 0], readTotalMemory: () => 32768,
+    readSysctl: () => '2',
+    readVmStat: (signal) => new Promise((resolve) => { reads.push({ signal, resolve }); }),
+  }) } });
+  const meta = () => h.payload('pi/meta');
+  const vmStat = 'Mach Virtual Memory Statistics: (page size of 4096 bytes)\nPages active: 2.\nPages wired down: 1.\nPages occupied by compressor: 1.';
+  await h.emit('agent_start');
+  await h.emit('tool_execution_start', { toolCallId: 'read-1', toolName: 'read' });
+  assert.equal(h.live.get('').state, 'working');
+  assert.equal(meta().tool, 'read');
+  assert.equal(meta().sys, null);
+  h.statusMap.set('reminders', '2 reminders');
+  await h.pulse();
+  assert.equal(meta().rem, 2);
+  assert.equal(meta().sys, null);
+  assert.equal(reads.length, 1);
+
+  reads[0].resolve(vmStat);
+  await flush();
+  assert.ok(validHostSys(meta().sys));
+  assert.equal(meta().sys.mem_pct, 50);
+  assert.equal(meta().sys.pressure, 'warn');
+  assert.equal(meta().sys.ts, EPOCH);
+
+  h.advance(5_000);
+  await h.pulse();
+  assert.equal(reads.length, 2);
+  assert.equal(meta().sys.ts, EPOCH, 'keep the previous sample during a refresh');
+  h.emit('session_shutdown');
+  assert.ok(reads[1].signal.aborted);
+  const afterShutdown = h.records.length;
+  reads[1].resolve(vmStat);
+  await flush();
+  assert.equal(h.records.length, afterShutdown);
+  assert.equal(h.live.size, 0);
+});
+
+test('late sampler completion cannot overwrite a new wake cycle or republish after shutdown', async (t) => {
+  const probes = [];
+  const h = await harness(t, { options: { createSampler: () => ({
+    sampleAsync: () => new Promise((resolve) => { probes.push(resolve); }),
+    resetBaseline() {}, // Model a reader that cannot cancel pending I/O.
+  }) } });
+  const meta = () => h.payload('pi/meta');
+  h.emit('agent_start');
+  h.emit('agent_settled', { aborted: false });
+  assert.equal(meta().sys.eco, true);
+  h.emit('agent_start');
+  assert.equal(probes.length, 2);
+  probes[0]({ ts: EPOCH, cpu_pct: 10, mem_pct: 10 });
+  await flush();
+  assert.equal(meta().sys, null);
+  probes[1]({ ts: EPOCH + 1, cpu_pct: 20, mem_pct: 20 });
+  await flush();
+  assert.equal(meta().sys.mem_pct, 20);
+
+  await h.pulse();
+  assert.equal(probes.length, 3);
+  h.emit('session_shutdown');
+  const afterShutdown = h.records.length;
+  probes[2]({ ts: EPOCH + 2, cpu_pct: 30, mem_pct: 30 });
+  await flush();
+  assert.equal(h.records.length, afterShutdown);
+  assert.equal(h.live.size, 0);
 });
 
 const PLAN = `version: 1
-phases:
+project: 'Build pipeline' # tracked
+phases: # generated
 - id: v0
-  status: done
+  name: Foundation
+  status: completed
   steps:
   - id: v0.1
-    status: done
+    status: skipped
 - id: v1
+  name: 'Deploy to
+    buildbox'
   status: in_progress
   steps:
   - id: v1.1
     status: 'done' # accepted
   - id: v1.2
+    name: Build binaries
+    agent: software-engineer
+    claimed_by: executor
     description: |
       - id: ignored
         status: done
     status: claimed
+    depends_on:
+    - v0.1
   - id: v1.3
+    name: Run checks
     status: pending
+    depends_on: ['v1.2', "v1.1"] # waiting on v1.2
 `;
 
 test('Larva presence does not depend on the displayed persona', async (t) => {
@@ -180,7 +291,7 @@ test('Larva presence does not depend on the displayed persona', async (t) => {
   assert.deepEqual(seen(), ['engineer', true]);
 });
 
-test('observes all four optional integrations, then clears stale optional projections', { timeout: 12_000 }, async (t) => {
+test('observes all four optional integrations, then clears stale optional projections', async (t) => {
   const branch = [{ type: 'custom', customType: 'nunc.memory', data: { nunc: { slots: [{ id: 's1', text: 'Keep test evidence' }] } } }];
   const h = await harness(t, { plan: PLAN, branch, statuses: [
     ['larva', '\x1b[33m🎭 orchestrator\x1b[0m'], ['larva-subagents', '🤖 1 · 2 🛑'], ['reminders', '⏰ 1'],
@@ -197,20 +308,28 @@ test('observes all four optional integrations, then clears stale optional projec
   assert.equal(meta.mesh, 'workstation (3)');
   assert.deepEqual(decodeMesh(meta.mesh), { v: 1, label: 'workstation', unread_count: 3 });
   assert.deepEqual(h.payload('pi/nunc').slots, [{ id: 's1', head: 'Keep test evidence' }]);
-  const { total_phases, done_phases, complete, rem_total_steps, rem_done_steps, rem_claimed_steps } = h.payload('vectl/plan');
-  assert.deepEqual([total_phases, done_phases, complete, rem_total_steps, rem_done_steps, rem_claimed_steps], [2, 1, false, 3, 1, 1]);
+  assert.deepEqual(h.payload('vectl/plan'), {
+    v: 1, project: 'Build pipeline', total_phases: 2, done_phases: 1, complete: false, more_phases: 0,
+    total_steps: 4, done_steps: 2, rem_total_steps: 3, rem_done_steps: 1, rem_claimed_steps: 1,
+    pipeline: [{ id: 'v1', name: 'Deploy to buildbox', status: 'in_progress', done: 1, claimed: 1, total: 3 }],
+    phases: [{ id: 'v0', status: 'done', total_steps: 1, done_steps: 1 }, { id: 'v1', status: 'in_progress', total_steps: 3, done_steps: 1 }],
+    active: { id: 'v1', name: 'Deploy to buildbox', status: 'in_progress', done: 1, claimed: 1, total: 3, omitted_steps: 0,
+      steps: [{ id: 'v1.2', name: 'Build binaries', status: 'claimed', agent: 'executor', locked: false, depends_on: ['v0.1'] },
+        { id: 'v1.3', name: 'Run checks', status: 'pending', locked: true, depends_on: ['v1.2', 'v1.1'] }] },
+    last_phase: { id: 'v1', name: 'Deploy to buildbox', done: 1, total: 3 }, omitted: 0,
+  });
   assert.equal(h.live.get('vectl/plan').progress, '33');
   h.emit('tool_execution_start', { toolCallId: 'a', toolName: 'larva_subagent', args: { persona_id: 'executor' } });
   h.emit('tool_execution_end', { toolCallId: 'a', toolName: 'larva_subagent', isError: false,
     result: { details: { status: 'accepted', task_id: 'child-run', run_epoch: 'epoch-1' } } });
-  assert.deepEqual(h.payload('pi/detail').subagents, [{ persona: 'executor', status: 'accepted' }]);
+  assert.deepEqual(h.payload('pi/detail').subagents, [{ id: 'child-run', persona: 'executor', status: 'accepted', age_s: 0 }]);
   h.emit('message_end', { message: { role: 'custom', customType: 'larva-subagent-result',
     details: { task_id: 'child-run', run_epoch: 'epoch-1' } } });
   assert.deepEqual(h.payload('pi/detail').subagents, []);
   h.emit('tool_execution_start', { toolCallId: 'b', toolName: 'mcp__local__cito_send' });
   h.emit('tool_execution_end', { toolCallId: 'b', toolName: 'mcp__local__cito_send', isError: false,
     result: { structuredContent: { ok: true, signal_id: 'sent-1', to: 'bob' } } });
-  assert.deepEqual(h.payload('pi/detail').cito_tx, [{ to: 'bob', sig: 'sent-1' }]);
+  assert.deepEqual(h.payload('pi/detail').cito_tx, [{ to: 'bob', sig: 'sent-1', ts: EPOCH }]);
   h.statusMap.clear();
   h.emit('session_tree');
   assert.equal(h.payload('pi/meta').persona, 'engineer');
@@ -219,13 +338,211 @@ test('observes all four optional integrations, then clears stale optional projec
   assert.deepEqual(h.payload('pi/detail').cito_tx, []);
   assert.ok(!h.live.has('pi/nunc'));
   await rm(h.planPath);
-  const planCleared = h.nextFrame('vectl/plan');
-  // The real unref'ed refresh interval must also run on Node 20.
-  const keepAlive = setTimeout(() => {}, 12_000);
-  try { assert.equal((await planCleared).state, 'clear'); }
-  finally { clearTimeout(keepAlive); }
+  await h.pulse();
   assert.ok(!h.live.has('vectl/plan'));
   assert.deepEqual(h.records.filter((r) => r.state === 'clear').map((r) => r.id), ['pi/nunc', 'vectl/plan']);
+});
+
+test('projects full meta/detail telemetry, preserving semantic tool durations and the usage envelope', async (t) => {
+  const branch = [{ type: 'message', message: { role: 'user', content: [{ type: 'text', text: 'Build test fixtures' }] } }];
+  const entries = [...branch,
+    { type: 'message', message: { role: 'assistant', usage: { input: 50, output: 30, cacheRead: 40, cacheWrite: 10, cost: { total: 0.125 } } } },
+    { type: 'message', message: { role: 'toolResult', usage: { input: 5, output: 3, cacheRead: 2 } } },
+    { type: 'compaction', usage: { input: 7, output: 4, cost: 0.025 } },
+  ];
+  const h = await harness(t, { branch, entries, statuses: [['nunc', '🧠 ↻4·working']],
+    gitBranch: 'feature/ready', getContextUsage: () => ({ percent: 25, tokens: 32_000, contextWindow: 128_000 }) });
+  const detail = () => h.payload('pi/detail');
+  const meta = () => h.payload('pi/meta');
+  assert.equal(detail().intent, 'Build test fixtures');
+  h.emit('agent_start');
+  h.emit('tool_execution_start', { toolCallId: 'test-1', toolName: 'bash', args: { command: 'node --test token=opaque' } });
+  h.emit('ui_prompt_start', { kind: 'confirm', title: 'Never project prompt titles' });
+  assert.deepEqual(meta(), {
+    v: 1, sid: 'session-alice', blocked_kind: 'permission', persona: 'engineer', larva: false, sub: 0, rem: 0,
+    mesh: '', sys: { ts: EPOCH, cpu_pct: null, mem_pct: 50, mem_used_bytes: 16384, mem_total_bytes: 32768,
+      load1: 0.5, cores: 1, swap_gb: 1, pressure: 'warn' },
+    nunc: '↻4', nunc_count: 4, ctx: 25, win: '128k', cache: 40, cost: 0.15,
+    model: 'test-model', provider: 'example', think: 'medium', branch: 'feature/ready', tool: 'bash', last: '🧪 Running tests',
+  });
+  assert.deepEqual(detail().usage, { turns: 1, ctx_tok: 32000, win_tok: 128000, in_tok: 62, out_tok: 37, cache_tok: 52 });
+  assert.deepEqual(detail().in_flight, [{ id: 'test-1', name: 'bash', summary: '🧪 Running tests', started_at: EPOCH }]);
+  h.emit('ui_prompt_end');
+  assert.equal(meta().blocked_kind, undefined);
+  h.advance(23);
+  h.emit('tool_execution_end', { toolCallId: 'test-1', toolName: 'bash', isError: false });
+  assert.equal(meta().tool, '');
+  assert.deepEqual(detail().in_flight, []);
+  h.emit('tool_execution_end', { toolCallId: 'missing', toolName: 'grep', isError: true, durationMs: 42.6,
+    result: { content: [{ type: 'text', text: 'Unstructured failure details' }] } });
+  assert.deepEqual(detail().tools, [
+    { name: 'grep', summary: '🔎 Searching files', ms: 43, err: true, is_error: true },
+    { name: 'bash', summary: '🧪 Running tests', ms: 23, is_error: false },
+  ]);
+  assert.doesNotMatch(JSON.stringify(h.records), /opaque|Never project|Unstructured failure/);
+  entries.push({ type: 'message', message: { role: 'assistant', usage: { input: 90, cacheRead: 10, output: 5 } } });
+  h.emit('turn_end');
+  assert.equal(meta().cache, 10);
+  assert.equal(detail().usage.turns, 2);
+});
+
+test('semantic summaries never expose shell strings, search inputs, or directory prefixes', () => {
+  const cases = [
+    ['bash', { command: 'cargo test -- opaque-shell-argument' }, '🧪 Running tests'],
+    ['bash', { command: 'echo private-shell-content' }, '🐚 Running shell command'],
+    ['read', { path: '/alice/private/notes.md' }, '📖 Reading notes.md'],
+    ['edit', { path: 'C:\\alice\\private\\notes.md', edits: ['never visible'] }, '✍️ Editing notes.md'],
+    ['write', { path: '/alice/Authorization: Digest synthetic-suffix\npublic.md' }, '✍️ Editing [redacted] public.md'],
+    ['read', { path: `/${'a'.repeat(60)}/Cookie: id=private; other=opaque` }, '📖 Reading [redacted]'],
+    ['grep', { pattern: 'sensitive needle' }, '🔎 Searching files'],
+    ['mcp__local__codegraph_explore', { query: 'sensitive query' }, '🧭 Exploring CodeGraph'],
+    ['larva_subagent', { persona_id: 'executor', task: 'sensitive task' }, '🚀 Dispatching executor'],
+    ['larva_subagent_wait', {}, '📡 Waiting on subagents'],
+    ['mcp__local__vectl_claim', {}, '📋 Claiming Vectl step'],
+    ['echo_tool', { result: 'raw' }, '🔧 echo_tool'],
+  ];
+  for (const [name, args, expected] of cases) assert.equal(summarizeToolCall(name, args), expected);
+});
+
+test('passively probes supervisor snapshots and falls back to precise accepted receipts', async (t) => {
+  const symbol = Symbol.for('larva.0.9.native-subagent-supervisor');
+  const original = Object.getOwnPropertyDescriptor(process, symbol);
+  t.after(() => {
+    if (original) Object.defineProperty(process, symbol, original);
+    else delete process[symbol];
+  });
+  let snapshot = { runs: [{ task_id: 'child-1', persona_id: 'executor', status: 'running',
+    active_tool: { name: 'bash' }, live_thinking: true, started_at: new Date(EPOCH - 2_000).toISOString() }] };
+  let failProbe = false;
+  process[symbol] = { async status(params) {
+    assert.deepEqual(params, { scope: 'active', limit: 25 });
+    if (failProbe) throw new Error('Supervisor unavailable');
+    return snapshot;
+  } };
+  const h = await harness(t);
+  const rows = () => h.payload('pi/detail').subagents;
+  assert.deepEqual(rows(), [{ id: 'child-1', persona: 'executor', status: 'running', active_tool: 'bash', thinking: true, age_s: 2 }]);
+  assert.equal(h.payload('pi/meta').sub, 1);
+  assert.equal(h.payload('pi/meta').larva, true);
+  failProbe = true;
+  h.emit('tool_execution_start', { toolName: 'larva_subagent', toolCallId: 'dispatch', args: { persona_id: 'auditor' } });
+  h.emit('tool_execution_end', { toolName: 'larva_subagent', toolCallId: 'dispatch', result: { content: [{ type: 'text',
+    text: JSON.stringify({ status: 'accepted', task_id: 'child-2', run_epoch: 'epoch-1', task: 'never transmit' }) }] } });
+  h.advance(3_000);
+  await h.pulse();
+  assert.deepEqual(rows(), [{ id: 'child-2', persona: 'auditor', status: 'accepted', age_s: 3 }]);
+  process[symbol] = { captureFleet: () => [{ task_id: 'child-2', run_epoch: 'epoch-1', active_tool: { tool_name: 'read' }, thinking: false }] };
+  await h.pulse();
+  assert.deepEqual(rows(), [{ id: 'child-2', persona: 'auditor', status: 'accepted', active_tool: 'read', thinking: false, age_s: 3 }]);
+  h.emit('message_end', { message: { role: 'custom', customType: 'larva-subagent-result', details: { task_id: 'child-2', run_epoch: 'other-epoch' } } });
+  assert.equal(rows().length, 1);
+  h.emit('message_end', { message: { role: 'custom', customType: 'larva-subagent-result', details: { task_id: 'child-2', run_epoch: 'epoch-1' } } });
+  assert.deepEqual(rows(), []);
+  process[symbol] = { status: () => snapshot };
+  snapshot = { runs: [] };
+  await h.pulse();
+  assert.equal(h.payload('pi/meta').sub, 0);
+  assert.doesNotMatch(JSON.stringify(h.records), /never transmit/);
+});
+
+test('samples git asynchronously, coalesces dirty triggers for 10s, and cancels work on shutdown', async (t) => {
+  let unblock;
+  let signal;
+  let probes = 0;
+  let activeCommands = 0;
+  const commandCalls = [];
+  const h = await harness(t, { options: { async runGit(bin, [flag, config, policy, op, ...args], options) {
+    assert.deepEqual([bin, flag, config, policy], ['git', '--no-optional-locks', '-c', 'core.fsmonitor=false']);
+    assert.equal(options.timeout, 3000);
+    assert.match(options.cwd, /[\\/]src$/);
+    signal = options.signal;
+    commandCalls.push([op, ...args]);
+    activeCommands++;
+    try {
+      if (op === 'status') {
+        probes++;
+        if (probes === 1) await new Promise((resolve) => { unblock = resolve; });
+        if (probes === 3) await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        return { stdout: ' M notes.md\0?? new.txt\0' };
+      }
+      if (op === 'rev-parse') return { stdout: '/git/worktrees/buildbox\n/git\n' };
+      assert.equal(op, 'diff');
+      assert.ok(args.includes('--no-ext-diff') && args.includes('--numstat'));
+      return { stdout: '3\t1\tnotes.md\0-\t-\timage.png\0' };
+    } finally { activeCommands--; }
+  } } });
+  const complete = () => h.emit('tool_execution_end', { toolName: 'write', toolCallId: 'edit-1' });
+  assert.equal(probes, 1);
+  assert.equal(h.payload('pi/detail').git, null);
+  complete();
+  complete();
+  assert.equal(h.payload('pi/detail').tools.length, 2, 'in-flight Git must not block tool telemetry');
+  assert.equal(probes, 1);
+  unblock();
+  await flush();
+  assert.deepEqual(h.payload('pi/detail').git, { dirty: 2, ins: 3, del: 1, wt: true });
+  assert.equal(commandCalls.length, 3);
+  h.advance(9_999);
+  assert.equal(probes, 1);
+  h.advance(1);
+  complete();
+  assert.equal(probes, 2);
+  await flush();
+  h.advance(10_000);
+  assert.equal(probes, 3);
+  h.emit('session_shutdown');
+  await flush();
+  assert.ok(signal.aborted);
+  assert.equal(activeCommands, 0);
+  assert.equal(h.pendingTimers(), 0);
+  assert.equal(h.live.size, 0);
+});
+
+test('real Git and worktree plan/claim paths agree with the emitted record', { timeout: 5_000 }, async (t) => {
+  const git = (cwd, ...args) => execFileSync('git', ['--no-optional-locks', ...args],
+    { cwd, timeout: 1_000, killSignal: 'SIGKILL', stdio: 'pipe' });
+  const h = await harness(t, { options: { runGit: undefined }, async prepare(root) {
+    git(root, 'init', '--quiet', '--template=', '--initial-branch=main');
+    await writeFile(join(root, 'notes.md'), 'original\nkeep\n');
+    git(root, 'add', 'notes.md');
+    git(root, '-c', 'user.name=Alice', '-c', 'user.email=alice@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Add notes');
+    await rm(join(root, 'src'), { recursive: true });
+    git(root, 'worktree', 'add', '--quiet', '-b', 'buildbox', 'src');
+    await writeFile(join(root, 'src', 'notes.md'), 'keep\nchanged\nnew\n');
+    await writeFile(join(root, 'src', 'extra.md'), 'new file\n');
+    await writeFile(join(root, 'plan.yaml'), PLAN);
+    await mkdir(join(root, '.git', 'vectl'));
+    await writeFile(join(root, '.git', 'vectl', 'claims.json'), JSON.stringify({
+      'key:v1.3': { branch: 'buildbox', agent: 'auditor' },
+      'other:v1.3': { branch: 'other', agent: 'ignored' },
+    }));
+  } });
+  const initial = h.payload('pi/detail');
+  const detail = initial.git ? initial : (await h.nextFrame('pi/detail')).payload;
+  assert.deepEqual(detail.git, { dirty: 2, ins: 2, del: 1, wt: true });
+  const { active, rem_claimed_steps } = h.payload('vectl/plan');
+  assert.equal(rem_claimed_steps, 2);
+  assert.deepEqual(active.steps.at(-1), { id: 'v1.3', name: 'Run checks', status: 'claimed',
+    agent: 'auditor', locked: false, depends_on: ['v1.2', 'v1.1'] });
+});
+
+test('retains plan aggregates and exact omission counts when extended telemetry exceeds the wire cap', async (t) => {
+  const label = '船'.repeat(40);
+  const plan = `project: ${label}\nphases:\n` + Array.from({ length: 10 }, (_, phase) =>
+    `  - id: v${phase}\n    status: ${phase ? 'pending' : 'in_progress'}\n    name: ${label}\n    steps:\n` +
+    Array.from({ length: 18 }, (_, step) => `      - id: v${phase}.${step}\n        name: ${label}\n        status: ${step === 17 ? 'claimed' : 'pending'}\n`).join(''),
+  ).join('');
+  const h = await harness(t, { plan });
+  const record = h.payload('vectl/plan');
+  assert.equal(record.total_steps, 180);
+  assert.equal(record.rem_claimed_steps, 10);
+  assert.equal(record.more_phases, 10 - record.pipeline.length);
+  assert.equal(record.omitted, 10 - record.phases.length);
+  assert.equal(record.active.omitted_steps, 18 - record.active.steps.length);
+  assert.equal(record.pipeline[0].id, 'v0');
+  assert.equal(record.active.steps[0].id, 'v0.17');
+  assert.ok(record.active.steps.length < 12);
+  assert.ok(record.pipeline.length < 6);
 });
 
 test('redacts complete CLI credentials before emitting the prompt intent', async (t) => {
@@ -391,6 +708,38 @@ test('bounds 50 KiB C7 scans before clipping', async (t) => {
     h.emit('agent_start');
     assert.equal(h.payload('pi/detail').intent, expected);
   }
+});
+
+test('keeps meta correlation and numeric vitals when escaped text expands the frame', async (t) => {
+  const escaped = '\\'.repeat(200);
+  const sid = `alice-${escaped.slice(0, 122)}`;
+  const h = await harness(t, { sid, gitBranch: escaped, model: { id: escaped, provider: escaped }, thinkingLevel: escaped,
+    statuses: [['cito', `Cito · ${escaped}`], ['larva-persona', `Larva: ${'a'.repeat(80)}`]] });
+  h.emit('agent_start');
+  h.emit('message_end', { message: { role: 'assistant', content: [{ type: 'text', text: escaped }] } });
+  const meta = h.payload('pi/meta');
+  assert.equal(meta.sid, sid);
+  assert.equal(meta.sid_truncated, undefined);
+  assert.equal(meta.sys.swap_gb, 1);
+  assert.equal(meta.last, '', 'optional text is shed before exact identifiers or vitals');
+});
+
+test('redacts physical lines in newly projected labels and limits Cito to receipt fields', async (t) => {
+  const plan = PLAN.replace("'Deploy to\n    buildbox'", "'Authorization: Digest opaque-plan-header\n    buildbox'");
+  const h = await harness(t, { plan, statuses: [['cito', 'Cito · Cookie: id=opaque-mesh-header\nworkstation']] });
+  assert.equal(h.payload('pi/meta').mesh, '[redacted] workstation');
+  assert.equal(h.payload('vectl/plan').active.name, '[redacted] buildbox');
+  h.emit('message_end', { message: { role: 'assistant', stopReason: 'error', errorMessage: 'opaque-error-message',
+    content: [{ type: 'text', text: 'opaque-error-content' }] } });
+  const cito = (result) => h.emit('tool_execution_end', { toolCallId: 'tx', toolName: 'mcp__local__cito_send', result });
+  cito({ structuredContent: { ok: false, content: [{ type: 'text', text: '{"signal_id":"bad","to":"ignored"}' }] } });
+  assert.deepEqual(h.payload('pi/detail').cito_tx, []);
+  cito({ structuredContent: { structuredContent: { ok: true, signal_id: 'sent-1', to: 'buildbox', hub: 'workstation',
+    text: 'opaque-receipt-body' } } });
+  cito({ details: { ok: true, signal_id: 'sent-1', to: 'duplicate' } });
+  cito({ details: { ok: true, signal_id: 'token=opaque-receipt-id', to: 'invalid' } });
+  assert.deepEqual(h.payload('pi/detail').cito_tx, [{ sig: 'sent-1', to: 'buildbox', hub: 'workstation', ts: EPOCH }]);
+  assert.doesNotMatch(JSON.stringify(h.records), /opaque-|duplicate/);
 });
 
 test('clips sanitized UTF-8, sheds whole JSON rows, and never projects shell args or results', async (t) => {

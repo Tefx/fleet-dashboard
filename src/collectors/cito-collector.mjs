@@ -5,15 +5,21 @@ import { devNull, homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { bindCitoListener, buildCitoModel, decodeMesh } from '../core/cito-model.mjs';
+import { bindCitoListeners, buildCitoModel, decodeMesh } from '../core/cito-model.mjs';
+import { panelKey } from '../core/normalize.mjs';
 
 const runFile = promisify(execFile);
 const identifier = (value) => typeof value === 'string' && value.length > 0;
 const STAT_KEYS = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'];
+const listenerKey = (hub, id) => JSON.stringify(['listener', hub, id]);
+const signalKey = (hub, id) => JSON.stringify([hub, id]);
+const SENT = `SELECT json_group_array(json_object('hub',hub,'signal_id',signal_id,'to_listener_id',to_listener_id))
+  FROM (SELECT hub, signal_id, to_listener_id FROM local_sent_idempotency
+    WHERE status != 'PENDING_PUBLISH' AND signal_id != '' ORDER BY rowid DESC LIMIT 200)`;
 
 // Read the daemon's local state DB, not the hub DB. Hidden and old hub-incarnation
 // traffic is not eligible. Limit preview rows before aggregating the output.
-const QUERY = `
+const query = (sent) => `
 WITH listeners AS (
   SELECT hub, listener_id, public_id, session_id, endpoint_pid, substr(title,1,120) AS title
   FROM local_listeners WHERE status IN ('ACTIVE','REBINDING')
@@ -23,14 +29,18 @@ WITH listeners AS (
   WHERE s.activity_hidden = 0 AND l.status IN ('ACTIVE','REBINDING')
     AND s.hub_url IS l.hub_url AND s.state != 'EXPIRED_UNSENT'
 ), recent AS (
-  SELECT * FROM eligible ORDER BY created_at DESC, hub, signal_id LIMIT 200
+  SELECT * FROM eligible ORDER BY created_at DESC, hub, signal_id, listener_id LIMIT 200
+), unread_by_listener AS (
+  SELECT hub, listener_id, count(*) AS n FROM eligible WHERE acknowledged_at_ms IS NULL GROUP BY hub, listener_id
 )
-SELECT (SELECT json_group_array(json_object('hub',hub,'listener_id',listener_id,
-  'public_id',public_id,'session_id',session_id,'endpoint_pid',endpoint_pid,'title',title)) FROM listeners) AS listeners,
+SELECT (SELECT json_group_array(json_object('hub',l.hub,'listener_id',l.listener_id,
+  'public_id',public_id,'session_id',session_id,'endpoint_pid',endpoint_pid,'title',title,'unread_count',coalesce(u.n,0)))
+  FROM listeners l LEFT JOIN unread_by_listener u USING (hub, listener_id)) AS listeners,
   (SELECT json_group_array(json_object('hub',hub,'signal_id',signal_id,'listener_id',listener_id,
     'from_listener_id',from_listener_id,'from_title',substr(from_title,1,120),
-    'preview',substr(message,1,121))) FROM recent) AS signals,
-  (SELECT count(*) FROM eligible WHERE acknowledged_at_ms IS NULL) AS unread;
+    'ts',created_at,'acknowledged_at_ms',acknowledged_at_ms,'preview',substr(message,1,121))) FROM recent) AS signals,
+  (SELECT coalesce(sum(n),0) FROM unread_by_listener) AS unread,
+  (${sent}) AS sent;
 `;
 
 function portNumber(value) {
@@ -97,12 +107,17 @@ async function readDb(path, { sqliteBin, tempRoot, statFile }) {
       if (copies.some((copy) => copy.status === 'rejected') || !stable()) return { status: 'stale' };
       uri = pathToFileURL(staged).href;
     }
-    const { stdout } = await runFile(sqliteBin, ['-init', devNull, '-batch', '-bail', '-readonly', '-json', uri, QUERY], {
+    const run = (sent) => runFile(sqliteBin, ['-init', devNull, '-batch', '-bail', '-readonly', '-json', uri, query(sent)], {
       encoding: 'utf8', timeout: 2_000, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024,
     });
+    const { stdout } = await run(SENT).catch((error) => {
+      // Older local DBs may not have send receipts; inbound data is still valid.
+      if (!/^.*no such table: local_sent_idempotency\r?$/m.test(error.stderr ?? '')) throw error;
+      return run("'[]'");
+    });
     if (!walBefore && !stable()) return { status: 'stale' };
-    const [{ listeners, signals, unread }] = JSON.parse(stdout);
-    return { status: 'ok', listeners: JSON.parse(listeners), signals: JSON.parse(signals), unread };
+    const [{ listeners, signals, unread, sent }] = JSON.parse(stdout);
+    return { status: 'ok', listeners: JSON.parse(listeners), signals: JSON.parse(signals), sent: JSON.parse(sent), unread };
   } catch (error) {
     return { status: error.code === 'ENOENT' ? 'absent' : 'degraded' };
   } finally {
@@ -110,59 +125,105 @@ async function readDb(path, { sqliteBin, tempRoot, statFile }) {
   }
 }
 
+// Qualified receipt IDs are aliases only if backed by a DB row. Never split an opaque ID on ':'.
+function indexEvidence(inbound, sent) {
+  const aliases = new Map();
+  for (const rows of [inbound, sent]) for (const row of rows) {
+    for (const id of [row.signal_id, `${row.hub}:${row.signal_id}`]) {
+      if (!aliases.has(id)) aliases.set(id, []);
+      aliases.get(id).push(row);
+    }
+  }
+  return aliases;
+}
+
 function project(panels, db, hostId) {
   const listeners = db.listeners ?? [];
+  const inbound = db.signals ?? [];
+  const evidence = indexEvidence(inbound, db.sent ?? []);
   const nodes = new Map();
-  const edges = [];
-  const sqliteSignals = [];
-  const txHints = [];
+  const bindings = new Map();
+  const reports = new Map();
+  const focusedNodes = new Set();
+  const boundNodes = new Set();
   let unread = 0;
-  const listenerKey = (hub, id) => JSON.stringify(['listener', hub, id]);
-  function node(id, rail, label, fallback) {
-    const title = typeof label === 'string' && label.trim() ? label : undefined;
+  function node(id, rail, label) {
     const existing = nodes.get(id);
-    if (!existing) nodes.set(id, { id, rail, label: title, fallback });
-    else if (!existing.label && title) existing.label = title;
+    if (!existing) nodes.set(id, { id, rail, label });
+    else existing.label ||= label;
     return id;
   }
   for (const panel of panels) {
+    const { host_id, block_id, focused } = panel;
+    const key = panelKey(host_id, block_id);
     const badge = decodeMesh(panel.meta?.mesh);
-    const listener = bindCitoListener(panel.stale ? { ...panel, pid: null } : panel, listeners, hostId);
-    if (!badge && !listener) continue;
     if (badge) unread += badge.unread_count;
-    const from = listener ? node(listenerKey(listener.hub, listener.listener_id), 'local', listener.title || badge?.label) :
-      node(JSON.stringify(['osc', panel.host_id, panel.block_id]), panel.host_id === hostId ? 'local' : 'remote', badge.label);
-    const hints = panel.detail?.cito_tx;
-    for (const hint of Array.isArray(hints) ? hints : hints ? [hints] : []) {
-      if (!identifier(hint?.to)) continue;
-      const target = listener && listeners.find((row) => row.hub === listener.hub &&
+    const matched = bindCitoListeners(panel, listeners, hostId);
+    if (matched.length) bindings.set(key, matched.map(({ hub, listener_id, public_id, unread_count, title }) => {
+      const id = node(listenerKey(hub, listener_id), 'local', title || badge?.label || public_id || listener_id);
+      boundNodes.add(id);
+      if (focused) focusedNodes.add(id);
+      return { hub, listener_id, public_id, unread_count };
+    }));
+    const tx = panel.detail?.cito_tx;
+    const hints = (Array.isArray(tx) ? tx : [tx]).filter((hint) => identifier(hint?.to) || identifier(hint?.sig ?? hint?.id));
+    if (!badge && !matched.length && !hints.length) continue;
+    const panelLabel = badge?.label || panel.title || block_id;
+    const osc = matched.length ? null : node(JSON.stringify(['osc', host_id, block_id]),
+      host_id === hostId ? 'local' : 'remote', panelLabel);
+    if (focused && osc !== null) focusedNodes.add(osc);
+    const boundHubs = new Set(matched.map(({ hub }) => hub));
+    const boundHub = boundHubs.size === 1 ? matched[0].hub : null;
+    for (const hint of hints) {
+      const rawId = hint.sig ?? hint.id;
+      const hintedHub = identifier(hint.hub) ? hint.hub : null;
+      const matches = (evidence.get(rawId) ?? []).filter(({ hub, signal_id }) => hintedHub !== null ? hub === hintedHub :
+        !boundHubs.size || boundHubs.has(hub) || `${hub}:${signal_id}` === rawId);
+      if (matches.some((row) => row.listener_id !== undefined)) continue;
+      const destinations = new Map(matches.map((row) => [JSON.stringify([row.hub, row.signal_id, row.to_listener_id]), row]));
+      const ambiguous = destinations.size > 1;
+      const receipt = !ambiguous ? destinations.values().next().value : undefined;
+      const hub = ambiguous ? null : receipt?.hub ?? hintedHub ?? boundHub;
+      const id = identifier(rawId) ? (hub !== null ? signalKey(hub, receipt?.signal_id ?? rawId) : rawId) : null;
+      const origin = matched.filter((row) => row.hub === hub);
+      const from = ambiguous ? null : origin.length === 1 ? listenerKey(hub, origin[0].listener_id) : osc;
+      const targets = hub === null || receipt ? [] : listeners.filter((row) => row.hub === hub &&
         (row.listener_id === hint.to || row.public_id === hint.to));
-      const to = node(listener ? listenerKey(listener.hub, target?.listener_id ?? hint.to) :
-        JSON.stringify(['osc-peer', panel.host_id, hint.to]), target ? 'local' : 'remote', target?.title, hint.to);
-      const id = hint.sig ?? hint.id;
-      edges.push({ from, to });
-      txHints.push({ from, to, id: listener && identifier(id) ? JSON.stringify([listener.hub, id]) : id,
-        preview: hint.preview });
+      const targetId = receipt?.to_listener_id ?? (targets.length === 1 ? targets[0].listener_id : hint.to);
+      const to = ambiguous || targets.length > 1 || !identifier(targetId) || (hub === null && matched.length) ? null :
+        hub !== null ? listenerKey(hub, targetId) : JSON.stringify(['osc-peer', host_id, targetId]);
+      if (id === null && (from === null || to === null)) continue;
+      const envelope = { id, hub, from, to, from_label: from === null ? null : panelLabel,
+        to_label: receipt ? targetId : hint.to, ts: hint.ts, preview: hint.preview };
+      const reportKey = id === null ? JSON.stringify([from, to]) : signalKey(hub, id);
+      const previous = reports.get(reportKey);
+      if (!previous) reports.set(reportKey, envelope);
+      else if (previous.from !== from || previous.to !== to) {
+        reports.set(reportKey, { ...previous, from: null, to: null, from_label: null, to_label: null });
+      }
     }
   }
-  for (const listener of listeners) node(listenerKey(listener.hub, listener.listener_id), 'local', listener.title);
-  for (const row of db.signals ?? []) {
-    if (!identifier(row.from_listener_id)) continue;
-    const to = listenerKey(row.hub, row.listener_id);
-    if (!nodes.has(to)) continue;
-    const from = node(listenerKey(row.hub, row.from_listener_id), 'remote', row.from_title);
-    edges.push({ from, to });
-    sqliteSignals.push({ id: JSON.stringify([row.hub, row.signal_id]), from, to, direction: 'inbound', preview: row.preview });
-  }
-  return { nodes: [...nodes.values()].map(({ id, rail, label, fallback }) => ({ id, rail, label: label || fallback })),
-    edges, sqliteSignals, txHints, unreadCount: db.unread ?? unread };
+  for (const row of listeners) node(listenerKey(row.hub, row.listener_id), 'local', row.title || row.public_id || row.listener_id);
+  const sqliteSignals = inbound.flatMap((row) => {
+    const { hub, signal_id, listener_id, from_listener_id, from_title, ts, preview } = row;
+    const to = listenerKey(hub, listener_id);
+    if (!nodes.has(to)) return [];
+    const from = identifier(from_listener_id) ? node(listenerKey(hub, from_listener_id), 'remote', from_title || from_listener_id) : null;
+    const unread = row.acknowledged_at_ms == null;
+    return [{ id: signalKey(hub, signal_id), hub, from, to, direction: 'inbound', from_label: from_title, to_label: listener_id,
+      ts, unread, acknowledged: !unread, preview }];
+  });
+  const txHints = [...reports.values()];
+  for (const { to, to_label } of txHints) if (to !== null) node(to, 'remote', to_label);
+  return { nodes: [...nodes.values()], sqliteSignals, txHints, focusedNodes, boundNodes,
+    panelBindings: Object.fromEntries(bindings), unreadCount: db.unread ?? unread };
 }
 
 /** Passive Cito view. Call collect with the latest Rex panels to reconcile OSC and DB observations. */
 export function createCitoCollector({ citoPort, citoDb = 'auto', citoHostId = 'local', env = process.env,
   configPath = join(homedir(), '.cito', 'config.json'), stateDir = join(homedir(), '.cito'),
   sqliteBin = 'sqlite3', tempRoot = tmpdir(), statFile = statSync, fetchHealth = globalThis.fetch,
-  healthTimeoutMs = 400,
+  healthTimeoutMs = 400, now = Date.now,
 } = {}) {
   async function collect(panels = []) {
     const port = await resolveCitoPort({ citoPort, env, configPath });
@@ -172,7 +233,7 @@ export function createCitoCollector({ citoPort, citoDb = 'auto', citoHostId = 'l
     const lifecycle = db.status === 'degraded' || db.status === 'stale' ? db.status : daemon ? 'running' : 'unloaded';
     const source = db.status === 'ok' ? 'sqlite' : db.status === 'off' ? 'disabled' : 'osc_only';
     const topology = project(panels, db, citoHostId);
-    return { ...buildCitoModel({ ...topology, lifecycle, db_status: db.status, source }),
+    return { ...buildCitoModel({ ...topology, lifecycle, db_status: db.status, source, nowMs: now() }),
       citoAvailable: Boolean(daemon || db.status === 'ok' || topology.nodes.length) };
   }
   return { collect };

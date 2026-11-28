@@ -53,24 +53,57 @@ test('SQLite inbound origin wins a conflicting cito_tx hint, while valid hints r
     'a'.repeat(120));
 });
 
-test('graph rails, connected edges and preview lines are bounded independently of total unread', () => {
+test('default Cito model preserves the empty wire shape and adds empty bindings and signals', () => {
+  assert.deepEqual(buildCitoModel(), { lifecycle: 'unloaded', db_status: 'absent', source: 'disabled', unread_count: 0,
+    rails: { local: [], remote: [] }, edges: [], summary_lines: [], panel_bindings: {}, signals: [] });
+});
+
+test('weighted admission keeps focused, bound and unread routes ahead of quiet edges at both caps', () => {
   const group = (rail) => Array.from({ length: 8 }, (_, i) => ({ id: `${rail}-${i}`, rail, label: `Session ${i}` }));
   const local = group('local');
   const remote = group('remote');
-  const edges = [
-    { from: 'local-6', to: 'remote-0' }, { from: 'local-0', to: 'remote-6' },
-    { from: 'local-0', to: 'remote-0' },
-    ...local.flatMap(({ id: from }) => remote.map(({ id: to }) => ({ from, to }))),
-  ];
-  const txHints = edges.slice(0, 3).map((edge) => ({ ...edge, preview: 'Delivered' }));
-  const model = buildCitoModel({ nodes: [...local, ...remote], edges, txHints, unreadCount: 80,
-    lifecycle: 'ready', db_status: 'absent', source: 'osc_only' });
-  assert.deepEqual(model.rails, { local: local.slice(0, 6), remote: remote.slice(0, 6) });
-  assert.deepEqual(model.edges, [
-    ...edges.slice(3, 9), ...edges.slice(11, 17),
-  ]);
+  const quiet = local.slice(0, 5).flatMap(({ id: from }) => remote.slice(0, 5).map(({ id: to }) => ({ from, to })));
+  const focus = { from: 'local-7', to: 'remote-7' };
+  const unread = { from: 'remote-6', to: 'local-6', unread: true, ts: 2000 };
+  const bound = { from: 'local-5', to: 'remote-5' };
+  const model = buildCitoModel({ nodes: [...local, ...remote], edges: [...quiet, bound], unreadCount: 80,
+    focusedNodes: new Set([focus.from]), boundNodes: new Set([bound.from]), nowMs: 3000,
+    sqliteSignals: [{ ...unread, direction: 'inbound' }], txHints: [focus] });
+  assert.equal(model.rails.local.length, 6);
+  assert.equal(model.rails.remote.length, 6);
+  assert.equal(model.edges.length, 12);
+  assert.deepEqual(model.edges.slice(0, 3).map(({ from, to }) => ({ from, to })),
+    [focus, { from: unread.from, to: unread.to }, bound]);
+  const retained = new Set([...model.rails.local, ...model.rails.remote].map(({ id }) => id));
+  assert.ok(model.edges.every(({ from, to }) => retained.has(from) && retained.has(to)));
   assert.equal(model.summary_lines.length, 2);
   assert.equal(model.unread_count, 80);
-  assert.equal(model.source, 'osc_only');
-  assert.equal(model.db_status, 'absent');
+});
+
+test('alternating rail barycenters remove a fan-out crossing left by strongest-pair admission', () => {
+  const nodes = ['a', 'b', 'c', 'x', 'y', 'z'].map((id, i) => ({ id, rail: i < 3 ? 'local' : 'remote' }));
+  const edges = ['ay', 'bx', 'bz', 'cx'].map(([from, to]) => ({ from, to }));
+  const model = buildCitoModel({ nodes, edges });
+  assert.deepEqual(model.rails.local.map(({ id }) => id), ['a', 'b', 'c']);
+  assert.deepEqual(model.rails.remote.map(({ id }) => id), ['y', 'z', 'x']);
+});
+
+test('feed is newest-first and bounded, while full-envelope edge counts and SQLite-first summaries are preserved', () => {
+  const nowMs = 4_000_000;
+  const nodes = [{ id: 'alice', rail: 'local', label: 'Alice' }, { id: 'bob', rail: 'remote', label: '\x1b[32mBob\x1b[0m' },
+    { id: 'quiet', rail: 'remote' }, { id: 'future', rail: 'remote' }];
+  const rows = Array.from({ length: 33 }, (_, i) => ({ id: `message-${i}`, hub: 'work', from: 'bob', to: 'alice',
+    direction: 'inbound', ts: nowMs - i - 10, unread: i > 0, acknowledged: i === 0, preview: `Review\n${i}` }));
+  const tx = { id: 'reply', hub: 'work', from: 'alice', to: 'bob', ts: nowMs, preview: 'Thanks' };
+  const model = buildCitoModel({ nodes, nowMs, sqliteSignals: [...rows,
+    { from: 'quiet', to: 'alice', direction: 'inbound', acknowledged: true, ts: nowMs - 30 * 60_000 - 1 },
+    { from: 'future', to: 'alice', direction: 'inbound', acknowledged: true, ts: nowMs + 1 }], txHints: [tx] });
+  assert.equal(model.signals.length, 30);
+  assert.equal(model.signals[1].id, 'reply');
+  assert.deepEqual(model.signals[2], { id: 'message-0', hub: 'work', from: 'bob', to: 'alice', from_label: 'Bob',
+    to_label: 'Alice', direction: 'inbound', ts: nowMs - 10, unread: false, acknowledged: true, source: 'sqlite', text: 'Review 0' });
+  assert.equal(model.signals.at(-1).id, 'message-27');
+  assert.deepEqual(model.summary_lines.map(({ id }) => id), ['message-0', 'message-1']);
+  assert.deepEqual(model.edges[0], { from: 'alice', to: 'bob', unread: true, unread_count: 32, bidirectional: true, recent: true });
+  assert.ok(model.edges.slice(1).every(({ unread, recent }) => !unread && !recent));
 });
