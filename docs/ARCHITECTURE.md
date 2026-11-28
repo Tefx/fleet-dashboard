@@ -7,10 +7,15 @@ Status: Pre-reviewed architecture baseline (`pathway-auditor` + `uiux-auditor` c
 ## 1. Boundary Anchor & Scope Classification
 
 ### 1.1 Ownership Split
-- **This repository (`fleet-dashboard`)**: Self-contained Node `>=20.11` package (`dependencies: {}`) providing a read-only HTTP/SSE aggregation hub (`fleet-hub`), zero-build ES2020 graphical web UI (`web/`), single `Dockerfile`, and deterministic `node --test` suite. Never references external dotfiles or shares `/tmp` cache/lock files with local terminal HUDs.
-- **Upstream read-only telemetry sources**:
-  - Agents continue running inside Rex terminal sessions, emitting OSC 7501 `program_status` records (`pi/meta`, `pi/detail`, `pi/nunc`, `vectl/plan`, `<= 1800B` UTF-8 per record, already secret-redacted upstream).
-  - Optional passive read-only Cito state (`GET /health` + read-only SQLite snapshot when available locally; falls back cleanly to `osc_only` when absent).
+- **This repository (`fleet-dashboard`)**: Self-contained Node `>=20.11` package (`dependencies: {}`, exposing `"pi": { "extensions": ["./extensions/rex-status-bridge.ts"] }`) that owns the full producer-to-display observability stack:
+  - **Producer (`extensions/rex-status-bridge.ts`)**: Bundled Pi extension emitting OSC 7501 `program_status` records (`pi/meta`, `pi/detail`, `pi/nunc`, `vectl/plan`, `<= 1800B` UTF-8 per record, with C7 credential/shell-arg redaction), directly sharing `src/core/{host-sys,persona}.mjs` so producer and consumer schemas evolve together with zero drift.
+  - **Shared Core (`src/core/*`)**: Pure, ANSI-free and DOM-free domain substrate consumed by both the graphical web hub (`bin/fleet-hub.mjs`) and the planned Phase 2/3 terminal HUD client (`bin/fleet-tui.mjs`).
+  - **Read-Only Hub & Web UI (`src/collectors/*`, `src/server/*`, `web/`, `Dockerfile`)**: Standalone HTTP/SSE server, zero-build ES2020 graphical web frontend, single `Dockerfile`, and deterministic `node --test` suite.
+  - Never references external dotfiles or shares `/tmp` cache/lock files with legacy local HUDs during parallel transition.
+- **Personal dotfiles (thin consumer only)**: Keeps only local keybinding/window-orchestration config (`init.lua`) and installs/references `fleet-dashboard` as a Pi package/CLI once ready. During Phase 1 parallel rollout, existing local Rex terminal HUDs continue running undisturbed.
+- **Optional ecosystem integrations (zero hard dependencies)**:
+  - `pi-larva`, `vectl`, `pi-nunc`, and `cito` MUST NEVER be hard runtime dependencies or imported directly. Each is probed optionally and degrades cleanly when absent (`persona` -> default engineer, `subagents` -> `[]`, `vectl/plan` -> omitted, `pi/nunc` -> omitted, `cito.lifecycle` -> `"unloaded"`).
+  - Never render intrusive install nag banners on main/TV views; surface quiet availability flags in `GET /health` (`integrations: { larva, vectl, nunc, cito }`) and understated muted copy only when a user explicitly opens an empty optional tab (`Plan` / `Cito`).
 
 ### 1.2 Hard Non-Goals (Permanent)
 1. **Read-only API boundary**: No focus-jump, keystroke, window-control, restart, or terminal-capture (`rex capture`) endpoints. Only `GET` and `HEAD` are accepted.
@@ -30,12 +35,16 @@ Status: Pre-reviewed architecture baseline (`pathway-auditor` + `uiux-auditor` c
 ### 2.1 Repository Layout
 ```text
 fleet-dashboard/
-├── package.json                 # "type": "module", engines.node >= 20.11.0, dependencies: {}
+├── package.json                 # "type": "module", engines.node >= 20.11.0, dependencies: {}, pi.extensions: ["./extensions/rex-status-bridge.ts"]
 ├── Dockerfile                   # Single multi-arch image (linux/arm64, linux/amd64), sqlite3, non-root
 ├── README.md
 ├── AGENTS.md
 ├── docs/ARCHITECTURE.md
-├── bin/fleet-hub.mjs            # CLI entry, config load, same-UID native version handover, graceful shutdown
+├── extensions/
+│   └── rex-status-bridge.ts     # Canonical Pi OSC 7501 producer (shares src/core/{host-sys,persona}.mjs; zero hard deps on larva/vectl/nunc/cito)
+├── bin/
+│   ├── fleet-hub.mjs            # CLI entry, config load, same-UID native version handover, graceful shutdown
+│   └── fleet-tui.mjs            # Phase 2/3 planned: terminal HUD client sharing src/core/* (direct or --hub <url>)
 ├── src/
 │   ├── core/
 │   │   ├── normalize.mjs        # Composite panel_key = JSON.stringify([host_id, block_id]), effectivePanelState, deltaEvents
@@ -112,6 +121,6 @@ fleet-dashboard/
 - **Canvas sharpness**: Bake 60 frames into offscreen `20x20` canvases at boot; draw with `imageSmoothingEnabled = false` at integer scale (`4x`/`6x`); cap Sparkline DPR at `2`.
 - **SSE watchdog**: `35s` monotonic heartbeat watchdog + `visibilitychange` reconnect triggers immediate EventSource rebuild and full-snapshot resync.
 - **Wave Plan**:
-  - **Phase 1 · Wave 1**: Core modules (`normalize`, `persona`, `sprites`, `ring-buffer`, `cito-model`), collectors (`rex`, `host-sys`, `cito`), HTTP/SSE server, and unit/integration tests.
+  - **Phase 1 · Wave 1**: Core modules (`normalize`, `persona`, `sprites`, `ring-buffer`, `cito-model`), canonical `extensions/rex-status-bridge.ts` (sharing `src/core/{host-sys,persona}.mjs` with zero hard deps on `larva`/`vectl`/`nunc`/`cito`, compatible with existing OSC 7501 `v: 1`), collectors (`rex`, `host-sys`, `cito`), HTTP/SSE server, and unit/integration tests.
   - **Phase 1 · Wave 2**: ES2020 `web/` graphical UI, `focus-controller` tests, ES2020/CSS static lint gate, `Dockerfile`, `README.md`, and live TV/mobile smoke tests.
-  - **Phase 2 (Optional)**: `deploy/tizen/` thin `.wgt` wrapper + `deploy/systemd/fleet-kiosk.service`.
+  - **Phase 2/3 (Optional / Consolidation)**: `deploy/tizen/` thin `.wgt` wrapper, `deploy/systemd/fleet-kiosk.service`, and migrating the terminal HUD into `bin/fleet-tui.mjs` (direct collection or `--hub <url>`) so personal dotfiles only keep `init.lua` + package installation.
