@@ -9,7 +9,8 @@ export const ready = Promise.all([
 const states = { idle: 'Idle', working: 'Working', done: 'Done', blocked: 'Blocked', error: 'Error', unattended: 'Unattended' };
 const get = (id) => document.getElementById(id);
 const now = () => performance.now();
-const label = (panel) => panel.title || panel.block_label || panel.session_label || 'Agent panel';
+const label = (panel) => panel.title || (panel.block_label && panel.block_label !== 'shell' ? panel.block_label : '') ||
+  panel.window_label || panel.session_label || panel.block_label || 'Agent panel';
 const records = (value) => Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : [];
 
 function element(tag, text, className) {
@@ -36,13 +37,14 @@ function preview(text, max) {
 
 function planContent(plan, limit) {
   const fragment = document.createDocumentFragment();
-  const phases = records(plan.phases);
+  const modernPhases = records(plan.phases);
+  const phases = modernPhases.length ? modernPhases : records(plan.pipeline);
   fragment.append(element('p', plan.complete ? 'Plan complete' :
     `Plan · ${plan.rem_done_steps ?? 0}/${plan.rem_total_steps ?? 0} remaining-phase steps done`));
   if (phases.length) {
     const list = element('ul', undefined, 'plan-list');
     for (const phase of phases.slice(0, limit)) {
-      list.append(element('li', `${phase.id} · ${phase.status} · ${phase.done_steps}/${phase.total_steps} steps`));
+      list.append(element('li', `${phase.id} · ${phase.status} · ${phase.done_steps ?? phase.done ?? 0}/${phase.total_steps ?? phase.total ?? 0} steps`));
     }
     fragment.append(list);
   }
@@ -125,7 +127,11 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       const heading = label(panel);
       card.title = heading;
       setText(card.children[0], heading);
-      setText(card.children[1], `${panel.host_id}${panel.meta?.larva ? ` · ${panel.meta.persona}` : ''}`);
+      const persona = panel.meta?.persona;
+      const showPersona = panel.meta?.larva === true || (typeof persona === 'string' &&
+        !['', 'engineer', 'agent', 'general', 'pi-agent'].includes(persona));
+      setText(card.children[1], [panel.host_id, panel.session_label !== heading && panel.session_label,
+        showPersona && persona].filter(Boolean).join(' · '));
       setText(card.children[2], [states[panel.effective_state], panel.stale && 'Stale',
         !tv && panel.plan && 'Plan', !tv && panel.nunc && 'Nunc', !tv && panel.meta?.mesh && 'Cito',
         panel.detail_omitted && 'Detail omitted'].filter(Boolean).join(' · '));
@@ -157,7 +163,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     const detail = get('detail');
     const clipped = tv && !isPinned();
     const key = JSON.stringify([tv ? focus.panelKey : selected, clipped, panel?.title, panel?.block_label,
-      panel?.session_label, panel?.effective_state, panel?.host_id, panel?.stale, panel?.message,
+      panel?.window_label, panel?.session_label, panel?.effective_state, panel?.host_id, panel?.stale, panel?.message,
       panel?.meta?.model, panel?.meta?.persona, panel?.detail, panel?.plan, panel?.nunc, panel?.detail_omitted,
       snapshot?.bootstrapping]);
     if (detailKey === key) return;
@@ -187,7 +193,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     }
     if (panel.plan && tv) content.push(planContent(panel.plan, clipped ? 1 : Infinity));
     const tools = [...records(panel.detail?.in_flight).map(({ name }) => `${name} (running)`),
-      ...records(panel.detail?.tools).map(({ name, is_error }) => `${name}${is_error ? ' (error)' : ''}`)];
+      ...records(panel.detail?.tools).map(({ name, is_error, err }) => `${name}${is_error || err ? ' (error)' : ''}`)];
     if (tools.length) {
       const limit = clipped ? 2 : tools.length;
       const list = element('ul');
@@ -206,7 +212,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     hero.scrollTop = scroll;
   }
 
-  function renderHosts(hosts, panels) {
+  function renderHosts(hosts) {
     const container = get('hosts');
     charts.length = 0;
     if (!hosts.length) {
@@ -222,8 +228,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     const list = element('div', undefined, 'host-list');
     for (const host of ranked) {
       const series = host.history ?? [];
-      const producers = panels.filter((panel) => panel.host_id === host.host_id && !panel.stale);
-      const eco = host.sys == null && producers.length > 0 && producers.every((panel) => panel.meta?.sys?.eco === true);
+      const eco = host.eco === true;
       const liveData = Number.isFinite(host.sys?.cpu_pct) || Number.isFinite(host.sys?.mem_pct);
       const state = snapshot.bootstrapping ? 'Warming up' : !streamLive() || !host.reachable ? 'Offline' :
         host.complete_inventory !== true ? 'Stale' : eco ? 'eco' :
@@ -284,7 +289,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
         citoKey = nextKey;
       }
     }
-    if (!hosts.hidden && (repaint || !charts.length)) renderHosts(snapshot?.hosts ?? [], panels);
+    if (!hosts.hidden && (repaint || !charts.length)) renderHosts(snapshot?.hosts ?? []);
   }
 
   function refresh(action, repaint = true) {

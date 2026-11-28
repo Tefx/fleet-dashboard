@@ -86,6 +86,7 @@ test('missing DB and missing SQLite retain OSC topology without degraded alerts'
     assert.deepEqual([model.lifecycle, model.db_status, model.source], ['running', 'absent', 'osc_only']);
     assert.equal(model.unread_count, 3);
     assert.equal(model.rails.local[0].label, 'alice');
+    assert.equal(model.rails.remote[0].label, 'bob');
     assert.equal(model.summary_lines[0].id, 'sent-1');
   }
 });
@@ -168,7 +169,10 @@ test('real Cito-schema SQLite reconciles SID before PID and reads WAL-only commi
     assert.equal(first.db_status, 'ok');
     assert.equal(first.unread_count, 1);
     assert.deepEqual(first.rails.local.map(({ label }) => label), ['Alice', 'other']);
-    assert.equal(first.rails.remote[0].label, 'bob');
+    const bob = JSON.stringify(['listener', 'work', 'bob']);
+    assert.deepEqual(first.rails.remote.find(({ id }) => id === bob), { id: bob, rail: 'remote', label: 'Bob' });
+    assert.ok(first.edges.some(({ to }) => to === bob));
+    assert.ok(first.edges.some(({ from }) => from === bob));
     assert.equal(first.summary_lines[0].text, 'Ready for review');
     assert.equal(first.summary_lines[0].source, 'sqlite');
     const writer = spawn('sqlite3', ['-batch', '-bail', path], { stdio: ['pipe', 'pipe', 'inherit'] });

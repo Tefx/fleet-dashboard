@@ -118,8 +118,11 @@ function project(panels, db, hostId) {
   const txHints = [];
   let unread = 0;
   const listenerKey = (hub, id) => JSON.stringify(['listener', hub, id]);
-  function node(id, rail, label) {
-    if (!nodes.has(id)) nodes.set(id, { id, rail, label });
+  function node(id, rail, label, fallback) {
+    const title = typeof label === 'string' && label.trim() ? label : undefined;
+    const existing = nodes.get(id);
+    if (!existing) nodes.set(id, { id, rail, label: title, fallback });
+    else if (!existing.label && title) existing.label = title;
     return id;
   }
   for (const panel of panels) {
@@ -135,7 +138,7 @@ function project(panels, db, hostId) {
       const target = listener && listeners.find((row) => row.hub === listener.hub &&
         (row.listener_id === hint.to || row.public_id === hint.to));
       const to = node(listener ? listenerKey(listener.hub, target?.listener_id ?? hint.to) :
-        JSON.stringify(['osc-peer', panel.host_id, hint.to]), target ? 'local' : 'remote', target?.title || hint.to);
+        JSON.stringify(['osc-peer', panel.host_id, hint.to]), target ? 'local' : 'remote', target?.title, hint.to);
       const id = hint.sig ?? hint.id;
       edges.push({ from, to });
       txHints.push({ from, to, id: listener && identifier(id) ? JSON.stringify([listener.hub, id]) : id,
@@ -151,7 +154,8 @@ function project(panels, db, hostId) {
     edges.push({ from, to });
     sqliteSignals.push({ id: JSON.stringify([row.hub, row.signal_id]), from, to, direction: 'inbound', preview: row.preview });
   }
-  return { nodes: [...nodes.values()], edges, sqliteSignals, txHints, unreadCount: db.unread ?? unread };
+  return { nodes: [...nodes.values()].map(({ id, rail, label, fallback }) => ({ id, rail, label: label || fallback })),
+    edges, sqliteSignals, txHints, unreadCount: db.unread ?? unread };
 }
 
 /** Passive Cito view. Call collect with the latest Rex panels to reconcile OSC and DB observations. */

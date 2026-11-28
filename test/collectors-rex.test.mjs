@@ -251,4 +251,70 @@ test('Rex histories isolate configured hosts, use remote OSC telemetry, and mark
   await mock.feed([processChange]);
   const after = await nextSnapshot(collector, (s) => s.seq >= before.seq + 2);
   assert.deepEqual(after.hosts.map((host) => host.history.at(-1)), [null, null]);
+  assert.deepEqual(after.hosts.map((host) => host.eco), [true, true]);
+});
+
+test('Rex maps remote wall-clock samples across sleep and skew without duplicating history', async (t) => {
+  const mock = await mockRex(t);
+  const epoch = 1_800_000_000_000;
+  let now = epoch + 14_990;
+  let wallMs = epoch + 65_000;
+  const rawTs = wallMs + 10_000;
+  const legacy = { ts: rawTs, cpu: 56, ram_pct: 61 };
+  const withSys = (sys, state = 'working') => row(state, { records: status(state, sys) });
+  await mock.set(frame({ shell: withSys(legacy) }));
+  const collector = mock.make({ hosts: parseHostsSpec('build=buildbox'), clock: () => now, wallClock: () => wallMs,
+    statusMs: 15 });
+  collector.setConnectedClients(1);
+  await collector.start();
+  const host = () => collector.getSnapshot().hosts[0];
+  const first = { ts: now, cpu_pct: 56, mem_pct: 61 };
+  assert.deepEqual(host().sys, first);
+  assert.deepEqual(host().history.at(-1), first);
+  await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
+  async function poll(panels) {
+    const { seq } = collector.getSnapshot();
+    await mock.set(frame(panels));
+    await mock.feed([processChange]);
+    return (await nextSnapshot(collector, (s) => s.seq > seq)).hosts[0];
+  }
+
+  now += 20;
+  wallMs += 20;
+  const repeated = await poll({ shell: withSys(legacy) });
+  assert.deepEqual(repeated.sys, first);
+  assert.deepEqual(repeated.history.slice(-2), [first, null]);
+
+  // A newer remote timestamp can map behind the previous point if the wall
+  // clock advanced while the monotonic clock barely moved. It still advances.
+  wallMs += 12_000;
+  const advanced = await poll({ shell: withSys({ ts: rawTs + 1_000, cpu_pct: 30, mem_pct: 40 }) });
+  assert.ok(advanced.sys.ts > first.ts && advanced.sys.ts <= now);
+  assert.equal(advanced.sys.cpu_pct, 30);
+
+  now += 15_000;
+  wallMs += 15_000;
+  const mono = { ts: now, cpu_pct: 20, mem_pct: 30 };
+  assert.deepEqual((await poll({ native: withSys(mono), ahead: withSys({ ...legacy, ts: wallMs + 15_001 }),
+    expired: withSys({ ...legacy, ts: wallMs - 45_001 }) })).sys, mono);
+
+  const sampledIdle = await poll({ shell: withSys(mono, 'idle') });
+  assert.deepEqual(sampledIdle.sys, mono);
+  assert.equal(sampledIdle.eco, false);
+
+  // No telemetry while working, or while an idle panel has active subagents,
+  // is missing data, not an eco gap. A genuinely idle fleet hides the slot.
+  const working = await poll({ shell: withSys({ ...legacy, ts: wallMs + 15_001 }) });
+  assert.equal(working.sys, null);
+  assert.equal(working.eco, false);
+  assert.deepEqual(working.history.at(-1), mono);
+  const records = status('idle');
+  records[1].msg = JSON.stringify({ v: 1, sub: 1 });
+  assert.equal((await poll({ shell: row('idle', { records }) })).eco, false);
+  const done = status('done');
+  done[0].updated_at = new Date(wallMs).toISOString();
+  const idle = await poll({ shell: withSys({ ...legacy, ts: wallMs - 45_001 }, 'idle'), peer: row('done', { records: done }) });
+  assert.equal(idle.sys, null);
+  assert.equal(idle.eco, true);
+  assert.equal(idle.history.at(-1), null);
 });

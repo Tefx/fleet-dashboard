@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { setMaxListeners } from 'node:events';
 import { performance } from 'node:perf_hooks';
 import { validHostSys } from '../core/host-sys.mjs';
-import { deltaEvents, normalizeFleetSnapshot } from '../core/normalize.mjs';
+import { deltaEvents, effectivePanelState, normalizeFleetSnapshot } from '../core/normalize.mjs';
 import { HostHistoryRing } from '../core/ring-buffer.mjs';
 import { createHostSysSampler } from './host-sys.mjs';
 
@@ -226,7 +226,8 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
   for (const key of ['REX_SESSION', 'REX_WINDOW', 'REX_BLOCK', 'REX_SERVER', 'REX_CLIENT']) delete childEnv[key];
   const entries = validateHosts(hosts).map(({ host_id, endpoint }) => ({
     host_id, endpoint, panels: new Map(), history: new HostHistoryRing(), reachable: false, complete: false,
-    sys: null, cliAvailable: null, args: ['--autostart=false', ...(endpoint === 'local' ? [] : ['-S', endpoint])],
+    sys: null, eco: false, lastRemoteSample: null,
+    cliAvailable: null, args: ['--autostart=false', ...(endpoint === 'local' ? [] : ['-S', endpoint])],
     poll: null, stream: null, timers: new Map(), queued: false,
   }));
   const subscribers = new Set();
@@ -249,8 +250,9 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     snapshot = normalizeFleetSnapshot({ seq: snapshot.seq + 1, generated_at_ms: now,
       bootstrapping: entries.some((host) => host.cliAvailable === null), collector_mode: mode,
       stale: mode !== 'active' || entries.some((host) => !host.complete), events,
-      hosts: entries.map(({ host_id, reachable, complete, history, sys }) => ({ host_id, reachable,
-        complete_inventory: mode === 'active' && complete, sys: mode === 'active' ? sys : null, history: history.series(now) })),
+      hosts: entries.map(({ host_id, reachable, complete, history, sys, eco }) => ({ host_id, reachable,
+        complete_inventory: mode === 'active' && complete, sys: mode === 'active' ? sys : null,
+        eco: mode === 'active' && eco, history: history.series(now) })),
       panels: entries.flatMap(({ panels }) => [...panels.values()].map((p) => mode === 'active' ? p : { ...p, stale: true })),
     });
     for (const listener of subscribers) {
@@ -258,30 +260,57 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     }
   }
 
-  function updateHistory(host, now) {
+  function remoteSys(host, producers, now, wallMs) {
+    let newest = null;
+    for (const panel of producers) {
+      let sample = panel.meta?.sys;
+      if (!object(sample) || sample.eco === true) continue;
+      if (!('cpu_pct' in sample || 'mem_pct' in sample) && ('cpu' in sample || 'ram_pct' in sample)) {
+        sample = { ts: sample.ts, cpu_pct: sample.cpu ?? null, mem_pct: sample.ram_pct ?? null };
+      }
+      if (!validHostSys(sample)) continue;
+      // Both clocks look like epoch milliseconds, but they can diverge after sleep.
+      const monoAge = now - sample.ts;
+      const wallAge = wallMs - sample.ts;
+      const wall = Math.abs(wallAge) < Math.abs(monoAge);
+      const age = wall ? wallAge : monoAge;
+      if (age < (wall ? -15_000 : -5_000) || age > 45_000 || (newest && age >= newest.age)) continue;
+      newest = { sample, age, wall };
+    }
+    if (!newest) return null;
+    const { sample, age, wall } = newest;
+    const previous = host.lastRemoteSample;
+    let ts = wall ? Math.max(1, now - Math.max(0, age)) : sample.ts;
+    // Re-polling the same OSC record must not create a second history point.
+    if (sample.ts === previous?.rawTs) return { ...sample, ts: previous.ts };
+    if (previous && ts <= previous.ts) {
+      if (sample.ts < previous.rawTs || now <= previous.ts) return { ...sample, ts: previous.ts };
+      // Sleep or clock correction can move a newer raw sample's projection back.
+      ts = Math.min(now, previous.ts + 1);
+    }
+    host.lastRemoteSample = { rawTs: sample.ts, ts };
+    return { ...sample, ts };
+  }
+
+  function updateHistory(host, now, wallMs) {
+    host.sys = null;
+    host.eco = false;
+    const local = host.endpoint === 'local';
     if (!host.reachable) {
-      host.sys = null;
       host.history.markGap('offline', now);
-      if (host.endpoint === 'local') hostSysSampler.resetBaseline();
+      if (local) hostSysSampler.resetBaseline();
       return;
     }
-    const producer = [...host.panels.values()].filter((p) => !p.stale);
-    const eco = producer.length > 0 && producer.every((p) => p.meta?.sys?.eco === true);
-    if (eco) {
-      host.sys = null;
-      host.history.markGap('eco', now);
-      if (host.endpoint === 'local') hostSysSampler.resetBaseline();
-      return;
-    }
-    const sys = host.endpoint === 'local' ? hostSysSampler.sample(now) : producer.map((p) => {
-      const sample = p.meta?.sys;
-      // Existing v1 bridges use `cpu`/`ram_pct` on an epoch-ms clock.
-      if (!object(sample) || 'cpu_pct' in sample || 'mem_pct' in sample || !('cpu' in sample || 'ram_pct' in sample)) return sample;
-      return { ts: sample.ts, cpu_pct: sample.cpu ?? null, mem_pct: sample.ram_pct ?? null };
-    }).filter(validHostSys).filter((s) => now - s.ts >= -5_000 && now - s.ts <= 45_000)
-      .reduce((newest, s) => !newest || s.ts > newest.ts ? s : newest, null);
+    const producers = [...host.panels.values()].filter((p) => !p.stale);
+    const explicitEco = producers.length > 0 && producers.every((p) => p.meta?.sys?.eco === true);
+    const sys = explicitEco ? null : local ? hostSysSampler.sample(now) : remoteSys(host, producers, now, wallMs);
+    host.eco = explicitEco || (!local && !sys && producers.length > 0 && producers.every((p) => {
+      const state = effectivePanelState(p);
+      return (state === 'idle' || state === 'done') && !(p.meta?.sub > 0);
+    }));
     host.sys = validHostSys(sys) ? sys : null;
-    host.history.markGap(null, now);
+    host.history.markGap(host.eco ? 'eco' : null, now);
+    if (host.eco && local) hostSysSampler.resetBaseline();
     if (host.sys) host.history.push(host.sys, now);
   }
 
@@ -304,9 +333,10 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     }).then(({ code, error }) => {
       if (signal.aborted) return;
       host.cliAvailable = error === null;
+      const wallMs = wallClock();
       let next = null;
       if (code === 0 && bytes <= MAX_OUTPUT_BYTES) {
-        try { next = reconcile(host, JSON.parse(Buffer.concat(chunks).toString('utf8')), wallClock()); }
+        try { next = reconcile(host, JSON.parse(Buffer.concat(chunks).toString('utf8')), wallMs); }
         catch { /* Invalid or truncated output is not an empty inventory. */ }
       }
       const now = clock();
@@ -320,7 +350,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       } else {
         host.panels = new Map([...host.panels].map(([id, p]) => [id, { ...p, stale: true }]));
       }
-      updateHistory(host, now);
+      updateHistory(host, now, wallMs);
       publish();
     }).finally(() => {
       host.poll = null;

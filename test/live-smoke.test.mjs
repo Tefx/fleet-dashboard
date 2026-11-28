@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
+import { register } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -234,6 +235,93 @@ esac
       if (cito) await closeServer(cito);
       await rm(home, { recursive: true, force: true });
     }
+  }
+});
+
+test('dashboard renders legacy Rex snapshots and updates a renamed window', async (t) => {
+  // Load the real web module graph; route the hub's one absolute module URL
+  // to its shipped source. Supply only the DOM and EventSource boundaries.
+  const app = new URL('app.mjs', web).href;
+  const persona = new URL('src/core/persona.mjs', root).href;
+  register(`data:text/javascript,${encodeURIComponent(`export function resolve(specifier, context, next) {
+    if (context.parentURL === ${JSON.stringify(app)} && specifier === '/api/persona.mjs') {
+      return next(${JSON.stringify(persona)}, context);
+    }
+    return next(specifier, context);
+  }`)}`, import.meta.url);
+  class Node {
+    children = [];
+    dataset = {};
+    classList = { contains: () => false, toggle() {} };
+    text = '';
+    get textContent() { return this.text + this.children.map((child) => child.textContent).join(''); }
+    set textContent(value) { this.text = value; this.children.length = 0; }
+    append(...children) { this.children.push(...children.flatMap((child) => child.fragment ? child.children : [child])); }
+    contains(node) { return this.children.some((child) => child === node || child.contains(node)); }
+    insertBefore(child, sibling) { this.children.splice(sibling ? this.children.indexOf(sibling) : this.children.length, 0, child); }
+    setAttribute() {}
+    getBoundingClientRect() { return { width: 0, height: 0 }; }
+  }
+  const elements = new Map();
+  function get(id) {
+    if (!elements.has(id)) elements.set(id, new Node());
+    return elements.get(id);
+  }
+  const buttons = ['inspect', 'plan', 'hosts'].map((view) => Object.assign(new Node(), { dataset: { view } }));
+  get('views').querySelectorAll = () => buttons;
+  get('filter').value = 'all';
+  const document = { documentElement: new Node(), getElementById: get, createElement: () => new Node(),
+    createDocumentFragment: () => Object.assign(new Node(), { fragment: true }),
+    createTextNode: (text) => Object.assign(new Node(), { text }),
+    addEventListener(type, handler) { this[type] = handler; } };
+  let send;
+  const globals = { document, window: { matchMedia: () => ({ matches: true, addEventListener() {} }), addEventListener() {} },
+    EventSource: class {
+      addEventListener(type, handler) {
+        if (type === 'snapshot') send = (frame) => handler({ data: JSON.stringify(frame) });
+      }
+      close() {}
+    },
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
+  }
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
+  t.mock.method(globalThis, 'setInterval', () => {});
+  try {
+    await (await import(app)).ready;
+    const panel = { panel_key: '["workstation","shell"]', host_id: 'workstation', effective_state: 'working', title: null,
+      block_label: 'shell', window_label: 'Fleet Dashboard', session_label: 'Orchestration',
+      meta: { persona: 'vectl-orchestrator' }, detail: { tools: [{ name: 'build', err: true }, { name: 'lint', is_error: true }] },
+      plan: { phases: [], pipeline: [{ id: 'v1', name: 'Delivery', status: 'active', done: 2, claimed: 1, total: 3 }] } };
+    const snapshot = { v: 1, panels: [panel, { ...panel, panel_key: 'peer', session_label: 'Fleet Dashboard',
+      meta: { persona: 'engineer' } }], summary: { complete_inventory: true },
+      hosts: [{ host_id: 'workstation', reachable: true, complete_inventory: true, sys: null, eco: true, history: [null] }] };
+    send(snapshot);
+    const [card, peer] = get('cards').children;
+    assert.equal(card.children[0].textContent, 'Fleet Dashboard');
+    assert.equal(card.children[1].textContent, 'workstation · Orchestration · vectl-orchestrator');
+    assert.equal(peer.children[1].textContent, 'workstation');
+    assert.equal(get('detail').children[0].textContent, 'Fleet Dashboard');
+    assert.match(get('detail').textContent, /build \(error\).*lint \(error\)/);
+
+    panel.window_label = 'Fleet Release';
+    send(snapshot);
+    assert.equal(card.children[0].textContent, 'Fleet Release');
+    assert.equal(get('detail').children[0].textContent, 'Fleet Release');
+    buttons[1].onclick();
+    assert.match(get('plan').textContent, /v1 · active · 2\/3 steps/);
+    panel.plan.phases = [{ id: 'v2', status: 'active', done_steps: 0, total_steps: 1 }];
+    send(snapshot);
+    assert.match(get('plan').textContent, /v2 · active · 0\/1 steps/);
+    assert.doesNotMatch(get('plan').textContent, /v1 · active/);
+    buttons[2].onclick();
+    assert.match(get('hosts').textContent, /workstationeco/);
+  } finally {
+    document.hidden = true;
+    document.visibilitychange?.();
   }
 });
 
