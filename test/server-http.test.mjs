@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -8,13 +9,15 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { createCitoCollector } from '../src/collectors/cito-collector.mjs';
 import { buildCitoModel } from '../src/core/cito-model.mjs';
 import { normalizeFleetSnapshot } from '../src/core/normalize.mjs';
 import { getSpritePayload } from '../src/core/sprites.mjs';
 import { createHttpServer } from '../src/server/http-server.mjs';
 
-const version = '1.2.3';
+const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const host = { host_id: 'workstation', reachable: true, complete_inventory: true };
 const panel = (block_id, fields = {}) => ({ host_id: host.host_id, block_id, ...fields });
 const roster = (count, prefix, fields) => Array.from({ length: count }, (_, i) => panel(`${prefix}-${i}`, fields));
@@ -140,6 +143,17 @@ test('read-only routing, strict Host validation, and token auth', async (t) => {
   assert.equal(head.headers['content-length'], authorized.headers['content-length']);
 });
 
+test('the 0.2.0 release version is reported by the shipped CLI and hub health', async (t) => {
+  const { call } = await fixture(t, source());
+  const hub = fileURLToPath(new URL('../bin/fleet-hub.mjs', import.meta.url));
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [hub, '--version'], { timeout: 4_000 });
+  assert.equal(stderr, '');
+  assert.equal(stdout, '0.2.0\n');
+  const reply = await call('/health');
+  assert.equal(reply.status, 200);
+  assert.equal(JSON.parse(reply.body).version, stdout.trim());
+});
+
 test('closed static routes and content ETags; sprites enforce their own cache policy', async (t) => {
   const webDir = await mkdtemp(join(tmpdir(), 'fleet-web-'));
   t.after(() => rm(webDir, { recursive: true, force: true }));
@@ -168,8 +182,23 @@ test('closed static routes and content ETags; sprites enforce their own cache po
   assert.equal((await call('/favicon.ico')).status, 204);
   const sprites = await call('/api/sprites');
   assert.equal(sprites.status, 200);
-  assert.deepEqual(JSON.parse(sprites.body), getSpritePayload());
-  assert.equal(sprites.headers.etag, `"${getSpritePayload().etag}"`);
+  const payload = JSON.parse(sprites.body);
+  assert.deepEqual(payload, getSpritePayload());
+  assert.deepEqual([payload.v, payload.width, payload.height], [1, 20, 20]);
+  assert.equal(payload.palette['.'], null);
+  assert.equal(Object.keys(payload.palette).length - 1, 28);
+  const archetypes = Object.keys(payload.sprites).sort();
+  assert.deepEqual(archetypes, ['architect', 'commander', 'crab', 'detective', 'engineer', 'forgemaster']);
+  let frameCount = 0;
+  for (const poses of Object.values(payload.sprites)) {
+    assert.deepEqual(Object.keys(poses).sort(), ['blocked', 'done', 'idle', 'sleep', 'sub_wait', 'working']);
+    for (const frames of Object.values(poses)) {
+      assert.equal(frames.length, 2);
+      frameCount += frames.length;
+    }
+  }
+  assert.equal(frameCount, 72);
+  assert.equal(sprites.headers.etag, `"${payload.etag}"`);
   assert.equal(sprites.headers['cache-control'], 'public, max-age=86400, must-revalidate');
   const unchanged = await call('/api/sprites', { headers: { 'if-none-match': sprites.headers.etag } });
   assert.equal(unchanged.status, 304);
@@ -233,16 +262,31 @@ test('health distinguishes ordinary bridge metadata from actual optional integra
 
 test('health reads cached observations without waking idle; snapshot merges latest Cito and shares wake', async (t) => {
   const gate = deferred();
-  const telemetry = source({ collector_mode: 'idle_sleep', bootstrapping: true, stale: false }, async (publish) => {
+  const now = 1_700_000_000_000;
+  const sys = { ts: now, cpu_pct: 31, mem_pct: 75, mem_used_bytes: 12 * 1024 ** 3,
+    mem_total_bytes: 16 * 1024 ** 3, load1: 1.5, cores: 8, swap_gb: 0.25, pressure: 'warn' };
+  const history = [...Array(59).fill(null), { ts: now, cpu_pct: sys.cpu_pct, mem_pct: sys.mem_pct }];
+  const alice = panel('alice', { state: 'working', repo_name: 'alice', cwd: '/workspace/alice', window_index: 3,
+    companions: [{ block_id: 'shell', kind: 'shell', label: 'shell', cwd: '/workspace/alice' }],
+    meta: { v: 1, persona: 'engineer', sid: 'session-alice', sub: 2, rem: 1, branch: 'main',
+      tool: 'larva_subagent_wait', mesh: 'alice (2)', sys },
+    plan: { v: 1, project: 'alice', done_steps: 2, total_steps: 4, active: { id: 'v2', name: 'Delivery',
+      status: 'active', done: 0, claimed: 1, total: 2, omitted_steps: 0, steps: [
+        { id: 'v2.2', name: 'Review', status: 'pending', agent: 'auditor', locked: true, depends_on: ['v2.1'] },
+      ] } }, nunc: { v: 1 },
+    detail: { v: 1, intent: 'Verify the release', cito_tx: [{ sig: 'signal-1', to: 'buildbox', ts: now }],
+      subagents: [{ id: 'child-1', persona: 'executor', status: 'running', thinking: true, age_s: 15 }],
+      tools: [{ name: 'read', summary: 'Read release notes', ms: 85, err: false }],
+      usage: { turns: 7, ctx_tok: 1_200, win_tok: 16_000, in_tok: 1100, out_tok: 100, cache_tok: 600 } } });
+  const telemetry = source({ collector_mode: 'idle_sleep', bootstrapping: true }, async (publish) => {
     await gate.promise;
-    publish({ collector_mode: 'active', bootstrapping: false, stale: true,
-      panels: [panel('alice', { meta: { sub: 2 }, plan: {}, nunc: {}, detail: { cito_tx: [] } })] });
+    publish({ collector_mode: 'active', bootstrapping: false, stale: true, generated_at_ms: now,
+      hosts: [{ ...host, sys, history }],
+      panels: [alice, panel('peer', { state: 'idle', repo_name: 'alice', meta: { v: 1, persona: 'engineer' } })] });
   });
-  const model = { ...buildCitoModel({ lifecycle: 'running', db_status: 'off', source: 'disabled' }), citoAvailable: true };
-  assert.equal(model.unread_count, 0);
-  assert.deepEqual(model.summary_lines, []);
   let collectCount = 0;
-  const citoCollector = createCitoCollector({ citoPort: 4290, citoDb: 'off', fetchHealth: async () => {
+  const citoCollector = createCitoCollector({ citoPort: 4290, citoDb: 'off', citoHostId: host.host_id,
+    now: () => now, fetchHealth: async () => {
     collectCount++;
     return Response.json({ ok: true });
   } });
@@ -265,12 +309,36 @@ test('health reads cached observations without waking idle; snapshot merges late
   assert.equal(telemetry.wakes.length, 1);
   for (const reply of replies) {
     const snapshot = JSON.parse(reply.body);
+    assert.equal(reply.status, 200);
     assert.equal(reply.headers['cache-control'], 'no-store');
+    assert.equal(snapshot.v, 1);
     assert.equal(snapshot.bootstrapping, false);
     assert.equal(snapshot.stale, true);
-    assert.deepEqual(snapshot.cito, model);
+    assert.deepEqual(snapshot.hosts, [{ ...host, sys, history, load_level: 'elevated' }]);
+    const { working, sub_wait, idle, subagents, reminders } = snapshot.summary;
+    assert.deepEqual({ working, sub_wait, idle, subagents, reminders }, { working: 1, sub_wait: 1, idle: 1, subagents: 2, reminders: 1 });
+    assert.deepEqual(snapshot.panels[0], { ...alice, panel_key: '["workstation","alice"]',
+      callsign: 'Altair I', effective_state: 'working', display_state: 'sub_wait' });
+    assert.equal(snapshot.panels[1].callsign, 'Altair II');
   }
   assert.deepEqual((await health()).integrations, { larva: true, vectl: true, nunc: true, cito: true });
+
+  // Observe the independent Cito refresh once it incorporates the new OSC receipts.
+  const cito = await until(async () => {
+    const { cito } = JSON.parse((await call('/api/snapshot')).body);
+    return cito.signals.length === 1 && cito;
+  });
+  const from = '["osc","workstation","alice"]';
+  const to = '["osc-peer","workstation","buildbox"]';
+  assert.deepEqual(cito, {
+    lifecycle: 'running', db_status: 'off', source: 'disabled', citoAvailable: true, unread_count: 2,
+    rails: { local: [{ id: from, label: 'alice', rail: 'local' }], remote: [{ id: to, label: 'buildbox', rail: 'remote' }] },
+    edges: [{ from, to, unread: false, unread_count: 0, bidirectional: false, recent: true }],
+    summary_lines: [{ id: 'signal-1', from, to, direction: 'outbound', source: 'osc', text: '' }],
+    panel_bindings: {},
+    signals: [{ id: 'signal-1', hub: null, from, to, from_label: 'alice', to_label: 'buildbox',
+      direction: 'outbound', ts: now, unread: false, acknowledged: false, source: 'osc', text: '' }],
+  });
 });
 
 test('a timed out wake preserves cold-start state and does not abort collection', async (t) => {
@@ -358,13 +426,21 @@ test('SSE sheds idle details first, then non-focused optional fields, without ch
 });
 
 test('SSE marks an oversized base inventory incomplete rather than violating the frame cap', async (t) => {
-  const telemetry = source({ panels: roster(180, 'working', { state: 'working', message: 'x'.repeat(1_600) }) });
-  const { stream } = await fixture(t, telemetry);
+  const key = '["workstation","working-0"]';
+  const cito = buildCitoModel({ lifecycle: 'running', db_status: 'ok', source: 'sqlite', unreadCount: 2,
+    panelBindings: { [key]: [{ hub: 'workstation', listener_id: 'alice', public_id: 'alice', unread_count: 2 }] } });
+  const telemetry = source({ cito, panels: roster(180, 'working', { state: 'working', message: 'x'.repeat(1_600) }) });
+  const { stream, call } = await fixture(t, telemetry);
   const frames = readFrames((await stream()).res);
   const model = snapshotMessage((await until(() => frames.length && frames))[0]);
   assert.equal(model.frame_truncated, true);
   assert.equal(model.summary.complete_inventory, false);
   assert.equal(model.summary.working, 180);
+  assert.equal(model.cito.unread_count, 2);
+  assert.equal(model.cito.lifecycle, 'running');
+  assert.deepEqual(model.cito.panel_bindings, {});
+  const full = JSON.parse((await call('/api/snapshot')).body);
+  assert.deepEqual(full.cito, cito);
 });
 
 const busyRoster = roster(100, 'working', { state: 'working', detail: { v: 1, preview: 'x'.repeat(1_600) } });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { buildCitoModel } from '../src/core/cito-model.mjs';
 import { normalizeFleetSnapshot } from '../src/core/normalize.mjs';
 import { createFocusState, isBackKey, isUrgentState, updateFocus } from '../web/focus-controller.mjs';
 
@@ -23,7 +24,7 @@ const pause = { type: 'pause' };
 const back = { type: 'back' };
 
 test('urgency distinguishes attention states from other roster states', () => {
-  const states = ['blocked', 'error', 'unattended', 'working', 'done', 'idle', 'unknown'];
+  const states = ['blocked', 'error', 'unattended', 'working', 'sub_wait', 'rem_wait', 'done', 'idle', 'unknown'];
   assert.deepEqual(states.filter(isUrgentState), ['blocked', 'error', 'unattended']);
 });
 
@@ -65,6 +66,29 @@ test('pin and first selection lock the pre-image, even at rotation or when omitt
     assert.equal(selected.state.panelKey, second.panel_key);
     assert.equal(selected.backgroundUrgent, 0);
   }
+});
+
+test('dense cross-host roster preserves a pinned sub-wait panel when its peer becomes urgent', () => {
+  const local = { host_id: 'workstation', block_id: 'alice', repo_name: 'alice', state: 'working',
+    meta: { v: 1, persona: 'engineer', tool: 'larva_subagent_wait', sub: 1 } };
+  const remote = { ...local, host_id: 'buildbox', meta: { v: 1, persona: 'engineer', tool: 'read' } };
+  const frame = normalizeFleetSnapshot({ hosts: [...hosts, { ...hosts[0], host_id: 'buildbox' }],
+    panels: [...snapshot(Array(9).fill('idle')).panels, local, remote] });
+  const [waiting, peer] = frame.panels.slice(9);
+  assert.deepEqual([waiting.effective_state, waiting.display_state, peer.display_state], ['working', 'sub_wait', 'working']);
+  const step = drive(frame);
+  assert.equal(step(0).state.panelKey, waiting.panel_key);
+  assert.equal(step(12_000).state.panelKey, peer.panel_key);
+  assert.equal(step(24_000).state.panelKey, waiting.panel_key);
+
+  const urgent = normalizeFleetSnapshot({ ...frame, panels: [...frame.panels.slice(0, 9), { ...remote, state: 'blocked' }] });
+  const pinned = step(24_001, { frame: urgent, action: pin });
+  assert.equal(pinned.state.mode, 'user_pinned');
+  assert.equal(pinned.state.panelKey, waiting.panel_key);
+  assert.equal(pinned.backgroundUrgent, 1);
+  const returned = step(24_002, { frame: urgent, action: back });
+  assert.equal(returned.state.mode, 'auto_preempt');
+  assert.equal(returned.state.panelKey, peer.panel_key);
 });
 
 test('90s inactivity releases to the current urgent list; Pause is held until resumed', () => {
@@ -130,7 +154,7 @@ const neverVerified = [
   ['stale', snapshot([], { stale: true })], ['empty fleet', snapshot([], { hosts: [] })],
   ['unreachable host', snapshot([], { hosts: [...hosts, { host_id: 'buildbox', reachable: false, complete_inventory: true }] })],
   ['partial inventory', snapshot([], { hosts: [{ ...hosts[0], complete_inventory: false }] })],
-  ['unread Cito', snapshot([], { cito: { unread_count: 1 } })],
+  ['unread Cito', snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'running', unreadCount: 1 }) })],
   ...['working', 'blocked', 'error', 'unattended'].map((state) => [state, snapshot([state])]),
 ];
 for (const [name, frame, sseConnected = true] of neverVerified) {

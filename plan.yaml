@@ -2679,7 +2679,7 @@ phases:
 - id: v4
   name: 'Terminal HUD Parity Wave 2: High-Density Stage Cards, Workbench, Host Readouts
     & Weighted Cito UI'
-  status: pending
+  status: done
   gate: 'All v4 steps (v4.1..v4.3) DONE; package.json bumped to 0.2.0 with dependencies:
     {}; README.md synced with 0.2.0 parity docs in generic English; full node --test
     suite (including ES2020/M85 static lint across web/* and src/core/persona.mjs)
@@ -2700,7 +2700,7 @@ phases:
   - id: v4.1
     name: High-Density Roster Cards, Global Vitals Bar, Structured Workbench & Host
       Numeric Readouts
-    status: pending
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
       \ `web/index.html`, `web/styles.css`, `web/app.mjs` (strict ES2020 + M85 CSS/TV-GPU\
@@ -2753,9 +2753,24 @@ phases:
     - docs/ARCHITECTURE.md
     - AGENTS.md
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T17:26:18.194417Z'
+    done_at: '2026-11-28T17:44:27.884602+00:00'
+    evidence: 'Implemented Phase v4 high-density Terminal HUD parity in web/index.html,
+      web/styles.css, and web/app.mjs (`877f4051737cc88689eca2362c4c9bcd3c8e2cba`):
+      Global Fleet Bar (tabular counts, Group by, state filter, clickable host chips),
+      dense roster cards (3px accent stripe, urgent surface, animated 2x/3x sprites
+      via paintSprite, repo:branch, role·callsign, state+age pill, segmented plan/CTX
+      bar, micro-badges, curated headline, TV Idle Lounge fill), structured Inspect/Spotlight
+      workbench (4-cell vitals, blocker callout, intent, subagents table, Cito bindings,
+      timed tool trail), Plan tab (project/phase bars, step DAG with locked-step toggle,
+      Nunc slots, Fleet Pulse timeline), numeric+sparkline Hosts · 15m cards, and
+      weighted-barycenter Cito highlighting. Verified ES2020/M85 lint, 144/144 node
+      --test on Node 20.11.0 and 26.13.1, and headless Chromium layout checks across
+      4 viewports before rebase and ff merge.'
   - id: v4.2
     name: SemVer 0.2.0 Bump, Parity Docs Sync & Focus/HTTP Test Updates
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -2828,10 +2843,19 @@ phases:
     - docs/ARCHITECTURE.md
     - AGENTS.md
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T17:26:18.194475Z'
+    done_at: '2026-11-28T17:31:59.110485+00:00'
+    evidence: 'Bumped package.json to 0.2.0 (preserving dependencies: {}, engines.node
+      >=20.11.0, bin, and pi.extensions), synced README.md in concise English with
+      generic placeholders for Terminal HUD parity, and updated test/focus-controller.test.mjs
+      and test/server-http.test.mjs (`ba6ad48a71d627653363847c77879bd3d81f2df0`).
+      Verified 31/31 targeted tests and 146/146 full-suite tests on both Node.js 26.13.1
+      and offline Node.js 20.11.0 before rebase and ff merge.'
   - id: v4.gate
     name: Phase v4 Cross-Version Density/UX Parity, ES2020/M85 Compliance & Multi-Viewport
       Live Gate
-    status: pending
+    status: done
     description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
       - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v4` (`v4.1..v4.3`)\
       \ and complete Phase 2 Terminal HUD Parity (`v3`+`v4`, SemVer `0.2.0`) against\
@@ -2907,11 +2931,25 @@ phases:
     - docs/ARCHITECTURE.md
     - AGENTS.md
     depends_on:
-    - v4.3
+    - v4.4
     agent: gate-reviewer
+    claimed_by: gate-reviewer
+    claimed_at: '2026-11-28T18:09:56.228308Z'
+    done_at: '2026-11-28T18:13:07.847384+00:00'
+    evidence: 'v4.gate DELTA PASS (POSITIVE_GATE_EVIDENCE) at 6c3240523bac1a4584ef4721a33e2c48f7c2158d:
+      Phase v4 (v4.1..v4.4, SemVer 0.2.0) and complete Phase 2 Terminal HUD Parity
+      verified against docs/ARCHITECTURE.md §4 and v2 baseline (a9537b7). Verified
+      156/156 node --test passes on both Node v26.13.1 and official Node v20.11.0
+      (with FLEET_PLAYWRIGHT_MODULE and FLEET_SMOKE_LIVE_HOST=1), 6/6 ES2020/M85 lint
+      + 0 AST violations, 4/4 dense fixture + 4/4 unstubbed live-host Chromium viewports
+      (1920x1080 ?mode=tv, 1280x800, 820x1180, 390x844) with 0 console/page/HTTP errors
+      and 0 install nags, 1920x1080 unpinned TV Spotlight plan bottom 372.72px <=
+      654.45px hero clip boundary, minimum --gallery-dim contrast 5.894:1, package.json
+      version 0.2.0 with dependencies: {}, generic English README.md parity, and intact
+      C7/read-only/partial-poll boundaries.'
   - id: v4.3
     name: Live Smoke Parity Update & Unstubbed 4-Viewport Headless Chromium Verification
-    status: pending
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
       \ `test/live-smoke.test.mjs`: Update live smoke tests for `v0.2.0` dense telemetry\
@@ -2963,3 +3001,124 @@ phases:
     - v4.1
     - v4.2
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T17:44:31.100677Z'
+    done_at: '2026-11-28T17:55:02.977573+00:00'
+    evidence: 'Updated test/live-smoke.test.mjs for v0.2.0 dense telemetry and UI
+      parity (`171e2dcd2709b06ec105231c22dd5f20504aad58`): verified 155/155 node --test
+      passes on both Node 26.13.1 and official Node 20.11.0, unstubbed 4-viewport
+      headless Chromium smoke (1920x1080 ?mode=tv, 1280x800, 820x1180, 390x844) against
+      both controlled Rex+Cito SQLite WAL fixtures and real local fleet with zero
+      console/page/HTTP/ES2020/M85 errors, zero install nag banners, >=4.5:1 --gallery-dim
+      contrast, 44px responsive nav targets, Idle Lounge fill, workbench vitals/subagents/plan
+      DAG/Fleet Pulse, numeric+sparkline host cards, and Cito rail ordering (2 TV
+      / 30 interactive signals).'
+  - id: v4.4
+    name: V4-TV-AUTO-SPOTLIGHT-CLIPS-PLAN Fix Automatic TV Spotlight Layout & Add
+      Unpinned Clip Assertion
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+      [REQUIRES_SKILL: system-rewrite]
+
+
+      Deliver:
+
+      - [V4-TV-AUTO-SPOTLIGHT-CLIPS-PLAN] `web/app.mjs:renderInspect`, `web/styles.css`:
+      fix automatic TV Spotlight layout at `1920x1080` `?mode=tv` in unpinned automatic
+      mode (`clipped = tv && !isPinned()`) so the compact `plan` summary (plus `intent`,
+      `Recent tool trail`, `Live subagents`, and `Cito bindings` when present) renders
+      completely inside the fixed unpinned `hero` clip rectangle (`planRect.bottom
+      <= heroRect.bottom`, zero silent below-fold clipping), while preserving full
+      scrollable detail when `user_pinned` (`card.click()` / D-pad / `Enter`), `FocusState`,
+      ES2020/M85 CSS compatibility (no `:has()`, `color-mix()`, `inset:`, or CSS nesting),
+      `textContent`-only DOM updates, and `>= 16px` TV body legibility.
+
+      - [Tests] `test/live-smoke.test.mjs`: assert before pinning at `1920x1080` `?mode=tv`
+      with a dense active panel (`callout` + `intent` + `in_flight` + `tools` + `subagents`
+      + `cito_tx` + `plan`) that `plan` (and `Recent tool trail` / `Live subagents`)
+      fits visibly inside `hero`''s bounding box (`planRect.bottom <= heroRect.bottom`),
+      and after pinning (`card.click()`) the full pinned hero remains scrollable with
+      full detail.
+
+      - [Verify] Run `node --test test/web-es2020-lint.test.mjs` and full `node --test`
+      on both Node `26.13.1` and official Node `20.11.0` with `FLEET_PLAYWRIGHT_MODULE`.
+
+
+      Implementation Notes:
+
+      - Keep `web/app.mjs` and `web/styles.css` strictly ES2020 and Chromium M85 /
+      TV-GPU safe (physical `top/right/bottom/left`, no `backdrop-filter: blur()`,
+      no SVG `<feGaussianBlur>`, no install nag banners).
+
+      - Preserve existing `v4.1`/`v4.3` parity across all 4 viewports (`1920x1080`
+      `?mode=tv`, `1280x800`, `820x1180`, `390x844`), `--gallery-dim >= 4.5:1` contrast,
+      `FocusState`, and clean server/Chromium teardown in `try/finally`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: repository edits within allowed paths
+      and local test/headless-Chromium execution; material effects: tracked file edits
+      + ephemeral localhost server/Chromium processes; protected state: completed
+      steps `v4.1..v4.3` and `plan.yaml`; rollback: `git revert`.
+
+      - scope.allowed_paths: `web/app.mjs`, `web/styles.css`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `web/index.html`, `bin/**`,
+      `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: `v4.gate` FULL audit finding `V4-TV-AUTO-SPOTLIGHT-CLIPS-PLAN` at
+      `171e2dcd2709b06ec105231c22dd5f20504aad58`, `docs/ARCHITECTURE.md` (§4.2.3),
+      `AGENTS.md`.
+
+      - Checks: `node --test test/web-es2020-lint.test.mjs` and full `node --test`
+      pass with 0 failures on both Node `26.13.1` and official Node `20.11.0` with
+      `FLEET_PLAYWRIGHT_MODULE`.
+
+      - Consumers: `v4.gate`.
+
+
+      Recovery:
+
+      - Fix failing layout, ES2020/M85 lint, or unpinned/pinned Playwright clip assertions
+      in place within `scope.allowed_paths`; escalate if a `web/index.html` markup
+      change or cross-viewport contract trade-off is strictly required.'
+    verification: node --test (Node 26.13.1 & 20.11.0 with Playwright)
+    evidence_template: '## Verification
+
+      - Command: `node --test test/web-es2020-lint.test.mjs` and `node --test` (Node
+      26.13.1 & 20.11.0 with `FLEET_PLAYWRIGHT_MODULE`)
+
+      - Result: <pass/fail counts; unpinned planRect.bottom <= heroRect.bottom and
+      pinned scrollable detail receipts>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    - web/app.mjs
+    - web/styles.css
+    - test/live-smoke.test.mjs
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T18:01:10.946832Z'
+    done_at: '2026-11-28T18:09:48.997982+00:00'
+    evidence: 'Fixed V4-TV-AUTO-SPOTLIGHT-CLIPS-PLAN in web/app.mjs and web/styles.css
+      and added unpinned 1920x1080 TV Spotlight clip assertions in test/live-smoke.test.mjs
+      (`6c3240523bac1a4584ef4721a33e2c48f7c2158d`): budgeted unpinned TV Spotlight
+      in single-line rows with compact 4-column vitals, previewHeading omission indicators,
+      and compact plan placed cleanly inside the unpinned hero clip rect across 1920x1080,
+      1920x820, and 1280x800 while preserving full scrollable detail when pinned.
+      Verified ES2020/M85 lint and 156/156 node --test passes (with Playwright Chromium
+      across all 4 viewports + live host) on both Node 26.13.1 and Node 20.11.0 before
+      rebase and ff merge.'

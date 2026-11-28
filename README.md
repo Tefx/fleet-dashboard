@@ -1,10 +1,17 @@
 # Fleet Dashboard
 
-Fleet Dashboard monitors Pi coding agents in [Rex](https://www.superlogical.com/rex/) terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves a responsive web app with a panel roster, pixel-art status sprites, 15-minute host charts, and optional Cito topology. Use the same app on a phone, a desktop, or a TV wallboard; no frontend build is required.
+Fleet Dashboard monitors Pi coding agents in [Rex](https://www.superlogical.com/rex/) terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves the same zero-build app on phones, desktops, and TV wallboards.
+
+## Terminal HUD parity in 0.2.0
+
+- **Fleet bar and roster:** See fleet-wide state, subagent, reminder, and Cito unread counts. Group by urgency, session, host, or persona; filter by state or host. Dense cards show repo and branch, role and callsign, state age, plan progress or context usage, and the latest activity. Project-affinity callsigns get stable Roman-numeral suffixes when shared. The 28-color, 20 × 20 sprites cover six archetypes and six poses (`working`, `sub_wait`, `idle`, `blocked`, `done`, `sleep`), with two frames each (72 total).
+- **Inspect and Plan:** Inspect shows the selected agent’s blocker, intent, model and thinking level, context and token usage, cost, Git and worktree status, live subagents, Cito bindings, and timed tool trail. Plan shows phase totals and active steps with dependencies and a locked-step toggle, plus optional Nunc slots and the Fleet Pulse transition timeline.
+- **Telemetry and hosts:** The bundled bridge emits full `v: 1` OSC 7501 telemetry: `pi/meta` for state, persona, model, and host metrics; `pi/detail` for activity, subagents, Git, usage, and Cito send hints; and `vectl/plan` plus `pi/nunc` when observed. Records retain the upstream 1,800-byte UTF-8 cap and C7 redaction before clipping. **Hosts · 15m** pairs CPU%, RAM% (used/total GB), Load1, Swap, and Pressure with load badges, agent counts, and CPU/RAM sparklines. Missing samples appear as gaps, not zeros.
+- **Cito:** Weighted-barycenter ordering reduces crossings in the dual-rail topology. The graph highlights routes for the selected panel, distinguishes unread, recent, and quiet edges, and correlates OSC send hints with available SQLite signals. The Cito tab shows up to 30 recent signals; the TV view pins up to two.
 
 ## Core requirements
 
-- **Node.js 20.11 or newer** for the native hub. The Docker image supplies Node.js.
+- **Node.js 20.11.0 or newer** for the native hub. The Docker image supplies Node.js.
 - **Rex** on the machine running the hub, with an already-running Rex server for each host you want to monitor. The hub does not start missing Rex servers.
 - **Pi** on agent hosts. Install this repository as a Pi package on those hosts to load the bundled `extensions/rex-status-bridge.ts`. It emits OSC 7501 status records into Rex. Pi is not required on a machine that only runs the hub or opens the dashboard.
 
@@ -27,7 +34,7 @@ The main dashboard and TV view do not prompt you to install anything. The empty 
 
 ```sh
 # From the repository checkout:
-node bin/fleet-hub.mjs --hosts 'local=local,buildbox=https://rex.example.com'
+node bin/fleet-hub.mjs --hosts 'workstation=local,buildbox=https://rex.example.com' --cito-host workstation
 
 # If the package's CLI is on PATH:
 fleet-hub --config ./fleet.json
@@ -47,7 +54,7 @@ Open <http://localhost:4790/>. `--hosts` is a comma-separated `id=endpoint` stri
   "citoHost": "workstation",
   "rexBin": "/usr/local/bin/rex",
   "maxClients": 16,
-  "allowedHosts": ["workstation.example.com"]
+  "allowedHosts": ["workstation"]
 }
 ```
 
@@ -68,9 +75,11 @@ Open <http://localhost:4790/>. `--hosts` is a comma-separated `id=endpoint` stri
 
 ## TV, kiosk, and Tailnet access
 
+`?mode=tv` uses the high-contrast Gallery Dark wallboard: active cards come first in the 2 × 5 roster, and compact Idle Lounge cards fill spare slots on page one. The spotlight rotates automatically and urgent agents can preempt it unless pinned. The wallboard shifts by up to two pixels every three minutes to reduce burn-in. After 10 minutes of verified idle (live stream, fresh and complete inventory across all hosts, no working or urgent agents, and no unread Cito signals), the automatic `--gallery-dim` CSS palette preserves text contrast and the focus ring. Input or renewed activity restores the normal palette; `--gallery-dim` is not a CLI flag.
+
 - **Samsung The Frame:** In Samsung Internet, open `http://workstation.local:4790/?mode=tv` (replace the hostname with the hub's LAN address or name). The D-pad moves focus; Enter selects; Back releases a pinned spotlight. Use **Pause** to hold the current spotlight. This is the browser wallboard, not a Tizen app package.
 - **Raspberry Pi kiosk:** With the hub on the Pi, launch `chromium --kiosk 'http://localhost:4790/?mode=tv'` in a desktop session. For a dedicated Wayland kiosk session, run `cage -- chromium --kiosk 'http://localhost:4790/?mode=tv'`. If the hub is elsewhere, substitute its LAN address or name.
-- **Tailscale mobile and desktop:** On a hub host joined to your Tailnet, bind to the host's Tailscale IP and add the hostname you will browse (for example, `workstation.example.com`) with `--allowed-hosts`. From a phone, tablet, or desktop on the same Tailnet, open `http://workstation.example.com:4790/` using the host's actual MagicDNS name or Tailnet IP. Leave off `?mode=tv` for the interactive layout. Limit access with Tailnet grants or ACLs; this does not require a public ingress or Funnel.
+- **Tailscale mobile and desktop:** On a hub host joined to your Tailnet, bind to the host's Tailscale IP and add the hostname you will browse with `--allowed-hosts`. From a phone, tablet, or desktop on the same Tailnet, open the hub’s MagicDNS name or Tailnet IP on port `4790`. Leave off `?mode=tv` for the interactive layout. Limit access with Tailnet grants or ACLs; this does not require a public ingress or Funnel.
 
 For LAN access, bind to the hub's LAN IP with `--bind`; the default loopback listener is not reachable from another device. Use a firewall to restrict access to trusted clients. Only use `--bind 0.0.0.0` if access on all IPv4 interfaces is intentional and appropriately restricted.
 
@@ -96,7 +105,8 @@ docker run --rm --network host -e HOME=/tmp \
   --mount type=bind,src=/run/user/1000/rex,dst=/run/rex,readonly \
   --mount "type=bind,src=$HOME/.cito,dst=/tmp/.cito,readonly" \
   fleet-hub --rex-bin /usr/local/bin/rex \
-    --hosts 'local=unix:///run/rex/rex.sock,buildbox=https://rex.example.com' \
+    --hosts 'workstation=unix:///run/rex/rex.sock,buildbox=https://rex.example.com' \
+    --cito-host workstation \
     --cito-db /tmp/.cito/state.sqlite --bind 127.0.0.1 --port 4790
 ```
 
@@ -104,6 +114,6 @@ If you only use remote Rex endpoints, omit the socket mount and use an explicit 
 
 ## Deferred scope
 
-Phase 1 uses the native CLI or a single container and a zero-build browser app. It does not ship host auto-discovery, Docker Compose (`docker-compose`), NAS-specific orchestration, a frontend bundler, or a `libghostty` wrapper. The optional Tizen package (`deploy/tizen/`), systemd kiosk service (`deploy/systemd/`), and terminal HUD CLI (`bin/fleet-tui.mjs`) are Phase 2/3 work.
+The Phase 1 native CLI, single container, and zero-build browser app remain the deployment options. Phase 2 delivers web and TV parity with the established terminal HUD; this release does not ship a terminal client. The optional Tizen package (`deploy/tizen/`), systemd kiosk service (`deploy/systemd/`), and standalone terminal HUD CLI (`bin/fleet-tui.mjs`) remain deferred to Phase 3. Host auto-discovery, Docker Compose (`docker-compose`), NAS-specific orchestration, a frontend bundler, and a `libghostty` wrapper are also out of scope.
 
 Run `node --test` from the checkout to verify the project. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the wire contract and phased design.

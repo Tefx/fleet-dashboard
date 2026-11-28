@@ -14,17 +14,34 @@
       <p id="connection" role="status">Connecting…</p>
       <button type="button" id="pause" aria-pressed="false" hidden>Pause</button>
     </header>
+    <section class="fleet-bar" aria-label="Fleet overview">
+      <ul id="fleet-counts" class="fleet-counts"></ul>
+      <div class="fleet-controls">
+        <label>Group by <select id="group">
+          <option value="urgency">Urgency</option>
+          <option value="session">Session</option>
+          <option value="host">Host</option>
+          <option value="persona">Persona</option>
+        </select></label>
+        <label>Show <select id="filter">
+          <option value="all">All panels</option>
+          <option value="active">Active</option>
+          <option value="urgent">Needs attention</option>
+          <option value="blocked">Blocked</option>
+          <option value="working">Working</option>
+          <option value="sub_wait">Sub-wait</option>
+          <option value="rem_wait">Reminder wait</option>
+          <option value="done">Done</option>
+          <option value="idle">Idle</option>
+        </select></label>
+        <div id="host-filters" class="host-filters" role="group" aria-label="Filter roster by host"></div>
+      </div>
+    </section>
     <p id="urgent" class="urgent" role="status" hidden></p>
     <main class="workspace">
       <section class="roster" aria-labelledby="roster-title">
         <div class="section-head">
           <h2 id="roster-title">Roster</h2>
-          <label id="filter-control">Show <select id="filter">
-            <option value="all">All panels</option>
-            <option value="active">Active</option>
-            <option value="urgent">Needs attention</option>
-            <option value="idle">Idle</option>
-          </select></label>
           <button id="idle" type="button" aria-pressed="false" hidden>Idle 0</button>
         </div>
         <div id="cards" class="cards"></div>
@@ -43,7 +60,7 @@
           <button type="button" data-view="hosts" aria-controls="hosts" aria-pressed="false">Hosts</button>
         </nav>
         <section id="inspect" class="inspect surface" aria-labelledby="spotlight-title">
-          <div class="section-head"><h2 id="spotlight-title">Spotlight</h2><span id="focus-mode" class="badge" hidden></span></div>
+          <div class="section-head"><h2 id="spotlight-title">Inspect</h2><span id="focus-mode" class="badge" hidden></span></div>
           <div id="hero" class="hero" aria-label="Spotlight details">
             <canvas id="sprite" width="120" height="120" aria-hidden="true" hidden></canvas>
             <div id="detail" class="detail"><p class="muted">Waiting for fleet data…</p></div>
