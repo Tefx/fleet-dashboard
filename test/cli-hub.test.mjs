@@ -64,18 +64,23 @@ async function freePort() {
   return port;
 }
 
-async function peer(t, { app = 'fleet-hub', oldVersion = '0.0.1', pid = null, bind = loopback, authToken } = {}) {
+async function peer(t, { app = 'fleet-hub', oldVersion = '0.0.1', pid = null, bind = loopback, authToken, healthDelay = 0 } = {}) {
   // A real separate listener reports health and exits on SIGTERM, as an older hub would.
   const listener = child(t, ['--input-type=module', '-e', `
     import { createServer } from 'node:http';
-    const { app, oldVersion, pid, bind, authToken } = ${JSON.stringify({ app, oldVersion, pid, bind, authToken })};
-    const server = createServer((req, res) => {
+    import { setTimeout as delay } from 'node:timers/promises';
+    const { app, oldVersion, pid, bind, authToken, healthDelay } = ${JSON.stringify({ app, oldVersion, pid, bind, authToken, healthDelay })};
+    let nextHealthDelay = healthDelay;
+    const server = createServer(async (req, res) => {
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname !== '/health') { res.writeHead(404).end(); return; }
       if (authToken && req.headers.authorization !== 'Bearer ' + authToken && url.searchParams.get('token') !== authToken) {
         res.writeHead(401).end();
         return;
       }
+      const wait = nextHealthDelay;
+      nextHealthDelay = 0;
+      if (wait) await delay(wait);
       res.end(JSON.stringify({ ok: true, app, version: oldVersion, pid: pid ?? process.pid }));
     });
     server.listen(0, bind, () => console.log(server.address().port));
@@ -175,6 +180,22 @@ test('native same-UID version handover replaces the listener in the CLI subproce
     assert.equal((await fresh.result).code, 0);
   }
   assert.equal((await old.result).code, 0);
+});
+
+test('native handover accepts slow health identification within the deadline and fails closed after it', { timeout: 8_000 }, async (t) => {
+  const slow = await peer(t, { healthDelay: 700 });
+  const accepted = replacement(t);
+  await listenWithHandover(accepted, slow, { container: false });
+  assert.equal(accepted.address().port, slow.port);
+  assert.equal((await slow.result).code, 0);
+
+  const late = await peer(t, { healthDelay: 3_250 });
+  const rejected = replacement(t);
+  const started = performance.now();
+  await assert.rejects(listenWithHandover(rejected, late, { container: false }), { code: 'EADDRINUSE' });
+  assert.ok(performance.now() - started >= 2_950, 'Handover expired before the shared deadline');
+  assert.equal(rejected.listening, false);
+  assert.equal((await health(late.port, { signal: AbortSignal.timeout(1_000) }))?.pid, late.proc.pid);
 });
 
 test('native handover probes IPv6 for an IPv6 bind', { timeout: 6_000 }, async (t) => {

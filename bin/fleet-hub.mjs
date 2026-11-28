@@ -106,7 +106,7 @@ function probe(host, port, bind, signal) {
 async function ownsListener(pid, host, port, signal) {
   if (process.platform === 'darwin') {
     const { stdout } = await runFile('/usr/sbin/lsof', ['-nP', '-a', '-p', String(pid),
-      `-iTCP:${port}`, '-sTCP:LISTEN', '-Fn'], { encoding: 'utf8', timeout: 500, killSignal: 'SIGKILL', signal });
+      `-iTCP:${port}`, '-sTCP:LISTEN', '-Fn'], { encoding: 'utf8', killSignal: 'SIGKILL', signal });
     const address = isIP(host) === 6 ? `[${host}]` : host;
     return stdout.split('\n').some((line) => [`n${address}:${port}`, `n*:${port}`].includes(line));
   }
@@ -154,20 +154,23 @@ export async function listenWithHandover(server, { bind, port }, {
     const address = isIP(host) === 6 ? new URL(`http://[${host}]`).hostname.slice(1, -1) : host;
     const target = address === '0.0.0.0' ? '127.0.0.1' : address === '::' ? '::1' : address;
     const deadline = performance.now() + 3_000;
+    const remaining = () => deadline - performance.now();
+    const handover = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.ceil(remaining())))]);
     try {
-      const health = await probe(target, port, bind, AbortSignal.any([signal, AbortSignal.timeout(500)]));
+      const health = await probe(target, port, bind, handover);
       const pid = health?.pid;
       if (health?.ok !== true || health.app !== 'fleet-hub' || typeof health.version !== 'string' ||
           !health.version.trim() || health.version === version || !Number.isInteger(pid) || pid <= 1 ||
           pid > 2_147_483_647 || pid === process.pid) throw error;
-      const inspect = AbortSignal.any([signal, AbortSignal.timeout(1_000)]);
       const { stdout } = await runFile('/bin/ps', ['-o', 'uid=', '-p', String(pid)], {
-        encoding: 'utf8', timeout: 500, killSignal: 'SIGKILL', signal: inspect,
+        encoding: 'utf8', killSignal: 'SIGKILL', signal: handover,
       });
       const uid = stdout.trim();
       if (!/^\d+$/.test(uid) || Number(uid) !== process.getuid() ||
-          !await ownsListener(pid, target, port, inspect)) throw error;
-      signal.throwIfAborted();
+          !await ownsListener(pid, target, port, handover)) throw error;
+      handover.throwIfAborted();
+      // A ready I/O callback can run before the deadline's abort timer.
+      if (remaining() <= 0) throw error;
       process.kill(pid, 'SIGTERM');
     } catch {
       signal.throwIfAborted();
@@ -175,11 +178,12 @@ export async function listenWithHandover(server, { bind, port }, {
     }
     for (;;) {
       signal.throwIfAborted();
+      if (remaining() <= 0) throw error;
       try { await listen(server, host, port); return; }
       catch (retryError) {
-        const remaining = deadline - performance.now();
-        if (retryError.code !== 'EADDRINUSE' || remaining <= 0) throw retryError;
-        await delay(Math.min(50, remaining), undefined, { signal });
+        const wait = remaining();
+        if (retryError.code !== 'EADDRINUSE' || wait <= 0) throw retryError;
+        await delay(Math.min(50, wait), undefined, { signal });
       }
     }
   }
