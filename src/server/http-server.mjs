@@ -1,0 +1,322 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { isIP } from 'node:net';
+import { hostname, networkInterfaces } from 'node:os';
+import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
+import { buildCitoModel } from '../core/cito-model.mjs';
+import { getSpritePayload } from '../core/sprites.mjs';
+
+const WEB_DIR = fileURLToPath(new URL('../../web/', import.meta.url));
+const ASSETS = new Map([
+  ['/', 'index.html'], ['/index.html', 'index.html'], ['/styles.css', 'styles.css'],
+  ['/app.mjs', 'app.mjs'], ['/focus-controller.mjs', 'focus-controller.mjs'],
+  ['/canvas-widgets.mjs', 'canvas-widgets.mjs'], ['/cito-graph.mjs', 'cito-graph.mjs'],
+]);
+const MIME = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
+const FRAME_BYTES = 262_144;
+const FRAME_MS = 1_000;
+const JSON_TYPE = 'application/json; charset=utf-8';
+const NO_STORE = { 'Cache-Control': 'no-store' };
+const SSE_HEADERS = { ...NO_STORE, 'Content-Type': 'text/event-stream' };
+const digest = (data) => createHash('sha256').update(data).digest();
+const sprites = getSpritePayload();
+const spriteBody = JSON.stringify(sprites);
+
+// Parse the authority without WHATWG's permissive IPv4 and path normalization.
+function hostName(authority) {
+  const match = /^(\[[0-9a-f:.]+\]|[a-z\d_.-]+)(?::(\d{1,5}))?$/i.exec(authority ?? '');
+  if (!match || match[0] !== authority || (match[2] !== undefined && (+match[2] < 1 || +match[2] > 65_535))) return null;
+  const name = match[1].toLowerCase();
+  if (name.startsWith('[')) return isIP(name.slice(1, -1)) === 6 ? new URL(`http://${name}`).hostname : null;
+  const dns = name.replace(/\.$/, '');
+  return dns.length <= 253 && dns.split('.').every((label) =>
+    /^[a-z\d_](?:[a-z\d_-]{0,61}[a-z\d_])?$/.test(label)) ? dns : null;
+}
+
+function hostAllowlist(bind, hosts, allowedHosts) {
+  const localName = hostname();
+  const configured = hosts.filter(({ endpoint }) => endpoint.startsWith('https://'))
+    .map(({ endpoint }) => new URL(endpoint).hostname);
+  const localIPs = Object.values(networkInterfaces()).flat().map(({ address }) => address);
+  const bindAndIPs = [bind, ...localIPs].map((name) => isIP(name) === 6 ? `[${name}]` : name);
+  return new Set(['localhost', localName, `${localName}.local`, ...bindAndIPs, ...configured, ...allowedHosts]
+    .map(hostName).filter(Boolean));
+}
+
+function hasTag(header, tag) {
+  return (header ?? '').split(',').some((value) => {
+    const candidate = value.trim().replace(/^W\//, '');
+    return candidate === '*' || candidate === tag;
+  });
+}
+
+function send(req, res, code, headers = {}, body = '') {
+  res.writeHead(code, { 'Content-Length': Buffer.byteLength(body), ...headers });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
+function cached(req, res, body, etag, cacheControl, contentType) {
+  const headers = { ETag: etag, 'Cache-Control': cacheControl };
+  if (hasTag(req.headers['if-none-match'], etag)) {
+    res.writeHead(304, headers).end();
+  } else {
+    send(req, res, 200, { ...headers, 'Content-Type': contentType }, body);
+  }
+}
+
+async function serveAsset(req, res, path, asset, auth) {
+  let file;
+  try {
+    file = await open(join(path, asset), constants.O_RDONLY | constants.O_NONBLOCK);
+    if (!(await file.stat()).isFile()) return send(req, res, 404, NO_STORE);
+    const body = await file.readFile();
+    const etag = `"${digest(body).toString('hex')}"`;
+    const type = `${MIME[asset.split('.').pop()]}; charset=utf-8`;
+    if (!res.destroyed) cached(req, res, body, etag, auth ? 'private, no-cache' : 'no-cache', type);
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    if (!res.destroyed) send(req, res, 404, NO_STORE);
+  } finally {
+    await file?.close();
+  }
+}
+
+function observedIntegrations(panels) {
+  const flags = { larva: false, vectl: false, nunc: false, cito: false };
+  for (const { meta, plan, nunc, detail } of panels) {
+    flags.larva ||= meta?.larva === true ||
+      (typeof meta?.persona === 'string' && !['', 'engineer', 'agent', 'general', 'pi-agent'].includes(meta.persona)) ||
+      (meta?.sub ?? 0) > 0 || (Array.isArray(detail?.subagents) && detail.subagents.length > 0);
+    flags.vectl ||= plan != null;
+    flags.nunc ||= nunc != null;
+    flags.cito ||= Boolean(meta?.mesh) || (Array.isArray(detail?.cito_tx) && detail.cito_tx.length > 0);
+  }
+  return flags;
+}
+
+function snapshotFrame(snapshot) {
+  let json = JSON.stringify(snapshot);
+  if (Buffer.byteLength(json) > FRAME_BYTES) {
+    const frame = { ...snapshot, frame_truncated: true };
+    frame.panels = snapshot.panels.map((panel) => {
+      if (panel.focused || panel.effective_state !== 'idle' || panel.detail == null) return panel;
+      const { detail, ...lean } = panel;
+      return { ...lean, detail_omitted: true };
+    });
+    json = JSON.stringify(frame);
+    if (Buffer.byteLength(json) > FRAME_BYTES) {
+      frame.events = [];
+      frame.panels = frame.panels.map((panel) => {
+        if (panel.focused) return panel;
+        const { detail, nunc, ...lean } = panel;
+        return detail == null ? lean : { ...lean, detail_omitted: true };
+      });
+      json = JSON.stringify(frame);
+    }
+    if (Buffer.byteLength(json) > FRAME_BYTES) {
+      // Even the base inventory can exceed the transport cap. Keep the status
+      // envelope without representing the omitted inventory as complete.
+      const { lifecycle, db_status, source, unread_count } = frame.cito;
+      json = JSON.stringify({ ...frame, hosts: [], panels: [], events: [],
+        summary: { ...frame.summary, complete_inventory: false },
+        cito: buildCitoModel({ lifecycle, db_status, source, unreadCount: unread_count }) });
+    }
+  }
+  return `id: ${snapshot.seq}\nevent: snapshot\ndata: ${json}\n\n`;
+}
+
+/** The caller owns Rex startup/shutdown; close() settles HTTP, SSE and Cito work. */
+export function createHttpServer({ rexCollector, citoCollector, version, webDir = WEB_DIR,
+  bind = '127.0.0.1', hosts = [], allowedHosts = [], authToken, maxClients = 16,
+  heartbeatMs = 15_000, stallMs = 15_000, wakeMs = 2_500, citoPollMs = 5_000,
+} = {}) {
+  if (!Number.isInteger(maxClients) || maxClients < 1 || maxClients > 64) throw new RangeError('Invalid max clients');
+  const allowed = hostAllowlist(bind, hosts, allowedHosts);
+  const auth = authToken === undefined ? null : digest(authToken);
+  const clients = new Set();
+  let snapshot = rexCollector.getSnapshot();
+  let integrations = observedIntegrations(snapshot.panels);
+  let cito = snapshot.cito;
+  let frame;
+  let citoWork;
+  let citoTimer;
+  let heartbeatTimer;
+  let unsubscribe;
+  let wakeWork;
+  let finishWake;
+  let closeWork;
+
+  function wake() {
+    if (closeWork) return;
+    if (!wakeWork) {
+      wakeWork = new Promise((resolve) => { finishWake = resolve; });
+      const timer = setTimeout(finishWake, wakeMs);
+      wakeWork = wakeWork.finally(() => {
+        clearTimeout(timer);
+        finishWake = undefined;
+        wakeWork = undefined;
+      });
+      // The collector owns its single-flight activation (including when the
+      // first SSE reservation activated it through setConnectedClients).
+      Promise.resolve().then(() => rexCollector.wake()).then(finishWake, finishWake);
+    }
+    return wakeWork;
+  }
+
+  const current = () => ({ ...snapshot, cito });
+
+  function write(client, data) {
+    if (client.res.write(data)) return;
+    client.stall = setTimeout(() => client.res.destroy(), stallMs);
+  }
+
+  function flush(client) {
+    if (!client.ready || !client.pending || client.stall || client.sendTimer || client.res.destroyed) return;
+    const delay = client.nextAt - performance.now();
+    if (delay > 0) {
+      client.sendTimer = setTimeout(() => {
+        client.sendTimer = undefined;
+        flush(client);
+      }, Math.ceil(delay));
+      return;
+    }
+    frame ??= snapshotFrame(current());
+    client.pending = false;
+    client.nextAt = performance.now() + FRAME_MS;
+    write(client, frame);
+  }
+
+  function publish() {
+    frame = undefined;
+    for (const client of clients) {
+      client.pending = true;
+      flush(client);
+    }
+  }
+
+  function refreshCito() {
+    if (!citoCollector || citoWork || closeWork) return;
+    citoWork = Promise.resolve().then(() => citoCollector.collect(snapshot.panels)).then((model) => {
+      if (closeWork) return;
+      cito = model;
+      publish();
+    }).catch(() => {
+      if (closeWork) return;
+      cito = { ...cito, lifecycle: 'degraded', db_status: 'degraded' };
+      publish();
+    }).finally(() => { citoWork = undefined; });
+  }
+
+  function release(client) {
+    clearTimeout(client.stall);
+    clearTimeout(client.sendTimer);
+    if (clients.delete(client)) rexCollector.setConnectedClients(clients.size);
+  }
+
+  async function stream(req, res) {
+    if (clients.size >= maxClients) return send(req, res, 503, { ...NO_STORE, 'Retry-After': '5' });
+    if (req.method === 'HEAD') return res.writeHead(200, SSE_HEADERS).end();
+    const client = { res, ready: false, pending: true, nextAt: 0, stall: undefined, sendTimer: undefined };
+    clients.add(client);
+    res.once('close', () => release(client));
+    res.on('drain', () => {
+      clearTimeout(client.stall);
+      client.stall = undefined;
+      if (clients.has(client)) flush(client);
+    });
+    rexCollector.setConnectedClients(clients.size);
+    await wake();
+    if (res.destroyed || closeWork) return;
+    res.writeHead(200, SSE_HEADERS);
+    client.ready = true;
+    flush(client);
+  }
+
+  async function handle(req, res) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, { ...NO_STORE, Allow: 'GET, HEAD' });
+    const authorities = req.headersDistinct.host;
+    if (authorities?.length !== 1 || !allowed.has(hostName(authorities[0]))) return send(req, res, 421, NO_STORE);
+    const queryAt = req.url.indexOf('?');
+    const path = queryAt < 0 ? req.url : req.url.slice(0, queryAt);
+    if (auth) {
+      const authorization = req.headers.authorization;
+      const token = authorization === undefined ? new URLSearchParams(req.url.slice(queryAt < 0 ? req.url.length : queryAt + 1)).get('token') :
+        /^Bearer (\S+)$/i.exec(authorization)?.[1];
+      if (token == null || !timingSafeEqual(auth, digest(token))) {
+        return send(req, res, 401, { ...NO_STORE, 'WWW-Authenticate': 'Bearer' });
+      }
+    }
+    switch (path) {
+      case '/health': {
+        const body = JSON.stringify({ ok: true, app: 'fleet-hub', pid: process.pid, version,
+          ...rexCollector.getHealthMetrics(), max_clients: maxClients, cito_lifecycle: cito.lifecycle,
+          cito_db_status: cito.db_status, integrations: { ...integrations,
+            cito: Boolean(cito.citoAvailable) || integrations.cito } });
+        return send(req, res, 200, { ...NO_STORE, 'Content-Type': JSON_TYPE }, body);
+      }
+      case '/api/sprites':
+        return cached(req, res, spriteBody, `"${sprites.etag}"`, 'public, max-age=86400, must-revalidate', JSON_TYPE);
+      case '/api/snapshot': {
+        if (req.method === 'GET') await wake();
+        if (!res.destroyed) send(req, res, 200, { ...NO_STORE, 'Content-Type': JSON_TYPE }, JSON.stringify(current()));
+        return;
+      }
+      case '/api/stream': return stream(req, res);
+      case '/favicon.ico': return res.writeHead(204).end();
+      default: {
+        const asset = ASSETS.get(path);
+        return asset ? serveAsset(req, res, webDir, asset, auth) : send(req, res, 404, NO_STORE);
+      }
+    }
+  }
+
+  // Node may otherwise issue a default 400 before our missing-Host 421.
+  const server = createServer({ requireHostHeader: false }, (req, res) => {
+    handle(req, res).catch(() => {
+      if (res.destroyed) return;
+      if (res.headersSent) res.destroy();
+      else send(req, res, 500, NO_STORE);
+    });
+  });
+  // CONNECT bypasses the HTTP request event even on a read-only server.
+  server.on('connect', (_req, socket) => {
+    socket.end('HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    socket.destroySoon();
+  });
+  server.once('listening', () => {
+    unsubscribe = rexCollector.subscribe((next) => {
+      snapshot = next;
+      integrations = observedIntegrations(next.panels);
+      publish();
+      refreshCito();
+    });
+    refreshCito();
+    if (citoCollector) citoTimer = setInterval(refreshCito, citoPollMs);
+    heartbeatTimer = setInterval(() => {
+      const comment = `: heartbeat ${Math.floor(performance.now())}\n\n`;
+      for (const client of clients) {
+        if (client.ready && !client.stall && !client.res.destroyed) write(client, comment);
+      }
+    }, heartbeatMs);
+  });
+
+  function close() {
+    closeWork ??= Promise.resolve().then(async () => {
+      clearInterval(citoTimer);
+      clearInterval(heartbeatTimer);
+      unsubscribe?.();
+      const closed = new Promise((resolve) => server.close(() => resolve()));
+      server.closeAllConnections();
+      finishWake?.();
+      for (const client of clients) release(client);
+      await Promise.all([closed, citoWork]);
+    });
+    return closeWork;
+  }
+
+  return { server, close };
+}

@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { statSync } from 'node:fs';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { devNull, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { test } from 'node:test';
+import { createCitoCollector, resolveCitoPort } from '../src/collectors/cito-collector.mjs';
+
+const liveHealth = async () => Response.json({ ok: true });
+const oscPanel = { host_id: 'workstation', block_id: 'build', pid: 74, meta: { sid: 'alice-session', mesh: 'alice (3)' },
+  detail: { cito_tx: [{ to: 'bob', sig: 'sent-1', preview: 'Build ready' }] } };
+const schema = `
+CREATE TABLE local_listeners (hub, listener_id, public_id, session_id, endpoint_pid INTEGER, title, status, hub_url);
+CREATE TABLE local_signals (hub, signal_id, listener_id, from_listener_id, from_title, message, created_at,
+  activity_hidden, hub_url, state, acknowledged_at_ms);
+INSERT INTO local_listeners VALUES ('work','alice','alice-public','alice-session',74,'Alice','ACTIVE','local://');
+INSERT INTO local_signals VALUES ('work','fresh','alice','bob','Bob','Ready for review','2026-01-02',0,'local://','RECEIVED',NULL);
+INSERT INTO local_signals VALUES ('work','hidden','alice','bob','Bob','Do not project','2026-01-03',1,'local://','RECEIVED',NULL);
+INSERT INTO local_signals VALUES ('work','old','alice','bob','Bob','Old hub','2026-01-03',0,'replaced','RECEIVED',NULL);
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<205)
+INSERT INTO local_signals SELECT 'work','old-'||i,'alice','bob','Bob','Archived','2026-01-01',0,'local://','DISPATCHED',1 FROM n;
+`;
+const hasSqlite = (() => { try { execFileSync('sqlite3', ['-version']); return true; } catch { return false; } })();
+
+async function fixture(t) {
+  const root = await mkdtemp(join(tmpdir(), 'fleet-cito-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
+
+async function fakeSqlite(root, { wal = false, fail = false } = {}) {
+  const path = join(root, 'sqlite');
+  const marker = join(root, 'query');
+  await writeFile(path, `#!${process.execPath}
+const fs = require('node:fs');
+const {fileURLToPath} = require('node:url');
+const a = process.argv.slice(2);
+const uri = new URL(a[6]);
+const p = fileURLToPath(uri);
+fs.writeFileSync(${JSON.stringify(marker)}, JSON.stringify({args:a.slice(0,6), uri:a[6], path:p,
+  db:fs.existsSync(p), wal:fs.existsSync(p+'-wal'), shm:fs.existsSync(p+'-shm')}));
+if (!a.includes('-readonly') || (a[7].match(/LIMIT 200/g) || []).length !== 2 ||
+    uri.search !== ${JSON.stringify(wal ? '' : '?immutable=1')}) process.exit(2);
+if (${fail}) process.exit(3);
+console.log(JSON.stringify([{listeners:'[]', signals:'[]', unread:0}]));
+`, { mode: 0o700 });
+  return { path, marker };
+}
+
+test('Cito port precedence and passive loopback GET with the default 400ms deadline', async (t) => {
+  const root = await fixture(t);
+  const configPath = join(root, 'config.json');
+  await writeFile(configPath, '{"daemonPort":4371}');
+  assert.equal(await resolveCitoPort({ citoPort: 4373, env: { CITO_DAEMON_PORT: '4372' }, configPath }), 4373);
+  assert.equal(await resolveCitoPort({ env: { CITO_DAEMON_PORT: '4372' }, configPath }), 4372);
+  assert.equal(await resolveCitoPort({ env: {}, configPath }), 4371);
+  assert.equal(await resolveCitoPort({ env: {}, configPath: configPath + '.missing' }), 4290);
+  await assert.rejects(resolveCitoPort({ citoPort: '4351/path' }), /Invalid Cito daemon port/);
+  const server = createServer((req, res) => {
+    assert.equal(req.method, 'GET');
+    assert.equal(req.url, '/health');
+    res.writeHead(200, { 'Content-Type': 'application/json' }).write('{"ok":');
+  });
+  t.after(() => { server.closeAllConnections(); return new Promise((done) => server.close(done)); });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const collector = createCitoCollector({ citoPort: server.address().port, citoDb: 'off' });
+  const start = performance.now();
+  const model = await collector.collect();
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed >= 350 && elapsed < 1_500, `health deadline: ${elapsed}ms`);
+  assert.deepEqual([model.lifecycle, model.db_status, model.source, model.citoAvailable],
+    ['unloaded', 'off', 'disabled', false]);
+});
+
+test('missing DB and missing SQLite retain OSC topology without degraded alerts', async (t) => {
+  const root = await fixture(t);
+  const path = join(root, 'state.sqlite');
+  for (const create of [false, true]) {
+    if (create) await writeFile(path, 'present');
+    const model = await createCitoCollector({ citoDb: path, sqliteBin: join(root, 'missing-sqlite'),
+      citoPort: 4290, fetchHealth: liveHealth, citoHostId: 'workstation' }).collect([oscPanel]);
+    assert.deepEqual([model.lifecycle, model.db_status, model.source], ['running', 'absent', 'osc_only']);
+    assert.equal(model.unread_count, 3);
+    assert.equal(model.rails.local[0].label, 'alice');
+    assert.equal(model.summary_lines[0].id, 'sent-1');
+  }
+});
+
+test('SQLite immutable URI or private WAL pair, excludes SHM, cleanup also on query failure', async (t) => {
+  const root = await fixture(t);
+  const path = join(root, 'state #?.sqlite');
+  await writeFile(path, 'database');
+  for (const [wal, fail] of [[false, false], [true, false], [true, true]]) {
+    if (wal) {
+      await writeFile(`${path}-wal`, 'log');
+      await writeFile(`${path}-shm`, 'native index');
+    }
+    const fake = await fakeSqlite(root, { wal, fail });
+    const model = await createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth,
+      sqliteBin: fake.path, tempRoot: root }).collect();
+    const proof = JSON.parse(await readFile(fake.marker, 'utf8'));
+    assert.equal(model.db_status, fail ? 'degraded' : 'ok');
+    assert.equal(proof.db, true);
+    assert.equal(proof.wal, wal);
+    assert.equal(proof.shm, false);
+    assert.deepEqual(proof.args, ['-init', devNull, '-batch', '-bail', '-readonly', '-json']);
+    if (!wal) assert.equal(proof.path, path);
+    else assert.notEqual(proof.path, path);
+    assert.ok(!(await readdir(root)).some((name) => name.startsWith('fleet-hub-cito-')));
+  }
+});
+
+test('each BigInt DB/WAL identity field can invalidate staging before SQLite is launched', async (t) => {
+  const root = await fixture(t);
+  const path = join(root, 'state.sqlite');
+  await writeFile(path, 'database');
+  await writeFile(path + '-wal', 'wal');
+  const { path: sqliteBin } = await fakeSqlite(root, { wal: true });
+  for (const changedPath of [path, path + '-wal']) {
+    for (const key of ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs']) {
+      let observations = 0;
+      const statFile = (name, options) => {
+        assert.deepEqual(options, { bigint: true });
+        const stat = statSync(name, options);
+        if (name === changedPath && ++observations === 2) stat[key] += 1n;
+        return stat;
+      };
+      const model = await createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth,
+        sqliteBin, tempRoot: root, statFile }).collect();
+      assert.deepEqual([model.lifecycle, model.db_status, model.source], ['stale', 'stale', 'osc_only']);
+      assert.deepEqual((await readdir(root)).sort(), ['sqlite', 'state.sqlite', 'state.sqlite-wal']);
+    }
+  }
+});
+
+test('SQLite joins matching null hub URLs without admitting signals from a different hub incarnation',
+  { skip: !hasSqlite && 'sqlite3 missing' }, async (t) => {
+    const root = await fixture(t);
+    const path = join(root, 'state.sqlite');
+    execFileSync('sqlite3', [path, `${schema}
+UPDATE local_listeners SET hub_url=NULL WHERE listener_id='alice';
+UPDATE local_signals SET hub_url=NULL WHERE signal_id='fresh';
+`]);
+    const model = await createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth }).collect();
+    assert.equal(model.db_status, 'ok');
+    assert.equal(model.unread_count, 1);
+    assert.deepEqual(model.summary_lines.map(({ text, source }) => [text, source]), [['Ready for review', 'sqlite']]);
+  });
+
+test('real Cito-schema SQLite reconciles SID before PID and reads WAL-only commits without touching source SHM',
+  { skip: !hasSqlite && 'sqlite3 missing; CLI contracts verified with the mock binary' }, async (t) => {
+    const root = await fixture(t);
+    const path = join(root, 'state.sqlite');
+    execFileSync('sqlite3', [path, schema]);
+    const collector = createCitoCollector({ citoDb: 'auto', citoPort: 4290, stateDir: root,
+      fetchHealth: async () => Response.json({ ok: true, stateDir: join(root, 'untrusted') }), tempRoot: root, citoHostId: 'workstation' });
+    const panels = [
+      { ...oscPanel, block_id: 'remote-alice', host_id: 'buildbox', pid: 777 },
+      { host_id: 'buildbox', block_id: 'pid-collision', pid: 74, meta: { mesh: 'pid-collision' } },
+      { host_id: 'workstation', block_id: 'bad-sid', pid: 74, meta: { sid: 'missing', mesh: 'other' } },
+      { host_id: 'workstation', block_id: 'pid-fallback', pid: 74, meta: { mesh: 'not-a-distinct-node' } },
+    ];
+    const first = await collector.collect(panels);
+    assert.equal(first.db_status, 'ok');
+    assert.equal(first.unread_count, 1);
+    assert.deepEqual(first.rails.local.map(({ label }) => label), ['Alice', 'other']);
+    assert.equal(first.rails.remote[0].label, 'bob');
+    assert.equal(first.summary_lines[0].text, 'Ready for review');
+    assert.equal(first.summary_lines[0].source, 'sqlite');
+    const writer = spawn('sqlite3', ['-batch', '-bail', path], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const reaped = once(writer, 'close');
+    const lines = createInterface({ input: writer.stdout });
+    try {
+      writer.stdin.write(`PRAGMA journal_mode=WAL;\nUPDATE local_signals SET message='From the WAL' WHERE signal_id='fresh';\n.print READY\n`);
+      const received = [];
+      for await (const line of lines) { received.push(line); if (line === 'READY') break; }
+      assert.deepEqual(received, ['wal', 'READY']);
+      const files = ['-wal', '-shm'].map((suffix) => path + suffix);
+      const stats = () => files.map((name) => statSync(name, { bigint: true })).map(({ ino, size, mtimeNs, ctimeNs }) =>
+        ({ ino, size, mtimeNs, ctimeNs }));
+      const before = stats();
+      const next = await collector.collect(panels);
+      assert.equal(next.db_status, 'ok');
+      assert.equal(next.summary_lines[0].text, 'From the WAL');
+      assert.deepEqual(stats(), before);
+      assert.ok(!(await readdir(root)).some((name) => name.startsWith('fleet-hub-cito-')));
+    } finally {
+      lines.close();
+      writer.stdin.end();
+      assert.deepEqual(await reaped, [0, null]);
+    }
+  });

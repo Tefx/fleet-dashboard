@@ -30,14 +30,15 @@ phases:
 - id: v1
   name: Core Normalization, Passive Collectors, Producer Extension & Read-Only HTTP/SSE
     Hub
-  status: pending
-  gate: All v1 steps (v1.1..v1.4) DONE; full node --test backend and extension suite
-    passes with 0 failures; src/core/* and src/collectors/* remain zero-DOM/zero-ANSI
-    pure; extensions/rex-status-bridge.ts loads via erasable TS with zero hard deps
-    on pi-larva/vectl/pi-nunc/cito; live CLI/HTTP/SSE smoke verifies GET/HEAD-only
-    enforcement, Host allowlist, /health (including integrations flags), /api/sprites
-    ETag/304, /api/snapshot wake, /api/stream backpressure/slot cap, and idle_sleep;
-    v1.gate issues PASS.
+  status: done
+  gate: All v1 steps (v1.1..v1.10) DONE; full node --test backend and extension suite
+    passes with 0 failures on Node >= 20.11.0; src/core/* and src/collectors/* remain
+    zero-DOM/zero-ANSI pure; extensions/rex-status-bridge.mjs runs natively on Node
+    >= 20.11.0 with thin erasable-TS extensions/rex-status-bridge.ts wrapper and zero
+    hard deps on pi-larva/vectl/pi-nunc/cito; live CLI/HTTP/SSE smoke verifies GET/HEAD-only
+    enforcement, Host allowlist, /health (including false-positive-free integrations
+    flags), /api/sprites ETag/304, /api/snapshot wake, /api/stream backpressure/slot
+    cap, and idle_sleep; v1.gate issues PASS.
   context: 'Phase 1 Wave 1: package bootstrap, zero-DOM/zero-ANSI pure core (host-sys,
     persona, sprites, ring-buffer, cito-model, normalize), passive host-sys/rex/cito
     collectors, bundled Pi OSC 7501 producer extension (extensions/rex-status-bridge.ts),
@@ -46,7 +47,7 @@ phases:
   steps:
   - id: v1.1
     name: Package Bootstrap & Pure Core State/Host-Sys/Sprite/Cito Models
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -152,9 +153,26 @@ phases:
     - docs/ARCHITECTURE.md
     - AGENTS.md
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T10:51:11.302470Z'
+    done_at: '2026-11-28T11:02:59.602479+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/core-*.test.mjs`
+
+      - Result: 22 passed, 0 failed, 0 skipped (verified on Node v26.13.1, v22.23.5,
+      and v18.18.2)
+
+      - Files changed: `package.json`, `src/core/host-sys.mjs`, `src/core/persona.mjs`,
+      `src/core/sprites.mjs`, `src/core/ring-buffer.mjs`, `src/core/cito-model.mjs`,
+      `src/core/normalize.mjs`, `test/core-host-sys.test.mjs`, `test/core-persona.test.mjs`,
+      `test/core-sprites.test.mjs`, `test/core-ring-buffer.test.mjs`, `test/core-cito-model.test.mjs`,
+      `test/core-normalize.test.mjs` (commit `be573b77f1f2a2fda9485d71f21a5dd75473c48b`)
+
+      - Gaps: none'
   - id: v1.2
     name: Passive Host-Sys, Rex & Cito Collectors
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -251,9 +269,24 @@ phases:
     depends_on:
     - v1.1
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T11:03:04.509877Z'
+    done_at: '2026-11-28T11:18:20.127098+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/collectors-*.test.mjs` and `node --test`
+
+      - Result: 14 passed, 0 failed (`test/collectors-*.test.mjs`); 36 passed, 0 failed
+      (`node --test`)
+
+      - Files changed: `src/collectors/host-sys.mjs`, `src/collectors/rex-collector.mjs`,
+      `src/collectors/cito-collector.mjs`, `test/collectors-host-sys.test.mjs`, `test/collectors-rex.test.mjs`,
+      `test/collectors-cito.test.mjs` (commit `c0d397ba206089aa49ee1d68f9c56a7b69fdcf9a`)
+
+      - Gaps: none'
   - id: v1.3
     name: Read-Only HTTP/SSE Server & CLI Version Handover
-    status: pending
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- `src/server/http-server.mjs`:\n  -\
       \ Accept `GET` and `HEAD` only (`405` + `Allow: GET, HEAD` otherwise); strict\
@@ -320,9 +353,24 @@ phases:
     - v1.1
     - v1.2
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T11:18:25.790692Z'
+    done_at: '2026-11-28T11:31:35.433469+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/server-*.test.mjs test/cli-*.test.mjs` and `node
+      --test`
+
+      - Result: 15 passed, 0 failed (`test/server-*.test.mjs test/cli-*.test.mjs`);
+      56 passed, 0 failed (`node --test` after rebase onto `v1.4`)
+
+      - Files changed: `src/server/http-server.mjs`, `bin/fleet-hub.mjs`, `test/server-http.test.mjs`,
+      `test/cli-hub.test.mjs` (commit `d0f2fe0`)
+
+      - Gaps: none'
   - id: v1.4
     name: Bundled Pi OSC 7501 Producer Extension (extensions/rex-status-bridge.ts)
-    status: pending
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- `extensions/rex-status-bridge.ts`:\
       \ canonical bundled Pi OSC 7501 producer extension (exposed via `package.json`\
@@ -375,82 +423,101 @@ phases:
     - v1.1
     - v1.2
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T11:18:25.790814Z'
+    done_at: '2026-11-28T11:28:10.447641+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/rex-status-bridge.test.mjs` and `node --test` +
+      Pi `jiti` extension load smoke
+
+      - Result: 5 passed, 0 failed (`test/rex-status-bridge.test.mjs`); 41 passed,
+      0 failed (`node --test`); Pi `jiti` load smoke passed
+
+      - Files changed: `extensions/rex-status-bridge.ts`, `test/rex-status-bridge.test.mjs`
+      (commit `a31686d5f0047c99791511a43b63d94698d7c820`)
+
+      - Gaps: none (note: when Pi''s native `setProgramStatus` owns the root record,
+      the bridge leaves the root record untouched to avoid conflicting updates)'
   - id: v1.gate
     name: Phase v1 Backend, Producer Extension & DSE Closure Gate
-    status: pending
-    description: 'step_type: gate
-
-      repo_change_policy: no_repo_change
-
-
-      Deliver:
-
-      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v1` covering
-      `package.json`, `src/core/*`, `src/collectors/*`, `src/server/http-server.mjs`,
-      `bin/fleet-hub.mjs`, `extensions/rex-status-bridge.ts`, and `test/*`.
-
-      - Verify full `node --test` suite passes with zero failures, `package.json`
-      has `dependencies: {}` and `pi.extensions: ["./extensions/rex-status-bridge.ts"]`,
-      zero shared `/tmp` lock files or imports outside repo root, and strict English
-      generic-placeholder hygiene.
-
-      - Verify `src/core/*` and `src/collectors/*` remain strictly zero-DOM and zero-ANSI
-      pure data modules (reusable by future `bin/fleet-tui.mjs`), with zero duplicated
-      host-sys parser code between `src/core/host-sys.mjs`, `src/collectors/host-sys.mjs`,
-      and `extensions/rex-status-bridge.ts`.
-
-      - Verify `extensions/rex-status-bridge.ts` uses erasable TS only, enforces OSC
-      7501 `v: 1` (`<= 1800B` UTF-8, C7 redaction before truncation, `state=clear`),
-      and has zero hard runtime imports of `pi-larva`/`vectl`/`pi-nunc`/`cito`.
-
-      - Run live backend smoke verification of `bin/fleet-hub.mjs` (ephemeral port,
-      `--version`, `/health` including `integrations: { larva, vectl, nunc, cito }`,
-      `/api/sprites` ETag/304, `/api/snapshot`, `/api/stream` SSE + `HEAD` admission
-      + `405` non-GET/HEAD + `421` bad `Host`, and graceful `SIGTERM` teardown); treat
-      `web/*` static allowlist entries in `http-server.mjs` as intentional pending
-      seams consumed by Phase `v2` (`v2.1`).
-
-
-      Implementation Notes:
-
-      - Strictly read-only: do not modify repository files. Return actionable path:symbol
-      findings if FAIL.
-
-
-      Boundary:
-
-      - owner: gate-reviewer; authority: read-only inspection and test execution;
-      material effects: none (ephemeral test processes only); rollback: N/A.
-
-      - scope.allowed_paths: []
-
-      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `src/**`, `extensions/**`,
-      `test/**`
-
-
-      Admit:
-
-      - Inputs: completed `v1.1`, `v1.2`, `v1.3`, `v1.4`, `docs/ARCHITECTURE.md`,
-      `AGENTS.md`, `README.md`.
-
-      - Checks: full `node --test` pass + live backend smoke receipts + zero blocking
-      contract/DSE defects.
-
-      - Consumers: Phase `v2` unlock.
-
-
-      Recovery:
-
-      - On FAIL, emit structured blocking findings so the orchestrator routes bounded
-      writable remediation before re-running `v1.gate`.'
+    status: done
+    description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
+      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v1` (`v1.1..v1.10`)\
+      \ covering `package.json`, `src/core/*`, `src/collectors/*`, `src/server/http-server.mjs`,\
+      \ `bin/fleet-hub.mjs`, `extensions/rex-status-bridge.mjs`, `extensions/rex-status-bridge.ts`,\
+      \ and `test/*`.\n- Verify full `node --test` suite passes with zero failures\
+      \ on Node `>= 20.11.0`, `package.json` has `dependencies: {}` and `pi.extensions:\
+      \ [\"./extensions/rex-status-bridge.ts\"]`, zero shared `/tmp` lock files or\
+      \ imports outside repo root, and strict English generic-placeholder hygiene.\n\
+      - Verify `src/core/*` and `src/collectors/*` remain strictly zero-DOM and zero-ANSI\
+      \ pure data modules (reusable by future `bin/fleet-tui.mjs`), with zero duplicated\
+      \ host-sys parser code between `src/core/host-sys.mjs`, `src/collectors/host-sys.mjs`,\
+      \ and `extensions/rex-status-bridge.mjs`.\n- Verify `extensions/rex-status-bridge.mjs`\
+      \ holds the canonical zero-dep runtime (with secondary HTTP auth/cookie sub-parsers\
+      \ deleted per `v1.10` `PIVOT_PI_DOWN`) and `extensions/rex-status-bridge.ts`\
+      \ is a thin erasable-TS wrapper; verify OSC 7501 `v: 1` (`<= 1800B` UTF-8, `state=clear`),\
+      \ accurate Larva/Cito presence emission, zero hard runtime imports of `pi-larva`/`vectl`/`pi-nunc`/`cito`,\
+      \ and the closed C7 contract (`SCOPE_BOUNDARY_CLOSE`, `sig_fabf04675a184bd396c5285befe7a03c`):\n\
+      \  1. C7 Structural Non-Projection (`MUST`): `tool_execution_start` (`args.command`\
+      \ and arbitrary tool args), assistant/tool error messages, and `tool_execution_end`\
+      \ raw outputs are never projected into OSC 7501 records.\n  2. C7 Free-Text\
+      \ Pre-Clip Literal Scrubbing & Fail-Closed Line-Bounded Headers (`MUST`): `preview()`\
+      \ runs on the complete string strictly before UTF-8 byte `clip()` and redacts\
+      \ the closed literal credential class: scheme URLs containing `@`/`?`/`#` or\
+      \ `auth|oauth|token|secret|password`; quoted `-H \"...\"` / `--header '...'`\
+      \ or quoted credential header tokens through closing quote (bounded at `\\n`);\
+      \ unquoted `(Proxy-)?Authorization:`, `Cookie:`, `Set-Cookie:`, or `X-API-Key:`\
+      \ (standalone or after `-H`/`--header`) failing closed to the end of that physical\
+      \ line (`\\n` or EOF), naturally preserving subsequent lines on `\\n`/`\\r\\\
+      n`; standalone `Bearer`/`Basic <word>`; `KEY=VALUE` assignments and `api_key`/`access_token`/`refresh_token`/`token`/`password`/`passwd`/`secret`\
+      \ pairs; token prefixes (`sk-`, `gh[pousr]_`, `github_pat_`, `xox[baprs]-`,\
+      \ `AKIA`) and 3-part `eyJ...` JWTs; and explicit standalone CLI auth flags (`-u`,\
+      \ `--user`, `--proxy-user`, `--oauth2-bearer`) with single-quoted, double-quoted,\
+      \ or unquoted word values.\n  3. Explicit C7 Fail-Closed Over-Redaction Clause\
+      \ (`SCOPE_BOUNDARY_CLOSE`, superseding any earlier same-line prose/neighbor\
+      \ preservation expectation after unquoted `(Proxy-)?Authorization:` / `Cookie:`\
+      \ / `Set-Cookie:` / `X-API-Key:`): Conservative fail-closed over-redaction to\
+      \ `\\n`/EOF on the same physical line after an unquoted `(Proxy-)?Authorization:`,\
+      \ `Cookie:`, `Set-Cookie:`, or `X-API-Key:` credential header or unclosed quote\
+      \ is required compliant behavior under `AGENTS.md` Law I & Law II (`PIVOT_PI_DOWN`\
+      \ + `SCOPE_BOUNDARY_CLOSE`, `sig_fabf04675a184bd396c5285befe7a03c`) and MUST\
+      \ NOT fail `v1.gate` or `v2.gate`.\n  4. Explicit C7 Non-Goal Boundary (`Non-Blocking`):\
+      \ Free-text `preview()` (`before_agent_start` `event.prompt`, `sessionName`,\
+      \ `nunc` slot headers) is cooperative local prose, NOT a POSIX shell interpreter,\
+      \ DLP sandbox, or CLI `getopt` parser. Grouped multi-letter short-option clusters\
+      \ (e.g., `-su user:pass`), shell quote-concatenated or escaped fragments (e.g.,\
+      \ `\"https://user:\"\"pass\"@...`, `'a'\"b\"`, `$'...'`), shell expansions,\
+      \ and arbitrary third-party CLI flag grammars in user prompt prose are explicitly\
+      \ out of scope and MUST NOT fail `v1.gate` or `v2.gate`.\n- Verify wire seams\
+      \ (`src/core/normalize.mjs` orchestrator substring match, `src/collectors/cito-collector.mjs`\
+      \ nullable `hub_url` `IS` join) and deterministic `test/collectors-rex.test.mjs`\
+      \ timing under Node 20 load.\n- Run live backend smoke verification of `bin/fleet-hub.mjs`\
+      \ (ephemeral port, `--version`, `/health` including false-positive-free `integrations:\
+      \ { larva, vectl, nunc, cito }`, `/api/sprites` ETag/304, `/api/snapshot`, `/api/stream`\
+      \ SSE + `HEAD` admission + `405` non-GET/HEAD + `421` bad `Host`, and graceful\
+      \ `SIGTERM` teardown); treat `web/*` static allowlist entries in `http-server.mjs`\
+      \ as intentional pending seams consumed by Phase `v2` (`v2.1`).\n\nImplementation\
+      \ Notes:\n- Strictly read-only: do not modify repository files. Return actionable\
+      \ path:symbol findings if FAIL.\n\nBoundary:\n- owner: gate-reviewer; authority:\
+      \ read-only inspection and test execution; material effects: none (ephemeral\
+      \ test processes only); rollback: N/A.\n- scope.allowed_paths: []\n- scope.blocked_paths:\
+      \ `plan.yaml`, `package.json`, `bin/**`, `src/**`, `extensions/**`, `test/**`\n\
+      \nAdmit:\n- Inputs: completed `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5`, `v1.6`,\
+      \ `v1.7`, `v1.8`, `v1.9`, `v1.10`, `docs/ARCHITECTURE.md`, `AGENTS.md`, `README.md`.\n\
+      - Checks: full `node --test` pass on Node `>= 20.11.0` + live backend smoke\
+      \ receipts + zero blocking contract/DSE defects.\n- Consumers: Phase `v2` unlock.\n\
+      \nRecovery:\n- On FAIL, emit structured blocking findings so the orchestrator\
+      \ routes bounded writable remediation before re-running `v1.gate`."
     verification: node --test
     evidence_template: '## Gate Verdict
 
       - Verdict: PASS | FAIL
 
-      - Full Suite: `node --test` (<pass/fail counts>)
+      - Full Suite: `node --test` (<pass/fail counts; Node version(s) verified>)
 
-      - Extension & Core Purity: <erasable-TS, zero-DOM/ANSI, zero-hard-dep verification>
+      - Extension & Core Purity: <rex-status-bridge.mjs + thin erasable-TS .ts wrapper,
+      zero-DOM/ANSI, zero-hard-dep verification>
 
       - Live Smoke: <CLI/HTTP/SSE checks including /health integrations flags>
 
@@ -460,12 +527,553 @@ phases:
     - AGENTS.md
     - README.md
     depends_on:
+    - v1.10
+    agent: gate-reviewer
+    claimed_by: gate-reviewer
+    claimed_at: '2026-11-28T13:23:14.907658Z'
+    done_at: '2026-11-28T13:24:58.241967+00:00'
+    evidence: '## Gate Verdict
+
+      - Verdict: PASS (`POSITIVE_GATE_EVIDENCE`, `valid: true`, `binding_checked:
+      true` via `review_report_validator.py` on `git:ee1ffbfab4ba03c17b925e74dc61089a1af17a67`)
+
+      - Full Suite: `node --test` — 65 passed, 0 failed, 0 skipped on both Node v26.13.1
+      and official checksum-verified Node v20.11.0; slowest 50 KiB timing fixture
+      4.582 ms (< 50 ms bound)
+
+      - Extension & Core Purity: Verified `v1.10` `Pi_down` removal of secondary HTTP
+      auth parsers, fail-closed line-bounded redaction of unquoted credential headers
+      preserving LF/CRLF next lines and quoted `-H` trailing arguments, UTF-8 pre-clip
+      redaction, exact identity preservation/rejection, structural exclusion of raw
+      tool args/errors/outputs, OSC v1 framing <= 1800 bytes with shutdown clears,
+      and unchanged verified backend/manifest/TS wrapper
+
+      - Live Smoke: Retained prior CLI, HTTP/SSE, and `/health` capability evidence
+      (`integrations: { larva, vectl, nunc, cito }`) from unchanged backend (`8118da2`)
+
+      - Contract/DSE Findings: none (binding Architect `PIVOT_PI_DOWN` + `SCOPE_BOUNDARY_CLOSE`
+      ruling `sig_fabf04675a184bd396c5285befe7a03c` verified)'
+  - id: v1.5
+    name: 'Phase v1 Gate Remediation: C7 Redaction, Capability Flags, Wire Seams &
+      Node 20 Bridge Split'
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `[V1-NODE-MINIMUM-EXTENSION-SUITE]`\
+      \ `extensions/rex-status-bridge.mjs`, `extensions/rex-status-bridge.ts`, `test/rex-status-bridge.test.mjs`:\
+      \ Move the canonical zero-dependency bridge implementation into `extensions/rex-status-bridge.mjs`\
+      \ so it runs natively on Node `>= 20.11.0`; keep `extensions/rex-status-bridge.ts`\
+      \ (`package.json` `pi.extensions`) as a minimal erasable-TS wrapper (`import\
+      \ type { ExtensionAPI }` from `@earendil-works/pi-coding-agent`, `export * from\
+      \ './rex-status-bridge.mjs'`, default export delegating to the `.mjs` runtime).\
+      \ Update `test/rex-status-bridge.test.mjs` to import `../extensions/rex-status-bridge.mjs`\
+      \ directly on Node `>= 20.11.0`, statically verify `extensions/rex-status-bridge.ts`\
+      \ (thin erasable-TS wrapper, zero runtime imports of `pi-larva`/`vectl`/`pi-nunc`/`cito`),\
+      \ and dynamically `await import('../extensions/rex-status-bridge.ts')` when\
+      \ `Boolean(process.features?.typescript)` is true.\n- `[V1-C7-CREDENTIALS-IN-OSC-INTENT]`\
+      \ `extensions/rex-status-bridge.mjs:preview`, `test/rex-status-bridge.test.mjs`:\
+      \ Expand `preview()` strictly before `clip()` to redact cURL/CLI credential\
+      \ flags (`-u`/`--user`/`--proxy-user`, `-H`/`--header` carrying `Authorization`/`Cookie`/API-key/bearer\
+      \ values, `--oauth2-bearer` quoted or unquoted tokens, etc.), with discriminating\
+      \ regression tests in `test/rex-status-bridge.test.mjs`.\n- `[V1-HEALTH-CAPABILITY-FALSE-POSITIVES]`\
+      \ `extensions/rex-status-bridge.mjs`, `src/server/http-server.mjs:observedIntegrations`,\
+      \ `test/rex-status-bridge.test.mjs`, `test/server-http.test.mjs`: Only emit\
+      \ Larva presence (`larva: true` in `pi/meta`) in `extensions/rex-status-bridge.mjs`\
+      \ when actual Larva statuses/entries exist (`statuses.has('larva-persona') ||\
+      \ statuses.has('larva') || statuses.has('larva-subagents') || Boolean(saved)`),\
+      \ never from the fallback `'engineer'` string. In `src/server/http-server.mjs:observedIntegrations()`,\
+      \ detect Larva via `meta?.larva === true || (typeof meta?.persona === 'string'\
+      \ && !['', 'engineer', 'agent', 'general', 'pi-agent'].includes(meta.persona))\
+      \ || (meta?.sub ?? 0) > 0 || (Array.isArray(detail?.subagents) && detail.subagents.length\
+      \ > 0)`, and detect Cito via `Boolean(citoAvailable) || Boolean(meta?.mesh)\
+      \ || (Array.isArray(detail?.cito_tx) && detail.cito_tx.length > 0)` (never truthy\
+      \ empty `[]`). Add bridge and live `/health` regression tests.\n- `[V1-WIRE-SEAMS-AND-NODE20-STABILITY]`:\n\
+      \  - `src/core/normalize.mjs`: update orchestrator check from `meta?.persona\
+      \ === 'orchestrator'` to `typeof meta?.persona === 'string' && meta.persona.toLowerCase().includes('orchestrator')`\
+      \ (matching Larva's `'vectl-orchestrator'`), with regression test in `test/core-normalize.test.mjs`.\n\
+      \  - `src/collectors/cito-collector.mjs`: change `AND s.hub_url = l.hub_url`\
+      \ to `AND s.hub_url IS l.hub_url` (handling nullable `hub_url` in SQLite), with\
+      \ regression test in `test/collectors-cito.test.mjs`.\n  - `test/collectors-rex.test.mjs:164`:\
+      \ tighten/adjust timing-sensitive assertion margin so it is deterministic under\
+      \ Node 20 load.\n\nImplementation Notes:\n- Preserve OSC 7501 `v: 1` (`<= 1800B`\
+      \ UTF-8 per record, `state=clear` on shutdown), zero external npm dependencies,\
+      \ zero `/tmp` locks, zero-DOM/zero-ANSI purity in `src/core/*` and `src/collectors/*`,\
+      \ and zero runtime imports of `pi-larva`/`vectl`/`pi-nunc`/`cito`.\n- Ensure\
+      \ `extensions/rex-status-bridge.ts` remains valid erasable TypeScript with zero\
+      \ duplicated logic relative to `extensions/rex-status-bridge.mjs`.\n\nBoundary:\n\
+      - owner: software-engineer; authority: remediation files and corresponding unit/integration\
+      \ tests; material effects: repo files + ephemeral test sockets/tempdirs only;\
+      \ rollback: git revert.\n- scope.allowed_paths: `extensions/rex-status-bridge.mjs`,\
+      \ `extensions/rex-status-bridge.ts`, `src/server/http-server.mjs`, `src/core/normalize.mjs`,\
+      \ `src/collectors/cito-collector.mjs`, `test/rex-status-bridge.test.mjs`, `test/server-http.test.mjs`,\
+      \ `test/core-normalize.test.mjs`, `test/collectors-cito.test.mjs`, `test/collectors-rex.test.mjs`\n\
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\
+      \nAdmit:\n- Inputs: completed `v1.1`..`v1.4`, `v1.gate` FAIL findings and Architect\
+      \ remediation ruling, `docs/ARCHITECTURE.md`, `AGENTS.md`.\n- Checks: `node\
+      \ --test` passes with 0 failures (including Node `>= 20.11.0` compatibility\
+      \ on `extensions/rex-status-bridge.mjs` and conditional `.ts` wrapper import\
+      \ when `process.features?.typescript` is enabled).\n- Consumers: `v1.gate`,\
+      \ Phase `v2`.\n\nRecovery:\n- Fix failing redaction, `/health` capability, wire-seam,\
+      \ or Node 20 bridge/timing assertions in place and re-run `node --test`; escalate\
+      \ if an upstream OSC 7501 or SQLite seam contradicts `docs/ARCHITECTURE.md`."
+    verification: node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test`
+
+      - Result: <pass/fail counts; Node version(s) verified>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    - README.md
+    depends_on:
     - v1.3
     - v1.4
-    agent: gate-reviewer
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T11:43:30.253882Z'
+    done_at: '2026-11-28T11:51:23.875355+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test` (Node v26.13.1 and Node v20.11.0)
+
+      - Result: 60 passed, 0 failed, 0 skipped on Node v26.13.1; 60 passed, 0 failed,
+      0 skipped on Node v20.11.0; Pi jiti loader verified `extensions/rex-status-bridge.ts`
+
+      - Files changed: `extensions/rex-status-bridge.mjs`, `extensions/rex-status-bridge.ts`,
+      `src/server/http-server.mjs`, `src/core/normalize.mjs`, `src/collectors/cito-collector.mjs`,
+      `test/rex-status-bridge.test.mjs`, `test/server-http.test.mjs`, `test/core-normalize.test.mjs`,
+      `test/collectors-cito.test.mjs`, `test/collectors-rex.test.mjs` (commit `6dc6578582bfc666bec6181cd0cb7d67a56283dd`)
+
+      - Gaps: none'
+  - id: v1.6
+    name: C7 Literal Header Scheme & URL Substring Redaction Fix
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `[V1-C7-LITERAL-HEADER-AND-URL-COVERAGE]`\
+      \ `extensions/rex-status-bridge.mjs:preview` (`URL_OR_CREDENTIAL_HEADER`):\n\
+      \  1. Scrub the full credential payload of standalone `Authorization:` and `Proxy-Authorization:`\
+      \ headers regardless of auth scheme (`Negotiate`, `NTLM`, `Digest`, `AWS4-HMAC-SHA256`,\
+      \ `Bearer`, `Basic`, etc., with quoted or unquoted values), without corrupting\
+      \ harmless headers (`Content-Type: application/json`, `Accept: ...`).\n  2.\
+      \ Update the URL redaction predicate in `preview()` to match `auth|oauth|token|secret|password`\
+      \ without `\\b` word boundaries (`/[@?#]|auth|oauth|token|secret|password/i`)\
+      \ so literal URLs containing `oauth2` (or similar substrings) are redacted cleanly\
+      \ strictly before `clip()` per C7 clause 2.\n- `test/rex-status-bridge.test.mjs`:\
+      \ Add discriminating regression tests exercising standalone `Authorization:\
+      \ Negotiate <tok>`, `Proxy-Authorization: NTLM <tok>`, and an `oauth2` literal\
+      \ URL through `before_agent_start` -> `agent_start` -> decoded `pi/detail.intent`,\
+      \ alongside controls confirming harmless headers (`Content-Type: application/json`,\
+      \ `Accept: ...`) and non-sensitive URLs remain intact, while keeping all existing\
+      \ tests passing under `node --test` on Node `>= 20.11.0`.\n\nImplementation\
+      \ Notes:\n- Preserve OSC 7501 `v: 1` framing (`<= 1800B` UTF-8 per record, `state=clear`),\
+      \ zero external npm dependencies, zero `/tmp` locks, and the closed C7 non-goal\
+      \ boundary (no POSIX shell interpreter or `getopt` parser).\n- Ensure `preview()`\
+      \ continues running on the full string strictly before UTF-8 byte `clip()` and\
+      \ that `identity()` semantics remain unchanged.\n\nBoundary:\n- owner: software-engineer;\
+      \ authority: `extensions/rex-status-bridge.mjs` and its unit tests; material\
+      \ effects: repo files only; rollback: git revert.\n- scope.allowed_paths: `extensions/rex-status-bridge.mjs`,\
+      \ `test/rex-status-bridge.test.mjs`\n- scope.blocked_paths: `plan.yaml`, `package.json`,\
+      \ `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: completed `v1.5`, `v1.gate`\
+      \ DELTA finding `V1-C7-LITERAL-HEADER-AND-URL-COVERAGE`, `docs/ARCHITECTURE.md`,\
+      \ `AGENTS.md`.\n- Checks: `node --test` passes with 0 failures on Node `>= 20.11.0`\
+      \ (including the new C7 header scheme and `oauth2` URL regression tests and\
+      \ harmless-header controls).\n- Consumers: `v1.gate`, Phase `v2`.\n\nRecovery:\n\
+      - Fix failing redaction or regression assertions in place and re-run `node --test`;\
+      \ escalate if a header/URL boundary conflicts with the closed C7 contract in\
+      \ `v1.gate`."
+    verification: node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test`
+
+      - Result: <pass/fail counts; Node version(s) verified>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v1.5
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T12:12:21.661247Z'
+    done_at: '2026-11-28T12:17:11.892597+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test` (Node v26.13.1 and Node v20.11.0)
+
+      - Result: 61 passed, 0 failed on Node v26.13.1; 61 passed, 0 failed on Node
+      v20.11.0
+
+      - Files changed: `extensions/rex-status-bridge.mjs`, `test/rex-status-bridge.test.mjs`
+      (commit `dd1cb93ac37f420e9a386c8819dd6eaa2e0633ee`)
+
+      - Gaps: none for requested scope (targeted 50 KiB auth/URL probes < 1 ms on
+      Node 26)'
+  - id: v1.7
+    name: 'PIVOT_PI_DOWN: Line-Preserving O(n) C7 Sanitizer & RFC 7616/9112 Closure'
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `[PIVOT_PI_DOWN]` `extensions/rex-status-bridge.mjs:preview`:\
+      \ Replace the composed regex stack (`DOUBLE_QUOTED_BODY`..`URL_OR_CREDENTIAL_HEADER`\
+      \ and superlinear URL/assignment scans) with a three-stage line-preserving monotonic\
+      \ O(n) pipeline:\n  1. Stage 1 (`preview`): strip VT, normalize `\\r\\n`/`\\\
+      r` to `\\n`, convert other C0/DEL/C1 controls (including `\\t`) to `' '` while\
+      \ preserving `\\n` across sanitization; fold `\\n` to `' '`, `.trim()`, `.toWellFormed()`,\
+      \ and `clip(..., limit)` strictly after sanitization.\n  2. Stage 2 (monotonic\
+      \ index-advancing structured scanner): disjoint-run URL matching (`[@?#]|auth|oauth|token|secret|password`\
+      \ without `\\b`); standalone `-u`/`--user`/`--proxy-user`/`--oauth2-bearer`;\
+      \ `-H`/`--header`; standalone `Authorization`/`Proxy-Authorization`/`Cookie`/`Set-Cookie`/`X-API-Key`\
+      \ bounded by `\\n` and preserving neighboring zero-OWS headers (`Accept:application/json`,\
+      \ `Content-Type:text/plain`, `Host:workstation`) both across `\\n`/`\\r\\n`\
+      \ and single-line separation; RFC 7616 `ext-value` (`username*=UTF-8''...`,\
+      \ `utf-8'en'...`), `token68` `=`/`==` padding handling, `AWS4-HMAC-SHA256` parameterized\
+      \ auth, and standalone `Bearer`/`Basic`.\n  3. Stage 3 (disjoint-run O(n) KV\
+      \ & token scrub): horizontal-space-only `KEY=VALUE` and secret key-value scrubbing\
+      \ (never crossing `\\n`), bounded unclosed quotes at `\\n`/EOF, token prefixes/`eyJ...`\
+      \ JWTs, and `identity()` preservation/rejection invariants.\n- `test/rex-status-bridge.test.mjs`:\
+      \ Add discriminating regressions covering RFC 7616 `Digest` (`username*=UTF-8''...`,\
+      \ `utf-8'en'...`), zero-OWS neighboring headers across `\\n`/`\\r\\n`/single-line\
+      \ (bare token, `Negotiate`, `token68` `=`/`==` padding, empty header, `Cookie`/`Set-Cookie`),\
+      \ `identity()` controls, and `50 KiB` O(n) timing regressions (`\"a.\".repeat(25_000)`,\
+      \ `\".a\".repeat(25_000)`, `12,500`-param `Digest`, unclosed quote).\n\nImplementation\
+      \ Notes:\n- Preserve OSC 7501 `v: 1` framing (`<= 1800B` UTF-8 per record, `state=clear`),\
+      \ Node `>= 20.11.0` zero-dep execution, thin erasable-TS `extensions/rex-status-bridge.ts`,\
+      \ and the closed C7 non-goal boundary (no POSIX shell interpreter or `getopt`\
+      \ parser).\n- Eliminate nested/backtracking regex composition completely via\
+      \ monotonic index progression and disjoint character-class scans (`Pi_down`).\n\
+      \nBoundary:\n- owner: software-engineer; authority: `extensions/rex-status-bridge.mjs`\
+      \ and `test/rex-status-bridge.test.mjs`; material effects: repo files only;\
+      \ rollback: git revert.\n- scope.allowed_paths: `extensions/rex-status-bridge.mjs`,\
+      \ `test/rex-status-bridge.test.mjs`\n- scope.blocked_paths: `plan.yaml`, `package.json`,\
+      \ `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: completed `v1.6`, `software-architect`\
+      \ `PIVOT_PI_DOWN` ruling, `docs/ARCHITECTURE.md`, `AGENTS.md`.\n- Checks: `node\
+      \ --test` passes with 0 failures on Node `>= 20.11.0` including all RFC 7616/9112,\
+      \ zero-OWS header, `identity()`, and 50 KiB O(n) timing regressions.\n- Consumers:\
+      \ `v1.gate`, Phase `v2`.\n\nRecovery:\n- Fix failing sanitizer or timing assertions\
+      \ in place and re-run `node --test`; escalate if a wire/header contract conflicts\
+      \ with the closed C7 specification in `v1.gate`."
+    verification: node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test`
+
+      - Result: <pass/fail counts; Node version(s) verified>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v1.6
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T12:34:36.282885Z'
+    done_at: '2026-11-28T12:44:24.671017+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test` (Node v26.13.1 and Node v20.11.0)
+
+      - Result: 66 passed, 0 failed, 0 skipped on Node v26.13.1; 66 passed, 0 failed,
+      0 skipped on Node v20.11.0; all 50 KiB C7 scans < 4.1 ms
+
+      - Files changed: `extensions/rex-status-bridge.mjs`, `test/rex-status-bridge.test.mjs`
+      (commit `d0007f7c1795d9016ace1558ff33e1a39e46b2db`)
+
+      - Gaps: none for requested scope (upstream Node `stripVTControlCharacters` has
+      known behavior on repeated unterminated OSC sequences)'
+  - id: v1.8
+    name: 'C7 Linear Scanner Parity: Digest Post-Equals BWS & Empty X-API-Key Zero-OWS'
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - `[V1-C7-ADJACENT-HEADER-ZERO-OWS]` `extensions/rex-status-bridge.mjs:credentialEnd`
+      (`x-api-key` arm): scrub complete `X-API-Key` values—including attached or colon-bearing
+      keys (`X-API-Key:synthetic:opaque`, `X-API-Key: key:opaque`)—while preserving
+      following harmless HTTP headers (`Accept:...`, `Content-Type:...`, `Host:...`,
+      etc.) with zero OWS across LF, CRLF, and single-line separation after an empty
+      `X-API-Key:` (and add regression tests for both `X-API-Key:synthetic:opaque`
+      and empty `X-API-Key:` + zero-OWS neighbors).
+
+      - `[V1-C7-DIGEST-EXTENDED-PAYLOAD]` `extensions/rex-status-bridge.mjs:authParamsEnd`:
+      admit `auth-param`s with post-equals-only BWS (`spaced && equals === keyEnd`)
+      when inside an RFC 7616/8187 extended parameter (`*` in param name, `''` in
+      ext-value, or followed by `,` sibling params) for both `Authorization` and `Proxy-Authorization`,
+      while still stopping bare `token68=` padding (`TlRMTVNTUAABAA= please`, `TlRMTVNTUAABAA=
+      Accept:application/json`) cleanly.
+
+      - `test/rex-status-bridge.test.mjs`: add discriminating regression tests covering
+      post-equals-only `username*= UTF-8''''...` / `utf-8''en''...` (both `Authorization`
+      and `Proxy-Authorization`), empty `X-API-Key:` + zero-OWS neighboring headers
+      across LF/CRLF/single-line, real `X-API-Key:` values (including attached/colon-bearing
+      `X-API-Key:synthetic:opaque` and `X-API-Key: key:opaque`), and padded `token68=`
+      controls.
+
+
+      Implementation Notes:
+
+      - Preserve the O(n) monotonic linear scanner invariants, OSC 7501 `v: 1` framing
+      (`<= 1800B` UTF-8 per record, `state=clear`), Node `>= 20.11.0` zero-dep execution,
+      thin erasable-TS `extensions/rex-status-bridge.ts`, and the closed C7 non-goal
+      boundary (no POSIX shell interpreter or `getopt` parser).
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: `extensions/rex-status-bridge.mjs` and
+      `test/rex-status-bridge.test.mjs`; material effects: repo files only; rollback:
+      git revert.
+
+      - scope.allowed_paths: `extensions/rex-status-bridge.mjs`, `test/rex-status-bridge.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: completed `v1.7`, `v1.gate` DELTA findings `V1-C7-DIGEST-EXTENDED-PAYLOAD`
+      and `V1-C7-ADJACENT-HEADER-ZERO-OWS`, `docs/ARCHITECTURE.md`, `AGENTS.md`.
+
+      - Checks: `node --test` passes with 0 failures on Node `>= 20.11.0`, covering
+      post-equals-only RFC 7616/8187 `Digest` params (`Authorization` & `Proxy-Authorization`),
+      empty `X-API-Key:` + zero-OWS neighbors (LF/CRLF/single-line), real `X-API-Key:`
+      values (including attached/colon-bearing `X-API-Key:synthetic:opaque` and `X-API-Key:
+      key:opaque`), and bare `token68=` controls.
+
+      - Consumers: `v1.gate`, Phase `v2`.
+
+
+      Recovery:
+
+      - Fix failing sanitizer or regression assertions in place and re-run `node --test`;
+      escalate if a header/parameter boundary conflicts with the closed C7 specification
+      in `v1.gate`.'
+    verification: node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test`
+
+      - Result: <pass/fail counts; Node version(s) verified>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v1.7
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T12:53:18.093731Z'
+    done_at: '2026-11-28T13:04:34.745351+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test` (Node v26.13.1 and Node v20.11.0)
+
+      - Result: 67 passed, 0 failed, 0 skipped on Node v26.13.1; 67 passed, 0 failed,
+      0 skipped on Node v20.11.0; 50 KiB Digest ext-value scan <= 2.918 ms
+
+      - Files changed: `extensions/rex-status-bridge.mjs`, `test/rex-status-bridge.test.mjs`
+      (commit `c6e74cb`)
+
+      - Gaps: none'
+  - id: v1.9
+    name: C7 RFC 8187 Attr-Char & Token68 Comma-Prose Boundary Fix
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - `[V1-C7-DIGEST-EXTENDED-PAYLOAD]` `extensions/rex-status-bridge.mjs:PARAM_STOP`:
+      remove `&` and `|` (valid RFC 8187 `attr-char` and RFC 9110 `tchar` characters)
+      so `Digest` `username*=` values containing literal `&` or `|` (both `Authorization`
+      and `Proxy-Authorization`, both `UTF-8''''` and `utf-8''en''`, with any BWS
+      placement) are scrubbed completely.
+
+      - `[V1-C7-TOKEN68-COMMA-PROSE]` `extensions/rex-status-bridge.mjs:authParamsEnd`:
+      when a first parameter has `needsEvidence` (`spaced && equals === keyEnd` matching
+      `TOKEN68_KEY`), only commit `end` once confirmed by `''` (`ext-value`) or a
+      successfully parsed second `auth-param` after `,` (never on a bare `,` followed
+      by ordinary prose or a neighboring header), so `Negotiate`/`NTLM` padded `token68=`
+      preserves comma-punctuated trailing prose (`foo, bar`, `foo, Accept:application/json`)
+      while real comma-separated `auth-param` lists (`realm= foo, nonce= bar`) still
+      scrub completely.
+
+      - `test/rex-status-bridge.test.mjs`: add discriminating regression tests covering
+      literal `&` and `|` in `Digest` `username*=` (both `Authorization` and `Proxy-Authorization`,
+      both `UTF-8''''` and `utf-8''en''` language forms, with post-equals BWS) and
+      padded `token68=` followed by comma-punctuated prose (`foo, bar`, `foo, Accept:application/json`)
+      alongside comma-separated `auth-param` lists (`realm= foo, nonce= bar`).
+
+
+      Implementation Notes:
+
+      - Preserve the O(n) monotonic linear scanner invariants, OSC 7501 `v: 1` framing
+      (`<= 1800B` UTF-8 per record, `state=clear`), Node `>= 20.11.0` zero-dep execution,
+      thin erasable-TS `extensions/rex-status-bridge.ts`, and the closed C7 non-goal
+      boundary (no POSIX shell interpreter or `getopt` parser).
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: `extensions/rex-status-bridge.mjs` and
+      `test/rex-status-bridge.test.mjs`; material effects: repo files only; rollback:
+      git revert.
+
+      - scope.allowed_paths: `extensions/rex-status-bridge.mjs`, `test/rex-status-bridge.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: completed `v1.8`, `v1.gate` DELTA findings `V1-C7-DIGEST-EXTENDED-PAYLOAD`
+      and `V1-C7-TOKEN68-COMMA-PROSE`, `docs/ARCHITECTURE.md`, `AGENTS.md`.
+
+      - Checks: `node --test` passes with 0 failures on Node `>= 20.11.0`, covering
+      literal `&` and `|` in `Digest` `username*=` (both header names, both language
+      forms, with post-equals BWS), padded `token68=` + comma-punctuated prose controls
+      (`foo, bar`, `foo, Accept:application/json`), and comma-separated `auth-param`
+      lists (`realm= foo, nonce= bar`).
+
+      - Consumers: `v1.gate`, Phase `v2`.
+
+
+      Recovery:
+
+      - Fix failing sanitizer or regression assertions in place and re-run `node --test`;
+      escalate if a header/parameter boundary conflicts with the closed C7 specification
+      in `v1.gate`.'
+    verification: node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test`
+
+      - Result: <pass/fail counts; Node version(s) verified>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v1.8
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T13:08:33.655669Z'
+    done_at: '2026-11-28T13:11:25.540283+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test` (Node v26.13.1 and Node v20.11.0)
+
+      - Result: 69 passed, 0 failed, 0 skipped on Node v26.13.1; 69 passed, 0 failed,
+      0 skipped on Node v20.11.0; 50 KiB Digest BWS scan <= 2.874 ms
+
+      - Files changed: `extensions/rex-status-bridge.mjs`, `test/rex-status-bridge.test.mjs`
+      (commit `a218768`)
+
+      - Gaps: none'
+  - id: v1.10
+    name: C7 Fail-Closed Line-Bounded Header Scrubber (Pi_down)
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `[PIVOT_PI_DOWN]` `extensions/rex-status-bridge.mjs`:\
+      \ Delete secondary HTTP auth/cookie sub-parsers (`TCHAR`, `TOKEN68_KEY`, `PUBLIC_HEADER`,\
+      \ `authParamsEnd`, `cookieEnd`, `startsNeighbor`, `basicBearerValueEnd`, plus\
+      \ any resulting unused helpers/constants such as `tcharEnd`, `PARAM_STOP`, `URL_START`,\
+      \ `authEnd`, or dead `KV_STOP`/colon parameters if unused).\n- `[C7-FAIL-CLOSED-HEADER]`\
+      \ `extensions/rex-status-bridge.mjs:credentialEnd`, `preview` (per Architect\
+      \ ruling `sig_fabf04675a184bd396c5285befe7a03c`):\n  - Quoted `-H \"...\"` /\
+      \ `--header '...'` or quoted credential header tokens consume through the closing\
+      \ quote (bounded at `\\n`).\n  - Unquoted `(Proxy-)?Authorization:`, `Cookie:`,\
+      \ `Set-Cookie:`, or `X-API-Key:` (standalone or after `-H`/`--header`) MUST\
+      \ fail closed to the end of that physical line (`\\n` or EOF).\n  - Multi-line\
+      \ headers (`Authorization: ...\\nAccept: application/json` / `\\r\\n`) naturally\
+      \ preserve subsequent lines (`[redacted] Accept: application/json`), while same-line\
+      \ text after an unquoted credential header fails closed (`[redacted]`).\n  -\
+      \ Preserve existing `O(n)` scrubbers for sensitive URLs (`[@?#]|auth|token|secret|password`),\
+      \ standalone `Bearer`/`Basic <word>`, `-u`/`--user`/`--proxy-user`/`--oauth2-bearer\
+      \ <word>`, `KEY=VALUE` / secret key-value pairs, API token prefixes, 3-part\
+      \ `eyJ...` JWTs, `identity()` invariants, and `< 50ms` `50 KiB` linear-time\
+      \ bounds.\n- `test/rex-status-bridge.test.mjs`: Update single-line unquoted\
+      \ credential header expectations to assert fail-closed redaction to `\\n`/EOF,\
+      \ keeping `\\n`/`\\r\\n` multi-line neighbor preservation tests plus all existing\
+      \ Digest/NTLM/AWS/cookie/URL/flag/JWT/API-key/UTF-8/timing/identity tests.\n\
+      \nImplementation Notes:\n- Preserve OSC 7501 `v: 1` framing (`<= 1800B` UTF-8\
+      \ per record, `state=clear`), Node `>= 20.11.0` zero-dep execution, thin erasable-TS\
+      \ `extensions/rex-status-bridge.ts`, and `preview()` running strictly before\
+      \ UTF-8 byte `clip()`.\n- Check whether `KV_STOP` is still needed by `scrubAssignments`\
+      \ before removing it.\n\nBoundary:\n- owner: software-engineer; authority: `extensions/rex-status-bridge.mjs`\
+      \ and `test/rex-status-bridge.test.mjs`; material effects: repo files only;\
+      \ rollback: git revert.\n- scope.allowed_paths: `extensions/rex-status-bridge.mjs`,\
+      \ `test/rex-status-bridge.test.mjs`\n- scope.blocked_paths: `plan.yaml`, `package.json`,\
+      \ `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: completed `v1.9`, Architect\
+      \ Cito ruling `sig_fabf04675a184bd396c5285befe7a03c` (`PIVOT_PI_DOWN` + `SCOPE_BOUNDARY_CLOSE`),\
+      \ `docs/ARCHITECTURE.md`, `AGENTS.md`.\n- Checks: `node --test` passes with\
+      \ 0 failures on Node `>= 20.11.0`, verifying deletion of secondary HTTP auth\
+      \ sub-parsers, fail-closed line-bounded unquoted credential headers, quoted\
+      \ `-H`/`--header` termination, `\\n`/`\\r\\n` multi-line neighbor preservation,\
+      \ and `< 50ms` `50 KiB` linear-time bounds.\n- Consumers: `v1.gate`, Phase `v2`.\n\
+      \nRecovery:\n- Fix failing sanitizer or test assertions in place and re-run\
+      \ `node --test`; escalate if a wire/header contract conflicts with Architect\
+      \ ruling `sig_fabf04675a184bd396c5285befe7a03c`."
+    verification: node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test`
+
+      - Result: <pass/fail counts; Node version(s) verified>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v1.9
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T13:17:35.360912Z'
+    done_at: '2026-11-28T13:23:11.731263+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test` (Node v26.13.1 and official Node v20.11.0)
+
+      - Result: 65 passed, 0 failed, 0 skipped on Node v26.13.1; 65 passed, 0 failed,
+      0 skipped on Node v20.11.0; slowest 50 KiB scan 3.904 ms (< 50 ms limit); Pi_down
+      deleted 99 lines from `extensions/rex-status-bridge.mjs` (617 -> 518) and 86
+      lines from `test/rex-status-bridge.test.mjs`
+
+      - Files changed: `extensions/rex-status-bridge.mjs`, `test/rex-status-bridge.test.mjs`
+      (commit `2b81b66`)
+
+      - Gaps: none'
 - id: v2
   name: Zero-Build ES2020 Web Wallboard, Responsive UI & Single-Container Delivery
-  status: locked
+  status: pending
   gate: All v2 steps DONE; full node --test suite (including focus-controller, ES2020/TV
     static lint, extension, and live smoke tests) passes with 0 failures; headless
     multi-viewport UI verification passes with zero console/page errors across 1920x1080
@@ -639,6 +1247,35 @@ phases:
       non-root, `--network host -e HOME=/tmp` compatibility), `.dockerignore`, `README.md`
       (English-only, generic placeholders, Core vs Optional Integrations parity, Phase
       2/3 deferred scope), and end-to-end `(D, S, E)` closure.
+
+      - Closed C7 Contract Boundary (`SCOPE_BOUNDARY_CLOSE`, `sig_fabf04675a184bd396c5285befe7a03c`,
+      mirrored from `v1.gate`): (1) `MUST` keep `tool_execution_start` (`args.command`/tool
+      args), assistant/tool error messages, and `tool_execution_end` raw outputs structurally
+      non-projected from OSC 7501 records; (2) `MUST` run `preview()` strictly before
+      UTF-8 byte `clip()` to scrub the closed literal credential class (scheme URLs
+      with `@`/`?`/`#` or `auth|oauth|token|secret|password`; quoted `-H "..."` /
+      `--header ''...''` or quoted credential header tokens through closing quote
+      bounded at `\n`; unquoted `(Proxy-)?Authorization:`, `Cookie:`, `Set-Cookie:`,
+      or `X-API-Key:` standalone or after `-H`/`--header` failing closed to `\n`/EOF
+      while preserving subsequent lines on `\n`/`\r\n`; standalone `Bearer`/`Basic
+      <word>`; `KEY=VALUE` and `api_key`/`access_token`/`refresh_token`/`token`/`password`/`passwd`/`secret`
+      pairs; `sk-`/`gh[pousr]_`/`github_pat_`/`xox[baprs]-`/`AKIA` tokens and 3-part
+      `eyJ...` JWTs; standalone `-u`/`--user`/`--proxy-user`/`--oauth2-bearer` flags
+      with single-quoted, double-quoted, or unquoted word values); (3) Explicit fail-closed
+      over-redaction clause (superseding any earlier same-line prose/neighbor preservation
+      expectation after unquoted `(Proxy-)?Authorization:` / `Cookie:` / `Set-Cookie:`
+      / `X-API-Key:`): Conservative fail-closed over-redaction to `\n`/EOF on the
+      same physical line after an unquoted `(Proxy-)?Authorization:`, `Cookie:`, `Set-Cookie:`,
+      or `X-API-Key:` credential header or unclosed quote is required compliant behavior
+      under `AGENTS.md` Law I & Law II (`PIVOT_PI_DOWN` + `SCOPE_BOUNDARY_CLOSE`,
+      `sig_fabf04675a184bd396c5285befe7a03c`) and MUST NOT fail `v1.gate` or `v2.gate`;
+      (4) `Non-Blocking` non-goal boundary: free-text `preview()` (`before_agent_start`
+      `event.prompt`, `sessionName`, `nunc` slot headers) is cooperative local prose,
+      NOT a POSIX shell interpreter, DLP sandbox, or CLI `getopt` parser—grouped multi-letter
+      short-option clusters (e.g., `-su user:pass`), shell quote-concatenated or escaped
+      fragments (e.g., `"https://user:""pass"@...`, `''a''"b"`, `$''...''`), shell
+      expansions, and arbitrary third-party CLI flag grammars in user prompt prose
+      are explicitly out of scope and MUST NOT fail `v1.gate` or `v2.gate`.
 
 
       Implementation Notes:
