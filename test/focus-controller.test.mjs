@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { normalizeFleetSnapshot } from '../src/core/normalize.mjs';
+import { createFocusState, isBackKey, isUrgentState, updateFocus } from '../web/focus-controller.mjs';
+
+const hosts = [{ host_id: 'workstation', reachable: true, complete_inventory: true }];
+const snapshot = (states, extra) => normalizeFleetSnapshot({ hosts, ...extra,
+  panels: states.map((state, i) => ({ host_id: 'workstation', block_id: `panel-${i}`, state,
+    ...(state === 'unattended' ? { meta: { persona: 'orchestrator', sub: 0, rem: 0 },
+      plan: { complete: false, rem_claimed_steps: 1 } } : {}) })) });
+
+function drive(initial, connected = true) {
+  let state = createFocusState(0);
+  return (now, { frame = initial, sseConnected = connected, action } = {}) => {
+    const result = updateFocus(state, { now, snapshot: frame, sseConnected, action });
+    state = result.state;
+    return result;
+  };
+}
+
+const pin = { type: 'pin' };
+const pause = { type: 'pause' };
+const back = { type: 'back' };
+
+test('urgency distinguishes attention states from other roster states', () => {
+  const states = ['blocked', 'error', 'unattended', 'working', 'done', 'idle', 'unknown'];
+  assert.deepEqual(states.filter(isUrgentState), ['blocked', 'error', 'unattended']);
+});
+
+test('carousel skips idle panels and advances at 12s; urgent preemption rotates at 10s', () => {
+  const normal = snapshot(['idle', 'working', 'working', 'idle']);
+  const urgent = snapshot(['blocked', 'working', 'error', 'unattended']);
+  const step = drive(normal);
+  const keys = normal.panels.map((panel) => panel.panel_key);
+  const started = step(0);
+  assert.equal(started.state.panelKey, keys[1]);
+  assert.equal(started.nextAt, 12_000);
+  assert.equal(step(11_999).state.panelKey, keys[1]);
+  assert.equal(step(12_000).state.panelKey, keys[2]);
+  assert.equal(step(24_000).state.panelKey, keys[1]);
+  const entered = step(24_001, { frame: urgent });
+  assert.equal(entered.state.mode, 'auto_preempt');
+  assert.equal(entered.state.panelKey, keys[0]);
+  assert.equal(entered.nextAt, 34_001);
+  assert.equal(step(34_000, { frame: urgent }).state.panelKey, keys[0]);
+  assert.equal(step(34_001, { frame: urgent }).state.panelKey, keys[2]);
+  assert.equal(step(44_001, { frame: urgent }).state.panelKey, keys[3]);
+  assert.equal(step(44_002).state.mode, 'auto_carousel');
+});
+
+test('pin and first selection lock the pre-image, even at rotation or when omitted in the incoming frame', () => {
+  const normal = snapshot(['working', 'working']);
+  const [first, second] = normal.panels;
+  for (const action of [pin, pause, { type: 'select', panelKey: second.panel_key }]) {
+    const step = drive(normal);
+    assert.equal(step(0).state.panelKey, first.panel_key);
+    const frame = snapshot(['idle', 'error']);
+    frame.panels.shift();
+    const pinned = step(12_000, { frame, action });
+    assert.equal(pinned.state.mode, 'user_pinned');
+    assert.equal(pinned.state.panelKey, first.panel_key);
+    assert.equal(pinned.backgroundUrgent, 1);
+    assert.equal(step(12_001, { frame }).state.panelKey, first.panel_key);
+    const selected = step(12_002, { frame, action: { type: 'select', panelKey: second.panel_key } });
+    assert.equal(selected.state.panelKey, second.panel_key);
+    assert.equal(selected.backgroundUrgent, 0);
+  }
+});
+
+test('90s inactivity releases to the current urgent list; Pause is held until resumed', () => {
+  const normal = snapshot(['working', 'working']);
+  const urgent = snapshot(['working', 'blocked']);
+  const step = drive(normal);
+  step(0);
+  step(1_000, { action: pin });
+  step(2_000, { action: { type: 'activity' } });
+  assert.equal(step(91_999, { frame: urgent }).state.mode, 'user_pinned');
+  const released = step(92_000, { frame: urgent });
+  assert.equal(released.state.mode, 'auto_preempt');
+  assert.equal(released.state.panelKey, urgent.panels[1].panel_key);
+  step(92_001, { action: pause });
+  assert.equal(step(600_000).state.paused, true);
+  assert.equal(step(600_001, { action: pause }).state.paused, false);
+  assert.equal(step(690_000).state.mode, 'user_pinned');
+  assert.equal(step(690_001).state.mode, 'auto_carousel');
+});
+
+test('Escape, Backspace and Tizen Back consume once while pinned, then yield at root', () => {
+  for (const key of [{ key: 'Escape' }, { key: 'Backspace' }, { key: 'Unidentified', keyCode: 10009 }]) {
+    const step = drive(snapshot(['blocked']));
+    assert.equal(isBackKey(key), true);
+    step(0);
+    step(1, { action: pause });
+    const returned = step(2, { action: back });
+    assert.equal(returned.state.mode, 'auto_preempt');
+    assert.equal(returned.handled, true);
+    assert.equal(step(3, { action: back }).handled, false);
+  }
+  assert.equal(isBackKey({ key: 'Enter', keyCode: 13 }), false);
+});
+
+test('burn-in walks bounded integer shifts at 180s boundaries, independent of pinning', () => {
+  const step = drive(snapshot([]));
+  assert.deepEqual(step(179_999, { action: pause }).shift, [0, 0]);
+  const positions = [];
+  for (let i = 1; i <= 5; i++) {
+    const result = step(180_000 * i);
+    assert.equal(result.state.mode, 'user_pinned');
+    assert.ok(result.shift.every((n) => Number.isInteger(n) && Math.abs(n) <= 2));
+    positions.push(result.shift.join(','));
+  }
+  assert.equal(new Set(positions).size, 5);
+  assert.deepEqual(step(999_999).shift, [0, 0]);
+});
+
+test('10m exactly of verified full-idle dims; input wakes immediately and restarts the window', () => {
+  const idle = snapshot(['idle']);
+  const step = drive(idle);
+  step(0);
+  assert.equal(step(599_999).dim, false);
+  assert.equal(step(600_000).dim, true);
+  assert.equal(step(600_001, { action: pin }).dim, false);
+  assert.equal(step(1_200_000).dim, false);
+  assert.equal(step(1_200_001).dim, true);
+  assert.equal(step(1_200_002, { frame: snapshot(['working']) }).dim, false);
+});
+
+const neverVerified = [
+  ['disconnected', snapshot([]), false], ['bootstrap', snapshot([], { bootstrapping: true })],
+  ['stale', snapshot([], { stale: true })], ['empty fleet', snapshot([], { hosts: [] })],
+  ['unreachable host', snapshot([], { hosts: [...hosts, { host_id: 'buildbox', reachable: false, complete_inventory: true }] })],
+  ['partial inventory', snapshot([], { hosts: [{ ...hosts[0], complete_inventory: false }] })],
+  ['unread Cito', snapshot([], { cito: { unread_count: 1 } })],
+  ...['working', 'blocked', 'error', 'unattended'].map((state) => [state, snapshot([state])]),
+];
+for (const [name, frame, sseConnected = true] of neverVerified) {
+  test(`gallery dim rejects ${name} and discards prior idle time`, () => {
+    const step = drive(snapshot([]));
+    step(0);
+    assert.equal(step(599_999, { frame, sseConnected }).dim, false);
+    assert.equal(step(600_000, { frame, sseConnected }).dim, false);
+    assert.equal(step(600_001).dim, false);
+    assert.equal(step(1_200_000).dim, false);
+    assert.equal(step(1_200_001).dim, true);
+  });
+}

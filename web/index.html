@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <title>Fleet Dashboard</title>
+</head>
+<body>
+  <div id="wall" class="wall">
+    <header class="masthead">
+      <h1>Fleet Dashboard</h1>
+      <p id="connection" role="status">Connecting…</p>
+      <button type="button" id="pause" aria-pressed="false" hidden>Pause</button>
+    </header>
+    <p id="urgent" class="urgent" role="status" hidden></p>
+    <main class="workspace">
+      <section class="roster" aria-labelledby="roster-title">
+        <div class="section-head">
+          <h2 id="roster-title">Roster</h2>
+          <label id="filter-control">Show <select id="filter">
+            <option value="all">All panels</option>
+            <option value="active">Active</option>
+            <option value="urgent">Needs attention</option>
+            <option value="idle">Idle</option>
+          </select></label>
+          <button id="idle" type="button" aria-pressed="false" hidden>Idle 0</button>
+        </div>
+        <div id="cards" class="cards"></div>
+        <p id="empty-roster" class="muted" hidden></p>
+        <div id="pagination" class="pagination" aria-label="Roster pagination" hidden>
+          <button id="previous" type="button" aria-label="Previous roster page">‹</button>
+          <span id="page"></span>
+          <button id="next" type="button" aria-label="Next roster page">›</button>
+        </div>
+      </section>
+      <section class="right" aria-label="Fleet details">
+        <nav id="views" aria-label="Fleet views">
+          <button type="button" data-view="inspect" aria-controls="inspect" aria-pressed="true">Inspect</button>
+          <button type="button" data-view="plan" aria-controls="plan" aria-pressed="false">Plan</button>
+          <button type="button" data-view="cito" aria-controls="cito" aria-pressed="false">Cito</button>
+          <button type="button" data-view="hosts" aria-controls="hosts" aria-pressed="false">Hosts</button>
+        </nav>
+        <section id="inspect" class="inspect surface" aria-labelledby="spotlight-title">
+          <div class="section-head"><h2 id="spotlight-title">Spotlight</h2><span id="focus-mode" class="badge" hidden></span></div>
+          <div id="hero" class="hero" aria-label="Spotlight details">
+            <canvas id="sprite" width="120" height="120" aria-hidden="true" hidden></canvas>
+            <div id="detail" class="detail"><p class="muted">Waiting for fleet data…</p></div>
+          </div>
+        </section>
+        <section id="plan" class="surface" aria-label="Plan" hidden></section>
+        <div class="lower">
+          <section id="cito" class="surface" aria-label="Cito" hidden></section>
+          <section id="hosts" class="surface" aria-label="Hosts" hidden></section>
+        </div>
+      </section>
+    </main>
+  </div>
+  <noscript>Enable JavaScript to view the fleet dashboard.</noscript>
+  <script type="module">
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('token');
+    const query = token === null ? '' : '?' + new URLSearchParams({ token });
+    if (params.get('mode') === 'tv') document.documentElement.classList.add('tv');
+    const stylesheet = document.createElement('link');
+    stylesheet.rel = 'stylesheet';
+    stylesheet.href = '/styles.css' + query;
+    const styled = new Promise((resolve, reject) => {
+      stylesheet.onload = resolve;
+      stylesheet.onerror = reject;
+    });
+    document.head.append(stylesheet);
+    styled.then(() => import('/app.mjs' + query)).then((app) => app.ready).catch(() => {
+      document.getElementById('connection').textContent = 'Dashboard unavailable. Reload to try again.';
+    });
+  </script>
+</body>
+</html>

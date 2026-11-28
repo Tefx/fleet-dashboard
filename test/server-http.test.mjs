@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { hostname, networkInterfaces, tmpdir } from 'node:os';
@@ -175,6 +175,35 @@ test('closed static routes and content ETags; sprites enforce their own cache po
   assert.equal(unchanged.status, 304);
   assert.equal(unchanged.body, '');
   assert.equal(unchanged.headers['cache-control'], sprites.headers['cache-control']);
+});
+
+test('persona module uses canonical bytes independent of webDir and respects auth and ETags', async (t) => {
+  const webDir = await mkdtemp(join(tmpdir(), 'fleet-web-'));
+  t.after(() => rm(webDir, { recursive: true, force: true }));
+  await writeFile(join(webDir, 'persona.mjs'), 'not the canonical module');
+  const { call } = await fixture(t, source(), { webDir, authToken: 'example-token' });
+  const route = '/api/persona.mjs';
+  const authorized = `${route}?token=example-token`;
+  const reply = await call(authorized);
+  assert.equal(reply.status, 200);
+  assert.equal(reply.body, await readFile(new URL('../src/core/persona.mjs', import.meta.url), 'utf8'));
+  assert.equal(reply.headers['content-type'], 'text/javascript; charset=utf-8');
+  assert.equal(reply.headers['cache-control'], 'private, no-cache');
+  const { etag } = reply.headers;
+  assert.match(etag, /^"[a-f\d]{64}"$/);
+  const validators = { 'if-none-match': etag };
+  for (const method of ['GET', 'HEAD']) {
+    assert.equal((await call(route, { method, headers: validators })).status, 401);
+    const cached = await call(authorized, { method, headers: validators });
+    assert.equal(cached.status, 304);
+    assert.equal(cached.headers.etag, etag);
+    assert.equal(cached.body, '');
+  }
+  const head = await call(route, { method: 'HEAD', headers: { authorization: 'Bearer example-token' } });
+  assert.equal(head.status, 200);
+  assert.deepEqual(head.headers, { ...reply.headers, date: head.headers.date });
+  assert.equal(head.body, '');
+  assert.equal((await call('/api/normalize.mjs?token=example-token')).status, 404);
 });
 
 test('health distinguishes ordinary bridge metadata from actual optional integrations', async (t) => {

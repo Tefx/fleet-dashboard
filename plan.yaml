@@ -1073,7 +1073,7 @@ phases:
       - Gaps: none'
 - id: v2
   name: Zero-Build ES2020 Web Wallboard, Responsive UI & Single-Container Delivery
-  status: pending
+  status: done
   gate: All v2 steps DONE; full node --test suite (including focus-controller, ES2020/TV
     static lint, extension, and live smoke tests) passes with 0 failures; headless
     multi-viewport UI verification passes with zero console/page errors across 1920x1080
@@ -1088,7 +1088,7 @@ phases:
   steps:
   - id: v2.1
     name: Zero-Build ES2020 TV Wallboard & Responsive Web UI
-    status: pending
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- `web/index.html`, `web/styles.css`,\
       \ `web/focus-controller.mjs`, `web/canvas-widgets.mjs`, `web/cito-graph.mjs`,\
@@ -1160,9 +1160,29 @@ phases:
     - docs/ARCHITECTURE.md
     - AGENTS.md
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T13:25:29.034147Z'
+    done_at: '2026-11-28T13:46:08.498576+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/focus-controller.test.mjs test/web-es2020-lint.test.mjs`
+      and `node --test`
+
+      - Result: 20 passed, 0 failed, 0 skipped on Node v26.13.1 and Node v20.11.0
+      for focused tests; 85 passed, 0 failed, 0 skipped full suite on Node v26.13.1;
+      headless Chromium verified 1920x1080 TV, responsive viewports, D-pad pagination,
+      non-stealing blocker banner, stale Cito, lean snapshots, 35s SSE recovery, ES2020
+      acorn parse, and min Gallery Dim contrast >= 6.29:1
+
+      - Files changed: `web/index.html`, `web/styles.css`, `web/focus-controller.mjs`,
+      `web/canvas-widgets.mjs`, `web/cito-graph.mjs`, `web/app.mjs`, `test/focus-controller.test.mjs`,
+      `test/web-es2020-lint.test.mjs` (commit `995cef1`)
+
+      - Gaps: Physical Samsung/Tizen remote hardware rendering unverified locally
+      (headless Chromium verified)'
   - id: v2.2
     name: Single-Container Dockerfile, Deployment Documentation & Live Smoke Verification
-    status: pending
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- `Dockerfile`: single multi-arch (`linux/arm64`,\
       \ `linux/amd64`) image on `node:22-bookworm-slim` installing `sqlite3` and `ca-certificates`,\
@@ -1219,9 +1239,36 @@ phases:
     depends_on:
     - v2.1
     agent: devops-engineer
+    claimed_by: devops-engineer
+    claimed_at: '2026-11-28T13:46:11.825053Z'
+    done_at: '2026-11-28T13:56:02.721694+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/live-smoke.test.mjs` and `node --test` (Node v26.13.1
+      and official Node v20.11.0)
+
+      - Result: 2 passed, 0 failed in `test/live-smoke.test.mjs` and 87 passed, 0
+      failed, 0 skipped full suite on both Node v26.13.1 and Node v20.11.0 (commit
+      `fd9a608`)
+
+      - Headless UI Smoke: Headless Chromium passed at 1920x1080 (?mode=tv), 1280x800,
+      820x1180, and 390x844 with 0 console errors, 0 page errors, 0 failed requests,
+      and 0 install nag banners; verified painted sprite/sparkline canvases, Cito
+      SVG, and responsive nav
+
+      - Container Check: Dockerfile lint passed; multi-arch linux/arm64 and linux/amd64
+      images built and passed `--version`; live non-root ARM64 container passed `/health`
+      and `/?mode=tv` checks with `--network host -e HOME=/tmp` and read-only Rex/Cito
+      fixture mounts
+
+      - Files changed: `Dockerfile`, `.dockerignore`, `README.md`, `test/live-smoke.test.mjs`
+
+      - Gaps: Physical Samsung/Tizen and Raspberry Pi hardware, real Rex socket, and
+      live Tailnet access not present on test host (ephemeral localhost/headless Chromium/OrbStack
+      container verified)'
   - id: v2.gate
     name: Phase v2 Full-Stack UI, ES2020/TV Compliance, Packaging & DSE Closure Gate
-    status: pending
+    status: done
     description: 'step_type: gate
 
       repo_change_policy: no_repo_change
@@ -1331,6 +1378,235 @@ phases:
     - AGENTS.md
     - README.md
     depends_on:
-    - v2.1
-    - v2.2
+    - v2.4
     agent: gate-reviewer
+    claimed_by: gate-reviewer
+    claimed_at: '2026-11-28T14:23:12.843180Z'
+    done_at: '2026-11-28T14:25:55.738391+00:00'
+    evidence: '## Gate Verdict
+
+      - Verdict: PASS (`POSITIVE_GATE_EVIDENCE`, `valid: true`, `binding_checked:
+      true` via `review_report_validator.py` on `git:ad8ea687254c51b469c24d096e17a8bd293c6aca`)
+
+      - Full Suite: `node --test` — 93 passed, 0 failed, 0 skipped on both Node v26.13.1
+      and official checksum-verified Node v20.11.0
+
+      - ES2020/TV & Optional UX Compliance: Verified ES2020 acorn parse + static lint
+      (`web/*` and served `/api/persona.mjs`), M85-safe physical nav offsets & padding,
+      single canonical `personaArchetype` via `/api/persona.mjs` and single `isUrgentState()`
+      authority, Gallery Dark / `--gallery-dim` >= 6.29:1 contrast, `3px` focus ring,
+      `180s` `+-2px` burn-in shift, `10m` dim criteria, `FocusState` `12s`/`10s`/`90s`/Tizen
+      `10009` transitions, healthy-empty Cito hidden on TV & 1 muted line on interactive
+      Cito open, and empty stale Cito preserving `STALE` badge on TV & interactive
+      views
+
+      - Multi-Viewport Live UI Smoke: Verified 1920x1080 `?mode=tv`, 1280x800, 820x1180,
+      and 390x844 in headless Chromium with 0 console/page/HTTP errors, 0 install
+      nags, bottom-fixed full-width mobile nav, resize state preservation, pixel-exact
+      sprites, SVG Cito, canvas sparklines, and 35s SSE watchdog + reconnect resync
+
+      - Packaging & Docs Audit: Verified multi-arch (`linux/arm64` & `linux/amd64`)
+      `node:22-bookworm-slim` Dockerfile (`sqlite3`, `ca-certificates`, non-root `node`,
+      `--network host -e HOME=/tmp` ARM64 live container smoke), `.dockerignore`,
+      English generic-placeholder `README.md`, and zero runtime npm dependencies
+
+      - Contract/DSE Findings: none (closed `v1` C7 boundary `sig_fabf04675a184bd396c5285befe7a03c`
+      retained and verified)'
+  - id: v2.3
+    name: 'Phase v2 Gate Closure: M85 Nav Geometry, ES2020 Lint Oracle, Single UI
+      Authorities & Quiet Empty Cito'
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `[V2-M85-NAV-GEOMETRY]` `web/styles.css`,\
+      \ `test/web-es2020-lint.test.mjs`: replace post-M85 `inset: auto 0 0` with M85-safe\
+      \ `top: auto; right: 0; bottom: 0; left: 0;` and forbid CSS `inset` across `web/*.css`\
+      \ in `test/web-es2020-lint.test.mjs`, keeping `<1024px` bottom nav anchored\
+      \ full-width with `>=44px` targets and `safe-area-inset-bottom` clearance while\
+      \ `>=1024px` stays in flow.\n- `[V2-ES2020-LINT-ORACLE]` `test/web-es2020-lint.test.mjs`:\
+      \ add `await` to the regex-leading keyword set so `await /a/v.test(...)` is\
+      \ rejected; match DOM member-access/call sinks (`.innerHTML`, `.outerHTML`,\
+      \ `.insertAdjacentHTML`, `document.write(`) without rejecting harmless local\
+      \ identifiers (`const innerHTML = 1`); include `src/core/persona.mjs` in the\
+      \ ES2020 compliance check; add explicit unit tests for `/v` after `await`, real\
+      \ `.innerHTML` writes, harmless local `innerHTML`, comments, and division.\n\
+      - `[V2-UI-SEMANTIC-AUTHORITY]` `src/server/http-server.mjs`, `web/canvas-widgets.mjs`,\
+      \ `web/focus-controller.mjs`, `web/app.mjs`, `test/server-http.test.mjs`, `test/focus-controller.test.mjs`:\n\
+      \  - Delete the duplicate persona alias table in `web/canvas-widgets.mjs`; serve\
+      \ `src/core/persona.mjs` via `GET`/`HEAD /api/persona.mjs` in `src/server/http-server.mjs`\
+      \ (with `ETag`, `304`, and `--auth-token` enforcement) and import `/api/persona.mjs`\
+      \ in `web/app.mjs` (preserving `?token=...` query forwarding without top-level\
+      \ `await`) so browser sprite mapping consumes `personaArchetype` directly from\
+      \ `src/core/persona.mjs`.\n  - Export one shared urgency predicate `isUrgentState(state)`\
+      \ (`blocked | error | unattended`) from `web/focus-controller.mjs` and reuse\
+      \ it as the single authority across `web/focus-controller.mjs`, `web/app.mjs`\
+      \ (roster filter), and `web/canvas-widgets.mjs` (sprite pose).\n- `[V2-CITO-EMPTY-AVAILABLE]`\
+      \ `web/cito-graph.mjs`, `web/app.mjs`, `test/live-smoke.test.mjs`: distinguish\
+      \ Cito availability (`citoAvailable`) from renderable Cito content (`rails.local`,\
+      \ `rails.remote`, `edges`, `summary_lines`, `unread_count > 0`, or degraded\
+      \ `lifecycle`/`db_status`) so an available-but-empty healthy Cito hides the\
+      \ TV Cito section (`?mode=tv` has zero `\"No recent signals\"` copy) and renders\
+      \ a single muted line in interactive `/` only when explicitly opening the `Cito`\
+      \ tab (while `/health` `integrations.cito` keeps reporting availability).\n\n\
+      Implementation Notes:\n- Keep `web/*` and `src/core/persona.mjs` strictly ES2020\
+      \ and TV-GPU compliant (no top-level `await`, no CSS `inset`, no DOM HTML sinks)\
+      \ and preserve `GET`/`HEAD`-only API semantics with `dependencies: {}`.\n- Enforce\
+      \ `Host` allowlist, `ETag`/`If-None-Match` `304`, and `--auth-token` (bearer\
+      \ header and query token) on `/api/persona.mjs` consistently with sibling server\
+      \ routes.\n\nBoundary:\n- owner: frontend-engineer; authority: listed HTTP route,\
+      \ web UI modules, and unit/lint/smoke tests; material effects: repo files +\
+      \ ephemeral localhost server/headless Chromium checks only; rollback: git revert.\n\
+      - scope.allowed_paths: `src/server/http-server.mjs`, `web/styles.css`, `web/focus-controller.mjs`,\
+      \ `web/canvas-widgets.mjs`, `web/cito-graph.mjs`, `web/app.mjs`, `test/focus-controller.test.mjs`,\
+      \ `test/web-es2020-lint.test.mjs`, `test/server-http.test.mjs`, `test/live-smoke.test.mjs`\n\
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `extensions/**`,\
+      \ `.env`, `.env.*`\n\nAdmit:\n- Inputs: completed `v2.1`, `v2.2`, `v2.gate`\
+      \ FULL audit findings (`V2-M85-NAV-GEOMETRY`, `V2-ES2020-LINT-ORACLE`, `V2-UI-SEMANTIC-AUTHORITY`,\
+      \ `V2-CITO-EMPTY-AVAILABLE`), `docs/ARCHITECTURE.md`, `AGENTS.md`.\n- Checks:\
+      \ `node --test` passes with 0 failures plus Chromium multi-viewport verification\
+      \ across `1920x1080` (`?mode=tv`), `1280x800`, `820x1180`, and `390x844` verifying\
+      \ empty-available Cito, M85 nav geometry, and urgent/persona sprite states with\
+      \ zero console/page errors.\n- Consumers: `v2.gate`.\n\nRecovery:\n- Fix failing\
+      \ unit, lint, HTTP, or Chromium checks in place and re-run verification; escalate\
+      \ if an API/auth seam conflicts with `docs/ARCHITECTURE.md`."
+    verification: node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test`
+
+      - Result: <pass/fail counts>
+
+      - Headless UI Smoke: <1920x1080 ?mode=tv, 1280x800, 820x1180, 390x844 checks
+      for empty-available Cito, M85 nav geometry, urgent/persona sprite states>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v2.2
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T14:07:35.013495Z'
+    done_at: '2026-11-28T14:15:28.238480+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test` (Node v26.13.1 and official Node v20.11.0)
+
+      - Result: 93 passed, 0 failed, 0 skipped on both Node v26.13.1 and Node v20.11.0
+      (commit `dc99dfb`)
+
+      - Headless UI Smoke: Headless Chromium 159 verified all 4 viewports (1920x1080
+      TV, 1280x800, 820x1180, 390x844) with empty-available Cito hidden on TV & 1
+      muted line on interactive Cito open, bottom-fixed full-width nav through 1763px/4597px
+      scroll with 44px targets, forwarded-token `/api/persona.mjs` 200, and 5/5 pixel-exact
+      sprites across mapped/unknown personas and urgent/working/idle states with 0
+      console/page/HTTP errors
+
+      - Files changed: `src/server/http-server.mjs`, `web/styles.css`, `web/focus-controller.mjs`,
+      `web/canvas-widgets.mjs`, `web/cito-graph.mjs`, `web/app.mjs`, `test/focus-controller.test.mjs`,
+      `test/web-es2020-lint.test.mjs`, `test/server-http.test.mjs`, `test/live-smoke.test.mjs`
+
+      - Gaps: Native Chromium M85 / Tizen hardware and nonzero safe-area-inset hardware
+      not present on host (static M85 CSS lint + Chromium 159 verified)'
+  - id: v2.4
+    name: Preserve STALE Badge for Empty Stale Cito Observations
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - `[V2-CITO-STALE-EMPTY-REGRESSION]` `web/cito-graph.mjs` (`hasCito(model)`):
+      admit `model.lifecycle === ''stale'' || model.db_status === ''stale''` alongside
+      `''degraded''` so an empty stale Cito observation (e.g., concurrent SQLite update
+      returning `lifecycle: ''stale''`, `db_status: ''stale''`, `0` rails/edges/lines/unread)
+      preserves the Cito section and `STALE` badge on both TV (`?mode=tv`) and interactive
+      (`/`), while healthy-but-empty Cito (`lifecycle: ''running''` / `''unloaded''`
+      with `0` rails/edges/lines/unread) remains hidden on TV and shows one muted
+      line only when the interactive `Cito` tab is opened.
+
+      - `test/live-smoke.test.mjs`: add discriminating unit/regression assertions
+      importing `hasCito` directly to verify healthy-empty (`false`), absent-unloaded
+      (`false`), populated (`true`), empty `degraded` (`true`), and empty `stale`
+      (`true` for both `lifecycle === ''stale''` and `db_status === ''stale''`).
+
+
+      Implementation Notes:
+
+      - `renderCito` in `web/cito-graph.mjs` already computes `stale` from `[''stale'',
+      ''degraded'', ''offline'']` on `lifecycle` and `db_status`; keep `web/cito-graph.mjs`
+      strictly ES2020 and TV-GPU compliant with `textContent`-only DOM updates.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/cito-graph.mjs` and `test/live-smoke.test.mjs`;
+      material effects: repo files + ephemeral localhost server/headless Chromium
+      checks only; rollback: git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `extensions/**`,
+      `src/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: completed `v2.3`, `v2.gate` DELTA finding (`V2-CITO-STALE-EMPTY-REGRESSION`),
+      `docs/ARCHITECTURE.md`, `AGENTS.md`.
+
+      - Checks: `node --test` passes with 0 failures on Node 26 and Node 20 + headless
+      Chromium check on `?mode=tv` and `/` confirming `STALE` badge renders for empty
+      stale Cito while healthy-empty remains hidden on TV.
+
+      - Consumers: `v2.gate`.
+
+
+      Recovery:
+
+      - Fix failing unit or Chromium checks in place and re-run verification; escalate
+      if Cito staleness semantics conflict with `docs/ARCHITECTURE.md`.'
+    verification: node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test` (Node 26 & Node 20)
+
+      - Result: <pass/fail counts>
+
+      - Headless UI Smoke: <?mode=tv and / checks for empty stale Cito STALE badge
+      vs healthy-empty TV hiding>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v2.3
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T14:20:18.453546Z'
+    done_at: '2026-11-28T14:23:04.501052+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test` (Node v26.13.1 and official Node v20.11.0)
+
+      - Result: 93 passed, 0 failed, 0 skipped on both Node v26.13.1 and Node v20.11.0
+      (commit `c6a8f55`)
+
+      - Headless UI Smoke: Headless Chromium verified `/?mode=tv` (1920x1080) and
+      `/` (1280x800) show `STALE` badge on empty stale Cito while keeping healthy-empty
+      Cito hidden on TV and rendering 1 muted line on interactive Cito tab open (0
+      console/page/HTTP errors)
+
+      - Files changed: `web/cito-graph.mjs`, `test/live-smoke.test.mjs`
+
+      - Gaps: Browser checks used fixture snapshots over hub SSE rather than a live
+      Cito daemon'

@@ -11,6 +11,7 @@ import { buildCitoModel } from '../core/cito-model.mjs';
 import { getSpritePayload } from '../core/sprites.mjs';
 
 const WEB_DIR = fileURLToPath(new URL('../../web/', import.meta.url));
+const PERSONA_DIR = fileURLToPath(new URL('../core/', import.meta.url));
 const ASSETS = new Map([
   ['/', 'index.html'], ['/index.html', 'index.html'], ['/styles.css', 'styles.css'],
   ['/app.mjs', 'app.mjs'], ['/focus-controller.mjs', 'focus-controller.mjs'],
@@ -258,6 +259,8 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
             cito: Boolean(cito.citoAvailable) || integrations.cito } });
         return send(req, res, 200, { ...NO_STORE, 'Content-Type': JSON_TYPE }, body);
       }
+      case '/api/persona.mjs':
+        return serveAsset(req, res, PERSONA_DIR, 'persona.mjs', auth);
       case '/api/sprites':
         return cached(req, res, spriteBody, `"${sprites.etag}"`, 'public, max-age=86400, must-revalidate', JSON_TYPE);
       case '/api/snapshot': {
