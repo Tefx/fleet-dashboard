@@ -3122,3 +3122,491 @@ phases:
       Verified ES2020/M85 lint and 156/156 node --test passes (with Playwright Chromium
       across all 4 viewports + live host) on both Node 26.13.1 and Node 20.11.0 before
       rebase and ff merge.'
+- id: v5
+  name: Precision Instrument Wallboard UI/UX Redesign — v0.3.0
+  status: pending
+  gate: 'All v5 steps (v5.1..v5.4, v5.gate, v5.uiux) DONE; package.json bumped to
+    0.3.0 with dependencies: {} and engines.node >= 20.11.0; README.md synced with
+    docs/DESIGN.md multi-device layouts in generic English; full node --test suite
+    (including ES2020/M85/DOM-sink static lint across web/* and src/core/persona.mjs
+    and all 6 Playwright anti-collapse geometry assertions across all 8 viewports)
+    passes with 0 failures on Node >= 20.11.0; v5.gate issues PASS (gate.report.v2)
+    and v5.uiux issues PASS (verifier.report.v2) after multimodal visual screenshot
+    inspection of all 7 target viewports with zero pill-soup, zero overlap, zero crushed
+    Cito/Hosts, unclipped $cost, crisp vertical-rail Cito, and >= 5.23:1 --gallery-dim
+    legibility.'
+  context: 'Phase v5 (Precision Instrument Wallboard UI/UX Redesign, docs/DESIGN.md
+    verbatim, SemVer 0.3.0): maximum parallel Wave 1 fan-out across 3 strictly file-disjoint
+    steps — vertical-rail Cito SVG & inline host sparkline canvas (v5.1), 5-region
+    Precision Instrument HTML & 8-viewport M85-safe CSS system (v5.2), and 0.3.0 metadata/multi-device
+    docs/focus-HTTP tests (v5.3) — converging into web/app.mjs wiring + 8-viewport
+    6-gate Playwright verification (v5.4), followed by parallel read-only terminal
+    code/geometry gate (v5.gate) and multimodal visual screenshot audit (v5.uiux).'
+  depends_on:
+  - v4
+  steps:
+  - id: v5.1
+    name: Vertical-Rail CITO MESH SVG & Inline Host Sparkline Canvas
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `web/cito-graph.mjs` (`hasCito`, `renderCito`)\
+      \ implementing `docs/DESIGN.md` §Components 5 (strict ES2020, M85/TV-GPU safe,\
+      \ `textContent`/SVG-DOM only):\n  - Re-orient `CITO MESH` SVG into Left (`Local`,\
+      \ `x=16..270`, anchor `x=276`) and Right (`Remote / Human`, `x=484..744`, anchor\
+      \ `x=484`) vertical columns in `viewBox=\"0 0 760 H\"` across a `208px` central\
+      \ S-curve connector channel (`M 276 y1 C 360 y1, 400 y2, 484 y2`; same-rail\
+      \ arcs `±34px`), preserving weighted-barycenter ordering (`orderRails`) and\
+      \ eliminating horizontal glyph squishing.\n  - Render hairline header (`◈ CITO\
+      \ MESH · N active · ●U unread` + conditional `STALE` + optional `[Expand]` button\
+      \ invoking `options.onExpand` when provided), `5px` (`9px` at native 4K via\
+      \ CSS) `var(--ground)` bridge underlay, `2px`/`4px` focused semantic strokes,\
+      \ directional arrowheads, `rx=\"9999\"` unread count badges (`●N`), `<= 6` `<animateMotion>`\
+      \ packets (paused with dashed stroke on `stale`, `reducedMotion`, or `options.galleryDim`),\
+      \ `[+K quiet]` overflow footer, and pinned signal envelopes (`1–2` docked, `1`\
+      \ when `options.compact`, `<= 30` scrollable when `options.full`; `<= 4` peers/rail\
+      \ when `options.compact` for `max-height: 780px` iPad mini Landscape).\n- `web/canvas-widgets.mjs`\
+      \ (`bakeSprites`, `spritePose`, `paintSprite`, `paintHistory`) implementing\
+      \ `docs/DESIGN.md` §Components 2–3:\n  - Support inline host sparkline mode\
+      \ (`options.inline === true` or compact height `<= 44px`: `110x22px`, `220x40px`\
+      \ 4K, `96x20px` mobile) with subtle `0%`/`100%` `1px` `var(--chart-grid)` hairlines\
+      \ and NO `44px` internal text axis stealing width, preserving labeled full-height\
+      \ mode (`options.inline === false` on tall canvases) for the expanded `Hosts`\
+      \ tab, and strict `null`/non-finite gap breaks (no zero-fill or forward-fill).\n\
+      \  - Support exact integer sprite sizes (`40`, `60`, `80`, `120px`) in `paintSprite`\
+      \ with `imageSmoothingEnabled = false`.\n- `test/web-widgets.test.mjs`: deterministic\
+      \ unit tests covering vertical-rail `CITO MESH` geometry (`760` viewBox, anchors\
+      \ `276`/`484`, S-curves, `rx=\"9999\"` badges, `<= 6` packets, stale/reducedMotion/`galleryDim`\
+      \ pause, `compact` 4-peer cap, `[+K quiet]`, `onExpand`, docked vs full signals),\
+      \ `paintHistory` inline vs labeled modes with `null` gaps, and `paintSprite`\
+      \ integer scaling.\n\nImplementation Notes:\n- Runs in parallel with `v5.2`\
+      \ and `v5.3` on strictly disjoint files.\n- Lock exported signatures (`bakeSprites`,\
+      \ `spritePose`, `paintSprite`, `paintHistory(canvas, series, options)`, `hasCito(model)`,\
+      \ `renderCito(container, model, degraded, reducedMotion, options)`) with backward-compatible\
+      \ defaults so `v5.4` integrates cleanly.\n\nBoundary:\n- owner: frontend-engineer;\
+      \ authority: widget modules and widget unit tests; material effects: repo files\
+      \ only; rollback: git revert.\n- scope.allowed_paths: `web/cito-graph.mjs`,\
+      \ `web/canvas-widgets.mjs`, `test/web-widgets.test.mjs`\n- scope.blocked_paths:\
+      \ `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs:\
+      \ `docs/DESIGN.md` (§Components 2, 3, 5; §Elevation; §Shapes), `AGENTS.md`.\n\
+      - Checks: `node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs`\
+      \ passes with 0 failures on Node `>= 20.11.0`.\n- Consumers: `v5.4`, `v5.gate`,\
+      \ `v5.uiux`.\n\nRecovery:\n- Fix failing widget geometry, sparkline, or ES2020\
+      \ lint assertions in place and re-run targeted tests; escalate if an SVG/Canvas\
+      \ seam conflicts with `docs/DESIGN.md`."
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs`
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - web/cito-graph.mjs
+    - web/canvas-widgets.mjs
+    - test/web-widgets.test.mjs
+    agent: frontend-engineer
+  - id: v5.2
+    name: Precision Instrument HTML Structure & 8-Viewport M85-Safe CSS System
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `web/index.html` implementing `docs/DESIGN.md`\
+      \ §Layout & §Components 1–5 (5-region Precision Instrument DOM skeleton):\n\
+      \  - Single-row `<header class=\"masthead\">` with `<h1>Fleet Dashboard</h1>`,\
+      \ inline `#fleet-counts`, compact `<select id=\"group\">` (`persona`, `urgency`,\
+      \ `session`, `host`), `<select id=\"filter\">` (`all`, `active`, `urgent`, `blocked`,\
+      \ `working`, `sub_wait`, `rem_wait`, `done`, `idle`), `<select id=\"host-filter\"\
+      >` (`all` + populated hosts), `#connection`, `#focus-mode`, and `#pause` across\
+      \ both `/` and `?mode=tv`.\n  - Non-stealing `#urgent` banner; Left Column (`#stage`)\
+      \ holding single-column `#roster` + `#empty-roster` + `#pagination` (`#previous`,\
+      \ `#page`, `#next`) + Left-Bottom `#host-strip` dock; Right Column holding `#views`\
+      \ 5-button nav (`Stage | Inspect | Plan | Cito | Hosts` where `Stage` is portrait-only\
+      \ `< 1024px`), top `#workbench` (`#inspect` without any duplicate `120x120`\
+      \ hero sprite `<canvas>`, `#plan`, `#hosts`), and bottom `#cito` guaranteed\
+      \ dock.\n- `web/styles.css` implementing `docs/DESIGN.md` §Colors, §Typography,\
+      \ §Layout, §Elevation, §Shapes & §Components 1–5:\n  - Borderless matte dark-slate\
+      \ tokens (`#0B0E14`, `#111620`, `#161E2C`, `#241920`, `#1E293B`) + `:root.gallery-dim`\
+      \ verified tokens (`>= 5.23:1` contrast, zero root `opacity`), zero pill-soup\
+      \ (`0px` structural panes with `1px` hairlines; `2px` row corners + `3px` left\
+      \ state accent; `4px` controls).\n  - 1-column active (`68/72/62/140px`) & single-line\
+      \ idle (`28/30/56px`) `.agent-row` layouts with external `22–24px` `.group-divider`\
+      \ hairlines; Left-Bottom `#host-strip` (`28–32px`/host, `60px` 4K + inline `110x22px`/`220x40px`/`100x20px`/`96x20px`\
+      \ sparklines); Right Workbench unclipped 4-cell vitals (`.vital-cost` `min-width:\
+      \ 76px; white-space: nowrap`); `#cito` anti-crush floors (`>= 440px` 4K, `>=\
+      \ 200px` 1080p/1280p, `>= 180px` iPad Pro 11\" L, `>= 170px` 1440x850 TV, `>=\
+      \ 156px` iPad mini L; `28px` collapsed bar `< 620px` height; `5px`/`9px` 4K\
+      \ `.edge-underlay`).\n  - All 8 non-overlapping viewport media tiers: `@media\
+      \ (min-width: 2560px) and (min-height: 1400px)` native 4K `DPR=1` 2x scale +\
+      \ `24px` floor, `1920x1080` `16px` floor, `1440x850`, `1280x800`, `1210x834`\
+      \ touch `>= 44x44px`, `@media (min-width: 1024px) and (max-height: 780px)` `1133x744`,\
+      \ `820x1180`/`744x1133`, and `390x844` with `safe-area-inset-bottom`. Strictly\
+      \ M85/TV-GPU safe (progressive `100vh`/`100dvh`; zero `inset`, `:has()`, `color-mix()`,\
+      \ CSS nesting, `backdrop-filter: blur()`, `<feGaussianBlur>`, `box-shadow` glow\
+      \ blurs).\n- `test/web-es2020-lint.test.mjs`: keep ES2020 + M85 CSS + DOM-sink\
+      \ static lint passing across `web/*` and `src/core/persona.mjs`.\n\nImplementation\
+      \ Notes:\n- Runs in parallel with `v5.1` and `v5.3` on strictly disjoint files.\n\
+      - Lock DOM IDs (`#fleet-counts`, `#group`, `#filter`, `#host-filter`, `#connection`,\
+      \ `#focus-mode`, `#pause`, `#urgent`, `#stage`, `#roster`, `#empty-roster`,\
+      \ `#pagination`, `#previous`, `#page`, `#next`, `#host-strip`, `#views`, `#workbench`,\
+      \ `#inspect`, `#detail`, `#plan`, `#hosts`, `#cito`) and CSS classes (`.agent-row`,\
+      \ `.group-divider`, `.vitals-strip`, `.vital-cost`, `.sparkline`, `.cito-dock`,\
+      \ `.collapsed`, `.view-cito`, `.view-hosts`) for `v5.4`.\n\nBoundary:\n- owner:\
+      \ frontend-engineer; authority: HTML markup, CSS design system, and ES2020/M85\
+      \ static lint test; material effects: repo files only; rollback: git revert.\n\
+      - scope.allowed_paths: `web/index.html`, `web/styles.css`, `test/web-es2020-lint.test.mjs`\n\
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\
+      \nAdmit:\n- Inputs: `docs/DESIGN.md` (§Colors, §Typography, §Layout, §Elevation,\
+      \ §Shapes, §Components 1–5), `AGENTS.md`.\n- Checks: `node --test test/web-es2020-lint.test.mjs`\
+      \ passes with 0 failures on Node `>= 20.11.0`.\n- Consumers: `v5.4`, `v5.gate`,\
+      \ `v5.uiux`.\n\nRecovery:\n- Fix failing ES2020/M85 CSS lint or DOM structure\
+      \ mismatches in place and re-run `node --test test/web-es2020-lint.test.mjs`;\
+      \ escalate if a media query or token conflicts with `docs/DESIGN.md`."
+    verification: node --test test/web-es2020-lint.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/web-es2020-lint.test.mjs`
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - web/index.html
+    - web/styles.css
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+  - id: v5.3
+    name: Release 0.3.0 Metadata, Multi-Device Documentation & Focus/HTTP Tests
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - `package.json`: Bump `"version"` to `"0.3.0"` while keeping `"dependencies":
+      {}`, `"engines": { "node": ">=20.11.0" }`, `"bin": { "fleet-hub": "./bin/fleet-hub.mjs"
+      }`, and `"pi": { "extensions": ["./extensions/rex-status-bridge.ts"] }` intact.
+
+      - `README.md`: Reference `docs/DESIGN.md` and document the Precision Instrument
+      Wallboard (`0.3.0`) multi-device layouts across 4K TV (`DPR=1` native `3840x2160`
+      & `DPR=2` `1920x1080`), compact wallboard (`1440x850`), desktop (`1280x800`),
+      iPad Pro 11" (`1210x834`), iPad mini 8.3" (`1133x744`), tablet portrait (`820x1180`/`744x1133`),
+      and mobile (`390x844`) in concise English using generic placeholders (`alice`,
+      `workstation`, `buildbox`, `gpu-node`, `https://rex.example.com`).
+
+      - `test/focus-controller.test.mjs` & `test/server-http.test.mjs`: Update version
+      assertions and fixtures for `"0.3.0"` (`/health` and CLI version reporting)
+      and verify all focus/HTTP/SSE contracts pass on Node `>= 20.11.0`.
+
+
+      Implementation Notes:
+
+      - Runs in parallel with `v5.1` and `v5.2` on strictly disjoint files.
+
+      - Preserve zero external npm runtime dependencies, read-only `GET`/`HEAD` API
+      contracts, optional ecosystem silent degradation, and strict generic English
+      placeholder hygiene.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: `package.json` version bump, `README.md`,
+      and focus/HTTP test updates; material effects: repo files + ephemeral localhost
+      test sockets only; rollback: git revert.
+
+      - scope.allowed_paths: `package.json`, `README.md`, `test/focus-controller.test.mjs`,
+      `test/server-http.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: `docs/DESIGN.md`, `docs/ARCHITECTURE.md`, `AGENTS.md`.
+
+      - Checks: `node --test test/focus-controller.test.mjs test/server-http.test.mjs`
+      passes with 0 failures on Node `>= 20.11.0`; `package.json` version is `"0.3.0"`
+      with `dependencies: {}`.
+
+      - Consumers: `v5.4`, `v5.gate`.
+
+
+      Recovery:
+
+      - Fix failing version, focus-controller, or HTTP test assertions in place and
+      re-run targeted tests; escalate if a server/CLI contract contradicts `docs/ARCHITECTURE.md`.'
+    verification: node --test test/focus-controller.test.mjs test/server-http.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/focus-controller.test.mjs test/server-http.test.mjs`
+
+      - Result: <pass/fail counts; Node version(s); package.json version 0.3.0>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - package.json
+    - README.md
+    - test/focus-controller.test.mjs
+    - test/server-http.test.mjs
+    agent: software-engineer
+  - id: v5.4
+    name: Precision Instrument web/app.mjs Wiring & 8-Viewport Anti-Collapse Playwright
+      Verification
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- `web/app.mjs` (and `web/focus-controller.mjs`\
+      \ only if a minor helper export is required) wired to `v5.1` + `v5.2` per `docs/DESIGN.md`\
+      \ §Components 1–6 (strict ES2020, `textContent`-only DOM updates, zero install\
+      \ nag banners):\n  - **Masthead**: Single-row borderless inline tabular counters\
+      \ (`\U0001F6D1`, `⚡`, `\U0001F4E1`, `\U0001F389`, `\U0001F4A4`, `\U0001F916\
+      `, `⏰`, `⇄`), compact `<select id=\"group\">`, `<select id=\"filter\">`, `<select\
+      \ id=\"host-filter\">`, `#connection`, `#focus-mode`, `#pause`, and non-stealing\
+      \ `#urgent` banner in both `/` and `?mode=tv`.\n  - **Left Stage (`#roster`)\
+      \ & Host Telemetry Strip (`#host-strip`)**: Single-column fleet list with external\
+      \ `.group-divider` hairlines, 3-line active rows (`40/60/120px` integer sprites,\
+      \ aligned `repo:branch` | `role · Callsign` | `host_id`, state+age + plan/CTX\
+      \ meter + borderless inline vitals, full-width `▎` headline), 1-line idle rows,\
+      \ dynamic height-budgeted TV paging fitting 12–18 agents on Page 1 with zero\
+      \ overflow; Left-Bottom `#host-strip` (`max 3` hosts, `max 2` on `max-height:\
+      \ 780px` + `[+K hosts →]` in `/`) with inline `paintHistory(..., { inline: true\
+      \ })` 15m sparklines.\n  - **Right Workbench & `CITO MESH` Dock**: Unified TV\
+      \ Focused Agent Workbench (1-line anchor header with zero duplicate `120x120`\
+      \ sprite, unclipped 4-cell vitals including `$122.71`, conditional blocker callout,\
+      \ Plan & Step DAG, guaranteed `>= 1` visible Live Subagent row whenever `meta.sub\
+      \ > 0 || detail.subagents.length > 0` using an explicit synthetic summary row\
+      \ when `meta.sub > detail.subagents.length`, Intent, Tool Trail, Nunc Memory,\
+      \ and live `FLEET PULSE`) and interactive `/` `[Inspect | Plan | Cito | Hosts]`\
+      \ + portrait `< 1024px` `[Stage]` tab switching (expanded `Cito` & labeled `Hosts`\
+      \ filling 100% height); Right-Bottom `#cito` vertical dual-rail dock (auto-collapsing\
+      \ to `28px` strip only when `100dvh < 620px`; hiding in TV when `!hasCito` so\
+      \ Workbench expands to 100%).\n  - Preserve `FocusState` (`12s`/`10s`/`90s`/Tizen\
+      \ `10009`), D-pad navigation & Workbench scroll (`72px`/`144px` 4K), `180s`\
+      \ `±2px` burn-in shift, `10m` `--gallery-dim`, and `35s` SSE watchdog + `visibilitychange`\
+      \ resync.\n- `test/live-smoke.test.mjs`: Enforce **all 6 automated Playwright\
+      \ anti-collapse geometry assertions** from `docs/DESIGN.md` §Verification &\
+      \ Anti-Collapse Gates across **all 8 viewports** (`3840x2160 ?mode=tv DPR=1`,\
+      \ `1920x1080 ?mode=tv DPR=2`, `1440x850 ?mode=tv DPR=2`, `1280x800 /`, `1210x834\
+      \ / hasTouch:true`, `1133x744 / hasTouch:true`, `820x1180 & 744x1133 / hasTouch:true`,\
+      \ `390x844 / hasTouch:true`) against the multi-host fixture + live host, verifying\
+      \ `0.3.0` `/health`, zero console/page/HTTP errors, and capturing ephemeral\
+      \ tempdir PNG screenshots cleaned up in `finally` (never committing PNGs to\
+      \ git).\n\nImplementation Notes:\n- Consume locked `v5.1` exports (`bakeSprites`,\
+      \ `paintSprite`, `paintHistory`, `hasCito`, `renderCito`) and `v5.2` DOM/CSS\
+      \ contracts directly.\n- Tear down ephemeral `fleet-hub`, headless Chromium,\
+      \ and temp screenshot directories cleanly in `try/finally`.\n\nBoundary:\n-\
+      \ owner: frontend-engineer; authority: main app wiring, focus-controller helper\
+      \ if needed, and live smoke test suite; material effects: repo files + ephemeral\
+      \ localhost server/headless Chromium/tempdir PNGs only; rollback: git revert.\n\
+      - scope.allowed_paths: `web/app.mjs`, `web/focus-controller.mjs`, `test/live-smoke.test.mjs`\n\
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\
+      \nAdmit:\n- Inputs: completed `v5.1`, `v5.2`, `v5.3`, `docs/DESIGN.md` (§Components\
+      \ 1–6; §Verification & Anti-Collapse Gates), `AGENTS.md`.\n- Checks: `node --test\
+      \ test/web-es2020-lint.test.mjs` and full `node --test` (with `FLEET_PLAYWRIGHT_MODULE`\
+      \ across all 8 viewports on Node `>= 20.11.0`) pass with 0 failures and zero\
+      \ untracked PNGs.\n- Consumers: `v5.gate`, `v5.uiux`.\n\nRecovery:\n- Fix failing\
+      \ wiring, ES2020 lint, or 8-viewport Playwright geometry assertions in place;\
+      \ if a `v5.1`/`v5.2` seam defect blocks an anti-collapse gate, stop and report\
+      \ exact `path:symbol` findings rather than weakening assertions."
+    verification: node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test` (Node >= 20.11.0 with `FLEET_PLAYWRIGHT_MODULE`)
+
+      - Result: <pass/fail counts; Node version(s); package.json version 0.3.0>
+
+      - 8-Viewport Anti-Collapse Gates: <receipts for all 6 geometry assertions across
+      3840x2160, 1920x1080, 1440x850, 1280x800, 1210x834, 1133x744, 820x1180 & 744x1133,
+      390x844 + temp PNG cleanup>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - web/app.mjs
+    - web/focus-controller.mjs
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v5.1
+    - v5.2
+    - v5.3
+    agent: frontend-engineer
+  - id: v5.gate
+    name: Phase v5 Code, ES2020/M85, Node >= 20.11.0 & 8-Viewport Playwright Geometry
+      Gate
+    status: pending
+    description: 'step_type: gate
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v5` (`v5.1..v5.4`,
+      Precision Instrument Wallboard UI/UX Redesign, SemVer `0.3.0`) against `docs/DESIGN.md`,
+      `docs/ARCHITECTURE.md`, and `AGENTS.md`.
+
+      - Verify full `node --test` suite passes with 0 failures on Node `>= 20.11.0`
+      (including both current Node and Node `20.11.0` when available, with `FLEET_PLAYWRIGHT_MODULE`
+      and `FLEET_SMOKE_LIVE_HOST=1`), certifying all 6 automated Playwright anti-collapse
+      geometry assertions across all 8 target viewports (`3840x2160 ?mode=tv DPR=1`,
+      `1920x1080 ?mode=tv DPR=2`, `1440x850 ?mode=tv`, `1280x800 /`, `1210x834 /`,
+      `1133x744 /`, `820x1180 & 744x1133 /`, `390x844 /`).
+
+      - Verify ES2020 + M85/TV-GPU CSS + `textContent`-only DOM sink lint passes across
+      `web/*` and `src/core/persona.mjs` (zero `.at()`, `Object.hasOwn`, `structuredClone`,
+      `toSorted`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, CSS nesting,
+      `inset`, `backdrop-filter: blur()`, `<feGaussianBlur>`, `box-shadow` glow blurs,
+      `innerHTML`, or root `opacity` dimming).
+
+      - Verify `package.json` is `"version": "0.3.0"` with `"dependencies": {}`, `"engines":
+      { "node": ">=20.11.0" }`, and `"pi.extensions"`; `README.md` references `docs/DESIGN.md`
+      and documents all multi-device layouts in generic English; zero personal paths/usernames/domains;
+      zero committed PNG artifacts; zero hard dependencies on optional ecosystem integrations
+      (`pi-larva`, `vectl`, `pi-nunc`, `cito`); intact read-only `GET`/`HEAD`-only
+      API, C7 boundary, and `FocusState` invariants.
+
+
+      Implementation Notes:
+
+      - Strictly read-only: do not modify repository files. Runs in parallel with
+      `v5.uiux`. Return actionable `path:symbol` findings if FAIL.
+
+
+      Boundary:
+
+      - owner: gate-reviewer; authority: read-only inspection, test execution, and
+      headless Chromium verification; material effects: none (ephemeral test/browser
+      processes only); rollback: N/A.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: completed `v5.1..v5.4`, `docs/DESIGN.md`, `docs/ARCHITECTURE.md`,
+      `AGENTS.md`.
+
+      - Checks: full `node --test` pass on Node `>= 20.11.0` + 8-viewport 6-gate Playwright
+      geometry receipts + ES2020/M85/DSE audit with zero blocking defects.
+
+      - Consumers: Phase `v5` (`v0.3.0`) release acceptance (paired with `v5.uiux`).
+
+
+      Recovery:
+
+      - On FAIL, emit structured blocking findings so the orchestrator routes bounded
+      writable remediation before re-running `v5.gate`.'
+    verification: node --test
+    evidence_template: '## Gate Verdict
+
+      - Verdict: PASS | FAIL
+
+      - Full Suite: `node --test` (<pass/fail counts; Node version(s) verified>)
+
+      - ES2020/M85 & Manifest Audit: <lint results, package.json 0.3.0, zero deps,
+      README hygiene>
+
+      - 8-Viewport Playwright Geometry Gates: <all 6 anti-collapse assertions across
+      8 viewports>
+
+      - Contract/DSE Findings: <none or blocking items>'
+    refs:
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v5.4
+    agent: gate-reviewer
+  - id: v5.uiux
+    name: Phase v5 Independent Multimodal Visual Screenshot Audit Against docs/DESIGN.md
+    status: pending
+    description: "step_type: review\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
+      - Read-only multimodal visual screenshot & `docs/DESIGN.md` conformance audit\
+      \ (`verifier.report.v2`) for Phase `v5` (`v5.1..v5.4`, SemVer `0.3.0`).\n- Launch\
+      \ headless Chromium against live `bin/fleet-hub.mjs` (both the rich multi-host\
+      \ fixture AND the live host), capture PNG screenshots into an ephemeral `/tmp`\
+      \ directory across all 7 required visual-inspection viewports (`3840x2160 ?mode=tv\
+      \ DPR=1`, `1920x1080 ?mode=tv DPR=2`, `1440x850 ?mode=tv`, `1210x834 /`, `1133x744\
+      \ /`, `820x1180 /`, and `390x844 /`) plus `--gallery-dim` TV state, and visually\
+      \ inspect **EVERY** captured PNG screenshot directly using the `read` tool.\n\
+      - Certify against `docs/DESIGN.md` (§Colors, §Typography, §Layout, §Elevation,\
+      \ §Shapes, §Components 1–5, §Verification Checklist):\n  - Single-row Masthead\
+      \ with borderless inline counters and compact `<select>` Group/Filter/Host controls\
+      \ across both `/` and `?mode=tv`; zero pill-soup anywhere on the dashboard.\n\
+      \  - Single-column Left Stage with aligned borderless monospace columns (`repo:branch`,\
+      \ `role · Callsign`, `host_id`), external hairline group dividers, 3-line active\
+      \ rows with crisp integer sprites, 1-line idle rows, and zero sibling/row overlap.\n\
+      \  - Zero crushed `CITO MESH` or Host Telemetry sparklines; crisp vertical dual-rail\
+      \ `CITO MESH` (`Local` left, `Remote / Human` right, readable horizontal peer\
+      \ labels without glyph squishing, bridge-underlay S-curve connectors, `rx=\"\
+      9999\"` unread badges, 1–2 pinned signal lines).\n  - Unclipped `$cost` vital\
+      \ (`$122.71`), zero duplicate `120x120` workbench sprite, non-zero Live Subagents\
+      \ rows when `sub > 0`, and visible Nunc Memory + `FLEET PULSE` in `?mode=tv`.\n\
+      \  - `--gallery-dim` preserves crisp legibility (`>= 5.23:1` contrast) and high-contrast\
+      \ `3px` focus ring with zero root `opacity` washout; zero install nag banners;\
+      \ strict generic English placeholders.\n- Clean up all `/tmp` PNG screenshots\
+      \ and terminate ephemeral `fleet-hub`/Chromium processes cleanly in `finally`\
+      \ before emitting `verifier.report.v2` (never leave untracked PNGs in repo).\n\
+      \nImplementation Notes:\n- Strictly read-only: do not modify repository files.\
+      \ Runs in parallel with `v5.gate`. Visually inspect every screenshot with `read`\
+      \ rather than relying solely on DOM metrics.\n\nBoundary:\n- owner: uiux-auditor;\
+      \ authority: read-only inspection, ephemeral headless Chromium screenshot capture\
+      \ in `/tmp`, and multimodal visual review; material effects: none (ephemeral\
+      \ `/tmp` files and test processes cleaned up before return); rollback: N/A.\n\
+      - scope.allowed_paths: []\n- scope.blocked_paths: `plan.yaml`, `package.json`,\
+      \ `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: completed `v5.1..v5.4`, `docs/DESIGN.md`,\
+      \ `bin/fleet-hub.mjs`, `web/*`.\n- Checks: every required screenshot inspected\
+      \ via `read` across both rich fixture and live host + `--gallery-dim`, temp\
+      \ PNGs cleaned up, and `verifier.report.v2` emitted with PASS or actionable\
+      \ `path:symbol`/viewport findings.\n- Consumers: Phase `v5` (`v0.3.0`) visual\
+      \ acceptance (paired with `v5.gate`).\n\nRecovery:\n- On FAIL, emit structured\
+      \ multimodal visual findings with exact viewport and `path:symbol` coordinates\
+      \ so the orchestrator routes bounded writable remediation before re-running\
+      \ `v5.uiux`."
+    verification: Headless Chromium screenshot capture + visual read inspection across
+      7 viewports (fixture + live host + --gallery-dim)
+    evidence_template: '## Visual Audit Verdict (`verifier.report.v2`)
+
+      - Verdict: PASS | FAIL
+
+      - Viewports Inspected (`read` on fixture + live host): `3840x2160 ?mode=tv`,
+      `1920x1080 ?mode=tv`, `1440x850 ?mode=tv`, `1210x834 /`, `1133x744 /`, `820x1180
+      /`, `390x844 /`, plus `--gallery-dim`
+
+      - Design Conformance: <zero pill-soup, zero overlap, zero crushed Cito/Hosts,
+      unclipped $cost, vertical-rail Cito, --gallery-dim legibility>
+
+      - Cleanup: <all /tmp PNGs removed, ephemeral server/browser terminated>
+
+      - Findings: <none or blocking items>'
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - bin/fleet-hub.mjs
+    - web/index.html
+    - web/styles.css
+    - web/app.mjs
+    - web/cito-graph.mjs
+    - web/canvas-widgets.mjs
+    depends_on:
+    - v5.4
+    agent: uiux-auditor
