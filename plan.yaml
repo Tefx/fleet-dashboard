@@ -9,13 +9,17 @@
 version: 1
 project: fleet-dashboard
 strategy_ref: docs/ARCHITECTURE.md
-context: 'Phase 1 delivery plan for fleet-dashboard (baseline 8dff8c9): standalone
-  zero-dependency Node >=20.11 full observability stack comprising zero-DOM/zero-ANSI
-  pure core (src/core/*) and collectors (src/collectors/*) reusable by both bin/fleet-hub.mjs
-  (Web) and planned Phase 2/3 bin/fleet-tui.mjs, bundled Pi OSC 7501 producer extension
-  (extensions/rex-status-bridge.ts), read-only HTTP/SSE hub, zero-build ES2020 TV/responsive
-  web UI, and single-container Dockerfile. Optional Phase 2/3 items (deploy/tizen/,
-  deploy/systemd/, bin/fleet-tui.mjs, host auto-discovery) are deferred out of scope.'
+context: 'Fleet Dashboard delivery plan (`docs/ARCHITECTURE.md`): completed Phase
+  1 (`v1`+`v2`, `0.1.x`) established the standalone zero-dependency Node >=20.11 read-only
+  hub, zero-DOM/zero-ANSI pure core (`src/core/*`) and passive collectors (`src/collectors/*`),
+  bundled Pi OSC 7501 producer (`extensions/rex-status-bridge.{mjs,ts}`), zero-build
+  ES2020 TV/responsive web UI, and multi-arch Dockerfile. Phase 2 (`v3`+`v4`, target
+  SemVer `0.2.0`) delivers `docs/ARCHITECTURE.md` Section 4 Terminal HUD Visual &
+  Telemetry Parity (`Port-Then-Trim`) across 28-color 72-frame pixel sprites, FNV-1a
+  callsign pools, full `v: 1` producer/collector telemetry, weighted-barycenter Cito,
+  and high-density web/TV cards, workbench, and host readouts while preserving all
+  read-only, zero-dep, and ES2020/M85 invariants. Phase 3 (`deploy/tizen/`, `deploy/systemd/`,
+  `bin/fleet-tui.mjs`, host auto-discovery) remains deferred.'
 project_guidance: 'Follow AGENTS.md and docs/ARCHITECTURE.md strictly: zero external
   npm runtime dependencies (dependencies: {}), read-only GET/HEAD API only, no --privacy
   shadow redaction mode, zero imports outside repository root and zero shared /tmp
@@ -1610,3 +1614,638 @@ phases:
 
       - Gaps: Browser checks used fixture snapshots over hub SSE rather than a live
       Cito daemon'
+- id: v3
+  name: 'Terminal HUD Parity Wave 1: 28-Color Pixel Sprites, Callsigns, Full Producer
+    Telemetry & Weighted Cito'
+  status: pending
+  gate: 'All v3 steps (v3.1..v3.3) DONE; full node --test suite passes with 0 failures
+    on Node >= 20.11.0 (including ES2020 lint on src/core/persona.mjs); src/core/*
+    and src/collectors/* remain zero-DOM/zero-ANSI pure with dependencies: {}; extensions/rex-status-bridge.mjs
+    preserves <= 1800B UTF-8 OSC 7501 v: 1 framing, O(n) fail-closed C7 redaction
+    (SCOPE_BOUNDARY_CLOSE), and zero hard deps on pi-larva/vectl/pi-nunc/cito; v3.gate
+    issues PASS.'
+  context: 'Phase 2 Wave 1 (Port-Then-Trim substrate parity, docs/ARCHITECTURE.md
+    §4.2.1-§4.2.2): upgrade pure core sprites (28-color 72-frame), FNV-1a callsign
+    pools, host-sys load/pressure classification, normalized display_state/callsigns/Fleet
+    Pulse events, full v: 1 producer telemetry, Rex cwd/companions extraction, and
+    weighted-barycenter Cito model/collector without breaking v1/v2 read-only, C7,
+    zero-dep, or ES2020 contracts.'
+  depends_on:
+  - v2
+  steps:
+  - id: v3.1
+    name: 28-Color 72-Frame Pixel Sprites, FNV-1a Callsign Pools & Core Host/Pulse
+      Normalization
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+      [REQUIRES_SKILL: system-rewrite]
+
+
+      Deliver:
+
+      - `src/core/sprites.mjs`: Port full 28-color outlined `20x20` pixel-art sprite
+      matrices across all 6 archetypes (`commander`, `architect`, `forgemaster`, `crab`,
+      `detective`, `engineer`) and 6 states x 2 frames = 72 frames (`working`, `sub_wait`,
+      `idle`, `blocked`, `done`, `sleep`) with distinct state cues; update deterministic
+      SHA-256 `etag` over `{ v, width, height, palette, sprites }`.
+
+      - `src/core/persona.mjs` (MUST remain strictly ES2020-compatible because browsers
+      import `/api/persona.mjs` directly): Port `personaBadge` (`icon`, `archetype`,
+      `label`, `short`), `CALLSIGN_POOLS` (`orchestrator`, `architect`, `forgemaster`,
+      `rust`, `auditor`, `python`, `typescript`, `infra`, `senior`, `advisory`, `fallback`),
+      FNV-1a project-affinity selection, and `assignAgentCallsigns` with stable Roman
+      numeral suffixes (`I`, `II`, `III`) ordered by `(block_id, host_id, session_id)`.
+
+      - `src/core/host-sys.mjs`: Extend `parseDarwinHostMemory`, `parseLinuxMeminfo`,
+      and `validHostSys`, and add pure `classifyHostLoad` to carry `load1`, `cores`,
+      `swap_gb`, `pressure` (`normal | warn | critical`), and load level (`offline
+      | overloaded | elevated | stale | unavailable | eco | nominal`) while preserving
+      backward-compatible `cpu_pct`/`mem_pct`/`load_avg`.
+
+      - `src/core/normalize.mjs`: Derive `display_state` (`blocked | error | unattended
+      | working | sub_wait | rem_wait | done | idle`) alongside `effective_state`,
+      assign deterministic `callsign` across normalized panels via `assignAgentCallsigns`,
+      add `sub_wait`/`subagents`/`reminders` totals to `summary`, and enrich `deltaEvents`
+      (`Fleet Pulse`) with structured transition metadata (`kind`, `panel_key`, `ts`,
+      `from`, `to`, `text` covering `joined`, `started working`, `blocked`, `finished`,
+      `+K Vectl step`, `spawned N subagents`, `error`).
+
+      - `test/core-*.test.mjs` & `test/live-smoke.test.mjs`: Update core tests for
+      72-frame sprites, callsign pools/Roman suffixes, host load/pressure classification,
+      `display_state`, summary totals, and `deltaEvents`; update the 6-pose sprite
+      assertion in `test/live-smoke.test.mjs` so full `node --test` stays green.
+
+
+      Implementation Notes:
+
+      - Keep all `src/core/*` modules strictly zero-DOM and zero-ANSI pure data modules
+      (reusable by `fleet-hub`, `rex-status-bridge`, and planned `fleet-tui`).
+
+      - Cut-set seam (`v3.1 -> v3.2/v3.3/v4.1/v4.2`): lock `sprites[archetype]` keys
+      to `working|sub_wait|idle|blocked|done|sleep`, panel fields `display_state`
+      + `callsign`, host fields `load1|cores|swap_gb|pressure|load_level`, `summary.{sub_wait,subagents,reminders}`,
+      and `deltaEvents` `{ kind, panel_key, ts, from, to, text }`.
+
+      - Preserve `personaArchetype` and `personaIcon` exports consumed by `/api/persona.mjs`
+      and `extensions/rex-status-bridge.mjs`.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: pure core sprite/persona/host-sys/normalize
+      modules and core/smoke sprite assertions; material effects: repo files only;
+      rollback: git revert.
+
+      - scope.allowed_paths: `src/core/sprites.mjs`, `src/core/persona.mjs`, `src/core/host-sys.mjs`,
+      `src/core/normalize.mjs`, `test/core-*.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: `docs/ARCHITECTURE.md` (§4.2.1-§4.2.2), `AGENTS.md`, completed `v1`/`v2`
+      baseline.
+
+      - Checks: `node --test test/core-*.test.mjs test/web-es2020-lint.test.mjs` passes
+      with 0 failures on Node `>= 20.11.0`.
+
+      - Consumers: `v3.2`, `v3.3`, `v3.gate`, `v4.1`, `v4.2`.
+
+
+      Recovery:
+
+      - Fix failing core, ES2020-lint, or sprite-pose assertions in place and re-run
+      verification; escalate if any parity field contradicts `docs/ARCHITECTURE.md`
+      §4.'
+    verification: node --test test/core-*.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/core-*.test.mjs test/web-es2020-lint.test.mjs`
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: software-engineer
+  - id: v3.2
+    name: 'Full v: 1 Producer Telemetry Parity (extensions/rex-status-bridge.mjs &
+      src/collectors/host-sys.mjs)'
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
+      \ `src/collectors/host-sys.mjs` (`createHostSysSampler`): Populate `load1`,\
+      \ `cores`, `swap_gb`, and macOS `sysctl` memory pressure (`kern.memorystatus_vm_pressure_level`,\
+      \ `vm.swapusage`) plus Linux `/proc/meminfo` swap via shared pure parsers in\
+      \ `../core/host-sys.mjs` (zero duplicate parser logic, zero `/tmp` files/locks).\n\
+      - `extensions/rex-status-bridge.mjs`: Emit full OSC 7501 `v: 1` producer telemetry\
+      \ (`<= 1800B` UTF-8 per record, `state=clear` on shutdown, zero hard deps on\
+      \ `pi-larva`/`vectl`/`pi-nunc`/`cito`, Node `>= 20.11.0` compatible):\n  - `pi/meta`:\
+      \ `sid`, `sid_truncated`, `larva`, `blocked_kind`, `persona`, `sub`, `rem`,\
+      \ `nunc`, `nunc_count`, `mesh`, `ctx`, `win`, `cache`, `cost`, `model`, `provider`,\
+      \ `think`, `branch`, `tool`, `last`, and enriched `sys` (`cpu_pct`, `mem_pct`,\
+      \ `mem_used_bytes`, `mem_total_bytes`, `load1`, `cores`, `swap_gb`, `pressure`,\
+      \ `ts`).\n  - `pi/detail`: `intent`, `in_flight` (`id`, `name`, `summary`, `started_at`),\
+      \ `tools` (`name`, `summary`, `ms`, `err`/`is_error` via semantic `summarizeToolCall`),\
+      \ passive global-symbol + tool-receipt `subagents` (`id`, `persona`, `status`,\
+      \ `active_tool`, `thinking`, `age_s`), non-blocking `10s`-cooldown `git --no-optional-locks`\
+      \ `{ dirty, ins, del, wt }`, `usage: { turns, ctx_tok, win_tok, in_tok, out_tok,\
+      \ cache_tok }`, and `cito_tx`.\n  - `vectl/plan`: `project`, `done_phases`,\
+      \ `total_phases`, `done_steps`, `total_steps`, `rem_done_steps`, `rem_claimed_steps`,\
+      \ `rem_total_steps`, `more_phases`, `pipeline`, `phases`, `active: { id, name,\
+      \ status, done, claimed, total, steps, omitted_steps }`, `last_phase`, `complete`.\n\
+      - Preserve line-bounded fail-closed O(n) C7 redaction (`SCOPE_BOUNDARY_CLOSE`\
+      \ from `v1.gate`): run `preview()` strictly before UTF-8 byte `clip()` and never\
+      \ project raw `args.command`, arbitrary tool args, assistant/tool error messages,\
+      \ or raw `tool_execution_end` outputs (semantic `summarizeToolCall` emits only\
+      \ safe bounded summaries/paths).\n- `test/rex-status-bridge.test.mjs` & `test/collectors-host-sys.test.mjs`:\
+      \ Add deterministic unit tests for enriched host-sys fields, full `pi/meta`/`pi/detail`/`vectl/plan`\
+      \ records, semantic tool summaries, `10s` git cooldown, subagent probing fallback,\
+      \ `<= 1800B` compaction, and C7 redaction/non-projection preservation.\n\nImplementation\
+      \ Notes:\n- Runs in parallel with `v3.3` on disjoint files. Keep `extensions/rex-status-bridge.ts`\
+      \ untouched as a thin erasable-TS re-export wrapper.\n- Make `git` sampling,\
+      \ `sysctl` readers, and timers injectable for fast hermetic tests; settle spawned\
+      \ child processes cleanly in `finally` blocks.\n\nBoundary:\n- owner: software-engineer;\
+      \ authority: producer extension, host-sys collector, and their unit tests; material\
+      \ effects: repo files + ephemeral test tempdirs only; rollback: git revert.\n\
+      - scope.allowed_paths: `extensions/rex-status-bridge.mjs`, `src/collectors/host-sys.mjs`,\
+      \ `test/rex-status-bridge.test.mjs`, `test/collectors-host-sys.test.mjs`\n-\
+      \ scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\
+      \nAdmit:\n- Inputs: `v3.1`, `docs/ARCHITECTURE.md` (§4.2.2), `AGENTS.md`, closed\
+      \ `v1.gate` C7 boundary (`sig_fabf04675a184bd396c5285befe7a03c`).\n- Checks:\
+      \ `node --test test/rex-status-bridge.test.mjs test/collectors-host-sys.test.mjs`\
+      \ passes with 0 failures on Node `>= 20.11.0`.\n- Consumers: `v3.gate`, `v4.1`,\
+      \ `v4.2`.\n\nRecovery:\n- Fix failing producer, host-sys, `<= 1800B` budget,\
+      \ or C7 redaction assertions in place and re-run targeted tests; escalate if\
+      \ an OSC 7501 seam conflicts with `v1.gate` C7 rules."
+    verification: node --test test/rex-status-bridge.test.mjs test/collectors-host-sys.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/rex-status-bridge.test.mjs test/collectors-host-sys.test.mjs`
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v3.1
+    agent: software-engineer
+  - id: v3.3
+    name: Rex cwd/Companions Extraction & Weighted-Barycenter Cito Model/Collector
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+      [REQUIRES_SKILL: system-rewrite]
+
+
+      Deliver:
+
+      - `src/collectors/rex-collector.mjs` (`COLLECT_LUA`, `panelFrom`, remote `meta.sys`
+      conversion): Extract `cwd` (from `pi` process or `foreground.cwd`), `repo_name`
+      (`cwd` basename or `window_label`), `window_index`, and same-window `companions`
+      (`vectl-top`, `shell`); preserve `load1`, `cores`, `swap_gb`, `pressure`, `mem_used_bytes`,
+      and `mem_total_bytes` on remote legacy `meta.sys` conversion (`ram_used_gb`/`ram_total_gb`
+      -> bytes plus `load1`/`cores`/`swap_gb`/`pressure`) while retaining `--autostart=false`,
+      `5000ms` kill, stripped `REX_*` env, `program_status_ok`/`process_ok` retention,
+      and `idle_sleep`.
+
+      - `src/core/cito-model.mjs` & `src/collectors/cito-collector.mjs`: Port weighted-barycenter
+      dual-rail ordering (`<= 6` nodes/rail, `<= 12` edges, minimizing crossings and
+      prioritizing unread + focused-panel routes), `panel_bindings` (`panel_key ->
+      [{ hub, listener_id, public_id, unread_count }]`), edge metadata (`unread`,
+      `unread_count`, `bidirectional`, `recent`), `local_sent_idempotency` outbound
+      correlation, and `signals` (`<= 30` recent signal envelopes `{ id, hub, from,
+      to, from_label, to_label, direction, ts, unread, acknowledged, source, text
+      }` while preserving `summary_lines` top-2 compatibility).
+
+      - `test/collectors-rex.test.mjs`, `test/collectors-cito.test.mjs`, `test/core-cito-model.test.mjs`:
+      Add discriminating unit/fixture tests covering `cwd`/`repo_name`/`window_index`/`companions`,
+      remote `ram_*_gb` -> bytes + `load1`/`cores`/`swap_gb`/`pressure` conversion,
+      weighted-barycenter crossing reduction, `panel_bindings`, edge semantic flags,
+      `local_sent_idempotency`, `<= 30` signal envelopes + `summary_lines`, and clean
+      `osc_only`/`absent` degradation.
+
+
+      Implementation Notes:
+
+      - Runs in parallel with `v3.2` on disjoint files. Keep `src/core/cito-model.mjs`
+      and collectors strictly zero-DOM and zero-ANSI pure.
+
+      - Cut-set seam (`v3.3 -> v4.1/v4.2`): lock panel fields `cwd`, `repo_name`,
+      `window_index`, `companions`, and Cito payload fields `rails`, `edges` (`unread`,
+      `unread_count`, `bidirectional`, `recent`), `panel_bindings`, `signals` (`<=
+      30`), and `summary_lines` (`<= 2`).
+
+      - Preserve nullable `hub_url IS l.hub_url` SQLite join and WAL staging pre/post
+      stat verification with `finally` cleanup.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: Rex collector, Cito model/collector,
+      and their unit tests; material effects: repo files + ephemeral test tempdirs
+      only; rollback: git revert.
+
+      - scope.allowed_paths: `src/collectors/rex-collector.mjs`, `src/core/cito-model.mjs`,
+      `src/collectors/cito-collector.mjs`, `test/collectors-rex.test.mjs`, `test/collectors-cito.test.mjs`,
+      `test/core-cito-model.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: `v3.1`, `docs/ARCHITECTURE.md` (§4.2.2), `AGENTS.md`.
+
+      - Checks: `node --test test/collectors-rex.test.mjs test/collectors-cito.test.mjs
+      test/core-cito-model.test.mjs` passes with 0 failures on Node `>= 20.11.0`.
+
+      - Consumers: `v3.gate`, `v4.1`, `v4.2`.
+
+
+      Recovery:
+
+      - Fix failing collector, Cito barycenter/binding, or WAL staging assertions
+      in place and re-run targeted tests; escalate if SQLite/Rex contracts conflict
+      with `docs/ARCHITECTURE.md`.'
+    verification: node --test test/collectors-rex.test.mjs test/collectors-cito.test.mjs
+      test/core-cito-model.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/collectors-rex.test.mjs test/collectors-cito.test.mjs
+      test/core-cito-model.test.mjs`
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v3.1
+    agent: software-engineer
+  - id: v3.gate
+    name: Phase v3 Telemetry, 28-Color Sprites, Callsigns & Cito Substrate Gate
+    status: pending
+    description: 'step_type: gate
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v3` (`v3.1..v3.3`)
+      verifying full `docs/ARCHITECTURE.md` §4.2.1-§4.2.2 substrate parity and anti-tautology
+      cross-version preservation against the `v2` baseline.
+
+      - Verify full `node --test` suite passes with 0 failures on Node `>= 20.11.0`
+      (including ES2020 lint on `src/core/persona.mjs` served via `/api/persona.mjs`),
+      `package.json` still has `dependencies: {}`, and zero personal paths/usernames/domains
+      appear in tracked files.
+
+      - Verify 28-color 72-frame `20x20` sprite matrices (`6 archetypes x 6 states
+      x 2 frames`, SHA-256 `etag`), FNV-1a `CALLSIGN_POOLS` + `assignAgentCallsigns`
+      Roman suffixes, `classifyHostLoad` + `load1`/`cores`/`swap_gb`/`pressure`, `display_state`,
+      `summary.{sub_wait,subagents,reminders}`, and enriched `deltaEvents` (`Fleet
+      Pulse`).
+
+      - Verify `extensions/rex-status-bridge.mjs` emits full `v: 1` `pi/meta`, `pi/detail`
+      (with safe semantic `summarizeToolCall`, `10s` git cooldown, passive subagent
+      probing, `usage`, `cito_tx`), and `vectl/plan` within `<= 1800B` UTF-8 per record,
+      preserving zero hard deps on `pi-larva`/`vectl`/`pi-nunc`/`cito` and the closed
+      `v1.gate` C7 boundary (`SCOPE_BOUNDARY_CLOSE`, `sig_fabf04675a184bd396c5285befe7a03c`:
+      structural non-projection of raw tool args/errors/outputs, O(n) pre-clip fail-closed
+      line-bounded header redaction, non-blocking shell-grammar non-goal boundary).
+
+      - Verify `rex-collector.mjs` (`cwd`, `repo_name`, `window_index`, `companions`,
+      remote `meta.sys` conversion) and weighted-barycenter `cito-model.mjs`/`cito-collector.mjs`
+      (`panel_bindings`, edge semantic flags, `local_sent_idempotency`, `<= 30` `signals`
+      + `summary_lines`, `osc_only` degradation), plus zero-DOM/zero-ANSI purity across
+      `src/core/*` and `src/collectors/*`.
+
+
+      Implementation Notes:
+
+      - Strictly read-only: do not modify repository files. Return actionable `path:symbol`
+      findings if FAIL.
+
+
+      Boundary:
+
+      - owner: gate-reviewer; authority: read-only inspection and test execution;
+      material effects: none (ephemeral test processes only); rollback: N/A.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: completed `v3.1`, `v3.2`, `v3.3`, `docs/ARCHITECTURE.md` (§4), `AGENTS.md`,
+      `v2` baseline.
+
+      - Checks: full `node --test` pass on Node `>= 20.11.0` + cross-version parity
+      & C7/DSE audit with zero blocking defects.
+
+      - Consumers: Phase `v4` unlock.
+
+
+      Recovery:
+
+      - On FAIL, emit structured blocking findings so the orchestrator routes bounded
+      writable remediation before re-running `v3.gate`.'
+    verification: node --test
+    evidence_template: '## Gate Verdict
+
+      - Verdict: PASS | FAIL
+
+      - Full Suite: `node --test` (<pass/fail counts; Node version(s) verified>)
+
+      - Substrate Parity & Core Purity: <72-frame sprites, callsigns, host-sys, normalize,
+      rex/cito collectors>
+
+      - Producer & C7 Preservation: <v: 1 payloads, <= 1800B budget, C7 SCOPE_BOUNDARY_CLOSE,
+      zero hard deps>
+
+      - Contract/DSE Findings: <none or blocking items>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v3.2
+    - v3.3
+    agent: gate-reviewer
+- id: v4
+  name: 'Terminal HUD Parity Wave 2: High-Density Stage Cards, Workbench, Host Readouts
+    & Weighted Cito UI'
+  status: locked
+  gate: 'All v4 steps (v4.1..v4.2) DONE; package.json bumped to 0.2.0 with dependencies:
+    {}; full node --test suite (including ES2020/M85 static lint across web/* and
+    src/core/persona.mjs) passes with 0 failures on Node >= 20.11.0; unstubbed headless
+    Chromium multi-viewport verification across 1920x1080 (?mode=tv), 1280x800, 820x1180,
+    and 390x844 confirms dense sprite cards/bars/headlines, structured workbench vitals/subagents/plan
+    DAG/Fleet Pulse, numeric+sparkline host cards, weighted-barycenter Cito SVG/signals,
+    --gallery-dim >= 4.5:1 contrast, zero install nag banners, and zero console/page
+    errors; v4.gate issues PASS.'
+  context: 'Phase 2 Wave 2 (Port-Then-Trim UI/UX parity, docs/ARCHITECTURE.md §4.2.3,
+    SemVer 0.2.0): upgrade ES2020/M85 web widgets and main layout to render 6-pose
+    card/hero pixel sprites, weighted-barycenter Cito SVG and signal feed, high-density
+    roster cards with progress bars/headlines/TV Idle Lounge fill, top global fleet
+    bar, structured Inspect/Plan/Fleet Pulse workbench, and numeric+sparkline host
+    cards, verified via unstubbed multi-viewport Chromium checks.'
+  depends_on:
+  - v3
+  steps:
+  - id: v4.1
+    name: 6-Pose Card/Hero Sprite Canvas, Rich Sparklines & Weighted-Barycenter Cito
+      SVG
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+      [REQUIRES_SKILL: system-rewrite]
+
+
+      Deliver:
+
+      - `web/canvas-widgets.mjs`: Support all 6 sprite poses (`working`, `sub_wait`,
+      `blocked`, `done`, `idle`, `sleep`) mapped from `panel.display_state` / `effective_state`
+      (reusing shared `isUrgentState` and `/api/persona.mjs` `personaArchetype` with
+      zero duplicate persona tables) across both Hero (`80x80`/`120x120`) and embedded
+      roster card canvases (`40x40` 2x on `/`, `60x60` 3x on `?mode=tv`) with offscreen
+      baking and `imageSmoothingEnabled = false`; preserve crisp dual-line 15m CPU/RAM
+      sparklines (`DPR <= 2`) with `null`-gap breaks.
+
+      - `web/cito-graph.mjs`: Render weighted-barycenter dual-rail SVG (`<= 6` nodes/rail,
+      `<= 12` edges, `<= 6` particles) with semantic edge styling (`unread` violet
+      + unread count badge, `recent` cyan + animated packets, `quiet` slate, `bidirectional`
+      markers), focused/selected-panel route emphasis via `panel_bindings`, stale/degraded
+      freeze (dashed edges + `STALE` badge, preserving `hasCito` empty-stale visibility
+      and healthy-empty TV hiding), and recent signal envelope rendering (`<= 2` pinned
+      in `?mode=tv`; scrollable `<= 30` envelopes with `from -> to · unread/ack ·
+      age · summary` in interactive `/` `Cito` tab).
+
+      - `test/web-es2020-lint.test.mjs`: Keep ES2020/M85 static JS/CSS/DOM sink lint
+      green across `web/*` and `src/core/persona.mjs` and add targeted widget checks
+      where helpful.
+
+
+      Implementation Notes:
+
+      - Strictly ES2020 and M85/TV-GPU safe: zero `.at()`, `Object.hasOwn`, `structuredClone`,
+      `toSorted`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, `inset`,
+      `backdrop-filter: blur()`, SVG `<feGaussianBlur>`, or `innerHTML` (`textContent`
+      / SVG DOM creation only).
+
+      - Cut-set seam (`v4.1 -> v4.2`): keep `bakeSprites`, `paintSprite`, `paintHistory`,
+      `hasCito`, and `renderCito` signatures cleanly accepting focused `panel_key`
+      and TV vs interactive mode options so `v4.2` wires them directly without rework.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: web canvas/Cito widget modules and ES2020
+      lint tests; material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/canvas-widgets.mjs`, `web/cito-graph.mjs`, `test/web-es2020-lint.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: completed `v3`, `docs/ARCHITECTURE.md` (§4.2.3), `AGENTS.md`.
+
+      - Checks: `node --test test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+      passes with 0 failures.
+
+      - Consumers: `v4.2`, `v4.gate`.
+
+
+      Recovery:
+
+      - Fix failing ES2020/M85 lint or widget assertions in place and re-run targeted
+      tests; escalate if a `v3` Cito/sprite wire field mismatches `docs/ARCHITECTURE.md`
+      §4.'
+    verification: node --test test/web-es2020-lint.test.mjs test/live-smoke.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+
+      - Result: <pass/fail counts>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: frontend-engineer
+  - id: v4.2
+    name: High-Density Roster Cards, Global Vitals Bar, Structured Workbench & Host
+      Numeric Readouts (v0.2.0)
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n[REQUIRES_SKILL: system-rewrite]\n\nDeliver:\n-\
+      \ `package.json`: Bump `\"version\"` to `\"0.2.0\"` (keeping `\"dependencies\"\
+      : {}`, `\"engines\": { \"node\": \">=20.11.0\" }`, and `\"pi.extensions\"`).\n\
+      - `web/index.html`, `web/styles.css`, `web/app.mjs` (strict ES2020 + M85 CSS\
+      \ safe, `textContent`-only DOM updates, zero install nag banners):\n  - **Top\
+      \ Global Fleet Bar**: Tabular-nums pills (`Blocked`, `Working`, `Sub-Wait`,\
+      \ `Done`, `Idle`, `Subagents`, `Reminders`, `Cito Unread`), `Group by` selector\
+      \ (`Urgency | Session | Host | Persona`), status filter, and clickable host\
+      \ quick-filter chips.\n  - **At-a-Glance Roster Cards**: Left `3px` state-accent\
+      \ stripe + subtle urgent tint, embedded animated `<canvas>` pixel sprite on\
+      \ active cards (`40x40` 2x on `/`, `60x60` 3x on `?mode=tv`), `[#idx] repo(:branch)`\
+      \ + `personaIcon shortRole · Callsign` + `host · session` pill, state+age pill\
+      \ (`Work 2m`, `Sub 45s`, `Done 1m`), graphical segmented progress bar (`[done\
+      \ | claimed | remaining] done/total` or color-graded `CTX` meter), `sub`/`rem`/`unread`/`$cost`/low-cache\
+      \ (`<25%`) micro-badges, curated headline (`curateHeadline`), group headers\
+      \ (`Session`/`Host`/`Persona`/`Idle Lounge`), and `?mode=tv` zero-waste compact\
+      \ 2-line `Idle Lounge` fill when active panels `< 10` on page 1 (preserving\
+      \ `[Idle K]` toggle).\n  - **Structured Spotlight & Workbench (`Inspect` & `Plan`)**:\
+      \ Hero header (`repo:branch`, `personaIcon Callsign · persona`, `model • think`,\
+      \ `host · session#win`, companion badges) + 4-cell vitals grid (`CTX tok/win\
+      \ %`, `Turns & In/Cache%/Out`, `Cost`, `Git ±files +ins/-del · wt · cwd`), Blocker\
+      \ callout, Task Intent, Live Subagents table (`persona · short_id · tool/thinking\
+      \ · age`), Cito bindings, Recent Tool Trail (`ms`/`s` durations + semantic summaries),\
+      \ full `Plan` view (project header, segmented phase bars, active phase step-by-step\
+      \ DAG rows with specialist badge, `depends_on`, interactive `[Show/Hide locked]`\
+      \ toggle, Nunc memory slots, and `Fleet Pulse` live transition timeline).\n\
+      \  - **Numeric + Sparkline Host Cards (`Hosts · 15m`)**: Load-level badge (`OVER\
+      \ / BUSY / OK / eco / STALE / OFFLINE`), per-host `Blocked / Working / Idle`\
+      \ counts, and tabular numeric readout (`CPU% · RAM% (used/total GB) · Load1\
+      \ · Swap · Pressure`) directly above each 15m `<canvas>` sparkline.\n- `test/focus-controller.test.mjs`,\
+      \ `test/server-http.test.mjs`, `test/live-smoke.test.mjs`: Update/add tests\
+      \ covering dense parity fixtures and run unstubbed headless Chromium multi-viewport\
+      \ smoke across `1920x1080` (`?mode=tv`), `1280x800`, `820x1180`, and `390x844`\
+      \ verifying card sprites/bars/headlines, workbench vitals/subagents/plan DAG/Fleet\
+      \ Pulse, host numeric readouts, weighted Cito graph/signals, `--gallery-dim`\
+      \ `>= 4.5:1` contrast, and zero console/page/ES2020/M85 lint errors.\n\nImplementation\
+      \ Notes:\n- Preserve `FocusState` (`12s`/`10s`/`90s`/Tizen `10009` + non-stealing\
+      \ blocker banner), `180s` `+-2px` burn-in shift, `10m` `--gallery-dim`, `35s`\
+      \ SSE watchdog, `>= 1024px` / `< 1024px` responsive nav (`>= 44px` targets,\
+      \ M85 physical `top/right/bottom/left`), and single `personaArchetype` + `isUrgentState`\
+      \ authorities.\n- Tear down ephemeral `fleet-hub` and Chromium processes in\
+      \ `try/finally`.\n\nBoundary:\n- owner: frontend-engineer; authority: `package.json`\
+      \ version bump, main web UI files, and UI/HTTP/smoke tests; material effects:\
+      \ repo files + ephemeral localhost server/headless Chromium checks only; rollback:\
+      \ git revert.\n- scope.allowed_paths: `package.json`, `web/index.html`, `web/styles.css`,\
+      \ `web/app.mjs`, `test/focus-controller.test.mjs`, `test/server-http.test.mjs`,\
+      \ `test/live-smoke.test.mjs`\n- scope.blocked_paths: `plan.yaml`, `bin/**`,\
+      \ `.env`, `.env.*`\n\nAdmit:\n- Inputs: `v4.1`, `v3`, `docs/ARCHITECTURE.md`\
+      \ (§4.2.3), `AGENTS.md`.\n- Checks: `node --test` passes with 0 failures on\
+      \ Node `>= 20.11.0` + headless Chromium receipts across all 4 viewports (`1920x1080\
+      \ ?mode=tv`, `1280x800`, `820x1180`, `390x844`).\n- Consumers: `v4.gate`.\n\n\
+      Recovery:\n- Fix failing tests, ES2020/M85 lint, contrast, or Chromium layout\
+      \ regressions in place and re-verify; escalate if a backend wire field is missing\
+      \ or headless Chromium is unavailable on host."
+    verification: node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test` (Node version(s) verified)
+
+      - Result: <pass/fail counts; package.json version 0.2.0>
+
+      - Headless UI Smoke: <1920x1080 ?mode=tv, 1280x800, 820x1180, 390x844 checks
+      for card sprites/bars/headlines, workbench vitals/subagents/plan DAG/Fleet Pulse,
+      host numeric readouts, weighted Cito, --gallery-dim >= 4.5:1 contrast, 0 console/page
+      errors>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v4.1
+    agent: frontend-engineer
+  - id: v4.gate
+    name: Phase v4 Cross-Version Density/UX Parity, ES2020/M85 Compliance & Multi-Viewport
+      Live Gate
+    status: pending
+    description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
+      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v4` (`v4.1..v4.2`)\
+      \ and complete Phase 2 Terminal HUD Parity (`v3`+`v4`, SemVer `0.2.0`) against\
+      \ `docs/ARCHITECTURE.md` §4 and `skills/system-rewrite/SKILL.md` §4 (anti-tautology\
+      \ cross-version diff against `v2` baseline + unstubbed multi-viewport live verification).\n\
+      - Verify full `node --test` suite passes with 0 failures on Node `>= 20.11.0`,\
+      \ `package.json` is `\"version\": \"0.2.0\"` with `\"dependencies\": {}`, and\
+      \ ES2020/M85 static lint passes across all `web/*` and `src/core/persona.mjs`\
+      \ (zero `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`,\
+      \ `/v` regex, `:has()`, `color-mix()`, `inset`, `backdrop-filter: blur()`, `<feGaussianBlur>`,\
+      \ or HTML injection sinks).\n- Verify unstubbed headless Chromium live rendering\
+      \ across `1920x1080` (`?mode=tv`), `1280x800`, `820x1180`, and `390x844` with\
+      \ zero console/page/HTTP errors and zero install nag banners:\n  - Top Global\
+      \ Fleet Bar (`Blocked`, `Working`, `Sub-Wait`, `Done`, `Idle`, `Subagents`,\
+      \ `Reminders`, `Cito Unread`, `Group by`, status filter, host chips).\n  - At-a-glance\
+      \ roster cards (left accent stripe, animated 6-pose `<canvas>` sprites, `[#idx]\
+      \ repo(:branch)`, `personaIcon shortRole · Callsign`, state+age pill, segmented\
+      \ plan/CTX bar, micro-badges, curated headline, `?mode=tv` `Idle Lounge` fill\
+      \ when active `< 10`).\n  - Structured Spotlight & Workbench (4-cell vitals,\
+      \ blocker callout, intent, Live Subagents table, Cito bindings, timed Recent\
+      \ Tool Trail, `Plan` step-by-step DAG with `[Show/Hide locked]`, Nunc slots,\
+      \ and `Fleet Pulse` live transition timeline).\n  - Numeric + 15m sparkline\
+      \ host cards (`OVER/BUSY/OK/eco/STALE/OFFLINE`, agent counts, `CPU% · RAM% (used/total\
+      \ GB) · Load1 · Swap · Pressure`).\n  - Weighted-barycenter Cito SVG (unread/recent/quiet/bidirectional\
+      \ styling, focused route highlight, stale freeze, `<= 2` TV / `<= 30` interactive\
+      \ signals) and Gallery Dark / `--gallery-dim` `>= 4.5:1` contrast + `3px` focus\
+      \ ring + `FocusState` / M85 responsive nav preservation.\n- Verify closed `v1`\
+      \ C7 boundary (`SCOPE_BOUNDARY_CLOSE`, `sig_fabf04675a184bd396c5285befe7a03c`),\
+      \ read-only `GET`/`HEAD`-only API, zero hard optional deps, and English generic-placeholder\
+      \ hygiene remain intact.\n\nImplementation Notes:\n- Strictly read-only: do\
+      \ not modify repository files. Return actionable `path:symbol` findings if FAIL.\n\
+      \nBoundary:\n- owner: gate-reviewer; authority: read-only inspection, test execution,\
+      \ and headless Chromium verification; material effects: none (ephemeral test/browser\
+      \ processes only); rollback: N/A.\n- scope.allowed_paths: []\n- scope.blocked_paths:\
+      \ `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs:\
+      \ completed `v3`, `v4.1`, `v4.2`, `docs/ARCHITECTURE.md` (§4), `AGENTS.md`,\
+      \ `v2` baseline.\n- Checks: full `node --test` pass on Node `>= 20.11.0` + unstubbed\
+      \ 4-viewport Chromium receipts + cross-version parity & ES2020/M85/DSE audit\
+      \ with zero blocking defects.\n- Consumers: Phase 2 (`v0.2.0`) release acceptance.\n\
+      \nRecovery:\n- On FAIL, emit structured blocking findings so the orchestrator\
+      \ routes bounded writable remediation before re-running `v4.gate`."
+    verification: node --test
+    evidence_template: '## Gate Verdict
+
+      - Verdict: PASS | FAIL
+
+      - Full Suite: `node --test` (<pass/fail counts; Node version(s) verified>)
+
+      - Cross-Version Parity & ES2020/M85 Audit: <v0.2.0 parity vs v2 baseline + lint
+      result>
+
+      - Multi-Viewport Live UI Smoke: <1920x1080 ?mode=tv, 1280x800, 820x1180, 390x844
+      receipts>
+
+      - Contract/DSE Findings: <none or blocking items>'
+    refs:
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    depends_on:
+    - v4.2
+    agent: gate-reviewer
