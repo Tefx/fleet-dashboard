@@ -39,7 +39,7 @@ export function paintSprite(canvas, cache, panel, frame, personaArchetype, isUrg
   ctx.drawImage(frames[frame % frames.length], 0, 0, canvas.width, canvas.height);
 }
 
-export function paintHistory(canvas, series) {
+export function paintHistory(canvas, series, options = {}) {
   const { width, height } = canvas.getBoundingClientRect();
   if (!width || !height) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -48,35 +48,44 @@ export function paintHistory(canvas, series) {
   const ctx = canvas.getContext('2d');
   ctx.scale(canvas.width / width, canvas.height / height);
   const style = getComputedStyle(canvas);
-  const left = 44;
-  const right = width - 5;
-  const top = 11;
-  const bottom = height - 11;
-  ctx.font = '16px system-ui';
-  ctx.textBaseline = 'middle';
+  const inline = options.inline ?? (canvas.clientHeight <= 44);
+  const left = inline ? 0 : 44;
+  const right = width - (inline ? 0.5 : 5);
+  const top = inline ? 0.5 : Math.min(11, height / 3);
+  const bottom = height - top;
+  if (!inline) {
+    ctx.font = '16px system-ui';
+    ctx.textBaseline = 'middle';
+  }
+  ctx.lineWidth = 1;
   ctx.strokeStyle = style.getPropertyValue('--chart-grid').trim();
   ctx.fillStyle = style.color;
-  for (const [label, y] of [['100%', top], ['0%', bottom]]) {
-    ctx.fillText(label, 0, y);
+  const grid = inline ? [100, 0] : [100, 50, 0];
+  for (const percent of grid) {
+    const y = bottom - (bottom - top) * percent / 100;
+    if (!inline) ctx.fillText(`${percent}%`, 0, y);
     ctx.beginPath();
     ctx.moveTo(left, y);
     ctx.lineTo(right, y);
     ctx.stroke();
   }
+  const points = series.slice(-60);
+  const traceWidth = inline ? 1 : 2;
+  const dataLeft = inline ? 0.5 : left;
   for (const [field, color] of [['cpu_pct', '--cpu'], ['mem_pct', '--ram']]) {
     ctx.strokeStyle = ctx.fillStyle = style.getPropertyValue(color).trim();
-    ctx.lineWidth = 2;
+    ctx.lineWidth = traceWidth;
     ctx.beginPath();
     let previous = false;
-    series.slice(-60).forEach((sample, i, points) => {
+    points.forEach((sample, i) => {
       const value = sample?.[field];
       if (!Number.isFinite(value)) { previous = false; return; }
-      const x = right - (points.length - 1 - i) * (right - left) / 59;
+      const x = right - (points.length - 1 - i) * (right - dataLeft) / 59;
       const y = bottom - (bottom - top) * value / 100;
       if (previous) ctx.lineTo(x, y);
       else {
         ctx.moveTo(x, y);
-        ctx.fillRect(x - 1, y - 1, 2, 2);
+        ctx.fillRect(x - traceWidth / 2, y - traceWidth / 2, traceWidth, traceWidth);
       }
       previous = true;
     });

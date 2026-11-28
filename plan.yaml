@@ -3124,8 +3124,8 @@ phases:
       rebase and ff merge.'
 - id: v5
   name: Precision Instrument Wallboard UI/UX Redesign — v0.3.0
-  status: pending
-  gate: 'All v5 steps (v5.1..v5.4, v5.gate, v5.uiux) DONE; package.json bumped to
+  status: done
+  gate: 'All v5 steps (v5.1..v5.6, v5.gate, v5.uiux) DONE; package.json bumped to
     0.3.0 with dependencies: {} and engines.node >= 20.11.0; README.md synced with
     docs/DESIGN.md multi-device layouts in generic English; full node --test suite
     (including ES2020/M85/DOM-sink static lint across web/* and src/core/persona.mjs
@@ -3147,7 +3147,7 @@ phases:
   steps:
   - id: v5.1
     name: Vertical-Rail CITO MESH SVG & Inline Host Sparkline Canvas
-    status: pending
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- `web/cito-graph.mjs` (`hasCito`, `renderCito`)\
       \ implementing `docs/DESIGN.md` §Components 5 (strict ES2020, M85/TV-GPU safe,\
@@ -3210,9 +3210,23 @@ phases:
     - web/canvas-widgets.mjs
     - test/web-widgets.test.mjs
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T18:45:02.021199Z'
+    done_at: '2026-11-28T18:52:03.471879+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs`
+      (Node v26.13.1 post-rebase; Node v20.11.0 pre-rebase)
+
+      - Result: 17 passed, 0 failed (post-rebase at 890552a; full suite pre-rebase
+      148 passed, 0 failed, 2 Playwright skips).
+
+      - Files changed: web/cito-graph.mjs, web/canvas-widgets.mjs, test/web-widgets.test.mjs
+
+      - Gaps: none (browser geometry integration verified in v5.4)'
   - id: v5.2
     name: Precision Instrument HTML Structure & 8-Viewport M85-Safe CSS System
-    status: pending
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- `web/index.html` implementing `docs/DESIGN.md`\
       \ §Layout & §Components 1–5 (5-region Precision Instrument DOM skeleton):\n\
@@ -3282,9 +3296,24 @@ phases:
     - web/styles.css
     - test/web-es2020-lint.test.mjs
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T18:45:02.021262Z'
+    done_at: '2026-11-28T18:56:16.254553+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/web-es2020-lint.test.mjs` (Node v26.13.1 post-rebase;
+      full suite 146 passed, 0 failed, 2 skipped pre-rebase on Node v26.13.1 and Node
+      v20.11.0; Acorn ES2020 + PostCSS parsing + fixture 8-viewport checks)
+
+      - Result: 7 passed, 0 failed on post-rebase commit 73449a9.
+
+      - Files changed: web/index.html, web/styles.css, test/web-es2020-lint.test.mjs
+
+      - Gaps: web/app.mjs wiring and live Chromium anti-collapse assertions belong
+      to v5.4.'
   - id: v5.3
     name: Release 0.3.0 Metadata, Multi-Device Documentation & Focus/HTTP Tests
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -3364,10 +3393,27 @@ phases:
     - test/focus-controller.test.mjs
     - test/server-http.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-28T18:45:02.021285Z'
+    done_at: '2026-11-28T18:48:36.700155+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/focus-controller.test.mjs test/server-http.test.mjs`
+      (Node v26.13.1 and v20.11.0)
+
+      - Result: 31 passed, 0 failed on both Node 26.13.1 and Node 20.11.0; package.json
+      version 0.3.0 with dependencies: {}. Full suite reported 144 passed, 1 failed
+      (expected pre-v5.4 failure in test/live-smoke.test.mjs:211 expecting 0.2.0),
+      2 skipped.
+
+      - Files changed: package.json, README.md, test/server-http.test.mjs (commit
+      bd3e400)
+
+      - Gaps: none (test/live-smoke.test.mjs 0.3.0 assertion belongs to v5.4)'
   - id: v5.4
     name: Precision Instrument web/app.mjs Wiring & 8-Viewport Anti-Collapse Playwright
       Verification
-    status: pending
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- `web/app.mjs` (and `web/focus-controller.mjs`\
       \ only if a minor helper export is required) wired to `v5.1` + `v5.2` per `docs/DESIGN.md`\
@@ -3447,10 +3493,37 @@ phases:
     - v5.2
     - v5.3
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T18:56:18.159578Z'
+    done_at: '2026-11-28T19:17:40.683241+00:00'
+    evidence: '## Verification
+
+      - Command: `FLEET_PLAYWRIGHT_MODULE="$HOME/.npm/_npx/41b79885fbdb2a18/node_modules/playwright/index.mjs"
+      node --test` (Node v26.13.1) and `npm exec --offline --package=node@20.11.0
+      -- node --test` (Node v20.11.0)
+
+      - Result: 162 passed, 0 failed, 1 skipped (opt-in live host) on Node v26.13.1
+      with Playwright; 149 passed, 0 failed, 2 skipped on Node v20.11.0; package.json
+      version 0.3.0.
+
+      - 8-Viewport Anti-Collapse Gates: All 6 geometry assertions (zero horizontal/vertical
+      overflow, single-row masthead <= 48px / <= 92px 4K, zero sibling/row collisions,
+      #cito & svg.topology & inline host sparkline anti-crush floors, unclipped $122.71
+      & >= 1 visible subagent row & TV Nunc/Fleet Pulse visibility, >= 44x44px touch
+      targets & >= 16px/24px TV font floors & exact 20px multiple sprites) + --gallery-dim
+      + TV paging + summary-only subagents + compact split-screen collapse + portrait
+      filter survival passed across all 9 viewports (3840x2160, 1920x1080, 1440x850,
+      1280x800, 1210x834, 1133x744, 820x1180, 744x1133, 390x844); temporary PNGs inspected
+      and removed cleanly.
+
+      - Files changed: web/app.mjs, test/live-smoke.test.mjs (commit a389082)
+
+      - Gaps: none (opt-in live-host Chromium and multimodal visual gate deferred
+      to v5.gate and v5.uiux)'
   - id: v5.gate
     name: Phase v5 Code, ES2020/M85, Node >= 20.11.0 & 8-Viewport Playwright Geometry
       Gate
-    status: pending
+    status: done
     description: 'step_type: gate
 
       repo_change_policy: no_repo_change
@@ -3458,9 +3531,20 @@ phases:
 
       Deliver:
 
-      - Read-only terminal acceptance audit (`gate.report.v2`) for Phase `v5` (`v5.1..v5.4`,
-      Precision Instrument Wallboard UI/UX Redesign, SemVer `0.3.0`) against `docs/DESIGN.md`,
-      `docs/ARCHITECTURE.md`, and `AGENTS.md`.
+      - Read-only terminal acceptance audit (`gate.report.v2`, `review_mode: DELTA`
+      post-`v5.8`) for Phase `v5` (`v5.1..v5.8`, Precision Instrument Wallboard UI/UX
+      Redesign, SemVer `0.3.0`) against `docs/DESIGN.md`, `docs/ARCHITECTURE.md`,
+      and `AGENTS.md`.
+
+      - Re-verify closure of both `v5.8` Bucket 1 remediations (`CITO-LANDSCAPE-TABLET-LABEL-SCALE`:
+      multi-column channel search in `web/cito-graph.mjs:badgePosition` keeping a
+      12-peer SQLite mesh with 4 unread handoffs including same-rail handoffs at `viewBoxHeight
+      <= 156px`, zero badge overlap, and `>= 12–13 CSS px` on `1210x834` and `1133x744`;
+      `WORKBENCH-COMPACT-TV-CTX-CLIP`: rebalanced compact TV `.vitals-strip` in `web/styles.css`
+      keeping `68.4k / 200.0k · 34%` `CTX`, `142 · 45.2k / 88% / 12.4k` `Turns`, `$122.71`,
+      and `±3 +48/−12 wt /…/service` unclipped (`scrollWidth <= clientWidth`) at `1440x850`
+      with Nunc and 4 Pulse rows visible) alongside `v5.7`, `v5.6` `PIVOT_PI_DOWN`,
+      and `V5-F1..V5-F4`, with zero regressions in previously passing surfaces.
 
       - Verify full `node --test` suite passes with 0 failures on Node `>= 20.11.0`
       (including both current Node and Node `20.11.0` when available, with `FLEET_PLAYWRIGHT_MODULE`
@@ -3485,8 +3569,9 @@ phases:
 
       Implementation Notes:
 
-      - Strictly read-only: do not modify repository files. Runs in parallel with
-      `v5.uiux`. Return actionable `path:symbol` findings if FAIL.
+      - Strictly read-only: do not modify repository files. Runs in `review_mode:
+      DELTA` after `v5.8` (`v5.uiux` is already `DONE`). Return actionable `path:symbol`
+      findings if FAIL.
 
 
       Boundary:
@@ -3502,13 +3587,15 @@ phases:
 
       Admit:
 
-      - Inputs: completed `v5.1..v5.4`, `docs/DESIGN.md`, `docs/ARCHITECTURE.md`,
+      - Inputs: completed `v5.1..v5.8`, completed `v5.uiux`, `docs/DESIGN.md`, `docs/ARCHITECTURE.md`,
       `AGENTS.md`.
 
       - Checks: full `node --test` pass on Node `>= 20.11.0` + 8-viewport 6-gate Playwright
-      geometry receipts + ES2020/M85/DSE audit with zero blocking defects.
+      geometry receipts + `v5.8`, `v5.7`, `v5.6` `PIVOT_PI_DOWN` & `V5-F1..V5-F4`
+      DELTA closure + ES2020/M85/DSE audit with zero blocking defects.
 
-      - Consumers: Phase `v5` (`v0.3.0`) release acceptance (paired with `v5.uiux`).
+      - Consumers: Phase `v5` (`v0.3.0`) release acceptance (paired with completed
+      `v5.uiux`).
 
 
       Recovery:
@@ -3534,54 +3621,87 @@ phases:
     - docs/ARCHITECTURE.md
     - AGENTS.md
     depends_on:
-    - v5.4
+    - v5.8
     agent: gate-reviewer
+    claimed_by: gate-reviewer
+    claimed_at: '2026-11-28T20:47:04.000194Z'
+    done_at: '2026-11-28T20:50:32.689930+00:00'
+    evidence: '## Gate Verdict
+
+      - Verdict: PASS (POSITIVE_GATE_EVIDENCE; /tmp/v5-gate-delta4-report.json verified
+      via review_report_validator.py valid: true, binding_checked: true at git:28c42f734c1ea70ee14e0ede8294090006a2725f)
+
+      - Full Suite: `FLEET_PLAYWRIGHT_MODULE=... FLEET_SMOKE_LIVE_HOST=1 node --test`
+      passed 169/169 (0 failed, 0 skipped) on both Node v26.13.1 and Node v20.11.0.
+
+      - ES2020/M85 & Manifest Audit: 7/7 ES2020/M85/DOM-sink lint passed across web/*
+      and src/core/persona.mjs; package.json 0.3.0 with dependencies: {}, engines
+      >=20.11.0, pi.extensions intact; README references docs/DESIGN.md in generic
+      English; read-only GET/HEAD API & C7 intact; zero untracked PNGs.
+
+      - 8-Viewport Playwright Geometry Gates: All 6 anti-collapse assertions across
+      9 viewports (8 tiers), 12-peer 4-unread Cito 136px viewBox (12.99 CSS px at
+      1210x834 and 1133x744), 1440x850 CTX/Turns/Cost/Git-cwd (...t-dashboard) + Nunc
+      + 4 Pulse rows, and 390x844 unclipped Stage $122.71 verified.
+
+      - Contract/DSE Findings: none'
   - id: v5.uiux
     name: Phase v5 Independent Multimodal Visual Screenshot Audit Against docs/DESIGN.md
-    status: pending
+    status: done
     description: "step_type: review\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
       - Read-only multimodal visual screenshot & `docs/DESIGN.md` conformance audit\
-      \ (`verifier.report.v2`) for Phase `v5` (`v5.1..v5.4`, SemVer `0.3.0`).\n- Launch\
-      \ headless Chromium against live `bin/fleet-hub.mjs` (both the rich multi-host\
-      \ fixture AND the live host), capture PNG screenshots into an ephemeral `/tmp`\
-      \ directory across all 7 required visual-inspection viewports (`3840x2160 ?mode=tv\
-      \ DPR=1`, `1920x1080 ?mode=tv DPR=2`, `1440x850 ?mode=tv`, `1210x834 /`, `1133x744\
-      \ /`, `820x1180 /`, and `390x844 /`) plus `--gallery-dim` TV state, and visually\
-      \ inspect **EVERY** captured PNG screenshot directly using the `read` tool.\n\
-      - Certify against `docs/DESIGN.md` (§Colors, §Typography, §Layout, §Elevation,\
-      \ §Shapes, §Components 1–5, §Verification Checklist):\n  - Single-row Masthead\
-      \ with borderless inline counters and compact `<select>` Group/Filter/Host controls\
-      \ across both `/` and `?mode=tv`; zero pill-soup anywhere on the dashboard.\n\
-      \  - Single-column Left Stage with aligned borderless monospace columns (`repo:branch`,\
-      \ `role · Callsign`, `host_id`), external hairline group dividers, 3-line active\
-      \ rows with crisp integer sprites, 1-line idle rows, and zero sibling/row overlap.\n\
-      \  - Zero crushed `CITO MESH` or Host Telemetry sparklines; crisp vertical dual-rail\
-      \ `CITO MESH` (`Local` left, `Remote / Human` right, readable horizontal peer\
-      \ labels without glyph squishing, bridge-underlay S-curve connectors, `rx=\"\
-      9999\"` unread badges, 1–2 pinned signal lines).\n  - Unclipped `$cost` vital\
-      \ (`$122.71`), zero duplicate `120x120` workbench sprite, non-zero Live Subagents\
-      \ rows when `sub > 0`, and visible Nunc Memory + `FLEET PULSE` in `?mode=tv`.\n\
-      \  - `--gallery-dim` preserves crisp legibility (`>= 5.23:1` contrast) and high-contrast\
-      \ `3px` focus ring with zero root `opacity` washout; zero install nag banners;\
-      \ strict generic English placeholders.\n- Clean up all `/tmp` PNG screenshots\
-      \ and terminate ephemeral `fleet-hub`/Chromium processes cleanly in `finally`\
-      \ before emitting `verifier.report.v2` (never leave untracked PNGs in repo).\n\
-      \nImplementation Notes:\n- Strictly read-only: do not modify repository files.\
-      \ Runs in parallel with `v5.gate`. Visually inspect every screenshot with `read`\
-      \ rather than relying solely on DOM metrics.\n\nBoundary:\n- owner: uiux-auditor;\
-      \ authority: read-only inspection, ephemeral headless Chromium screenshot capture\
-      \ in `/tmp`, and multimodal visual review; material effects: none (ephemeral\
-      \ `/tmp` files and test processes cleaned up before return); rollback: N/A.\n\
-      - scope.allowed_paths: []\n- scope.blocked_paths: `plan.yaml`, `package.json`,\
-      \ `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: completed `v5.1..v5.4`, `docs/DESIGN.md`,\
-      \ `bin/fleet-hub.mjs`, `web/*`.\n- Checks: every required screenshot inspected\
-      \ via `read` across both rich fixture and live host + `--gallery-dim`, temp\
-      \ PNGs cleaned up, and `verifier.report.v2` emitted with PASS or actionable\
-      \ `path:symbol`/viewport findings.\n- Consumers: Phase `v5` (`v0.3.0`) visual\
-      \ acceptance (paired with `v5.gate`).\n\nRecovery:\n- On FAIL, emit structured\
-      \ multimodal visual findings with exact viewport and `path:symbol` coordinates\
-      \ so the orchestrator routes bounded writable remediation before re-running\
-      \ `v5.uiux`."
+      \ (`verifier.report.v2`, `review_mode: DELTA` post-`v5.7`) for Phase `v5` (`v5.1..v5.7`,\
+      \ SemVer `0.3.0`).\n- Launch headless Chromium against live `bin/fleet-hub.mjs`\
+      \ (both the rich multi-host fixture AND the live host), capture PNG screenshots\
+      \ into an ephemeral `/tmp` directory across all 7 required visual-inspection\
+      \ viewports (`3840x2160 ?mode=tv DPR=1`, `1920x1080 ?mode=tv DPR=2`, `1440x850\
+      \ ?mode=tv`, `1210x834 /`, `1133x744 /`, `820x1180 /`, and `390x844 /`) plus\
+      \ `--gallery-dim` TV state, and visually inspect **EVERY** captured PNG screenshot\
+      \ directly using the `read` tool.\n- Re-verify closure of all `v5.7` visual\
+      \ micro-adjustments (`CITO-LANDSCAPE-TABLET-LABEL-SCALE`: `shortDock` `cap =\
+      \ 4` keeping 12-14 peer Cito at `scale = 1.0` and `>= 13.0 CSS px` on `1210x834`/`1133x744`/`1280x800`;\
+      \ `Portrait & Tablet Git/cwd`: two-line `.git-cwd` across all `< 1024px` portrait\
+      \ viewports and wrapped long-cwd suffix preservation on `1210x834`/`1133x744`/`1280x800`/pinned\
+      \ TV with nowrap on unpinned TV; `WORKBENCH-COMPACT-TV-TURNS-CLIP`: unclipped\
+      \ `Turns · I/C/O` `>= 220px` on dense `1440x850` live TV; `STAGE-TABLET-IDENTITY-TRACK-BUDGET`:\
+      \ unclipped `service:main`, `sw-eng · Serpens`, and `workstation` with aligned\
+      \ active/idle columns on `1133x744`/`1210x834`/`1280x800`/TV) alongside `v5.6`\
+      \ `PIVOT_PI_DOWN` and `V5-F1..V5-F4` visual invariants.\n- Certify against `docs/DESIGN.md`\
+      \ (§Colors, §Typography, §Layout, §Elevation, §Shapes, §Components 1–5, §Verification\
+      \ Checklist):\n  - Single-row Masthead with borderless inline counters and compact\
+      \ `<select>` Group/Filter/Host controls across both `/` and `?mode=tv`; zero\
+      \ pill-soup anywhere on the dashboard.\n  - Single-column Left Stage with aligned\
+      \ borderless monospace columns (`repo:branch`, `role · Callsign`, `host_id`\
+      \ on `>= 744px`, 2-row `'repo host' 'role role'` on `< 744px`), external hairline\
+      \ group dividers, 3-line active rows with crisp integer sprites, 1-line idle\
+      \ rows, and zero sibling/row overlap.\n  - Zero crushed `CITO MESH` or Host\
+      \ Telemetry sparklines; crisp vertical dual-rail `CITO MESH` (`Local` left,\
+      \ `Remote / Human` right, readable horizontal peer labels without glyph squishing,\
+      \ bridge-underlay S-curve connectors, `rx=\"9999\"` unread badges, 1–2 pinned\
+      \ signal lines).\n  - Unclipped `$cost` vital (`$122.71`), zero duplicate `120x120`\
+      \ workbench sprite, non-zero Live Subagents rows when `sub > 0`, and visible\
+      \ Nunc Memory + `FLEET PULSE` in `?mode=tv`.\n  - `--gallery-dim` preserves\
+      \ crisp legibility (`>= 5.23:1` contrast) and high-contrast `3px` focus ring\
+      \ with zero root `opacity` washout; zero install nag banners; strict generic\
+      \ English placeholders.\n- Clean up all `/tmp` PNG screenshots and terminate\
+      \ ephemeral `fleet-hub`/Chromium processes cleanly in `finally` before emitting\
+      \ `verifier.report.v2` (never leave untracked PNGs in repo).\n\nImplementation\
+      \ Notes:\n- Strictly read-only: do not modify repository files. Runs in parallel\
+      \ with `v5.gate` in `review_mode: DELTA` after `v5.7`. Visually inspect every\
+      \ screenshot with `read` rather than relying solely on DOM metrics.\n\nBoundary:\n\
+      - owner: uiux-auditor; authority: read-only inspection, ephemeral headless Chromium\
+      \ screenshot capture in `/tmp`, and multimodal visual review; material effects:\
+      \ none (ephemeral `/tmp` files and test processes cleaned up before return);\
+      \ rollback: N/A.\n- scope.allowed_paths: []\n- scope.blocked_paths: `plan.yaml`,\
+      \ `package.json`, `bin/**`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: completed\
+      \ `v5.1..v5.7`, `docs/DESIGN.md`, `bin/fleet-hub.mjs`, `web/*`.\n- Checks: every\
+      \ required screenshot inspected via `read` across both rich fixture and live\
+      \ host + `--gallery-dim`, temp PNGs cleaned up, and `verifier.report.v2` emitted\
+      \ with PASS or actionable `path:symbol`/viewport findings.\n- Consumers: Phase\
+      \ `v5` (`v0.3.0`) visual acceptance (paired with `v5.gate`).\n\nRecovery:\n\
+      - On FAIL, emit structured multimodal visual findings with exact viewport and\
+      \ `path:symbol` coordinates so the orchestrator routes bounded writable remediation\
+      \ before re-running `v5.uiux`."
     verification: Headless Chromium screenshot capture + visual read inspection across
       7 viewports (fixture + live host + --gallery-dim)
     evidence_template: '## Visual Audit Verdict (`verifier.report.v2`)
@@ -3608,5 +3728,604 @@ phases:
     - web/cito-graph.mjs
     - web/canvas-widgets.mjs
     depends_on:
-    - v5.4
+    - v5.7
     agent: uiux-auditor
+    claimed_by: uiux-auditor
+    claimed_at: '2026-11-28T20:51:55.556140Z'
+    done_at: '2026-11-28T20:52:03.776434+00:00'
+    evidence: '## Visual Audit Verdict (`verifier.report.v2`)
+
+      - Outcome: COMPLETED + PROVEN (POSITIVE_GATE / POSITIVE_EVIDENCE; /tmp/v5-uiux-delta4-report.json
+      verified via review_report_validator.py valid: true, binding_checked: true at
+      git:28c42f734c1ea70ee14e0ede8294090006a2725f)
+
+      - Viewports Inspected (`read` on fixture + live host): 42 fresh PNGs across
+      3840x2160 ?mode=tv DPR1, 1920x1080 ?mode=tv DPR2 (+ --gallery-dim), 1440x850
+      ?mode=tv DPR2, 1210x834 / hasTouch, 1133x744 / hasTouch, 820x1180 / hasTouch
+      (Stage + Inspect), and 390x844 / hasTouch (Stage + Inspect + Cito).
+
+      - Design Conformance: 390x844 Stage wraps active telemetry preserving $122.71
+      & live costs; 1440x850 Workbench fits CTX (68.4k / 200.0k · 34%), Turns, $122.71,
+      and Git/cwd (t-dashboard suffix) on one row alongside Nunc and 4 Pulse rows;
+      1210x834 and 1133x744 landscape tablet Cito renders disjoint 4-unread badges
+      in 136px viewBox with 12.99 CSS px labels; single-row landscape Masthead, aligned
+      1-col Stage, zero pill-soup, zero duplicate sprite, and legible --gallery-dim
+      with 3px focus ring confirmed.
+
+      - Cleanup: All /tmp PNGs removed, ephemeral hubs/Chromium closed, port 4790
+      untouched, git status clean.'
+    rejection_reason: DISPROVEN on STAGE-PHONE-ACTIVE-TELEMETRY-CLIP and WORKBENCH-COMPACT-TV-CWD-PAINTED-SUFFIX;
+      reopen pending for post-v5.8 re-verification.
+    rejection_history:
+    - reason: DISPROVEN on STAGE-PHONE-ACTIVE-TELEMETRY-CLIP and WORKBENCH-COMPACT-TV-CWD-PAINTED-SUFFIX;
+        reopen pending for post-v5.8 re-verification.
+      timestamp: '2026-11-28T20:37:55.611189+00:00'
+      reviewer: uiux-auditor
+  - id: v5.5
+    name: Phase v5 Gate & Visual Audit Remediation (V5-F1..V5-F4, Stage Tracks & Mobile
+      Cito)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - `[V5-F1]` `web/styles.css` (`html.tv, html.tv body`, `#wall`): Clip TV burn-in
+      orbiter `±2px` translation inside the viewport so `document.documentElement.scrollWidth
+      <= clientWidth` and `scrollHeight <= clientHeight` at `0s`, `180s (+2px X)`,
+      and `360s (+2px Y)` across `3840x2160`, `1920x1080`, and `1440x850`.
+
+      - `[V5-F2]` `web/app.mjs:renderInspect`, `web/app.mjs:renderPulse`, `web/styles.css`:
+      Reserve auto-TV Workbench vertical budget for all `4` (`850p`) / `5` (`1080p`,
+      `4K`) `FLEET PULSE` rows even under maximum dense payload (`5` unlocked steps
+      + `1` omitted, `3` subagents, `4` Nunc slots, tool trail), and preserve the
+      `cwd` path tail (`~/…/repo`) in the `Git / cwd` vital across all viewports.
+
+      - `[V5-F3]` `web/app.mjs:renderViews` (`citoKey`), `web/cito-graph.mjs:renderCito`:
+      Include collapsed/visibility state in `citoKey` and skip SVG label fitting/caching
+      while `display: none` / `0`-width so resizing from `< 620px` height to `>= 620px`
+      cleanly refits long peer labels to the `248`-unit rail budget.
+
+      - `[V5-F4]` `web/app.mjs:renderHosts`, `web/styles.css`: Reconcile host `Working`
+      count (`⚡`) with canonical `effective_state === ''working''` (matching masthead
+      `⚡` for `sub_wait` panels), and include compact `(used/totalG)` RAM in TV `#host-strip`
+      without crushing inline sparklines.
+
+      - `[STAGE-TRACK-DRIFT-AND-CLIPPING]` `web/styles.css`, `web/app.mjs:renderRow`,
+      `web/app.mjs:renderHosts`: Align active and idle `.agent-row` vertical `repo-col`/`role-col`/`host-col`
+      column tracks (`x`-coordinates match down `#stage`), and prevent phone `390x844`
+      `#host-strip` rows from clipping swap/`critical` pressure behind ellipsis.
+
+      - `[CITO-BADGE-COLLISION-AND-SCALED-LABELS]` `web/cito-graph.mjs:renderCito`,
+      `web/app.mjs:renderViews`, `web/styles.css`: Separate unread `rx="9999"` badges
+      on shared-endpoint routes (staggered curve `t` / overlap separation) so badges
+      never collide, and use a narrow mobile `viewBox` (`options.narrow` on `< 744px`)
+      so phone Cito SVG `<text>` stays readable (`>= 11–13 CSS px`) instead of shrinking
+      to `~6.8px`.
+
+      - `[Tests]` `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`: Add regression
+      coverage for TV burn-in `+2px/+2px` zero-overflow, max-density TV `4/5/5` Pulse
+      rows + `Git / cwd` tail, `1133x610 -> 1133x744` Cito resize label fitting, `sub_wait`
+      host `⚡` + TV RAM `(used/totalG)`, aligned active/idle stage tracks + unclipped
+      `390x844` host swap/pressure, shared-endpoint badge separation, and `< 744px`
+      phone Cito readability.
+
+
+      Implementation Notes:
+
+      - Keep `web/app.mjs`, `web/cito-graph.mjs`, and `web/styles.css` strictly ES2020
+      and Chromium M85/TV-GPU safe (`textContent`/SVG-DOM only; no `.at()`, `Object.hasOwn`,
+      `:has()`, `color-mix()`, `inset`, CSS nesting, `backdrop-filter: blur()`, or
+      `<feGaussianBlur>`).
+
+      - Preserve all 6 existing anti-collapse geometry gates across all 8 viewports,
+      `--gallery-dim >= 5.23:1` contrast, `FocusState`, and clean `try/finally` teardown
+      of ephemeral server/Chromium/tempdir PNGs.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: frontend remediation and widget/live-smoke
+      regression tests; material effects: tracked repo edits + ephemeral localhost
+      server/Chromium processes; rollback: git revert.
+
+      - scope.allowed_paths: `web/app.mjs`, `web/styles.css`, `web/cito-graph.mjs`,
+      `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: completed `v5.1..v5.4`, `v5.gate` FAIL findings (`V5-F1..V5-F4`),
+      `v5.uiux` DISPROVEN visual defects (`STAGE-TRACK-DRIFT-AND-CLIPPING`, `CITO-BADGE-COLLISION-AND-SCALED-LABELS`),
+      `docs/DESIGN.md`, `AGENTS.md`.
+
+      - Checks: `node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      and full `node --test` (with `FLEET_PLAYWRIGHT_MODULE` on Node `>= 20.11.0`)
+      pass with 0 failures and zero untracked PNGs.
+
+      - Consumers: `v5.gate`, `v5.uiux`.
+
+
+      Recovery:
+
+      - Fix failing layout, SVG, ES2020/M85 lint, or Playwright regression assertions
+      in place within `scope.allowed_paths`; escalate if a `web/index.html` markup
+      change or cross-viewport design trade-off is strictly required.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs
+      && node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      and `node --test` (Node >= 20.11.0 with `FLEET_PLAYWRIGHT_MODULE`)
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Finding Closures: <V5-F1..V5-F4, STAGE-TRACK-DRIFT-AND-CLIPPING, CITO-BADGE-COLLISION-AND-SCALED-LABELS
+      verification receipts>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - web/app.mjs
+    - web/styles.css
+    - web/cito-graph.mjs
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v5.4
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T19:24:43.852494Z'
+    done_at: '2026-11-28T19:37:47.065452+00:00'
+    evidence: '## Verification
+
+      - Command: `FLEET_PLAYWRIGHT_MODULE="$HOME/.npm/_npx/41b79885fbdb2a18/node_modules/playwright/index.mjs"
+      node --test` (Node v26.13.1) and `npm exec --offline --package=node@20.11.0
+      -- node --test` (Node v20.11.0)
+
+      - Result: 166 passed, 0 failed, 1 skipped (opt-in live host) on both Node v26.13.1
+      and Node v20.11.0.
+
+      - Finding Closures: V5-F1 (TV burn-in +/-2px overflow at 0s/180s/360s), V5-F2
+      (dense auto-TV 4/5/5 Fleet Pulse rows + Git/cwd tail), V5-F3 (1133x610->1133x744
+      Cito label refitting), V5-F4 (canonical effective_state working host count +
+      TV used/total GB RAM), STAGE-TRACK-DRIFT-AND-CLIPPING (aligned active/idle Stage
+      columns + unclipped 390x844 host swap/critical pressure), and CITO-BADGE-COLLISION-AND-SCALED-LABELS
+      (shared-endpoint badge separation + narrow 380 viewBox mobile Cito readability)
+      all verified by new unit + Playwright regression tests and visual PNG inspection;
+      temp PNGs removed.
+
+      - Files changed: web/app.mjs, web/styles.css, web/cito-graph.mjs, test/web-widgets.test.mjs,
+      test/live-smoke.test.mjs (commit 8033abb)
+
+      - Gaps: none (opt-in live-host and independent terminal gate/visual checks run
+      in v5.gate and v5.uiux)'
+  - id: v5.6
+    name: PIVOT_PI_DOWN UI Layout & Unified Width-Driven Cito ViewBox Remediation
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - `[V5-F2-DELTA + WORKBENCH-PHONE-GIT-STATUS]` `web/styles.css`, `web/app.mjs:renderInspect`:
+      Make `.git-status` non-shrinking (`flex: 0 0 auto; white-space: nowrap`), bound
+      `.cwd-tail` to a single line (`white-space: nowrap; overflow: hidden; text-overflow:
+      ellipsis`) with middle-elision on basenames `> 28` chars (preserving leaf tail,
+      full path in `title`), and stack into two rows on `< 1024px`/narrow so `.git-status`
+      never collapses to `0px` and 172-char basenames never wrap vertically to clip
+      Nunc at `1440x850`.
+
+      - `[WORKBENCH-TV-DAG-PERSONA-WRAP]` `web/app.mjs:planSteps`, `web/styles.css`:
+      Render indivisible `.step-agent` (`flex: 0 0 auto; white-space: nowrap`) and
+      ellipsized `.step-name` (`flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow:
+      ellipsis; white-space: nowrap`) inside `.spotlight-plan .dag li` so compact
+      TV DAG steps stay 1 line with realistic persona/step names.
+
+      - `[STAGE-PHONE-IDENTITY-ELLIPSIS]` `web/styles.css`, `web/app.mjs:renderRow`:
+      On `< 744px` (`390x844`), lay out `.row-identity` as `grid-template-areas: ''repo
+      host'' ''role role''` (`1fr auto`, `height: auto; min-height: var(--row-height)`
+      on `.agent-row`, matching `docs/DESIGN.md:519`) while preserving aligned 3-column
+      tracks on `>= 744px`.
+
+      - `[CITO-LANDSCAPE-TABLET-LABEL-SCALE]` `web/cito-graph.mjs:renderCito`, `web/app.mjs:renderViews`,
+      `web/styles.css`: Unify `narrow` vs wide SVG width (`Pi_down`, removing bifurcated
+      `narrow` / `.topology-narrow` branching) into one `options.width`-driven `viewBox`
+      (`clamp(round(dockWidth), 360, 760)`, defaulting to `760` when omitted) with
+      proportional channel/label geometry so SVG scale is `~1.0` and peer `<text>`
+      renders at `>= 12.5–13 CSS px` on `1210x834`, `1133x744`, and `390x844`.
+
+      - `[Tests]` `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`: Add regression
+      assertions for 59-char & 172-char `cwd` basenames with nonempty `Git` status
+      on TV (`1440x850`, `1920x1080`, `3840x2160`) + `390x844` Inspect, long-ID TV
+      DAG single-line steps, `390x844` readable `repo`/`role`/`host` stage rows, and
+      `>= 12 CSS px` projected Cito text at `1210x834`, `1133x744`, and `390x844`.
+
+
+      Implementation Notes:
+
+      - Keep `web/app.mjs`, `web/cito-graph.mjs`, and `web/styles.css` strictly ES2020
+      and Chromium M85/TV-GPU safe (`textContent`/SVG-DOM only; zero `.at()`, `Object.hasOwn`,
+      `structuredClone`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, `inset`,
+      CSS nesting, `backdrop-filter: blur()`, or `<feGaussianBlur>`).
+
+      - Include the clamped `options.width` in `citoKey` inside `web/app.mjs:renderViews`
+      so viewport/container resizes refit proportional Cito geometry cleanly without
+      regressions in `V5-F3` (`1133x610 -> 1133x744`).
+
+      - Preserve all 6 existing anti-collapse geometry gates across all 8 viewports,
+      `V5-F1..V5-F4`, `--gallery-dim >= 5.23:1` contrast, `FocusState`, and clean
+      `try/finally` teardown of ephemeral server/Chromium/tempdir PNGs.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: frontend `PIVOT_PI_DOWN` remediation
+      and widget/live-smoke regression tests; material effects: tracked repo edits
+      + ephemeral localhost server/Chromium processes; rollback: git revert.
+
+      - scope.allowed_paths: `web/app.mjs`, `web/styles.css`, `web/cito-graph.mjs`,
+      `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: completed `v5.1..v5.5`, `software-architect` `PIVOT_PI_DOWN` ruling
+      (`V5-F2-DELTA`, `WORKBENCH-PHONE-GIT-STATUS`, `WORKBENCH-TV-DAG-PERSONA-WRAP`,
+      `STAGE-PHONE-IDENTITY-ELLIPSIS`, `CITO-LANDSCAPE-TABLET-LABEL-SCALE`), `docs/DESIGN.md`,
+      `AGENTS.md`.
+
+      - Checks: `node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      and full `node --test` (with `FLEET_PLAYWRIGHT_MODULE` on Node `>= 20.11.0`)
+      pass with 0 failures and zero untracked PNGs.
+
+      - Consumers: `v5.gate`, `v5.uiux`.
+
+
+      Recovery:
+
+      - Fix failing layout, SVG, ES2020/M85 lint, or Playwright regression assertions
+      in place within `scope.allowed_paths`; escalate if a `web/index.html` markup
+      change or cross-viewport design trade-off is strictly required.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs
+      && node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      and `node --test` (Node >= 20.11.0 with `FLEET_PLAYWRIGHT_MODULE`)
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - PIVOT_PI_DOWN Closures: <V5-F2-DELTA + WORKBENCH-PHONE-GIT-STATUS, WORKBENCH-TV-DAG-PERSONA-WRAP,
+      STAGE-PHONE-IDENTITY-ELLIPSIS, CITO-LANDSCAPE-TABLET-LABEL-SCALE verification
+      receipts>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - web/app.mjs
+    - web/styles.css
+    - web/cito-graph.mjs
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v5.5
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T19:45:23.500724Z'
+    done_at: '2026-11-28T20:10:35.673600+00:00'
+    evidence: '## Verification
+
+      - Command: `node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs`
+      and `FLEET_PLAYWRIGHT_MODULE="$HOME/.npm/_npx/41b79885fbdb2a18/node_modules/playwright/index.mjs"
+      FLEET_SMOKE_LIVE_HOST=1 node --test` on Node v26.13.1 and Node v20.11.0
+
+      - Result: 19/19 focused widget/lint tests passed; 167/167 full-suite tests passed
+      (0 failed, 0 skipped) on both Node v26.13.1 and Node v20.11.0 including real-host
+      smoke on an isolated 127.0.0.1:0 listener.
+
+      - Finding Closures: Closed V5-F2-DELTA & WORKBENCH-PHONE-GIT-STATUS (non-shrinking
+      .git-status + single-line start-elided/middle-elided .cwd-tail keeping Git status
+      intact and Nunc/4-5-5 Pulse visible for 59/172-char basenames across auto-TV,
+      pinned-TV, and 390x844 two-line Inspect), WORKBENCH-TV-DAG-PERSONA-WRAP (indivisible
+      .step-agent + single-line .step-title with long step IDs), STAGE-PHONE-IDENTITY-ELLIPSIS
+      (2-row phone .row-identity grid matching docs/DESIGN.md:519 with aligned >=744px
+      columns), and CITO-LANDSCAPE-TABLET-LABEL-SCALE (width-driven viewBox + short-dock
+      5-peer cap & 27px pitch fitting 12-14 peer meshes inside 1210x834 / 1280x800
+      docks at >= 12-13 CSS px). Temp PNGs inspected and removed.
+
+      - Files changed: web/app.mjs, web/styles.css, web/cito-graph.mjs, test/web-widgets.test.mjs,
+      test/live-smoke.test.mjs (commit 961b724)
+
+      - Gaps: none (final DELTA gate and visual audit execute in v5.gate and v5.uiux)'
+  - id: v5.7
+    name: Phase v5 Layout Micro-Adjustments (Cito Dock Cap, Git/cwd Wrap, Compact
+      TV Turns & Stage Track Ratio)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - `[CITO-LANDSCAPE-TABLET-LABEL-SCALE]` `web/cito-graph.mjs:renderCito`: In
+      `shortDock` (`!options.full && !options.tv && Number.isFinite(options.width)
+      && graphWidth < 760`), cap docked non-TV rails at `cap = 4` peers per rail so
+      `viewBoxHeight` with `[+K quiet]` stays `<= 156px`, keeping `scaleX = scaleY
+      = 1.0` and `>= 13.0 CSS px` text on `1210x834`, `1133x744`, and `1280x800` even
+      for 12-14 peer meshes.
+
+      - `[Portrait & Tablet Git/cwd]` `web/styles.css` (`.git-cwd`, `.cwd-tail`):
+      Apply `.git-cwd { flex-direction: column; gap: 1px; } .cwd-tail { flex: 0 0
+      auto; }` across all `< 1024px` portrait viewports (`390x844`, `744x1133`, `820x1180`)
+      instead of only `< 744px`; on non-TV `>= 1024px` (`/` `1210x834`, `1133x744`,
+      `1280x800`, and `pinned` TV), use `.git-cwd { flex-wrap: wrap; } .cwd-tail {
+      flex: 0 1 auto; }` so long suffixes wrap onto line 2 instead of truncating their
+      11-char tail while keeping `.tv .wall:not(.pinned) .git-cwd { flex-wrap: nowrap;
+      }`.
+
+      - `[WORKBENCH-COMPACT-TV-TURNS-CLIP]` `web/styles.css` (`.vitals-strip`): Set
+      `.vitals-strip` tracks to `minmax(115px, 1.05fr) minmax(150px, 1.45fr) minmax(72px,
+      auto) var(--git-track, minmax(120px, 1.25fr))` with `--git-track: minmax(22ch,
+      1.2fr)` on `.tv` and `column-gap: 6px` on `max-height: 920px`, so `Turns · I/C/O`
+      (`>= 220px`) renders unclipped (`scrollWidth <= clientWidth`) on dense `1440x850`
+      live TV payloads.
+
+      - `[STAGE-TABLET-IDENTITY-TRACK-BUDGET]` `web/styles.css` (`.row-identity`):
+      Rebalance `>= 744px` `.row-identity` from `minmax(0, 1.45fr) minmax(0, 1fr)
+      minmax(0, .65fr)` to `minmax(0, 1.15fr) minmax(0, 1.1fr) minmax(118px, .75fr)`
+      (preserving identical active & idle `x` alignments) so `service:main`, `sw-eng
+      · Serpens`, and `workstation` fit unclipped (`scrollWidth <= clientWidth`) at
+      `1133x744`, `1210x834`, `1280x800`, and TV.
+
+      - `[Tests]` `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`: Update
+      `renderCito(..., { width: 564 })` for `cap = 4` and add regressions covering
+      14-peer `1210x834` Cito (`projectedSize >= 12`), `< 1024px` two-line `.git-cwd`
+      + `1210x834` long-cwd suffix preservation, `1440x850` TV `Turns · I/C/O` (`scrollWidth
+      <= clientWidth`), and `1133x744`/`1210x834` Stage identity zero-clipping.
+
+
+      Implementation Notes:
+
+      - Keep `web/cito-graph.mjs` and `web/styles.css` strictly ES2020 and Chromium
+      M85/TV-GPU safe (`textContent`/SVG-DOM only; zero `.at()`, `Object.hasOwn`,
+      `structuredClone`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, `inset`,
+      CSS nesting, `backdrop-filter: blur()`, or `<feGaussianBlur>`).
+
+      - Preserve all 6 existing anti-collapse geometry gates across all 8 viewports,
+      `V5-F1..V5-F4`, `v5.6` `PIVOT_PI_DOWN` invariants (including `1440x850` zero
+      Nunc clipping on 59/172-char basenames and `< 744px` 2-row `.row-identity`),
+      `--gallery-dim >= 5.23:1` contrast, `FocusState`, and clean `try/finally` teardown
+      of ephemeral server/Chromium/tempdir PNGs.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: Cito dock cap, CSS layout micro-adjustments,
+      and widget/live-smoke regression tests; material effects: tracked repo edits
+      + ephemeral localhost server/Chromium processes; rollback: git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `web/styles.css`, `test/web-widgets.test.mjs`,
+      `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: completed `v5.1..v5.6`, `v5.gate` & `v5.uiux` DELTA findings at `1e9bbf9`,
+      `docs/DESIGN.md`, `AGENTS.md`.
+
+      - Checks: `node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      and full `node --test` (with `FLEET_PLAYWRIGHT_MODULE` on Node `>= 20.11.0`)
+      pass with 0 failures and zero untracked PNGs.
+
+      - Consumers: `v5.gate`, `v5.uiux`.
+
+
+      Recovery:
+
+      - Fix failing layout, SVG cap, ES2020/M85 lint, or Playwright regression assertions
+      in place within `scope.allowed_paths`; escalate if a cross-viewport trade-off
+      requires modifying `web/app.mjs` or `docs/DESIGN.md`.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs
+      && node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      and `node --test` (Node >= 20.11.0 with `FLEET_PLAYWRIGHT_MODULE`)
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Micro-Adjustment Closures: <CITO-LANDSCAPE-TABLET-LABEL-SCALE, Portrait &
+      Tablet Git/cwd, WORKBENCH-COMPACT-TV-TURNS-CLIP, STAGE-TABLET-IDENTITY-TRACK-BUDGET
+      verification receipts>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - web/cito-graph.mjs
+    - web/styles.css
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v5.6
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T20:18:11.911034Z'
+    done_at: '2026-11-28T20:30:29.992684+00:00'
+    evidence: '## Verification
+
+      - Command: `FLEET_PLAYWRIGHT_MODULE="$HOME/.npm/_npx/41b79885fbdb2a18/node_modules/playwright/index.mjs"
+      FLEET_SMOKE_LIVE_HOST=1 node --test` on Node v26.13.1 and Node v20.11.0
+
+      - Result: 167/167 passed (0 failed, 0 skipped) on both Node v26.13.1 and Node
+      v20.11.0 including real-host Chromium smoke on 127.0.0.1:0.
+
+      - Finding Closures: Cito shortDock cap=4 keeps 14-peer meshes <= 156px viewBox
+      height and >= 12-13 CSS px at 1210x834, 1133x744, and 1280x800; <1024px .git-cwd
+      stacks cleanly across 390x844/744x1133/820x1180 while 1133x744/1210x834 fit
+      Git status + middle-elided cwd suffix unclipped; 1440x850 TV fits dense Turns
+      without clipping CTX/Cost/Git/cwd; >=744px .row-identity fits service:main,
+      sw-eng · Serpens, and workstation unclipped and aligned within 1px. Screenshots
+      inspected across all 5 target sizes and temporary PNGs removed.
+
+      - Files changed: web/cito-graph.mjs, web/styles.css, test/web-widgets.test.mjs,
+      test/live-smoke.test.mjs (commit eac7d80)
+
+      - Gaps: none (final verification runs in v5.gate and v5.uiux)'
+  - id: v5.8
+    name: Cito Multi-Column Badge Placement & Compact TV CTX Track Remediation
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - `[CITO-LANDSCAPE-TABLET-LABEL-SCALE]` `web/cito-graph.mjs:badgePosition`:
+      Search multiple horizontal channel columns `[mid, left + width / 2 + 4, right
+      - width / 2 - 4]` inside `[top, bottom]` (checking `inChannel` and `fits`) before
+      ever falling back below `bottom`, so a 12-peer SQLite mesh with 4 unread handoffs
+      (including same-rail handoffs) keeps `viewBox` height `<= 156px`, zero badge
+      overlap, and projected text `>= 12–13 CSS px` on `1210x834` and `1133x744`.
+
+      - `[WORKBENCH-COMPACT-TV-CTX-CLIP]` `web/styles.css` (`@media (min-width: 1024px)
+      and (max-height: 920px)` `.tv .vitals-strip` / `.vitals-strip`): Rebalance the
+      compact TV `.vitals-strip` column budget (e.g., `--ctx-min: 19.6ch`, Turns track
+      `minmax(204px, 1.45fr)`, `--git-track: minmax(22.5ch, 1.15fr)`, and/or `column-gap:
+      4px`) so `68.4k / 200.0k · 34%` (`CTX`), `142 · 45.2k / 88% / 12.4k` (`Turns`),
+      `$122.71` (`Cost`), and `±3 +48/−12 wt /…/service` (`Git / cwd`) all render
+      unclipped (`scrollWidth <= clientWidth`) at `1440x850` while keeping Nunc and
+      all 4 Fleet Pulse rows visible.
+
+      - `[Tests]` `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`: Add discriminating
+      regression tests for the 12-peer 4-unread SQLite handoff case (including same-rail
+      handoffs) at `1210x834` and `1133x744` (`viewBoxHeight <= 156`, `projectedSize
+      >= 12px`, separated badges) and for `68.4k / 200.0k · 34%` `CTX` + dense `Turns`
+      + `$122.71` + `Git / cwd` unclipped at `1440x850` with Nunc and 4 Pulse rows
+      visible.
+
+
+      Implementation Notes:
+
+      - Inspect `web/cito-graph.mjs:149-175` (`badgePosition`) and `web/styles.css:422-428,
+      524-531` (`.vitals-strip` and compact TV `@media` overrides); preserve non-compact
+      TV (`1920x1080`, `3840x2160`) and desktop/tablet `/` vitals layouts unchanged.
+
+      - Keep `web/cito-graph.mjs` and `web/styles.css` strictly ES2020 and Chromium
+      M85/TV-GPU safe (`textContent`/SVG-DOM only; zero `.at()`, `Object.hasOwn`,
+      `structuredClone`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, `inset`,
+      CSS nesting, `backdrop-filter: blur()`, or `<feGaussianBlur>`).
+
+      - Preserve all 6 existing anti-collapse geometry gates across all 8 viewports,
+      `v5.5`..`v5.7` invariants, `--gallery-dim >= 5.23:1` contrast, `FocusState`,
+      and clean `try/finally` teardown of ephemeral server/Chromium/tempdir PNGs.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `badgePosition` multi-column channel
+      search, compact TV `.vitals-strip` track budget, and widget/live-smoke regression
+      tests; material effects: tracked repo edits + ephemeral localhost server/Chromium
+      processes; rollback: git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `web/styles.css`, `test/web-widgets.test.mjs`,
+      `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: completed `v5.1..v5.7`, `v5.gate` Bucket 1 findings (`CITO-LANDSCAPE-TABLET-LABEL-SCALE`,
+      `WORKBENCH-COMPACT-TV-CTX-CLIP`), `docs/DESIGN.md`, `AGENTS.md`.
+
+      - Checks: `node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      and full `node --test` (with `FLEET_PLAYWRIGHT_MODULE` on Node `>= 20.11.0`)
+      pass with 0 failures and zero untracked PNGs.
+
+      - Consumers: `v5.gate`.
+
+
+      Recovery:
+
+      - Fix failing layout, SVG badge placement, ES2020/M85 lint, or Playwright regression
+      assertions in place within `scope.allowed_paths`; escalate if a cross-viewport
+      trade-off requires modifying `web/app.mjs` or `docs/DESIGN.md`.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs
+      && node --test
+    evidence_template: '## Verification
+
+      - Command: `node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      and `node --test` (Node >= 20.11.0 with `FLEET_PLAYWRIGHT_MODULE`)
+
+      - Result: <pass/fail counts; Node version(s)>
+
+      - Finding Closures: <CITO-LANDSCAPE-TABLET-LABEL-SCALE (12-peer 4-unread SQLite
+      handoffs at 1210x834/1133x744), WORKBENCH-COMPACT-TV-CTX-CLIP (68.4k / 200.0k
+      · 34% CTX + dense Turns + $122.71 + Git/cwd at 1440x850) verification receipts>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - web/cito-graph.mjs
+    - web/styles.css
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v5.7
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-28T20:37:59.753749Z'
+    done_at: '2026-11-28T20:46:57.986268+00:00'
+    evidence: '## Verification
+
+      - Command: `FLEET_PLAYWRIGHT_MODULE="$HOME/.npm/_npx/41b79885fbdb2a18/node_modules/playwright/index.mjs"
+      FLEET_SMOKE_LIVE_HOST=1 node --test` on Node v26.13.1 and Node v20.11.0
+
+      - Result: 169/169 passed (0 failed, 0 skipped) on both Node v26.13.1 and Node
+      v20.11.0 including real-host Chromium smoke on 127.0.0.1:0 and ES2020/M85 compatibility
+      lint.
+
+      - Finding Closures: Multi-lane Cito badgePosition fits 4 local unread handoffs
+      inside 136px viewBox (12.99px CSS text at 1210x834 and 1133x744); 1440x850 compact
+      TV fits CTX (68.4k / 200.0k · 34%), Turns (142 · 45.2k / 88% / 12.4k), $122.71,
+      and Git/cwd (...t-dashboard) on one row with zero overflow; 390x844 Stage active
+      telemetry wraps cleanly preserving full $122.71. Four screenshots inspected
+      and removed cleanly; port 4790 untouched.
+
+      - Files changed: web/cito-graph.mjs, web/styles.css, test/web-widgets.test.mjs,
+      test/live-smoke.test.mjs (commit 8300058)
+
+      - Gaps: none (final verification executes in v5.gate and v5.uiux)'

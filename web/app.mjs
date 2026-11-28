@@ -8,8 +8,12 @@ export const ready = Promise.all([
 
 const states = { idle: 'Idle', working: 'Work', sub_wait: 'Sub', rem_wait: 'Rem', done: 'Done',
   blocked: 'Blocked', error: 'Error', unattended: 'Unattended' };
-const counters = [['blocked', 'Blocked'], ['working', 'Working'], ['sub_wait', 'Sub-Wait'], ['done', 'Done'],
-  ['idle', 'Idle'], ['subagents', 'Subagents'], ['reminders', 'Reminders'], ['unread_count', 'Cito Unread']];
+const counters = [['blocked', '🛑', 'Needs attention'], ['working', '⚡', 'Working'], ['sub_wait', '📡', 'Sub-wait'],
+  ['done', '🎉', 'Done'], ['idle', '💤', 'Idle'], ['subagents', '🤖', 'Subagents'], ['reminders', '⏰', 'Reminders'],
+  ['unread_count', '⇄', 'Cito unread']];
+const stateIcons = { blocked: '🛑', error: '❌', unattended: '⚠️', working: '⚡', sub_wait: '📡',
+  rem_wait: '⏰', done: '🎉', idle: '💤' };
+const loadIcons = { overloaded: '🔥', elevated: '▲', nominal: '●', eco: '◌', stale: '◌', offline: '○', unavailable: '○' };
 const hostLevels = new Map([['overloaded', 'OVER'], ['elevated', 'BUSY'], ['nominal', 'OK'], ['eco', 'eco'],
   ['stale', 'STALE'], ['offline', 'OFFLINE'], ['unavailable', 'Warming up']]);
 const blockers = { blocked: 'Waiting for input', error: 'Agent run failed', unattended: 'Claimed plan steps need attention' };
@@ -56,9 +60,26 @@ function replace(node, ...children) {
   node.append(...children);
 }
 
+function oneLine(node) {
+  node.title = node.textContent;
+  node.style.whiteSpace = 'nowrap';
+  node.style.overflow = 'hidden';
+  node.style.textOverflow = 'ellipsis';
+}
+
 function preview(text, max) {
   const chars = Array.from(text);
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : text;
+}
+
+function formatCwdTail(cwd) {
+  const parts = cwd.split('/').filter(Boolean);
+  if (!parts.length) return cwd;
+  const leaf = Array.from(parts.pop());
+  const tail = leaf.length > 24 ? `${leaf.slice(0, 11).join('')}…${leaf.slice(-11).join('')}` : leaf.join('');
+  const root = cwd.startsWith('/') ? '/' : '';
+  if (parts.length < 2) return root + [...parts, tail].join('/');
+  return `${cwd.startsWith('~/') ? '~/' : root}…/${tail}`;
 }
 
 function meter(done, claimed, total, context = false) {
@@ -81,8 +102,8 @@ function panelProgress(panel) {
   if (plan) {
     const done = plan.done_steps ?? plan.rem_done_steps;
     const total = plan.total_steps ?? plan.rem_total_steps;
-    if (Number.isFinite(total)) return [done, plan.rem_claimed_steps, total, plan.complete ? 'Plan ✓' : `Plan ${amount(done)}/${total}`, false];
-    if (plan.complete) return [1, 0, 1, 'Plan ✓', false];
+    if (plan.complete) return [1, 0, 1, `✓${plan.total_phases ?? ''}p`, false];
+    if (Number.isFinite(total)) return [done, plan.rem_claimed_steps, total, `${amount(done)}/${total}`, false];
   }
   const ctx = panel.meta?.ctx;
   return [ctx, 0, 100, `CTX ${numeric(ctx, 0, '%')}`, true];
@@ -113,9 +134,9 @@ function planContent(plan, compact = false) {
     const hidden = Math.max(0, totalPhases - Number(Boolean(phase)));
     const done = phase?.done ?? phase?.done_steps ?? plan.rem_done_steps;
     const total = phase?.total ?? phase?.total_steps ?? plan.rem_total_steps;
-    const name = element('h4', plan.complete ? 'Plan ✓' :
-      `Plan${phase ? ` · ${phase.id}` : ''}${Number.isFinite(total) ? ` · ${amount(done)}/${total}` : ''}`);
-    name.title = heading;
+    const name = element('h4', plan.complete ? `${heading} ✓` :
+      `${heading}${phase ? ` · ${phase.id}` : ''}${Number.isFinite(total) ? ` · ${amount(done)}/${total}` : ''}`);
+    oneLine(name);
     fragment.append(previewHeading(name, hidden), meter(done, phase?.claimed ?? plan.rem_claimed_steps, total));
     return fragment;
   }
@@ -138,36 +159,47 @@ function planContent(plan, compact = false) {
   return fragment;
 }
 
-function planSteps(active, rows, showLocked, personaBadge) {
+function planSteps(active, rows, showLocked, personaBadge, limit = Infinity) {
   const fragment = document.createDocumentFragment();
   const list = element('ol', undefined, 'dag');
-  for (const step of rows) {
-    if (step.locked && !showLocked) continue;
+  const eligible = rows.filter((step) => showLocked || !step.locked);
+  for (const step of eligible.slice(0, limit)) {
     const row = element('li');
     const status = step.locked ? 'Locked' : cleanStatus(step.status);
     const icon = step.locked ? '🔒' : ['done', 'completed', 'skipped'].includes(step.status) ? '✓' :
       ['claimed', 'in_progress'].includes(step.status) ? '▶' : '○';
     const id = element('strong', typeof step.id === 'string' ? preview(step.id, 18) : '—');
     id.title = step.id;
-    row.append(element('span', `${icon} ${status}`, 'pill'), id,
-      element('span', step.agent ? personaBadge(step.agent).short : '—', 'pill'), element('span', step.name || 'Unnamed step'));
-    if (step.depends_on?.length) row.append(element('span', `Depends on ${step.depends_on.join(', ')}`, 'muted dependencies'));
+    const name = element('span', step.name || 'Unnamed step', 'step-title');
+    if (limit !== Infinity) name.title = name.textContent;
+    row.append(element('span', limit === Infinity ? `${icon} ${status}` : icon), id,
+      element('span', step.agent ? personaBadge(step.agent).short : '—', 'step-agent'), name);
+    if (step.depends_on?.length) {
+      const dependencies = element('span', `← ${step.depends_on.join(', ')}`, 'muted');
+      if (limit !== Infinity) oneLine(dependencies);
+      row.append(dependencies);
+    }
     list.append(row);
   }
-  fragment.append(element('h4', `Steps · ${active.id}${active.name ? ` · ${active.name}` : ''}`),
-    list.children.length ? list : element('p', rows.length ? 'All reported steps are locked' : 'No active steps reported', 'muted'));
-  if (active.omitted_steps > 0) fragment.append(omitted(active.omitted_steps));
+  if (limit === Infinity) fragment.append(element('h4', `Steps · ${active.id}${active.name ? ` · ${active.name}` : ''}`));
+  fragment.append(list.children.length ? list : element('p', rows.length ? 'All reported steps are locked' : 'No active steps reported', 'muted'));
+  const hidden = amount(active.omitted_steps) + Math.max(0, eligible.length - limit);
+  if (hidden) fragment.append(omitted(hidden));
   return fragment;
 }
 
-function memoryContent(nunc) {
+function memoryContent(nunc, limit = Infinity) {
   const section = element('section');
   const list = element('ul');
   const slots = records(nunc.slots);
   section.append(element('h4', `Nunc memory${nunc.count != null ? ` · ${nunc.count}` : ''}`));
-  for (const { id, head } of slots) list.append(element('li', `${id} · ${head}`));
+  for (const { id, head } of slots.slice(0, limit)) {
+    const row = element('li', `${id} · ${head}`);
+    if (limit !== Infinity) oneLine(row);
+    list.append(row);
+  }
   if (slots.length) section.append(list);
-  const hidden = nunc.omitted ?? Math.max(0, amount(nunc.count) - slots.length);
+  const hidden = (nunc.omitted ?? Math.max(0, amount(nunc.count) - slots.length)) + Math.max(0, slots.length - limit);
   if (hidden > 0) section.append(omitted(hidden));
   return section;
 }
@@ -188,28 +220,38 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   { hasCito, renderCito }, { personaArchetype, personaBadge }) {
   const root = document.documentElement;
   const tv = root.classList.contains('tv');
-  if (!tv) get('sprite').width = get('sprite').height = 80;
   const wall = get('wall');
-  const hero = get('hero');
-  const cards = get('cards');
-  const sprite = get('sprite');
+  const workbench = get('workbench');
+  const stage = get('stage');
+  const roster = get('roster');
+  const hostStrip = get('host-strip');
+  const pagination = get('pagination');
+  const right = workbench.parentElement;
   const views = [...get('views').querySelectorAll('button')];
-  const hostFilters = get('host-filters');
+  const hostControl = get('host-filter');
+  const allHosts = hostControl.firstElementChild;
+  const counts = get('fleet-counts');
+  const connectionLabel = get('connection');
+  const wide = window.matchMedia('(min-width: 1024px)');
+  const phone = window.matchMedia('not all and (min-width: 744px)');
+  const portraitScroll = new Map();
+  const workbenchScroll = new Map();
+  let landscape = wide.matches;
   const filterControl = get('filter');
   const groupControl = get('group');
   const locked = element('button', 'Show locked');
   locked.type = 'button';
   locked.setAttribute('aria-controls', 'plan-steps');
-  if (tv) setText(get('spotlight-title'), 'Spotlight');
-  const countPills = counters.map(([field, title]) => {
-    const pill = element('li', `${title} —`, 'pill');
-    pill.dataset.counter = field;
-    get('fleet-counts').append(pill);
-    return pill;
+  const countNodes = counters.map(([field, , title]) => {
+    const counter = element('li');
+    counter.dataset.counter = field;
+    counter.title = title;
+    counts.append(counter);
+    return counter;
   });
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const WATCHDOG_MS = 35000;
-  const PAGE_SIZE = 10;
+  const compactTV = () => tv && window.innerHeight <= 920;
   let snapshot;
   let feed;
   let retry;
@@ -219,55 +261,49 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   let focus = createFocusState(now());
   let selected = null;
   let currentPanel;
-  let hostFilter = null;
-  let view = 'inspect';
+  let view = wide.matches || tv ? 'inspect' : 'stage';
   let showLocked = false;
   let planKey;
   let pulseKey;
   let timedTools = [];
-  let idle = false;
   let page = 0;
   let pageCount = 1;
+  let hostOptions;
+  let hostKey;
+  let inlineCharts = [];
+  let fullCharts = [];
   let citoKey;
   let detailKey;
   const cardNodes = new Map();
   const groupNodes = new Map();
-  const hostChips = new Map();
-  const charts = [];
+  const pixels = (style, token) => parseFloat(style.getPropertyValue(token));
 
   function renderFleet(panels) {
+    // Keep Pause beside the status on portrait layouts instead of wrapping it alone.
+    counts.style.flexBasis = !wide.matches && !phone.matches ? 'calc(100% - 190px)' : '';
+    connectionLabel.style.flexBasis = wide.matches ? '' : phone.matches ? 'calc(100% - 100px)' : 'auto';
     const summary = snapshot?.summary;
-    for (const [i, [field, title]] of counters.entries()) {
-      const count = field === 'unread_count' ? snapshot?.cito?.unread_count : summary?.[field];
-      setText(countPills[i], `${title} ${numeric(count)}`);
+    for (const [i, [field, icon, title]] of counters.entries()) {
+      const count = field === 'unread_count' ? snapshot?.cito?.unread_count : field === 'blocked' && summary ?
+        amount(summary.blocked) + amount(summary.error) + amount(summary.unattended) : summary?.[field];
+      const counter = countNodes[i];
+      counter.hidden = i >= 5 && count === 0 && phone.matches;
+      setText(counter, `${i === 5 ? '· ' : ''}${icon}${numeric(count)}`);
+      counter.setAttribute('aria-label', `${title}: ${numeric(count)}`);
+      if (field === 'blocked') counter.style.color = count ? '' : 'var(--subtle)';
     }
     const ids = [...new Set([...(snapshot?.hosts ?? []).map(({ host_id }) => host_id), ...panels.map(({ host_id }) => host_id),
-      ...(hostFilter === null ? [] : [hostFilter])])].sort((a, b) => a.localeCompare(b));
-    const wanted = new Set(ids);
-    wanted.add(null);
-    const focused = document.activeElement;
-    const hadChipFocus = hostFilters.contains(focused);
-    for (const [id, chip] of hostChips) {
-      if (!wanted.has(id)) { chip.remove(); hostChips.delete(id); }
-    }
-    for (const [i, id] of [null, ...ids].entries()) {
-      let chip = hostChips.get(id);
-      if (!chip) {
-        chip = element('button', id ?? 'All hosts', 'host-chip');
-        chip.type = 'button';
-        chip.onclick = () => {
-          hostFilter = id === hostFilter ? null : id;
-          page = 0;
-          refresh(tv ? { type: 'pin' } : undefined);
-        };
-        hostChips.set(id, chip);
-      }
-      chip.hidden = id === null && !ids.length;
-      chip.setAttribute('aria-pressed', String(id === hostFilter));
-      if (hostFilters.children[i] !== chip) hostFilters.insertBefore(chip, hostFilters.children[i] ?? null);
-    }
-    if (hadChipFocus && (!hostFilters.contains(focused) || focused.hidden)) {
-      (ids.length ? hostChips.get(null) : groupControl).focus({ preventScroll: true });
+      ...(hostControl.selectedIndex > 0 ? [hostControl.options[hostControl.selectedIndex].textContent] : [])])].sort();
+    const key = JSON.stringify(ids);
+    if (key !== hostOptions) {
+      hostOptions = key;
+      const value = hostControl.value;
+      replace(hostControl, allHosts, ...ids.map((id) => {
+        const option = element('option', id);
+        option.value = `host:${id}`;
+        return option;
+      }));
+      hostControl.value = value;
     }
   }
 
@@ -299,229 +335,278 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   const isPinned = () => focus.mode === 'user_pinned';
   const streamLive = () => feed?.streamLive === true;
 
+  const stateAge = (panel) => {
+    const state = displayState(panel);
+    return [stateIcons[state], states[state], age(panel.age_sec)].filter(Boolean).join(' ');
+  };
+  const roleLabel = (panel) => {
+    const badge = personaBadge(panel.meta?.persona, repo(panel));
+    return `${badge.short} · ${panel.callsign ?? badge.callsign}`;
+  };
+  const titleLabel = (panel) => `${panel.window_index != null ? `[#${panel.window_index}] ` : ''}${repoBranch(panel)}`;
+  const hostLabel = (panel) => `${panel.host_id === 'local' ? '💻' : '🌐'}${panel.host_id}`;
+
   function renderRoster(panels) {
-    const scoped = panels.filter((panel) => hostFilter === null || panel.host_id === hostFilter);
-    const idlePanels = scoped.filter((panel) => displayState(panel) === 'idle');
-    const filter = filterControl.value || 'all';
-    const isIdleRoster = tv && (idle || filter === 'idle');
-    const filtered = grouped(scoped.filter((panel) => {
+    const filter = filterControl.value;
+    const scoped = panels.filter((panel) => {
+      if (hostControl.value !== 'all' && `host:${panel.host_id}` !== hostControl.value) return false;
       const state = displayState(panel);
-      if (tv && (state === 'idle') !== isIdleRoster) return false;
-      return (isIdleRoster && idle) || filter === 'all' || (filter === 'active' && state !== 'idle') ||
+      return filter === 'all' || (filter === 'active' && state !== 'idle') ||
         (filter === 'urgent' && isUrgentState(state)) || filter === state;
-    }));
-    pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-    if (tv && !isPinned()) {
-      const index = filtered.findIndex(({ panel }) => panel.panel_key === focus.panelKey);
-      page = index < 0 ? 0 : Math.floor(index / PAGE_SIZE);
+    });
+    const style = getComputedStyle(stage);
+    const spriteSize = pixels(style, '--sprite');
+    let visible = grouped(scoped).map((row) => ({ ...row, idle: displayState(row.panel) === 'idle' }));
+    pagination.hidden = !tv || !visible.length;
+    if (tv && visible.length) {
+      const budget = stage.clientHeight - hostStrip.offsetHeight - pagination.offsetHeight;
+      const height = { active: pixels(style, '--row-height'), idle: pixels(style, '--idle-height'),
+        group: pixels(style, '--divider-height') };
+      // Keep active groups first. An idle continuation gets its own divider,
+      // even when it belongs to the same persona/host as an active group.
+      visible.sort((a, b) => Number(a.idle) - Number(b.idle));
+      const pages = [[]];
+      let used = 0;
+      let previous;
+      for (const row of visible) {
+        const size = row.idle ? height.idle : height.active;
+        let divider = previous?.group !== row.group || previous?.idle !== row.idle;
+        let rows = pages[pages.length - 1];
+        if (rows.length && used + size + (divider ? height.group : 0) > budget) {
+          pages.push(rows = []);
+          used = 0;
+          divider = true;
+        }
+        rows.push(row);
+        used += size + (divider ? height.group : 0);
+        previous = row;
+      }
+      pageCount = pages.length;
+      if (!isPinned()) page = Math.max(0, pages.findIndex((rows) => rows.some(({ panel }) => panel.panel_key === focus.panelKey)));
+      page = Math.min(page, pageCount - 1);
+      visible = pages[page];
+      get('previous').setAttribute('aria-disabled', String(page === 0));
+      get('next').setAttribute('aria-disabled', String(page + 1 >= pageCount));
+      const remaining = pages.slice(page + 1).reduce((sum, rows) => sum + rows.length, 0);
+      setText(get('page'), `Page ${page + 1}/${pageCount} · +${remaining} more`);
     }
-    page = Math.min(page, pageCount - 1);
-    const visible = tv ? filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE) : filtered;
-    if (tv && page === 0 && filter === 'all' && !isIdleRoster && visible.length < PAGE_SIZE) {
-      const group = { id: 'lounge', title: 'Idle Lounge', panels: idlePanels };
-      visible.push(...idlePanels.slice(0, PAGE_SIZE - visible.length).map((panel) => ({ panel, group, lounge: true })));
-    }
-    const keys = new Set(visible.map(({ panel }) => panel.panel_key));
     const activeElement = document.activeElement;
-    const hadCardFocus = cards.contains(activeElement);
-    for (const [key, card] of cardNodes) {
-      if (!keys.has(key)) { card.card.remove(); cardNodes.delete(key); }
-    }
-    const useGroupHeadings = !tv && (Boolean(groupControl.value) || visible[0]?.group !== visible[visible.length - 1]?.group);
-    const groupIds = new Set(useGroupHeadings ? visible.map(({ group }) => group.id) : []);
-    for (const [id, heading] of groupNodes) {
-      if (!groupIds.has(id)) { heading.remove(); groupNodes.delete(id); }
-    }
+    const hadFocus = roster.contains(activeElement);
+    const wantedRows = new Set();
+    const wantedGroups = new Set();
     let index = 0;
-    let previousGroup;
+    let previous;
     const place = (node) => {
-      if (cards.children[index] !== node) cards.insertBefore(node, cards.children[index] ?? null);
+      if (roster.children[index] !== node) roster.insertBefore(node, roster.children[index] ?? null);
       index++;
     };
-    for (const { panel, group, lounge } of visible) {
-      const key = panel.panel_key;
-      const first = group !== previousGroup;
-      if (first && useGroupHeadings) {
-        if (!groupNodes.has(group.id)) groupNodes.set(group.id, element('h3', undefined, 'group-title'));
-        const heading = groupNodes.get(group.id);
-        setText(heading, `${group.title} · ${group.panels.length}`);
+    for (const row of visible) {
+      const { panel, group, idle } = row;
+      if (previous?.group !== group || (tv && previous?.idle !== idle)) {
+        const id = JSON.stringify([group.id, tv && idle]);
+        if (!groupNodes.has(id)) groupNodes.set(id, element('h3', undefined, 'group-divider'));
+        const heading = groupNodes.get(id);
+        const count = tv ? group.panels.filter((item) => (displayState(item) === 'idle') === idle).length : group.panels.length;
+        setText(heading, `${group.title} · ${count}`);
         place(heading);
+        wantedGroups.add(id);
       }
-      previousGroup = group;
+      previous = row;
+      const key = panel.panel_key;
+      wantedRows.add(key);
       let entry = cardNodes.get(key);
       if (!entry) {
-        const card = element('button', undefined, 'card');
-        card.type = 'button';
-        const canvas = element('canvas', undefined, 'card-sprite');
-        canvas.width = canvas.height = tv ? 60 : 40;
-        canvas.setAttribute('aria-hidden', 'true');
-        const name = element('span', undefined, 'card-name');
-        const location = element('span', undefined, 'card-host pill');
-        const role = element('span', undefined, 'card-role');
-        const metrics = element('span', undefined, 'card-metrics');
-        const headline = element('span', undefined, 'card-headline');
-        const groupLabel = element('span', undefined, 'group-title');
-        card.append(name, location, canvas, role, metrics, headline, groupLabel);
-        card.onclick = () => {
+        const button = element('button', undefined, 'agent-row');
+        button.type = 'button';
+        button.onclick = () => {
           if (tv) refresh({ type: 'select', panelKey: key });
           else {
             selected = key;
             changeView('inspect');
+            if (!wide.matches) viewButton('inspect').focus({ preventScroll: true });
           }
         };
-        entry = { card, canvas, name, location, role, metrics, headline, groupLabel };
+        entry = { button };
         cardNodes.set(key, entry);
       }
-      renderCard(entry, panel, lounge === true, tv && first ? group.title : '');
-      place(entry.card);
+      renderRow(entry, panel, idle, spriteSize);
+      place(entry.button);
     }
-    if (hadCardFocus && !cards.contains(document.activeElement)) {
-      (cards.contains(activeElement) ? activeElement : cardNodes.get(visible[0]?.panel.panel_key)?.card ??
-        (tv ? get('pause') : filterControl)).focus({ preventScroll: true });
+    for (const [map, wanted, node] of [[cardNodes, wantedRows, (entry) => entry.button], [groupNodes, wantedGroups, (heading) => heading]]) {
+      for (const [key, entry] of map) if (!wanted.has(key)) { node(entry).remove(); map.delete(key); }
+    }
+    if (hadFocus && !roster.contains(document.activeElement)) {
+      (roster.contains(activeElement) ? activeElement : cardNodes.get(visible[0]?.panel.panel_key)?.button ?? filterControl)
+        .focus({ preventScroll: true });
     }
     const empty = get('empty-roster');
     empty.hidden = visible.length > 0;
     setText(empty, !snapshot || snapshot.bootstrapping ? 'Waiting for fleet data…' :
-      snapshot.summary.complete_inventory ? (tv && !isIdleRoster && filter === 'all' && hostFilter === null ?
-        'No active panels' : 'No matching panels') :
-        'Panel inventory is unavailable or incomplete');
-    const pill = get('idle');
-    pill.hidden = !tv || (!isIdleRoster && idlePanels.length === 0);
-    pill.setAttribute('aria-pressed', String(isIdleRoster));
-    setText(pill, `Idle ${idlePanels.length}`);
-    get('pagination').hidden = !tv;
-    get('previous').setAttribute('aria-disabled', String(page === 0));
-    get('next').setAttribute('aria-disabled', String(page + 1 >= pageCount));
-    setText(get('page'), `Page ${page + 1}/${pageCount} · +${Math.max(0, filtered.length - (page + 1) * PAGE_SIZE)} more`);
+      snapshot.summary.complete_inventory ? 'No matching panels' : 'Panel inventory is unavailable or incomplete');
   }
 
-  function renderCard(entry, panel, lounge, groupTitle) {
-    const { card, canvas, name, location, role, metrics, headline, groupLabel } = entry;
+  function renderRow(entry, panel, idle, spriteSize) {
+    const { button } = entry;
     const state = displayState(panel);
-    const persona = panel.meta?.persona;
-    const badge = personaBadge(persona, repo(panel));
-    const heading = `${panel.window_index != null ? `[#${panel.window_index}] ` : ''}${repoBranch(panel)}`;
-    const showLegacyRole = panel.meta?.larva === true || (persona && !['engineer', 'agent', 'general', 'pi-agent'].includes(persona));
-    const host = (panel.callsign || lounge ? [panel.host_id, !lounge && session(panel)] :
-      [panel.host_id, session(panel) !== heading && session(panel), showLegacyRole && persona]).filter(Boolean).join(' · ');
-    const activity = curateHeadline(panel);
-    card.title = [heading, host, activity].filter(Boolean).join(' · ');
-    card.dataset.state = state;
-    card.dataset.urgent = String(isUrgentState(state));
-    card.dataset.lounge = String(lounge);
-    card.setAttribute('aria-pressed', String(panel.panel_key === (tv ? focus.panelKey : selected)));
-    setText(name, heading);
-    setText(location, host);
-    setText(role, lounge ? (panel.callsign ?? badge.callsign) : `${badge.icon} ${badge.short.slice(badge.icon.length)} · ${panel.callsign ?? badge.callsign}`);
-    setText(headline, activity);
-    headline.hidden = lounge || !activity;
-    setText(groupLabel, groupTitle);
-    groupLabel.hidden = !groupTitle;
-    entry.panel = panel;
-    canvas.hidden = lounge || !spriteCache;
+    const pressed = panel.panel_key === (tv ? focus.panelKey : selected);
+    const heading = titleLabel(panel);
+    const role = roleLabel(panel);
+    const host = hostLabel(panel);
+    const activity = idle ? '' : curateHeadline(panel);
     const progress = panelProgress(panel);
-    const sub = Math.max(amount(panel.meta?.sub), subagents(panel).length);
-    const rem = amount(panel.meta?.rem);
+    const stateText = stateAge(panel);
+    const meta = panel.meta ?? {};
+    const sub = Math.max(amount(meta.sub), subagents(panel).length);
     const unread = bindings(snapshot?.cito, panel.panel_key).reduce((sum, row) => sum + amount(row.unread_count), 0);
-    const badges = [sub > 0 && [`sub ${sub}`, ''], rem > 0 && [`rem ${rem}`, ''], unread > 0 && [`unread ${unread}`, 'unread'],
-      Number.isFinite(panel.meta?.cost) && [cost(panel.meta.cost), ''],
-      Number.isFinite(panel.meta?.cache) && panel.meta.cache < 25 &&
-        [`Cache ${panel.meta.cache}%`, 'low-cache'],
-      panel.stale && ['Stale', 'low-cache'], panel.detail_omitted && ['Detail omitted', ''],
-      panel.nunc && ['Nunc', ''], panel.meta?.mesh && !unread && ['Cito', '']].filter(Boolean);
-    const stateAge = [states[state], age(panel.age_sec)].filter(Boolean).join(' ');
-    const stamp = JSON.stringify([lounge, progress, lounge ? null : stateAge, lounge ? null : badges]);
+    const badges = idle ? [] : [sub > 0 && [`sub ${sub}`, 'cpu'], meta.rem > 0 && [`rem ${meta.rem}`, 'violet'],
+      unread > 0 && [`●${unread}`, 'unread'], meta.cost > 0 && Number.isFinite(meta.cost) && [cost(meta.cost), 'muted'],
+      Number.isFinite(meta.cache) && meta.cache < 25 && [`cache ${numeric(meta.cache, 0, '%')}`, 'low-cache'],
+      panel.stale && ['STALE', 'low-cache']].filter(Boolean);
+    button.title = [heading, role, panel.host_id, activity].filter(Boolean).join(' · ');
+    button.dataset.state = state;
+    button.dataset.urgent = String(isUrgentState(state));
+    button.dataset.idle = String(idle);
+    button.setAttribute('aria-pressed', String(pressed));
+    entry.panel = panel;
+    const stamp = JSON.stringify([idle, pressed, heading, role, host, stateText, progress, activity, badges, spriteSize]);
+    if (idle) button.title += ` · ${stateText} · ${progress[3]}`;
     if (entry.stamp === stamp) return;
     entry.stamp = stamp;
+    const identity = element('span', undefined, 'row-identity');
+    const repoCol = element('span', `${pressed ? '▶ ' : ''}${heading}`, 'repo-col');
+    const repoCell = idle ? element('span', undefined, 'idle-repo') : repoCol;
     const [done, claimed, total, text, context] = progress;
-    if (lounge) {
-      replace(metrics, element('span', text, 'pill'));
-    } else {
-      const progressLabel = element('span', undefined, 'card-progress');
-      progressLabel.append(meter(done, claimed, total, context), element('span', text));
-      if (!context) progressLabel.title = `${amount(done)} done · ${amount(claimed)} claimed · ${total} total`;
-      replace(metrics, element('span', stateAge, 'pill state-pill'), progressLabel,
-        ...badges.map(([text, tone]) => element('span', text, `pill ${tone}`)));
+    if (idle) repoCell.append(repoCol, element('span', `${stateText} · ${text}`, 'idle-metrics'));
+    identity.append(repoCell, element('span', role, 'role-col'), element('span', host, 'host-col'));
+    if (idle) {
+      entry.canvas = undefined;
+      replace(button, identity);
+      return;
     }
+    const canvas = entry.canvas ?? element('canvas');
+    if (canvas.width !== spriteSize) canvas.width = canvas.height = spriteSize;
+    canvas.setAttribute('aria-hidden', 'true');
+    entry.canvas = canvas;
+    const progressLabel = element('span', undefined, 'row-progress');
+    progressLabel.append(meter(done, claimed, total, context), element('span', text));
+    const vitals = element('span', undefined, 'row-vitals');
+    vitals.append(...badges.map(([reading, tone]) => element('span', reading, tone)));
+    const metrics = element('span', undefined, 'row-metrics');
+    metrics.append(element('span', stateText, 'row-state'), progressLabel, vitals);
+    const copy = element('span');
+    copy.append(identity, metrics, element('span', activity, 'row-headline'));
+    replace(button, canvas, copy);
   }
 
   function renderInspect(panel) {
     const detail = get('detail');
     const clipped = tv && !isPinned();
     const meta = panel?.meta ?? {};
-    const { persona, model, think, branch, ctx, win, cache, cost: panelCost, blocked_kind, mesh, sub } = meta;
+    const { model, think, ctx, win, cache, cost: panelCost, blocked_kind, mesh, sub } = meta;
+    const rowLimit = compactTV() ? 2 : 3;
     const links = bindings(snapshot?.cito, panel?.panel_key);
-    const key = JSON.stringify([tv ? focus.panelKey : selected, clipped, panel?.title, panel?.block_label,
-      panel?.window_label, panel?.repo_name, session(panel ?? {}), panel?.callsign, panel?.window_index, panel?.companions,
-      panel?.cwd, panel?.host_id, panel?.stale, panel?.message, panel && displayState(panel), panel?.detail, panel?.subagents,
-      tv ? panel?.plan : panel?.nunc, panel?.detail_omitted, persona, model, think, branch, ctx, win, cache, panelCost,
-      blocked_kind, mesh, sub, links, snapshot?.bootstrapping]);
+    const key = JSON.stringify([panel, clipped, rowLimit, wide.matches, links, snapshot?.bootstrapping, tv ? focus.panelKey : selected]);
     if (detailKey === key) return;
     const samePanel = currentPanel?.panel_key === panel?.panel_key;
     detailKey = key;
     timedTools = [];
-    const scroll = samePanel ? hero.scrollTop : 0;
+    const scroll = samePanel ? workbench.scrollTop : 0;
     if (!panel) {
       replace(detail, element('p', !snapshot || snapshot.bootstrapping ? 'Waiting for fleet data…' :
-        (tv ? (isPinned() && focus.panelKey !== null ? 'Pinned panel unavailable' : 'No active panels in the spotlight') :
+        (tv ? (isPinned() && focus.panelKey !== null ? 'Pinned panel unavailable' : 'No active panels') :
           (selected !== null ? 'Selected panel unavailable' : 'Select a panel to inspect')), 'muted'));
       return;
     }
-    const name = repoBranch(panel);
-    const heading = element('h3', preview(name, clipped ? 96 : 200));
-    heading.title = name;
-    const badge = personaBadge(persona, repo(panel));
     const state = displayState(panel);
-    const location = [panel.host_id, `${session(panel) || ''}${panel.window_index != null ? `#${panel.window_index}` : ''}`].filter(Boolean).join(' · ');
-    const companions = records(panel.companions).map(({ kind, label }) => element('span', label || kind, 'pill'));
-    const tags = element('div', undefined, 'hero-tags');
-    tags.append(element('span', `${badge.icon} ${panel.callsign ?? badge.callsign} · ${persona || 'agent'}`),
-      ...[model && [model, think].filter(Boolean).join(' • '), location, states[state], panel.stale && 'Stale']
-        .filter(Boolean).map((text) => element('span', text, 'pill')), ...companions);
+    const extras = [session(panel), [model, think].filter(Boolean).join(' • '), panel.stale && 'STALE',
+      ...records(panel.companions).map(({ kind, label }) => `[${label || kind}]`)].filter(Boolean);
+    const anchor = [titleLabel(panel), roleLabel(panel), hostLabel(panel), stateAge(panel)];
+    const heading = element('h3');
+    heading.style.display = 'flex';
+    heading.style.gap = '8px';
+    heading.style.alignItems = 'baseline';
+    for (const [i, text] of anchor.entries()) {
+      const part = element('span', text, ['repo-col', 'role-col', 'host-col', 'muted'][i]);
+      if (i !== 0) part.style.fontSize = 'var(--telemetry-font)';
+      if (i < 3) oneLine(part);
+      else { part.style.flexShrink = '0'; part.style.whiteSpace = 'nowrap'; }
+      heading.append(part);
+    }
+    if (wide.matches && extras.length) {
+      const tail = element('span', extras.join(' · '), 'muted');
+      tail.style.minWidth = '0';
+      tail.style.flex = '1 4 0';
+      tail.style.fontSize = 'var(--telemetry-font)';
+      oneLine(tail);
+      heading.append(tail);
+    }
+    heading.title = [...anchor, ...extras].join(' · ');
     const { usage, git } = panel.detail ?? {};
-    const vitals = element('dl', undefined, 'vitals');
-    const gitStatus = git ? `${numeric(git.dirty)} files · +${numeric(git.ins)}/−${numeric(git.del)}${git.wt ? ' · wt' : ''}` : '';
+    const vitals = element('dl', undefined, 'vitals-strip');
+    const gitStatus = git ? `±${numeric(git.dirty)} +${numeric(git.ins)}/−${numeric(git.del)}${git.wt ? ' wt' : ''}` : '';
     for (const [title, value] of [
       ['CTX', `${tokens(usage?.ctx_tok)} / ${Number.isFinite(usage?.win_tok) ? tokens(usage.win_tok) : win || '—'} · ${numeric(ctx, 0, '%')}`],
-      ['Turns · In / Cache / Out', `${numeric(usage?.turns)} · ${tokens(usage?.in_tok)} / ${numeric(cache, 0, '%')} / ${tokens(usage?.out_tok)}`],
-      ['Cost', cost(panelCost)], ['Git / cwd', [gitStatus, panel.cwd].filter(Boolean).join(' · ') || '—'],
+      ['Turns · I/C/O', `${numeric(usage?.turns)} · ${tokens(usage?.in_tok)} / ${numeric(cache, 0, '%')} / ${tokens(usage?.out_tok)}`],
+      ['Cost', cost(panelCost)], ['Git / cwd', panel.cwd || gitStatus || '—'],
     ]) {
       const cell = element('div');
-      const reading = element('dd', value);
+      const reading = element('dd', value, title === 'Cost' ? 'vital-cost' : undefined);
       reading.title = value;
+      if (title === 'Git / cwd' && panel.cwd) {
+        reading.title = [gitStatus, panel.cwd].filter(Boolean).join(' · ');
+        reading.className = 'git-cwd';
+        const tail = element('span', undefined, 'cwd-tail');
+        const path = element('bdi', formatCwdTail(panel.cwd));
+        path.dir = 'ltr';
+        tail.append(path);
+        replace(reading, element('span', gitStatus, 'git-status'), tail);
+      } else if (clipped && title !== 'Cost') oneLine(reading);
       if (title.startsWith('Turns') && Number.isFinite(usage?.cache_tok)) reading.title += ` · ${tokens(usage.cache_tok)} cached tokens`;
       cell.append(element('dt', title), reading);
       vitals.append(cell);
     }
-    const content = [heading, tags, vitals];
+    const content = [heading, vitals];
     if (blockers[state]) {
       const reason = [...new Set([blockers[state], blocked_kind, panel.message].filter(Boolean))].join(' · ');
-      const callout = element('p', tv ? reason : preview(reason, 360), 'callout');
+      const callout = element('p', reason, 'callout');
+      if (clipped) oneLine(callout);
       callout.title = reason;
       content.push(callout);
     }
     const primary = element('div', undefined, 'detail-stack');
     const secondary = clipped ? element('div', undefined, 'detail-stack') : primary;
+    if (panel.plan && tv) {
+      const section = element('section');
+      if (clipped) section.className = 'spotlight-plan';
+      section.append(planContent(panel.plan, clipped));
+      const active = panel.plan.active;
+      if (active) section.append(planSteps(active, records(active.steps), !clipped, personaBadge, clipped ? rowLimit + 1 : Infinity));
+      if (clipped) primary.append(section);
+      else content.push(section);
+    }
     const intent = panel.detail?.intent;
     if (typeof intent === 'string' && intent) {
-      const shown = clipped ? preview(intent, 80) : tv ? intent : preview(intent, 384);
       const section = element('section');
-      const text = element('p', shown, 'intent-text');
-      text.title = intent;
-      const heading = element('h4', 'Task intent');
-      section.append(clipped ? previewHeading(heading, Number(shown !== intent)) : heading, text);
-      if (!clipped && shown !== intent) section.append(element('p', '+1 omitted (intent continuation)', 'muted'));
+      const text = element('p', intent, 'intent-text');
+      if (clipped) oneLine(text);
+      section.append(element('h4', 'Task intent'), text);
       primary.append(section);
     }
     const children = subagents(panel);
     const childCount = Math.max(amount(sub), children.length);
     if (childCount) {
-      const shown = clipped ? children.slice(0, 2) : children;
+      const pending = Math.max(0, amount(sub) - children.length);
+      const shown = clipped ? children.slice(0, rowLimit - Number(pending > 0)) : children;
       const table = element('table', undefined, 'subagents');
       const header = element('tr');
-      for (const title of ['Persona', 'Run', 'Activity', 'Age']) {
+      if (clipped) table.style.tableLayout = 'fixed';
+      for (const [i, title] of ['Persona', 'Run', 'Activity', 'Age'].entries()) {
         const th = element('th', title);
         th.scope = 'col';
+        if (clipped) {
+          th.style.width = ['25%', '23%', '38%', '14%'][i];
+          oneLine(th);
+        }
         header.append(th);
       }
       const thead = element('thead');
@@ -530,29 +615,33 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       for (const child of shown) {
         const row = element('tr');
         const id = element('td', shortId(child.id));
-        id.title = child.id || '';
-        row.append(element('td', personaBadge(child.persona).label), id,
+        row.append(element('td', personaBadge(child.persona)[clipped ? 'short' : 'label']), id,
           element('td', [child.active_tool, child.thinking && 'Thinking'].filter(Boolean).join(' · ') || cleanStatus(child.status)),
           element('td', age(child.age_s) || '—'));
+        if (clipped) Array.from(row.children).forEach(oneLine);
+        id.title = child.id || '';
+        body.append(row);
+      }
+      if (pending > 0) {
+        const row = element('tr');
+        const count = element('td', `${pending} active subagent ${pending === 1 ? 'run' : 'runs'} in flight`, 'muted');
+        count.colSpan = 4;
+        if (clipped) oneLine(count);
+        row.append(count);
         body.append(row);
       }
       table.append(thead, body);
       const section = element('section');
-      const heading = element('h4', `Live subagents · ${childCount}`);
-      const hidden = childCount - shown.length;
-      section.append(clipped ? previewHeading(heading, hidden) : heading);
-      if (shown.length) section.append(table);
-      if (!clipped && hidden) section.append(omitted(hidden));
+      section.append(previewHeading(element('h4', `Live subagents · ${childCount}`), children.length - shown.length), table);
       secondary.append(section);
     }
-    if (links.length || mesh) {
+    if (!clipped && (links.length || mesh)) {
       const list = element('ul');
       const lines = links.map(({ hub, public_id, listener_id, unread_count }) => [hub,
         public_id || shortId(listener_id), unread_count > 0 && `${unread_count} unread`].filter(Boolean).join(' · '));
-      for (const text of (links.length ? lines : [mesh]).slice(0, clipped ? 1 : Infinity)) list.append(element('li', text));
+      for (const text of links.length ? lines : [mesh]) list.append(element('li', text));
       const section = element('section');
-      const heading = element('h4', 'Cito bindings');
-      section.append(clipped ? previewHeading(heading, links.length - 1) : heading, list);
+      section.append(element('h4', 'Cito bindings'), list);
       secondary.append(section);
     }
     const active = records(panel.detail?.in_flight);
@@ -560,7 +649,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     const tools = [...active.map((tool) => ({ ...tool, running: true })), ...completed];
     if (tools.length) {
       const list = element('ul', undefined, 'tool-trail');
-      const shown = clipped ? tools.slice(0, 2) : tools;
+      const shown = clipped ? tools.slice(0, rowLimit) : tools;
       for (const tool of shown) {
         const { name, summary, ms, err, is_error, started_at, running } = tool;
         const row = element('li');
@@ -568,25 +657,15 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
         const time = typeof started_at === 'string' ? Date.parse(started_at) : started_at;
         if (running && Number.isFinite(time)) timedTools.push({ elapsed, time });
         row.append(element('span', `${name || 'Tool'}${running ? ' (running)' : err || is_error ? ' (error)' : ''}`), elapsed);
-        if (summary && summary !== name) row.append(element('span', tv ? summary : preview(summary, 200), 'muted'));
-        if (clipped) row.title = [name, summary !== name && summary].filter(Boolean).join(' · ');
+        if (summary && summary !== name) row.append(element('span', ` · ${tv ? summary : preview(summary, 200)}`, 'muted'));
+        if (clipped) oneLine(row);
         list.append(row);
       }
       const trail = element('section', undefined, 'trail');
       trail.append(previewHeading(element('h4', 'Recent tool trail'), tools.length - shown.length), list);
       primary.append(trail);
     }
-    if (panel.plan && tv) {
-      const section = element('section');
-      section.append(planContent(panel.plan, clipped));
-      if (clipped) primary.prepend(section);
-      else {
-        const active = panel.plan.active;
-        if (active) section.append(planSteps(active, records(active.steps), true, personaBadge));
-        primary.append(section);
-      }
-    }
-    if (!tv && panel.nunc) primary.append(memoryContent(panel.nunc));
+    if (panel.nunc) secondary.append(memoryContent(panel.nunc, clipped ? rowLimit : Infinity));
     if (clipped) {
       const columns = element('div', undefined, 'spotlight-columns');
       columns.append(primary, secondary);
@@ -594,7 +673,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     } else if (primary.children.length) content.push(primary);
     if (panel.detail_omitted) content.push(element('p', 'Detail omitted from this update', 'muted'));
     replace(detail, ...content);
-    hero.scrollTop = scroll;
+    workbench.scrollTop = scroll;
   }
 
   const project = element('div');
@@ -606,8 +685,9 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   timeline.setAttribute('aria-label', 'Recent fleet transitions');
   const emptyPulse = element('p', 'No transitions yet', 'muted');
   const pulse = element('section');
+  pulse.id = 'pulse';
   pulse.append(element('h4', 'Fleet Pulse'), timeline, emptyPulse);
-  get('plan').append(project, locked, steps, memory, pulse);
+  get('plan').append(project, locked, steps, memory);
 
   function renderPlan(panel) {
     const plan = panel?.plan;
@@ -630,19 +710,25 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
 
   function renderPulse(panelKey) {
     const events = records(snapshot?.events);
-    const key = JSON.stringify([panelKey, events]);
+    const limit = tv && !isPinned() ? (compactTV() ? 4 : 5) : Infinity;
+    const key = JSON.stringify([panelKey, events, limit]);
     if (pulseKey === key) return;
     pulseKey = key;
     const scroll = timeline.scrollTop;
-    const rows = events.reverse().map(({ ts, text, panel_key, from, to }) => {
+    const rows = events.reverse().slice(0, limit).map(({ ts, text, panel_key, from, to, kind }) => {
       const row = element('li');
+      if (limit === 4) row.style.padding = '1px 0';
       const date = new Date(ts);
       if (Number.isFinite(date.getTime())) {
-        const time = element('time', date.toLocaleTimeString(), 'muted');
+        const time = element('time', date.toLocaleTimeString('en-GB'), 'muted');
         time.dateTime = date.toISOString();
         row.append(time);
       }
-      row.append(element('span', text || (from === null ? 'Agent joined' : to === null ? 'Agent left' : `Agent → ${states[to] || to}`)));
+      const icon = kind === 'subagents_spawned' ? '🤖' : kind === 'vectl_progress' ? '✅' : stateIcons[to];
+      const message = text || (from === null ? 'Agent joined' : to === null ? 'Agent left' : `Agent → ${states[to] || to}`);
+      const copy = element('span', `${icon ? `${icon} ` : ''}${message}`);
+      if (limit !== Infinity) { copy.style.minWidth = '0'; oneLine(copy); }
+      row.append(copy);
       if (panel_key === panelKey) row.dataset.selected = 'true';
       return row;
     });
@@ -654,134 +740,199 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   }
 
   function renderHosts(hosts, panels) {
-    const container = get('hosts');
-    charts.length = 0;
-    if (!hosts.length) {
-      replace(container, element('p', 'Host telemetry unavailable', 'muted'));
-      return;
-    }
+    const cap = !tv && wide.matches && window.innerHeight <= 780 ? 2 : 3;
     const byHost = new Map();
     for (const panel of panels) {
       if (!byHost.has(panel.host_id)) byHost.set(panel.host_id, { blocked: 0, working: 0, idle: 0 });
       const counts = byHost.get(panel.host_id);
-      const state = panel.effective_state;
-      if (state === 'blocked' || state === 'working' || state === 'idle') counts[state]++;
+      const state = displayState(panel);
+      if (isUrgentState(state)) counts.blocked++;
+      if (panel.effective_state === 'working') counts.working++;
+      if (state === 'idle') counts.idle++;
     }
+    const key = JSON.stringify([hosts, [...byHost], cap, streamLive(), snapshot?.bootstrapping]);
+    if (hostKey === key) return;
+    hostKey = key;
+    hostStrip.hidden = hosts.length === 0;
+    const hostsView = get('hosts');
     const priority = ['overloaded', 'elevated', 'nominal', 'eco', 'stale', 'unavailable', 'offline'];
-    const rank = (host) => priority.indexOf(host.load_level ?? 'unavailable');
-    const ranked = tv ? hosts.slice().sort((a, b) => Number(b.reachable) - Number(a.reachable) || rank(a) - rank(b) ||
-      (b.sys?.cpu_pct ?? -1) - (a.sys?.cpu_pct ?? -1) || a.host_id.localeCompare(b.host_id)).slice(0, 3) : hosts;
-    const legend = element('span', undefined, 'badge');
-    legend.append(element('span', 'CPU', 'cpu'), document.createTextNode(' / '), element('span', 'RAM', 'ram'));
-    const heading = element('div', undefined, 'section-head');
-    heading.append(element('h2', 'Hosts · 15m'), legend);
+    const ranked = hosts.slice().sort((a, b) => Number(b.reachable) - Number(a.reachable) ||
+      priority.indexOf(a.load_level ?? 'unavailable') - priority.indexOf(b.load_level ?? 'unavailable') ||
+      a.host_id.localeCompare(b.host_id));
+    const legend = element('span');
+    legend.append(element('span', 'CPU', 'cpu'), element('span', ' / '), element('span', 'RAM', 'ram'));
+    const head = element('div', undefined, 'section-head');
+    head.append(element('h2', 'Host Telemetry · 15m'), legend);
+    const hadFocus = hostStrip.contains(document.activeElement);
+    if (!tv && hosts.length > cap) {
+      const more = element('button', `+${hosts.length - cap} hosts →`);
+      more.type = 'button';
+      more.onclick = () => {
+        changeView('hosts');
+        viewButton('hosts').focus({ preventScroll: true });
+      };
+      head.append(more);
+    }
+    inlineCharts = [];
+    fullCharts = [];
     const list = element('div', undefined, 'host-list');
-    for (const host of ranked) {
+    const inlineRows = [];
+    ranked.forEach((host, i) => {
       const series = host.history ?? [];
       const sys = host.sys ?? {};
       const liveData = Number.isFinite(sys.cpu_pct) || Number.isFinite(sys.mem_pct);
-      const level = snapshot.bootstrapping && !host.reachable ? 'unavailable' : !streamLive() || !host.reachable ? 'offline' :
-        host.complete_inventory !== true ? 'stale' : host.load_level ?? (host.eco ? 'eco' : liveData ? 'nominal' : 'unavailable');
-      const state = hostLevels.get(level === 'unavailable' && series.some(Boolean) ? 'stale' : level) ?? 'Warming up';
-      const hostCard = element('article', undefined, 'host');
-      const head = element('header', undefined, 'host-head');
-      const heading = element('h3', host.host_id, 'host-name');
-      heading.title = host.host_id;
-      const badge = element('span', state, 'pill load-level');
-      badge.dataset.level = level;
-      head.append(heading, badge);
+      let level = snapshot.bootstrapping && !host.reachable ? 'unavailable' : !host.reachable ? 'offline' :
+        !streamLive() || host.complete_inventory !== true ? 'stale' : host.load_level ??
+        (host.eco ? 'eco' : liveData ? 'nominal' : 'unavailable');
+      if (level === 'unavailable' && series.some(Boolean)) level = 'stale';
+      const state = hostLevels.get(level);
       const counts = byHost.get(host.host_id);
-      const inventoryKnown = streamLive() && host.reachable && host.complete_inventory === true;
-      const stat = (field) => inventoryKnown ? counts?.[field] ?? 0 : '—';
-      const mem = Number.isFinite(sys.mem_used_bytes) && Number.isFinite(sys.mem_total_bytes) ?
-        ` (${numeric(sys.mem_used_bytes / 1024 ** 3, 1)}/${numeric(sys.mem_total_bytes / 1024 ** 3, 1)} GB)` : '';
-      const readings = element('p', undefined, 'host-readings');
-      ['CPU ' + numeric(sys.cpu_pct, 0, '%'), 'RAM ' + numeric(sys.mem_pct, 0, '%') + mem,
-        'Load1 ' + numeric(sys.load1 ?? sys.load_avg?.[0], 2), 'Swap ' + numeric(sys.swap_gb, 1, ' GB'),
-        'Pressure ' + (sys.pressure ?? '—')].forEach((text) => readings.append(element('span', text)));
-      const agentCounts = element('p', `Blocked ${stat('blocked')} · Working ${stat('working')} · Idle ${stat('idle')}`, 'muted');
-      const canvas = element('canvas', `${host.host_id} CPU and RAM history`);
-      canvas.setAttribute('role', 'img');
-      canvas.setAttribute('aria-label', `${host.host_id}: CPU and RAM over 15 minutes. ${state}`);
-      hostCard.append(head, agentCounts, readings, canvas);
-      list.append(hostCard);
-      charts.push({ canvas, series });
-    }
-    replace(container, heading, list);
-    drawCharts();
+      const known = streamLive() && host.reachable && host.complete_inventory === true;
+      const stat = (field) => known ? counts?.[field] ?? 0 : '—';
+      const makeCanvas = (inline) => {
+        const canvas = element('canvas', `${host.host_id} CPU and RAM history`, inline ? 'sparkline' : undefined);
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', `${host.host_id}: CPU and RAM over 15 minutes. ${state}`);
+        (inline ? inlineCharts : fullCharts).push({ canvas, series, inline });
+        return canvas;
+      };
+      const load = (text) => {
+        const span = element('span', text, 'load-level');
+        span.dataset.level = level;
+        span.title = state;
+        return span;
+      };
+      const cpu = numeric(sys.cpu_pct, 0, '%'), ram = numeric(sys.mem_pct, 0, '%');
+      const memory = Number.isFinite(sys.mem_used_bytes) && Number.isFinite(sys.mem_total_bytes) ?
+        [sys.mem_used_bytes / 2 ** 30, sys.mem_total_bytes / 2 ** 30] : null;
+      const load1 = numeric(sys.load1 ?? sys.load_avg?.[0], 1);
+      if (i < cap) {
+        const row = element('div', undefined, 'host-row');
+        const name = element('span', undefined, 'host-name');
+        name.append(load(loadIcons[level]), element('span', ` ${host.host_id}`));
+        name.title = host.host_id;
+        const summary = element('span', known ? `🛑${stat('blocked')} ⚡${stat('working')} 💤${stat('idle')}` : '—', 'host-counts');
+        const readings = element('p', undefined, 'host-readings');
+        if (liveData && !['eco', 'offline'].includes(level)) {
+          const mem = tv && memory ? ` (${memory.map((gb) => +gb.toFixed(1)).join('/')}G)` : '';
+          readings.append(element('span', `C${cpu} `, 'cpu'), element('span', `R${ram}${mem} `, 'ram'), element('span', `L${load1}`));
+          if (sys.swap_gb > 0) readings.append(element('span', ` sw${numeric(sys.swap_gb, 1, 'G')}`));
+          if (sys.pressure === 'warn' || sys.pressure === 'critical') {
+            const pressure = load(` ${sys.pressure}`);
+            pressure.dataset.level = sys.pressure === 'critical' ? 'overloaded' : 'elevated';
+            readings.append(pressure);
+          }
+          if (level === 'stale') readings.append(load(' STALE'));
+        } else readings.append(load(state));
+        row.append(name, summary, readings, makeCanvas(true));
+        inlineRows.push(row);
+      }
+      if (!tv) {
+        const card = element('article', undefined, 'host');
+        const head = element('header', undefined, 'host-head');
+        head.append(element('h3', host.host_id, 'host-name'), load(state));
+        const readings = element('p', undefined, 'host-readings');
+        const mem = memory ? ` (${memory.map((gb) => numeric(gb, 1)).join('/')} GB)` : '';
+        for (const text of [`CPU ${cpu}`, `RAM ${ram}${mem}`, `Load ${load1}`, `Swap ${numeric(sys.swap_gb, 1, ' GB')}`,
+          `Pressure ${sys.pressure ?? '—'}`]) readings.append(element('span', text));
+        card.append(head, element('p', `Blocked ${stat('blocked')} · Working ${stat('working')} · Idle ${stat('idle')}`, 'muted'),
+          readings, makeCanvas(false));
+        list.append(card);
+      }
+    });
+    replace(hostStrip, head, ...inlineRows);
+    if (hadFocus) (hostStrip.querySelector('button') ?? hostControl).focus({ preventScroll: true });
+    if (!tv) replace(hostsView, ...(hosts.length ? [element('h2', 'Hosts · 15m'), list] :
+      [element('p', 'Host telemetry unavailable', 'muted')]));
   }
 
   function drawCharts() {
-    charts.forEach(({ canvas, series }) => paintHistory(canvas, series));
+    for (const { canvas, series, inline } of [...inlineCharts, ...fullCharts]) paintHistory(canvas, series, { inline });
   }
 
   function drawActivity() {
     const frame = motion.matches || root.classList.contains('gallery-dim') || !streamLive() ? 0 : Math.floor(now() / 1000) % 2;
-    for (const { canvas, panel } of cardNodes.values()) {
-      if (!canvas.hidden) paintSprite(canvas, spriteCache, panel, frame, personaArchetype, isUrgentState);
+    if (!stage.hidden) for (const { canvas, panel } of cardNodes.values()) {
+      if (canvas) paintSprite(canvas, spriteCache, panel, frame, personaArchetype, isUrgentState);
     }
     if (!get('inspect').hidden) {
-      if (!sprite.hidden) paintSprite(sprite, spriteCache, currentPanel, frame, personaArchetype, isUrgentState);
       const wallMs = Date.now();
       for (const { elapsed, time } of timedTools) setText(elapsed, duration(Math.max(0, wallMs - time)));
     }
   }
 
-  function renderViews(panels, repaint) {
-    const panel = panels.find((row) => row.panel_key === (tv ? focus.panelKey : selected));
+  const activeView = () => wide.matches && view === 'stage' ? 'inspect' : view;
+  const viewButton = (name) => views.find((button) => button.dataset.view === name);
+
+  function renderViews(panels) {
+    const selectedPanelKey = tv ? focus.panelKey : selected;
+    const panel = panels.find((row) => row.panel_key === selectedPanelKey);
     const inspect = get('inspect');
     const plan = get('plan');
     const cito = get('cito');
     const hosts = get('hosts');
+    const current = activeView();
+    const expanded = current === 'cito';
     const model = snapshot?.cito;
     const showCito = hasCito(model);
-    inspect.hidden = !tv && view !== 'inspect';
-    plan.hidden = tv || view !== 'plan';
-    cito.hidden = tv ? !showCito : view !== 'cito';
-    hosts.hidden = !tv && view !== 'hosts';
-    if (!inspect.hidden) {
-      renderInspect(panel);
-      currentPanel = panel;
-      sprite.hidden = !panel || !spriteCache;
-    }
-    drawActivity();
-    if (!plan.hidden) {
-      renderPlan(panel);
-      renderPulse(panel?.panel_key);
-    }
-    if (tv && !showCito && citoKey !== undefined) {
-      replace(cito);
-      citoKey = undefined;
-    } else if (!cito.hidden) {
+    stage.hidden = !tv && !wide.matches && current !== 'stage';
+    inspect.hidden = !tv && current !== 'inspect';
+    plan.hidden = tv || current !== 'plan';
+    hosts.hidden = tv || current !== 'hosts';
+    workbench.hidden = inspect.hidden && plan.hidden && hosts.hidden;
+    cito.hidden = !expanded && (!showCito || (!tv && (!wide.matches || current === 'hosts')));
+    right.classList.toggle('view-cito', expanded);
+    right.classList.toggle('view-hosts', current === 'hosts');
+    views.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === current)));
+    const destination = !inspect.hidden ? inspect : !plan.hidden ? plan : null;
+    if (!inspect.hidden) { renderInspect(panel); currentPanel = panel; }
+    if (!plan.hidden) renderPlan(panel);
+    if (destination) {
+      if (pulse.parentElement !== destination) destination.append(pulse);
+      renderPulse(selectedPanelKey);
+    } else pulse.remove();
+    const compact = window.innerHeight <= 780 && !expanded;
+    const collapsed = wide.matches && window.innerHeight < 620 && !expanded;
+    cito.classList.toggle('collapsed', collapsed);
+    if (!cito.hidden) {
       const degraded = !streamLive() || snapshot?.stale === true;
-      const selectedPanelKey = tv ? focus.panelKey : selected;
-      const reducedMotion = motion.matches || root.classList.contains('gallery-dim');
-      const nextKey = showCito ? JSON.stringify([model, degraded, reducedMotion, selectedPanelKey]) : null;
-      if (citoKey !== nextKey) {
-        if (showCito) renderCito(cito, model, degraded, reducedMotion, { tv, selectedPanelKey });
-        else replace(cito, element('p', 'No Cito activity available', 'muted'));
-        citoKey = nextKey;
+      const galleryDim = root.classList.contains('gallery-dim');
+      const dockWidth = collapsed ? undefined : Math.round(cito.getBoundingClientRect().width);
+      const key = JSON.stringify([model, degraded, motion.matches, galleryDim, selectedPanelKey, compact, expanded,
+        collapsed, dockWidth]);
+      if (citoKey !== key) {
+        if (showCito) {
+          const fitted = renderCito(cito, model, degraded, motion.matches || galleryDim, { tv, compact, full: expanded,
+            collapsed, width: dockWidth, galleryDim, selectedPanelKey, onExpand: !tv && !expanded ? () => {
+              changeView('cito');
+              viewButton('cito').focus({ preventScroll: true });
+            } : undefined });
+          citoKey = collapsed || fitted ? key : undefined;
+        } else {
+          replace(cito, element('p', 'No Cito activity available', 'muted'));
+          citoKey = key;
+        }
       }
-    }
-    if (!hosts.hidden && (repaint || !charts.length)) renderHosts(snapshot?.hosts ?? [], panels);
+    } else citoKey = undefined;
   }
 
   function refresh(action, repaint = true) {
     const before = focus;
-    const result = updateFocus(focus, { now: now(), snapshot, sseConnected: streamLive(), action });
+    const result = tv ? updateFocus(focus, { now: now(), snapshot, sseConnected: streamLive(), action }) : null;
     if (tv) {
       clearTimeout(focusTimer);
       if (!document.hidden) focusTimer = setTimeout(() => refresh(undefined, false), Math.max(0, Math.ceil(result.nextAt - now())));
     }
-    focus = result.state;
-    const dimChanged = root.classList.contains('gallery-dim') !== (tv && result.dim);
-    root.classList.toggle('gallery-dim', tv && result.dim);
+    if (tv) focus = result.state;
+    const dim = tv && result.dim;
+    const dimChanged = root.classList.contains('gallery-dim') !== dim;
+    root.classList.toggle('gallery-dim', dim);
     if (tv) {
       const [x, y] = result.shift;
       const transform = `translate3d(${x}px, ${y}px, 0px)`;
       if (wall.style.transform !== transform) wall.style.transform = transform;
       wall.classList.toggle('pinned', isPinned());
-      hero.tabIndex = isPinned() ? 0 : -1;
+      workbench.tabIndex = isPinned() ? 0 : -1;
       const pause = get('pause');
       pause.setAttribute('aria-pressed', String(focus.paused === true));
       setText(pause, focus.paused ? 'Resume' : 'Pause');
@@ -791,26 +942,34 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       const banner = get('urgent');
       banner.hidden = result.backgroundUrgent === 0;
       setText(banner, `${result.backgroundUrgent} other ${result.backgroundUrgent === 1 ? 'panel needs' : 'panels need'} attention`);
-      if (!isPinned()) idle = false;
     }
     if (repaint || dimChanged || (tv && (focus.mode !== before.mode || focus.panelKey !== before.panelKey))) {
       const panels = snapshot?.panels ?? [];
       if (!tv && selected === null) selected = panels.find((panel) => panel.focused)?.panel_key ?? panels[0]?.panel_key ?? null;
       renderFleet(panels);
+      renderHosts(snapshot?.hosts ?? [], panels);
       renderRoster(panels);
-      renderViews(panels, repaint);
+      renderViews(panels);
+      drawCharts();
+      drawActivity();
       const status = streamLive() ? (snapshot.bootstrapping ? 'Warming up…' : snapshot.stale ? 'Stale inventory' : 'Live') : connection;
-      setText(get('connection'), `${status}${snapshot?.frame_truncated ? ' · Update truncated' : ''}`);
+      setText(connectionLabel, `${status}${snapshot?.frame_truncated ? ' · Update truncated' : ''}`);
     }
-    if (dimChanged && !repaint) drawCharts();
-    return result.handled;
+    return result?.handled;
   }
 
   function changeView(next) {
+    const previous = activeView();
+    if (previous !== next) {
+      if (wide.matches) workbenchScroll.set(previous, workbench.scrollTop);
+      else portraitScroll.set(previous, window.scrollY);
+    }
     view = next;
-    views.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === view)));
     refresh();
-    if (!window.matchMedia('(min-width: 1024px)').matches) get(view).scrollIntoView({ block: 'start' });
+    if (previous !== next) {
+      if (wide.matches) workbench.scrollTop = workbenchScroll.get(next) ?? 0;
+      else window.scrollTo(0, portraitScroll.get(next) ?? 0);
+    }
   }
 
   function changePage(delta) {
@@ -823,16 +982,16 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     const cross = axis === 'x' ? 'y' : 'x';
     const direction = ['ArrowRight', 'ArrowDown'].includes(key) ? 1 : -1;
     const focused = document.activeElement;
-    if (focused === hero && axis === 'y' && (direction < 0 ? hero.scrollTop > 0 :
-      hero.scrollTop + hero.clientHeight < hero.scrollHeight - 1)) {
-      hero.scrollBy(0, 72 * direction);
+    if (workbench.contains(focused) && axis === 'y' && (direction < 0 ? workbench.scrollTop > 0 :
+      workbench.scrollTop + workbench.clientHeight < workbench.scrollHeight - 1)) {
+      workbench.scrollBy(0, (window.innerWidth >= 2560 ? 144 : 72) * direction);
       return;
     }
-    const items = [get('pause'), groupControl, filterControl, ...hostFilters.children, get('idle'), ...cards.children,
-      get('previous'), get('next'), hero]
+    const items = [get('pause'), groupControl, filterControl, hostControl, ...roster.children,
+      get('previous'), get('next'), workbench]
       .filter((node) => node.getClientRects().length && node.tabIndex >= 0 && node.getAttribute('aria-disabled') !== 'true');
     if (!items.includes(focused) && focused !== get('previous') && focused !== get('next')) {
-      (cardNodes.get(focus.panelKey)?.card ?? cards.firstElementChild ?? get('pause')).focus();
+      (cardNodes.get(focus.panelKey)?.button ?? roster.querySelector('button') ?? get('pause')).focus();
       return;
     }
     const center = (node) => {
@@ -852,29 +1011,25 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     best?.focus();
   }
 
-  groupControl.onchange = filterControl.onchange = () => {
+  groupControl.onchange = filterControl.onchange = hostControl.onchange = () => {
     page = 0;
-    idle = false;
     refresh(tv ? { type: 'pin' } : undefined);
+    roster.scrollTop = 0;
   };
   locked.onclick = () => { showLocked = !showLocked; refresh(); };
   for (const button of views) button.onclick = () => changeView(button.dataset.view);
+  const pause = get('pause');
+  pause.hidden = false;
   if (tv) {
-    get('focus-mode').hidden = get('pause').hidden = false;
-    get('pause').onclick = () => refresh({ type: 'pause' });
-    get('idle').onclick = () => {
-      if (filterControl.value === 'idle') { filterControl.value = 'all'; idle = false; }
-      else idle = !idle;
-      page = 0;
-      refresh({ type: 'pin' });
-    };
+    get('focus-mode').hidden = false;
+    pause.onclick = () => refresh({ type: 'pause' });
     get('previous').onclick = () => changePage(-1);
     get('next').onclick = () => changePage(1);
     document.addEventListener('keydown', (event) => {
       if (isBackKey(event)) {
         if (refresh({ type: 'back' })) {
           event.preventDefault();
-          if (document.activeElement === hero) get('pause').focus();
+          if (workbench.contains(document.activeElement)) pause.focus();
         }
       } else if (document.activeElement.tagName === 'SELECT') {
         refresh({ type: 'activity' }, false);
@@ -891,9 +1046,32 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       if (!event.target.closest('button, select, label')) refresh({ type: 'pin' });
     });
     document.addEventListener('pointerdown', () => refresh({ type: 'activity' }, false), { passive: true });
-    hero.addEventListener('wheel', () => refresh({ type: 'activity' }, false), { passive: true });
+    workbench.addEventListener('wheel', () => refresh({ type: 'activity' }, false), { passive: true });
+  } else {
+    pause.onclick = () => {
+      const paused = pause.getAttribute('aria-pressed') !== 'true';
+      pause.setAttribute('aria-pressed', String(paused));
+      setText(pause, paused ? 'Resume' : 'Pause');
+      connect();
+    };
   }
-  window.addEventListener('resize', drawCharts);
+  if (!tv) {
+    window.addEventListener('scroll', () => {
+      if (!landscape && !wide.matches) portraitScroll.set(view, window.scrollY);
+    }, { passive: true });
+    workbench.addEventListener('scroll', () => {
+      if (landscape && wide.matches && !workbench.hidden) workbenchScroll.set(activeView(), workbench.scrollTop);
+    }, { passive: true });
+  }
+  window.addEventListener('resize', () => {
+    const switched = wide.matches !== landscape;
+    landscape = wide.matches;
+    refresh();
+    if (!tv && switched) {
+      if (landscape) workbench.scrollTop = workbenchScroll.get(activeView()) ?? 0;
+      else window.scrollTo(0, portraitScroll.get(view) ?? 0);
+    }
+  });
   motion.addEventListener('change', () => refresh());
   setInterval(() => { if (!document.hidden) drawActivity(); }, 1000);
 
@@ -908,9 +1086,10 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
 
   function connect() {
     disconnect();
-    connection = snapshot ? 'Reconnecting…' : 'Connecting…';
+    const paused = !tv && pause.getAttribute('aria-pressed') === 'true';
+    connection = paused ? 'Paused' : snapshot ? 'Reconnecting…' : 'Connecting…';
     refresh();
-    if (document.hidden) return;
+    if (document.hidden || paused) return;
     const source = new EventSource('/api/stream' + query);
     const run = { source, abort: new AbortController(), streamLive: false };
     feed = run;

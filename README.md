@@ -1,19 +1,30 @@
 # Fleet Dashboard
 
-Fleet Dashboard monitors Pi coding agents in [Rex](https://www.superlogical.com/rex/) terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves the same zero-build app on phones, desktops, and TV wallboards.
+Fleet Dashboard monitors Pi coding agents in Rex terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves the same zero-build app on phones, tablets, desktops, and TV wallboards.
 
-## Terminal HUD parity in 0.2.0
+## Precision Instrument Wallboard (0.3.0)
 
-- **Fleet bar and roster:** See fleet-wide state, subagent, reminder, and Cito unread counts. Group by urgency, session, host, or persona; filter by state or host. Dense cards show repo and branch, role and callsign, state age, plan progress or context usage, and the latest activity. Project-affinity callsigns get stable Roman-numeral suffixes when shared. The 28-color, 20 × 20 sprites cover six archetypes and six poses (`working`, `sub_wait`, `idle`, `blocked`, `done`, `sleep`), with two frames each (72 total).
-- **Inspect and Plan:** Inspect shows the selected agent’s blocker, intent, model and thinking level, context and token usage, cost, Git and worktree status, live subagents, Cito bindings, and timed tool trail. Plan shows phase totals and active steps with dependencies and a locked-step toggle, plus optional Nunc slots and the Fleet Pulse transition timeline.
-- **Telemetry and hosts:** The bundled bridge emits full `v: 1` OSC 7501 telemetry: `pi/meta` for state, persona, model, and host metrics; `pi/detail` for activity, subagents, Git, usage, and Cito send hints; and `vectl/plan` plus `pi/nunc` when observed. Records retain the upstream 1,800-byte UTF-8 cap and C7 redaction before clipping. **Hosts · 15m** pairs CPU%, RAM% (used/total GB), Load1, Swap, and Pressure with load badges, agent counts, and CPU/RAM sparklines. Missing samples appear as gaps, not zeros.
-- **Cito:** Weighted-barycenter ordering reduces crossings in the dual-rail topology. The graph highlights routes for the selected panel, distinguishes unread, recent, and quiet edges, and correlates OSC send hints with available SQLite signals. The Cito tab shows up to 30 recent signals; the TV view pins up to two.
+See [`docs/DESIGN.md`](docs/DESIGN.md) for the full layout and interaction specification. Dimensions below are CSS viewports; DPR is the device pixel ratio.
+
+| Device | Reference viewport | Layout |
+| --- | --- | --- |
+| 4K TV | `3840×2160` (native, DPR=1) or `1920×1080` (DPR=2) | Dual-pane `?mode=tv` wallboard, with larger type and sprites at native 4K. |
+| Compact wallboard | `1440×850` | Denser dual-pane `?mode=tv` layout. |
+| Desktop | `1280×800` | Dual-pane interactive layout with independently scrollable roster and workbench. |
+| iPad Pro 11-inch landscape | `1210×834` | Dual-pane layout with touch-sized controls. |
+| iPad mini 8.3-inch landscape | `1133×744` | Compact dual-pane layout with a shorter host strip and mesh. |
+| Tablet portrait | `820×1180` or `744×1133` | Full-width views with bottom navigation. |
+| Mobile portrait | `390×844` | Full-width views with bottom navigation and no horizontal scrolling. |
+
+- **Masthead and Left Stage:** One row shows fleet counts, filters, and connection status. The roster stays single-column, with pixel-art sprites in active rows and one line per idle agent. The Left-Bottom Host Telemetry Strip pairs host health and agent counts with inline 15-minute CPU/RAM sparklines. Missing samples appear as gaps, not zeros.
+- **Right Workbench:** TV combines Inspect and Plan into one view with unclipped context, turns, cost, and Git vitals, plus the step DAG, live subagents, tool trail, optional Nunc memory, and Fleet Pulse. Sprites stay in the roster rather than repeating in the workbench. Desktop and landscape tablets use tabs on the right; portrait uses bottom tabs for Stage, Inspect, Plan, Cito, and Hosts.
+- **CITO MESH:** The docked graph uses two vertical columns, Local and Remote / Human, with routes and unread counts between them. Wide layouts place it below the workbench, separate from host telemetry. The interactive Cito tab expands it for closer inspection.
 
 ## Core requirements
 
 - **Node.js 20.11.0 or newer** for the native hub. The Docker image supplies Node.js.
 - **Rex** on the machine running the hub, with an already-running Rex server for each host you want to monitor. The hub does not start missing Rex servers.
-- **Pi** on agent hosts. Install this repository as a Pi package on those hosts to load the bundled `extensions/rex-status-bridge.ts`. It emits OSC 7501 status records into Rex. Pi is not required on a machine that only runs the hub or opens the dashboard.
+- **Pi** on agent hosts. Install this repository as a Pi package on those hosts to load the bundled `extensions/rex-status-bridge.ts`. It emits `v: 1` OSC 7501 status records into Rex (`pi/meta`, `pi/detail`, and optional `vectl/plan` and `pi/nunc`), with C7 redaction before the 1,800-byte UTF-8 cap. Pi is not required on a machine that only runs the hub or opens the dashboard.
 
 From a local checkout, run `pi install ./` on an agent host. Open a Pi session inside Rex to start emitting status. The hub and browser app have no external npm runtime dependencies.
 
@@ -75,7 +86,7 @@ Open <http://localhost:4790/>. `--hosts` is a comma-separated `id=endpoint` stri
 
 ## TV, kiosk, and Tailnet access
 
-`?mode=tv` uses the high-contrast Gallery Dark wallboard: active cards come first in the 2 × 5 roster, and compact Idle Lounge cards fill spare slots on page one. The spotlight rotates automatically and urgent agents can preempt it unless pinned. The wallboard shifts by up to two pixels every three minutes to reduce burn-in. After 10 minutes of verified idle (live stream, fresh and complete inventory across all hosts, no working or urgent agents, and no unread Cito signals), the automatic `--gallery-dim` CSS palette preserves text contrast and the focus ring. Input or renewed activity restores the normal palette; `--gallery-dim` is not a CLI flag.
+`?mode=tv` fits as many single-column roster rows as the stage height allows, placing active agents first and filling remaining space with compact idle rows. The spotlight rotates automatically and urgent agents can preempt it unless pinned. The wallboard shifts by up to two pixels every three minutes to reduce burn-in. After 10 minutes of verified idle (live stream, fresh and complete inventory across all hosts, no working or urgent agents, and no unread Cito signals), the automatic `--gallery-dim` CSS palette preserves text contrast and the focus ring. Input or renewed activity restores the normal palette; `--gallery-dim` is not a CLI flag.
 
 - **Samsung The Frame:** In Samsung Internet, open `http://workstation.local:4790/?mode=tv` (replace the hostname with the hub's LAN address or name). The D-pad moves focus; Enter selects; Back releases a pinned spotlight. Use **Pause** to hold the current spotlight. This is the browser wallboard, not a Tizen app package.
 - **Raspberry Pi kiosk:** With the hub on the Pi, launch `chromium --kiosk 'http://localhost:4790/?mode=tv'` in a desktop session. For a dedicated Wayland kiosk session, run `cage -- chromium --kiosk 'http://localhost:4790/?mode=tv'`. If the hub is elsewhere, substitute its LAN address or name.

@@ -143,12 +143,12 @@ test('read-only routing, strict Host validation, and token auth', async (t) => {
   assert.equal(head.headers['content-length'], authorized.headers['content-length']);
 });
 
-test('the 0.2.0 release version is reported by the shipped CLI and hub health', async (t) => {
+test('the 0.3.0 release version is reported by the shipped CLI and hub health', async (t) => {
   const { call } = await fixture(t, source());
   const hub = fileURLToPath(new URL('../bin/fleet-hub.mjs', import.meta.url));
   const { stdout, stderr } = await promisify(execFile)(process.execPath, [hub, '--version'], { timeout: 4_000 });
   assert.equal(stderr, '');
-  assert.equal(stdout, '0.2.0\n');
+  assert.equal(stdout, '0.3.0\n');
   const reply = await call('/health');
   assert.equal(reply.status, 200);
   assert.equal(JSON.parse(reply.body).version, stdout.trim());

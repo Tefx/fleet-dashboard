@@ -74,7 +74,7 @@ function jsTokens(source) {
 function jsViolations(source) {
   const tokens = jsTokens(source);
   const sinks = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML']);
-  const modern = new Set(['at', 'toSorted', 'toReversed', 'toSpliced']);
+  const modern = new Set(['at', 'toSorted', 'toReversed', 'toSpliced', 'findLast', 'findLastIndex', 'replaceAll']);
   const qualified = new Map([['Object', 'hasOwn'], ['Intl', 'Segmenter']]);
   const violations = new Set();
   for (const [i, { kind, value }] of tokens.entries()) {
@@ -91,7 +91,9 @@ function jsViolations(source) {
       const call = tokens[tokens[next]?.value === '?.' ? next + 1 : next];
       if (call?.kind === 'punct' && call.value === '(') violations.add('document.write');
     }
-    if (kind === 'regex' && value.includes('v')) violations.add('RegExp v flag');
+    if (kind === 'regex') {
+      for (const flag of ['d', 'v']) if (value.includes(flag)) violations.add(`RegExp ${flag} flag`);
+    }
     if (kind === 'word' && /^\d[\da-fbox]*_[\da-f]/i.test(value)) violations.add('Numeric separator');
     if (kind === 'string' && value.toLowerCase() === 'fegaussianblur' &&
       ((dot === '(' && tokens[i - 2]?.value === 'createElement') ||
@@ -107,7 +109,8 @@ function cssViolations(source) {
     (_match, hex, escaped) => hex ? String.fromCodePoint(Math.min(0x10ffff, Number.parseInt(hex, 16))) : escaped);
   const violations = [];
   for (const [pattern, label] of [[/:has\s*\(/i, ':has()'], [/\bcolor-mix\s*\(/i, 'color-mix()'],
-    [/\bbackdrop-filter\s*:\s*[^;{}]*\bblur\s*\(/i, 'backdrop-filter blur']]) {
+    [/\bbackdrop-filter\s*:\s*[^;{}]*\bblur\s*\(/i, 'backdrop-filter blur'],
+    [/(?:^|[;{])\s*(?:box|text)-shadow\s*:/i, 'CSS shadow']]) {
     if (pattern.test(css)) violations.push(label);
   }
   const rules = [];
@@ -151,7 +154,14 @@ test('every zero-build web asset passes the ES2020 / TV compatibility policy', a
     const source = await readFile(new URL(name, web), 'utf8');
     const check = name.endsWith('.mjs') ? jsViolations : name.endsWith('.css') ? cssViolations : htmlViolations;
     assert.deepEqual(check(source), [], name);
-    if (name === 'styles.css') assert.match(source, /height:\s*100vh;\s*height:\s*100dvh;/);
+    if (name === 'styles.css') {
+      for (const property of ['height', 'min-height']) {
+        assert.match(source, new RegExp(`(?:^|[;{])\\s*${property}:\\s*100vh;\\s*${property}:\\s*100dvh;`));
+      }
+      const dim = /:root\.gallery-dim\s*\{([^{}]+)\}/.exec(source);
+      assert.ok(dim, 'gallery dimming swaps palette tokens');
+      assert.doesNotMatch(dim[1], /(?:^|;)\s*opacity\s*:/i);
+    }
   }
   const persona = '../src/core/persona.mjs'; // Served as /api/persona.mjs.
   assert.deepEqual(jsViolations(await readFile(new URL(persona, import.meta.url), 'utf8')), [], persona);
@@ -189,6 +199,13 @@ test('compatibility policy catches forbidden executable tokens across trivia and
   assert.deepEqual(htmlViolations('<style>.a { color: color-mix(in srgb, red, blue); }</style><feGaussianBlur />' +
     '<script type="module">x.innerHTML=1;</script><button onclick="document.write(1)">'),
   ['color-mix()', 'SVG feGaussianBlur', 'innerHTML', 'document.write']);
+});
+
+test('TV policy rejects shadows and post-ES2020 array and regex features', () => {
+  assert.deepEqual(cssViolations('.meter { box-shadow: 0 0 8px red; }'), ['CSS shadow']);
+  assert.deepEqual(cssViolations('.headline { text-shadow: 0 0 2px red; }'), ['CSS shadow']);
+  assert.deepEqual(jsViolations('xs.findLast(Boolean); xs.findLastIndex(Boolean); "a".replaceAll("a", "b"); /a/d.test(x);'),
+    ['.findLast()', '.findLastIndex()', '.replaceAll()', 'RegExp d flag']);
 });
 
 test('comments and quoted comment lookalikes do not hide code or cause false positives', () => {
