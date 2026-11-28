@@ -123,4 +123,45 @@ fleet-dashboard/
 - **Wave Plan**:
   - **Phase 1 · Wave 1**: Core modules (`normalize`, `persona`, `sprites`, `ring-buffer`, `cito-model`), canonical `extensions/rex-status-bridge.ts` (sharing `src/core/{host-sys,persona}.mjs` with zero hard deps on `larva`/`vectl`/`nunc`/`cito`, compatible with existing OSC 7501 `v: 1`), collectors (`rex`, `host-sys`, `cito`), HTTP/SSE server, and unit/integration tests.
   - **Phase 1 · Wave 2**: ES2020 `web/` graphical UI, `focus-controller` tests, ES2020/CSS static lint gate, `Dockerfile`, `README.md`, and live TV/mobile smoke tests.
-  - **Phase 2/3 (Optional / Consolidation)**: `deploy/tizen/` thin `.wgt` wrapper, `deploy/systemd/fleet-kiosk.service`, and migrating the terminal HUD into `bin/fleet-tui.mjs` (direct collection or `--hub <url>`) so personal dotfiles only keep `init.lua` + package installation.
+  - **Phase 2 · Parity Upgrade (`v3` + `v4`)**: Full telemetry, pixel-art sprite, Cito weighted-barycenter, and high-density UI/UX parity with the established terminal Fleet HUD (see Section 4).
+  - **Phase 3 (Optional / Consolidation)**: `deploy/tizen/` thin `.wgt` wrapper, `deploy/systemd/fleet-kiosk.service`, and migrating the terminal HUD into `bin/fleet-tui.mjs` (direct collection or `--hub <url>`) so personal dotfiles only keep `init.lua` + package installation.
+
+---
+
+## 4. Terminal HUD Visual & Telemetry Parity Contract (`MUST` — Phases `v3` & `v4`)
+
+To eliminate blank-page regression against the established terminal Fleet HUD, Phases `v3` and `v4` enforce a **Dual-Ledger Parity Baseline (`Port-Then-Trim`)** while preserving every Phase 1 read-only, zero-dependency, and ES2020/M85 constraint:
+
+### 4.1 Explicit Deletion Ledger (Retained Non-Goals Only)
+- Interactive terminal-mutation actions (`focus-jump`, `keystroke`, `rex capture`, pane split/zoom orchestration) remain permanently excluded from HTTP/SSE (`GET`/`HEAD` only).
+- ANSI/Kitty escape rendering remains excluded from `src/core/*` and `src/collectors/*` (deferred to Phase 3 `bin/fleet-tui.mjs`).
+
+### 4.2 Preserved Parity Baseline (`MUST` Port & Render)
+1. **Rich 28-Color 20x20 Pixel-Art Sprites & Callsigns (`src/core/sprites.mjs`, `src/core/persona.mjs`)**:
+   - Port the full 28-color outlined `20x20` pixel-art sprite matrices across all 6 archetypes (`commander`, `architect`, `forgemaster`, `crab`, `detective`, `engineer`) and **6 states x 2 frames = 72 frames** (`working`, `sub_wait` with animated radio waves, `idle` with sleep bubbles, `blocked` with alternating red/amber beacons, `done` with celebratory stars/medals, and `sleep` for stale/offline).
+   - Port deterministic FNV-1a project-affinity `CALLSIGN_POOLS` (`Aurelius`, `Brunel`, `Vulcan`, `Ferrum`, `Holmes`, `Pythia`, `Prism`, `Atlas`, `Turing`, `Socrates`, `Nova`) and `assignAgentCallsigns` with stable Roman numeral suffixes (`I`, `II`, `III`) ordered by `(block_id, host_id, session_id)` plus compact role badges (`personaBadge`: icon, short role, archetype).
+2. **Full `v: 1` Producer, Collector & Normalization Telemetry (`extensions/rex-status-bridge.mjs`, `src/core/*`, `src/collectors/*`)**:
+   - **Producer (`extensions/rex-status-bridge.mjs`)**: Emit complete OSC 7501 `v: 1` telemetry matching existing terminal HUD producers (`<= 1800B` UTF-8 per record, C7 pre-clip redaction preserved):
+     - `pi/meta`: `sid`, `blocked_kind`, `larva`, `persona`, `sub`, `rem`, `nunc`, `nunc_count`, `mesh`, `ctx`, `win`, `cache`, `cost`, `model`, `provider`, `think`, `branch`, `tool`, `last`, and rich `sys` (`cpu_pct`, `mem_pct`, `mem_used_bytes`, `mem_total_bytes`, `load1`, `cores`, `swap_gb`, `pressure`, `ts`).
+     - `pi/detail`: `intent`, `in_flight` (`id, name, summary, started_at`), `tools` (`name, summary, ms, err` via semantic `summarizeToolCall`), `subagents` (`id, persona, status, active_tool, thinking, age_s` probed passively from global supervisor symbol with tool-receipt fallback), `git` (`dirty, ins, del, wt` sampled non-blockingly with `10s` cooldown via `git --no-optional-locks`), `usage` (`turns, ctx_tok, win_tok, in_tok, out_tok, cache_tok`), and `cito_tx`.
+     - `vectl/plan`: `project, done_phases, total_phases, done_steps, total_steps, rem_done_steps, rem_claimed_steps, rem_total_steps, more_phases, pipeline, active: { id, name, status, done, claimed, total, steps: [{ id, name, status, agent, locked, depends_on }], omitted_steps }, last_phase`.
+   - **Collectors & Normalization (`src/collectors/{host-sys,rex-collector,cito-collector}.mjs`, `src/core/{host-sys,normalize,cito-model}.mjs`)**:
+     - Surface `load1`, `cores`, `swap_gb`, and `pressure` (`normal | warn | critical`) in `host-sys` and `classifyHostLoad` (`offline | overloaded | elevated | stale | unavailable | eco | nominal`).
+     - Extract `cwd`, `repo_name` (from `cwd` basename or `window_label`), `window_index`, and same-window `companions` (`vectl-top`, `shell`) in `rex-collector.mjs`.
+     - Derive `display_state` (`blocked | error | unattended | working | sub_wait | rem_wait | done | idle`) alongside `effective_state`, assign deterministic `callsign` across the fleet, and enrich `deltaEvents` (`Fleet Pulse`) with human-readable transitions (`joined`, `started working`, `blocked`, `finished`, `+K Vectl step`, `spawned N subagents`, `error`).
+     - Port weighted-barycenter dual-rail ordering, per-panel `panel_bindings` (`hub, listener_id, public_id, unread_count`), per-edge `unread / unread_count / bidirectional / recent`, and up to `30` recent signal envelopes (`from, to, from_label, to_label, ts, unread, acknowledged, text`) in `cito-model.mjs` + `cito-collector.mjs`.
+3. **High-Density At-a-Glance Web & TV UI/UX (`web/*`, ES2020 & M85 Safe)**:
+   - **Top Global Fleet Bar**: Persistent tabular-nums fleet counters (`Blocked`, `Working`, `Sub-Wait`, `Done`, `Idle`, `Subagents`, `Reminders`, `Cito Unread`), grouping selector (`Urgency | Session | Host | Persona`), status filter, and clickable host quick-filter chips.
+   - **At-a-Glance Agent Roster Cards**:
+     - Left `3px` state-accent border + subtle urgent surface tint; embedded integer-scaled `<canvas>` pixel-art sprite (`40x40` 2x on `/`, `60x60` 3x on `?mode=tv`) animating `working` / `sub_wait` / `blocked` / `done` / `idle` poses right inside each active card.
+     - Row 1: `[#idx] repo(:branch)` + `personaIcon shortRole · Callsign` + `host · session` pill.
+     - Row 2: State pill with elapsed age (`Work 2m`, `Sub 45s`, `Done 1m`) + graphical segmented progress bar (`[done | claimed | remaining] done/total` for plans, or color-graded `CTX [fill] pct%` meter otherwise) + inline micro-badges (`sub`, `rem`, Cito `unread`, `$cost`, low-cache `<25%` warning).
+     - Row 3: Curated live activity headline (`curateHeadline`: active tool summary, subagent wait status, blocker reason, or latest assistant headline).
+     - **Zero-Waste `?mode=tv` Roster**: Active panels render full sprite cards first; when active panels `< 10` on page 1, remaining slots in the `2 x 5` grid automatically fill with compact 2-line `Idle Lounge` cards (`repo`, `Callsign`, `Plan ✓` or `CTX%`, `host`) rather than leaving empty screen real estate, while keeping `[Idle K]` toggle for full idle browsing.
+   - **Structured Spotlight & Workbench (`Inspect` & `Plan`)**:
+     - Hero header (`repo:branch`, `personaIcon Callsign · persona`, `model • think`, `host · session#win`, companion badges) + compact 4-cell vitals strip (`CTX tok/win %`, `Turns & In/Cache%/Out`, `Cost`, `Git ±files +ins/-del · wt · cwd`).
+     - Dedicated sections for Blocker callout, Task Intent, Live Subagents table (`persona · short_id · tool/thinking · age`), Cito bindings, and Recent Tool Trail with elapsed/completed durations (`12.4s`, `85ms`) and semantic summaries.
+     - `Plan` view renders project header, segmented phase bars, active phase **step-by-step DAG rows** (status icon, compact step ID, specialist badge, step name, `depends_on`, and interactive `[Show/Hide locked]` toggle), Nunc memory slots, and the **`Fleet Pulse` live transition timeline**.
+   - **Numeric + Sparkline Host Dock (`Hosts · 15m`)**: Each host card displays load-level badge (`OVER` / `BUSY` / `OK` / `eco` / `STALE` / `OFFLINE`), per-host agent counts (`Blocked / Working / Idle`), and live numeric readout (`CPU% · RAM% (used/total GB) · Load1 · Swap · Pressure`) directly above the 15m dual-line CPU/RAM sparkline.
+   - **Weighted-Barycenter Cito Graph & Signal Feed (`Cito`)**: SVG dual-rail graph orders nodes by weighted barycenter to minimize crossings, styles edges by `unread` (violet + count badge) / `recent` (cyan + animated packets) / `quiet` (slate), highlights routes bound to the focused/selected panel, and renders a scrollable recent signal envelope list (`<= 30` in `/` `Cito` tab; pinned top `2` in `?mode=tv`).
+
