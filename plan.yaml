@@ -8706,3 +8706,819 @@ phases:
       and updated test/web-widgets.test.mjs callers. Verified 68/68 ES2020/M85, focus-controller,
       and web-widgets tests on main (child verified 272/272 zero-skip full suite on
       Node 26.13.1 and offline Node 20.11.0).
+- id: v8
+  name: 'v0.6.0: Swiss Precision Lithography × Living Pixel Diorama — Role-Scoped
+    Plan Runway, Companion Entourage, Kinetic Constellation Cito & Quiet Gallery'
+  status: pending
+  gate: 'All v8 steps (v8.1..v8.7, v8.gate, v8.uiux) DONE; zero-skip node --test passes
+    on BOTH Node 26.x and Node 20.11.0 (including 9-viewport Playwright E2E, ?theme=dark,
+    .quiet-gallery, and .gallery-dim); ES2020/M85 lint passes across web/, src/core/persona.mjs,
+    and deploy/tizen/; npm pack --dry-run produces exact 23 runtime files at fleet-dashboard@0.6.0
+    with dependencies: {}; bash deploy/tizen/build-wgt.sh --check passes; v8.gate
+    issues PASS and v8.uiux issues positive multimodal visual audit across all required
+    viewports and modes.'
+  context: 'Phase v8 (SemVer 0.6.0, docs/DESIGN.md at d510815): 3-wave parallel DAG
+    with zero mutable file overlap within waves. Wave 1 (v8.1..v8.4) establishes single
+    role-class authority (personaRoleClass) + isOrchestrator Pi_down removal + validPlan
+    last_phase, additive living pixel assets (human 20x20 & companions 8x8), Cito
+    collector 2x2 legacy SQLite fallback + identity enrichments + barycenter Pi_down
+    removal, and upgraded 16x16 icons + pixel canvas widgets + two-stage Quiet Gallery
+    focus controller. Wave 2 (v8.5 -> v8.6 -> v8.7) assembles canonical Kinetic Constellation
+    Cito + Telegraph Ledger, full Swiss Precision Lithography × Living Pixel Diorama
+    Stage/Host/Workbench/Passe-Partout/Quiet Gallery UI with 9-viewport Playwright
+    E2E, and 0.6.0 release manifest/docs sync. Wave 3 runs parallel independent verification
+    gates (v8.gate + v8.uiux).'
+  depends_on:
+  - v7
+  steps:
+  - id: v8.1
+    name: Single Role-Class Authority (personaRoleClass), isOrchestrator Pi_down Consolidation
+      & validPlan last_phase Validation
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-ROLE-CLASS] `src/core/persona.mjs`:`personaRoleClass(persona)` — export
+      pure ES2020-compliant classifier deriving `''orchestrator'' | ''advisor'' |
+      ''engineer''` directly from `strategy(roleId(persona))`: `''orchestrator''`
+      (`orchestrator`, `commander`), `''advisor''` (`architect`, `planner`, `vectl-planner`,
+      `auditor`, `reviewer`, `verifier`, `uiux`, `advisor` — covering `architect`,
+      `auditor`, and `advisory` strategies), and `''engineer''` for all other roles.
+
+      - [V8-ORCH-DEDUP] `src/core/normalize.mjs`:`effectivePanelState` — delete duplicate
+      local `isOrchestrator` helper (Pi_down) and reuse `personaRoleClass(meta.persona)
+      === ''orchestrator''` from `./persona.mjs`; preserve stateless `done -> idle`
+      (`300s`), `sub_wait`, and `rem_wait` behavior so `vectl-planner` with `rem_claimed_steps
+      > 0` remains `''idle''` (never false `''unattended''` or `''rem_wait''`).
+
+      - [V8-PLAN-LAST-PHASE] `src/collectors/rex-collector.mjs`:`validPlan` — admit
+      optional `last_phase` (`optional(plan.last_phase, validPhase)`) while preserving
+      strict rejection of malformed `last_phase` payloads and untouched validation
+      of all other plan fields.
+
+      - [V8-WAVE1-CORE-TESTS] `test/core-persona.test.mjs`, `test/core-normalize.test.mjs`,
+      `test/collectors-rex.test.mjs` — add discriminating unit tests covering `personaRoleClass`
+      across all persona families (`orchestrator`, `commander`, `vectl-planner`, `architect`,
+      `uiux-designer`, `gate-reviewer`, `pathway-auditor`, `software-engineer`, `frontend-engineer`,
+      null/unknown), `vectl-planner` with `rem_claimed_steps > 0` staying `idle` vs
+      orchestrator entering `unattended`, and `validPlan` admitting valid `last_phase`
+      while rejecting malformed `last_phase`.
+
+
+      Implementation Notes:
+
+      - `src/core/persona.mjs` is served to browsers at `/api/persona.mjs` and linted
+      by `test/web-es2020-lint.test.mjs`: keep it strictly ES2020/Chromium M85 compliant
+      (no `.at()`, `Object.hasOwn`, `??=`, numeric separators, or `/v` regex) and
+      zero-DOM/zero-ANSI.
+
+      - Shared seam contract (delta_s = 0): `v8.6` imports `personaRoleClass` from
+      `/api/persona.mjs` to scope Stage meters and Workbench Plan runways.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: persona/normalize core and rex-collector
+      plan validation + unit tests; material effects: repo files only; rollback: git
+      revert.
+
+      - scope.allowed_paths: `src/core/persona.mjs`, `src/core/normalize.mjs`, `src/collectors/rex-collector.mjs`,
+      `test/core-persona.test.mjs`, `test/core-normalize.test.mjs`, `test/collectors-rex.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+
+      Admit:
+
+      - Checks: `node --test test/core-persona.test.mjs test/core-normalize.test.mjs
+      test/collectors-rex.test.mjs test/web-es2020-lint.test.mjs` passes with 0 failures.
+
+      - Consumers: `v8.6`, `v8.gate`.
+
+
+      Recovery:
+
+      - Fix failing core or ES2020 lint assertions in place; stop and report if any
+      contract conflicts with `docs/DESIGN.md` or `docs/ARCHITECTURE.md`.'
+    verification: node --test test/core-persona.test.mjs test/core-normalize.test.mjs
+      test/collectors-rex.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: Commit SHA + `node --test test/core-persona.test.mjs test/core-normalize.test.mjs
+      test/collectors-rex.test.mjs test/web-es2020-lint.test.mjs` pass/fail counts
+      + confirmation `isOrchestrator` removed from `src/core/normalize.mjs`.
+    refs:
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    - src/core/persona.mjs
+    - src/core/normalize.mjs
+    - src/collectors/rex-collector.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: software-engineer
+  - id: v8.2
+    name: Additive Living Pixel Assets (human 20x20 & companions 8x8 in src/core/sprites.mjs)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-SPRITES-HUMAN] `src/core/sprites.mjs`:`human`, `getSpritePayload`, `etag`
+      — preserve `v: 1`, `width: 20`, `height: 20`, `palette` (`KITTY_PAL` + `Z`/`z`),
+      and all 6 `SPRITE_ARCHETYPES` x 6 poses (`working`, `sub_wait`, `idle`, `blocked`,
+      `done`, `sleep`) unchanged. Add frozen additive `human` export (2-frame `20x20`
+      sovereign `@Human` pixel sprite using existing `palette` keys only) included
+      in `getSpritePayload()` and hashed into `etag`.
+
+      - [V8-SPRITES-COMPANIONS] `src/core/sprites.mjs`:`companions`, `getSpritePayload`,
+      `etag` — add frozen additive `companions: { width: 8, height: 8, sprites: {
+      <all 6 SPRITE_ARCHETYPES>: [frame0, frame1] } }` chibi companion sprites (exact
+      `8` strings of length `8`, valid `palette` keys only), included in `getSpritePayload()`
+      and hashed into `etag` so `/api/sprites` ETag deterministically invalidates
+      on any asset change.
+
+      - [V8-SPRITES-TESTS] `test/core-sprites.test.mjs` — verify exact `20x20` `human`
+      2-frame geometry, exact `8x8` `companions` geometry across all 6 archetypes
+      x 2 frames, palette-key validity, deep-frozen immutability, preservation of
+      existing `v: 1` / `sprites` payload, and deterministic SHA-256 `etag` computation
+      covering `human` and `companions`.
+
+
+      Implementation Notes:
+
+      - Zero-DOM/zero-ANSI pure data module; zero external runtime dependencies.
+
+      - Shared seam contract (delta_s = 0): `v8.4` (`web/canvas-widgets.mjs:bakeSprites`)
+      and `v8.5` (`web/cito-graph.mjs`) consume `payload.human` (`20x20` `[frame0,
+      frame1]`) and `payload.companions` (`{ width: 8, height: 8, sprites: { [archetype]:
+      [frame0, frame1] } }`) cleanly and remain backward-compatible if absent.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: `src/core/sprites.mjs` and its unit test;
+      material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `src/core/sprites.mjs`, `test/core-sprites.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+
+      Admit:
+
+      - Checks: `node --test test/core-sprites.test.mjs test/server-http.test.mjs`
+      passes with 0 failures.
+
+      - Consumers: `v8.4`, `v8.5`, `v8.6`, `v8.7`, `v8.gate`.
+
+
+      Recovery:
+
+      - Fix grid/palette/immutability/ETag test failures in place; escalate only if
+      `/api/sprites` wire compatibility conflicts with `docs/ARCHITECTURE.md`.'
+    verification: node --test test/core-sprites.test.mjs test/server-http.test.mjs
+    evidence_template: Commit SHA + `node --test test/core-sprites.test.mjs test/server-http.test.mjs`
+      pass/fail counts + verified `human` (20x20x2) and `companions` (6x8x8x2) dimensions
+      and deterministic `etag`.
+    refs:
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    - src/core/sprites.mjs
+    - test/core-sprites.test.mjs
+    agent: software-engineer
+  - id: v8.3
+    name: Cito Collector 2x2 Legacy SQLite Fallback, Identity Enrichments & cito-model.mjs
+      Barycenter Pi_down Removal
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-CITO-LEGACY-2X2] `src/collectors/cito-collector.mjs` — support the full
+      independent 2x2 SQLite legacy schema fallback (`local_sent_idempotency` table
+      present/absent x `harness`/`from_harness` columns present/absent) without dropping
+      valid inbound routes, listeners, or unread counts.
+
+      - [V8-CITO-LABELS-ENRICH] `src/collectors/cito-collector.mjs`:`projectTopology`
+      — fix `panelLabel` to prefer `callsign` / `repo_name` / `badge.label` / `title`
+      / `''Agent''` (never raw `block_id`), fix `to_label` to prefer resolved listener
+      title / `''@Human''` (never raw `listener_id`), and tag additive `kind: ''human''
+      | ''agent'' | ''peer''`, `panel_key`, and `hub` fields on projected nodes.
+
+      - [V8-CITO-STANDBY-ORDER] `src/core/cito-model.mjs`:`layout`, `buildCitoModel`
+      — preserve backward-compatible `v1` wire fields (`rails`, `edges`, `signals`,
+      `summary_lines`, `panel_bindings`) and preserve additive node fields (`kind`,
+      `panel_key`, `hub`) through `layout()`; compute additive `standby_count` BEFORE
+      `NODE_LIMIT` rail capping (`[\Pi_\Omega, G] != 0`), counting 0-degree standby
+      nodes from the pre-cap topology without conflating active/unread omissions;
+      delete the dead 30-line bipartite barycenter crossing sweep loop in `layout()`
+      (Pi_down).
+
+      - [V8-CITO-TESTS] `test/collectors-cito.test.mjs`, `test/core-cito-model.test.mjs`
+      — add real SQLite fixture tests across all 4 cells of the 2x2 legacy schema
+      matrix, verify `panelLabel`/`to_label` never leak raw `block_id`/`listener_id`,
+      verify `kind`/`panel_key`/`hub` propagation and pre-cap `standby_count` vs active/unread
+      omission, and update barycenter assertions if any existed.
+
+
+      Implementation Notes:
+
+      - Keep `src/core/cito-model.mjs` and `src/collectors/cito-collector.mjs` strictly
+      zero-DOM/zero-ANSI with zero hard runtime dependencies on `cito`.
+
+      - Shared seam contract (delta_s = 0): `v8.5` (`web/cito-graph.mjs:resolveCitoActors`)
+      consumes additive node `{ kind, panel_key, hub }` and model `standby_count`
+      while gracefully tolerating legacy snapshots where those fields are absent.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: Cito collector, pure Cito model, and
+      their unit tests; material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `src/collectors/cito-collector.mjs`, `src/core/cito-model.mjs`,
+      `test/collectors-cito.test.mjs`, `test/core-cito-model.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+
+      Admit:
+
+      - Checks: `node --test test/collectors-cito.test.mjs test/core-cito-model.test.mjs`
+      passes with 0 failures.
+
+      - Consumers: `v8.5`, `v8.6`, `v8.7`, `v8.gate`.
+
+
+      Recovery:
+
+      - Fix SQLite schema detection or model projection failures in place; stop and
+      report if any wire change would break `v1` compatibility.'
+    verification: node --test test/collectors-cito.test.mjs test/core-cito-model.test.mjs
+    evidence_template: Commit SHA + `node --test test/collectors-cito.test.mjs test/core-cito-model.test.mjs`
+      pass/fail counts + confirmation 2x2 legacy SQLite matrix tested and barycenter
+      loop removed from `src/core/cito-model.mjs`.
+    refs:
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    - src/collectors/cito-collector.mjs
+    - src/core/cito-model.mjs
+    - test/collectors-cito.test.mjs
+    - test/core-cito-model.test.mjs
+    agent: software-engineer
+  - id: v8.4
+    name: 16x16 Monochrome Micro-Icons, Integer Pixel Canvas Widgets & Two-Stage Quiet
+      Gallery Focus Controller
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-ICONS] `web/icons.mjs`:`createStatusIcon` — upgrade `subagents` (1-to-2
+      delegation fork), `rem_wait` (chronograph timer with top pusher stem), and `unread`
+      (duplex relay arrows with live center dot); add `cache` (depleted isometric
+      stack), `git` (branch tangent), `think` (4-point astroid prism), `stale` (unlinked
+      capsule), and `arrow_right` (crisp inline `12x8` route arrow) using `createElementNS`
+      only (`currentColor`, zero `innerHTML`).
+
+      - [V8-CANVAS-WIDGETS] `web/canvas-widgets.mjs` — extend `bakeSprites` to bake
+      optional additive `human` (`20x20`) and `companions` (`8x8`) sprites plus a
+      lazy `data:image/png;base64,...` cache helper for SVG `<image>` badges; extend
+      `spritePose(panel, isUrgentState, options)` to admit `''sleep''` for Standby
+      Hangar tiles; add `paintCompanionStrip` (integer `8x8` `1x`/`2x` observed chibis
+      staggered by `(frame + i)` + `--cpu` pixel spark pip remainder + `+N` overflow),
+      `paintHostRack` (`8x12` integer pixel server LED columns + `eco`/`offline` indicators),
+      and `paintSeismograph` (`16px` `2px`-grid event barcode anchored strictly to
+      `snapshot.generated_at_ms` with honest omitted/uncovered spans and `1000ms`
+      write cursor). All pixel widgets use `imageSmoothingEnabled = false`.
+
+      - [V8-QUIET-GALLERY-FC] `web/focus-controller.mjs`:`updateFocus` — reuse single
+      `fullyIdle(snapshot, sseConnected)` predicate (preserving `v7.11`/`v7.12` Cito
+      freshness & null/disabled rules) to emit `quiet: boolean` after `QUIET_MS =
+      180000` (`3m`) on unpinned TV (`selection.mode !== ''user_pinned'' && !overlayOpen`)
+      and schedule BOTH `idleSince + QUIET_MS` and `idleSince + DIM_MS` (`600000`)
+      in `nextAt` without disturbing `SHIFT_MS` or stealing pin/pause/Setup leases.
+
+      - [V8-WAVE1-WEB-TESTS] `test/focus-controller.test.mjs`, `test/web-widgets.test.mjs`
+      — add unit tests for upgraded/new icons (`arrow_right` `12x8` viewBox, zero
+      `innerHTML`), `bakeSprites` with/without `human`/`companions`, `spritePose`
+      Standby Hangar `''sleep''`, `paintCompanionStrip`, `paintHostRack`, `paintSeismograph`
+      (`generated_at_ms` anchor + omitted/uncovered honesty), and `updateFocus` `quiet`
+      at `180000ms` + `dim` at `600000ms` + `nextAt` scheduling + pin/pause/overlay
+      precedence.
+
+
+      Implementation Notes:
+
+      - Preserve `AUTHENTICATED-BOOT-MODULE`: keep ZERO static `import` statements
+      in `web/icons.mjs`, `web/canvas-widgets.mjs`, and `web/focus-controller.mjs`.
+
+      - Strictly ES2020/Chromium M85 compliant: no `1_000` numeric separators, no
+      `??=`/`||=`/`&&=`, no `.at()`, `Object.hasOwn`, `structuredClone`, or `innerHTML`.
+
+      - Shared seam contract (delta_s = 0): `v8.5` consumes `arrow_right` from `icons.mjs`
+      (passed via options/args) and sprite data-URL lookup from `bakeSprites`; `v8.6`
+      consumes `quiet`, `paintCompanionStrip`, `paintHostRack`, `paintSeismograph`,
+      and all new icon kinds.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: web icons, pixel canvas widgets, focus
+      controller, and their unit tests; material effects: repo files only; rollback:
+      git revert.
+
+      - scope.allowed_paths: `web/icons.mjs`, `web/canvas-widgets.mjs`, `web/focus-controller.mjs`,
+      `test/focus-controller.test.mjs`, `test/web-widgets.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+
+      Admit:
+
+      - Checks: `node --test test/focus-controller.test.mjs test/web-widgets.test.mjs
+      test/web-es2020-lint.test.mjs` passes with 0 failures.
+
+      - Consumers: `v8.5`, `v8.6`, `v8.gate`.
+
+
+      Recovery:
+
+      - Fix failing widget/focus/ES2020 lint tests in place; stop and report if any
+      contract conflicts with `docs/DESIGN.md`.'
+    verification: node --test test/focus-controller.test.mjs test/web-widgets.test.mjs
+      test/web-es2020-lint.test.mjs
+    evidence_template: Commit SHA + `node --test test/focus-controller.test.mjs test/web-widgets.test.mjs
+      test/web-es2020-lint.test.mjs` pass/fail counts + confirmation zero static imports
+      and strict ES2020/M85 compliance.
+    refs:
+    - docs/DESIGN.md
+    - web/icons.mjs
+    - web/canvas-widgets.mjs
+    - web/focus-controller.mjs
+    - test/focus-controller.test.mjs
+    - test/web-widgets.test.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+  - id: v8.5
+    name: Canonical Cito Actor Resolution, Option A Kinetic Constellation & Telegraph
+      Ledger (web/cito-graph.mjs)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-CITO-RESOLVE] `web/cito-graph.mjs`:`resolveCitoActors(model, panels, options)`
+      — export pure canonical actor resolver merging strictly on positive scoped evidence:
+      authoritative `kind === ''human''` unifies into one singleton `@Human`; exact
+      `panel_bindings` join onto `panels` enriches `callsign`, `monogram`, `repo_name`,
+      `archetype`, `display_state`; same-hub exact `listener_id` dedup; zero cross-host/cross-hub
+      title collisions; genuinely external/departed opaque IDs format cleanly as `◇
+      peer · #xxxx` (raw IDs only in internal keys/tooltips); 0-degree `+N standby`
+      reported separately from `+N active/unread omitted`.
+
+      - [V8-CITO-CONSTELLATION] `web/cito-graph.mjs`:`renderCito` — replace legacy
+      `LOCAL / REMOTE` bipartite SVG (Pi_down) with Option A Kinetic Constellation:
+      persistent mounted SVG (`WeakMap` per container, zero 1 Hz `textContent = ''''`
+      churn); synchronous deterministic 35-step damped force relaxation (`< 0.2ms`,
+      FNV-1a seed, `@Human` anchor `(0.42W, 0.50H)`, confirmed-repo affinity springs
+      + `1px` dashed project arcs, 0% idle CPU); cached integer pixel-sprite SVG `<image
+      href="data:image/png;base64,...">` badges (graceful fallback to geometric monograms
+      when sprites unavailable); twin asymmetric bidirectional Bézier arcs with `var(--ground)`
+      bridge underlay; recipient-docked (`t = 0.78`) unread micro-capsules (`•N`);
+      single bounded `rAF` `4x4` pixel packet pulse strictly for unseen new `signal.id`
+      arrivals (canceled on dim/hidden/reduced-motion/unmount, never replaying seen
+      IDs).
+
+      - [V8-CITO-BOUNDS-LEDGER] `web/cito-graph.mjs`:`renderCito` — enforce measured
+      drawable admission bounds (`4K >= 1040x300`, `1080p >= 700x200`, `web >= 520x144`,
+      `full >= 520x272` admitting up to 12 nodes) falling back cleanly below bounds
+      (`1440x850`, `< 620px`, `390x844`) to a Single-Column Canonical Route & Telegraph
+      List; render structured 3-column Telegraph Signal Ledger using `arrow_right`
+      SVG (deleting ASCII `'' ╌●▶ ''`) and safe inline Markdown projection; preserve
+      `hasCito(model, citoUncertain)` and single `options.citoUncertain` freshness
+      contract (`v7.13`).
+
+      - [V8-CITO-GRAPH-TESTS] `test/web-widgets.test.mjs` — add thorough unit tests
+      for `resolveCitoActors` (human singleton, exact `panel_bindings` join, zero
+      cross-host title collision, `◇ peer · #xxxx`, standby vs active/unread omitted),
+      persistent `WeakMap` SVG reuse across 1 Hz updates, deterministic relaxation,
+      measured-bound Constellation vs Single-Column fallback, packet pulse cancellation/dedup,
+      and 3-column Telegraph Ledger with `arrow_right` SVG (zero `'' ╌●▶ ''`).
+
+
+      Implementation Notes:
+
+      - Preserve `AUTHENTICATED-BOOT-MODULE`: keep ZERO static `import` statements
+      in `web/cito-graph.mjs` (receive `createStatusIcon`, `renderMarkdownInline`,
+      sprite data-URL getter, `personaArchetype`, `personaMonogram`, `citoUncertain`
+      via `options`).
+
+      - Strictly ES2020/Chromium M85 compliant, `textContent`/`createElementNS` only
+      (zero `innerHTML`, zero `<feGaussianBlur>`).
+
+      - Shared seam contract (delta_s = 0): `v8.6` passes `panels`, `spriteCache`,
+      `createStatusIcon`, `renderMarkdownInline`, `citoUncertain`, `dim`, `quiet`,
+      and `full` mode into `renderCito`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/cito-graph.mjs` and its widget tests;
+      material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `test/web-widgets.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+
+      Admit:
+
+      - Checks: `node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs`
+      passes with 0 failures.
+
+      - Consumers: `v8.6`, `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix actor-resolution, geometry-bound, or ES2020 lint failures in place; stop
+      and report if any backend field from `v8.3` is missing.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: Commit SHA + `node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs`
+      pass/fail counts + confirmation legacy bipartite rail SVG removed, zero static
+      imports in `web/cito-graph.mjs`, and `resolveCitoActors` + Constellation + fallback
+      tested.
+    refs:
+    - docs/DESIGN.md
+    - web/cito-graph.mjs
+    - web/canvas-widgets.mjs
+    - web/icons.mjs
+    - test/web-widgets.test.mjs
+    - test/web-es2020-lint.test.mjs
+    depends_on:
+    - v8.2
+    - v8.3
+    - v8.4
+    agent: frontend-engineer
+  - id: v8.6
+    name: Role-Scoped Plan Runway, Companion Entourage, Mission Grouping, Standby
+      Hangar, Passe-Partout Mat, Quiet Gallery, Polished Workbench & 9-Viewport Playwright
+      E2E
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-APP-STAGE-MISSION-HANGAR] `web/app.mjs`, `web/styles.css`, `web/index.html`
+      — integrate `docs/DESIGN.md` v0.6.0 Left Stage: role-scoped Line 2 progress
+      meters via `personaRoleClass` (OP-1 pixel step blocks `<= 12` steps, `20ch`
+      narrow-screen budget, `✓ <last_phase.id>` on `done`, `CTX %` on advisors/engineers/idle),
+      zero-row-height Companion Entourage (`paintCompanionStrip`: `8px` web/1080p,
+      `16px` 4K), 85/15 de-punctuation (hairline keycap numerals replacing `[#N]`,
+      zero `''▎''` headline prefix, zero-prefix vector micro-vitals), `Mission / Repo`
+      grouping (filter-first, full-inventory leader computed before pagination, single-line
+      `--divider-height` Mission Phase Ribbon), and `Standby Hangar` (`> 900s` display-idle
+      subtracting `300s` for raw `done`, native `sleep` pose, `roster.querySelectorAll(''button'')`
+      D-pad navigation, phone `>= 44x44px` disclosure toggle, keyed pin preservation).
+
+      - [V8-APP-HOST-WORKBENCH-CITO] `web/app.mjs`, `web/styles.css` — integrate `paintHostRack`
+      + `15m` sparkline in Host Strip; integrate Workbench Forward Horizon Strip (eliminating
+      `+75 omitted` historical noise), `paintSeismograph` anchored strictly to `snapshot.generated_at_ms`,
+      read-only Action Ticket banner for urgent states, Git `36x4px` proportional
+      diff bar, sprite-prefixed Subagents + `#xxxx` compact run IDs, and Nunc archival
+      index slips (`1px solid var(--line)`, zero `box-shadow` or logical padding);
+      wire `citoKey` to include joined panel `{ panel_key, display_state, callsign,
+      repo_name }` and repaint all 4 sprite surfaces (Character Dock, Standby Hangar,
+      Workbench Subagents, Cito Constellation) cleanly on late `/api/sprites` arrival.
+
+      - [V8-APP-PASSE-PARTOUT-QUIET] `web/app.mjs`, `web/styles.css` — render zero-tax
+      Passe-Partout print mat + `6px` corner registration crop-marks strictly inside
+      existing TV bezel safe inset (zero `box-shadow`, `padding-inline`, or text-area
+      texture); wire `.quiet-gallery` (`3m` unpinned TV composure with resting pixel
+      cast & Braun dateline, `0ms` instant wake) and `.gallery-dim` (`10m` Evening
+      Linen / Dark Dim, root `opacity: 1`) from `updateFocus().quiet` / `.dim`, freezing
+      animations in `.quiet-gallery`, `.gallery-dim`, and `prefers-reduced-motion`;
+      raise `1080p` TV Cito dock floor to `>= 256px`.
+
+      - [V8-E2E-9VIEWPORT-LINT] `test/live-smoke.test.mjs`, `test/web-es2020-lint.test.mjs`
+      — update Playwright E2E assertions across all 9 target viewports (`3840x2160`,
+      `1920x1080`, `1440x850`, `1280x800`, `1210x834`, `1133x744`, `820x1180`, `744x1133`,
+      `390x844`) plus `?theme=dark`, `.quiet-gallery`, and `.gallery-dim`, verifying
+      role-scoped meters, Mission grouping, Standby Hangar, Companion Entourage, Constellation
+      vs Single-Column fallback, Telegraph Ledger, Seismograph, zero overlap, zero
+      horizontal overflow, and strict ES2020/M85 + CSS lint (`no padding-inline`,
+      `no box-shadow`, `no inset`, `no :has()`, `no color-mix()`).
+
+
+      Implementation Notes:
+
+      - Keep `web/app.mjs` authenticated dynamic module loader (`import(''...'' +
+      query)`) intact; pass `personaRoleClass` from `/api/persona.mjs` into `start(...)`.
+
+      - Strictly ES2020/Chromium M85 compliant, `textContent`-only DOM updates, zero
+      external dependencies, English-only copy with generic placeholders.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/app.mjs`, `web/styles.css`, `web/index.html`,
+      and E2E/ES2020 lint tests; material effects: repo files only; rollback: git
+      revert.
+
+      - scope.allowed_paths: `web/app.mjs`, `web/styles.css`, `web/index.html`, `test/live-smoke.test.mjs`,
+      `test/web-es2020-lint.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+
+      Admit:
+
+      - Checks: `node --test test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+      passes with 0 failures and 0 skips (with `FLEET_PLAYWRIGHT_MODULE` and `FLEET_SMOKE_LIVE_HOST=1`).
+
+      - Consumers: `v8.7`, `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix failing Playwright geometry, ES2020/CSS lint, or UI behavior tests in
+      place; stop and report if any contract ambiguity conflicts with `docs/DESIGN.md`.'
+    verification: node --test test/web-es2020-lint.test.mjs test/live-smoke.test.mjs
+    evidence_template: Commit SHA + `node --test test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+      zero-skip pass counts across all 9 viewports + `?theme=dark` + `.quiet-gallery`
+      + `.gallery-dim`.
+    refs:
+    - docs/DESIGN.md
+    - web/app.mjs
+    - web/styles.css
+    - web/index.html
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    depends_on:
+    - v8.1
+    - v8.4
+    - v8.5
+    agent: frontend-engineer
+  - id: v8.7
+    name: Release 0.6.0 Manifest (package.json), docs/ARCHITECTURE.md & README.md
+      Sync
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-RELEASE-MANIFEST] `package.json` — bump `"version"` from `"0.5.0"` to
+      `"0.6.0"`, preserving `"dependencies": {}`, `"engines": { "node": ">=20.11.0"
+      }`, `"files"`, `"bin"`, `"pi"`, and exact 23-file `npm pack --dry-run` runtime
+      tarball whitelist.
+
+      - [V8-ARCH-DOC-SYNC] `docs/ARCHITECTURE.md` — document the additive `/api/sprites`
+      fields (`human` `20x20x2`, `companions` `8x8` 6 archetypes x 2, hashed into
+      `etag`), additive `cito` fields (`kind: ''human'' | ''agent'' | ''peer''`, `panel_key`,
+      `hub`, pre-cap `standby_count`), `validPlan` optional `last_phase`, single `personaRoleClass`
+      authority, Cito 2x2 legacy SQLite schema fallback, Kinetic Constellation Option
+      A + measured-bound fallback, and two-stage Quiet Gallery (`3m` `.quiet-gallery`
+      / `10m` `.gallery-dim`).
+
+      - [V8-README-SYNC] `README.md` — sync release highlights and feature documentation
+      for `0.6.0` (Swiss Precision Lithography x Living Pixel Diorama, Role-Scoped
+      Plan Runway, Companion Entourage, Mission Grouping, Standby Hangar, Kinetic
+      Constellation Cito, Quiet Gallery) strictly in English using generic placeholders
+      (`alice`, `workstation`, `buildbox`, `https://rex.example.com`).
+
+
+      Implementation Notes:
+
+      - Do NOT introduce any personal hostnames, usernames, LAN IPs, or local dotfiles
+      paths anywhere in `package.json`, `docs/ARCHITECTURE.md`, or `README.md`.
+
+      - Verify `npm pack --dry-run --json` reports `version: "0.6.0"` and `fileCount:
+      23`.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: release manifest and architecture/README
+      documentation; material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `package.json`, `docs/ARCHITECTURE.md`, `README.md`
+
+      - scope.blocked_paths: `plan.yaml`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: `npm pack --dry-run --json` confirms `fleet-dashboard@0.6.0` with
+      exact 23 files and `dependencies: {}`; `node --test test/cli-hub.test.mjs test/server-http.test.mjs`
+      passes with 0 failures.
+
+      - Consumers: `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix manifest mismatch or doc inaccuracies in place; stop and report if tarball
+      file count diverges from 23.'
+    verification: npm pack --dry-run --json && node --test test/cli-hub.test.mjs test/server-http.test.mjs
+    evidence_template: 'Commit SHA + `npm pack --dry-run --json` output (`fleet-dashboard@0.6.0`,
+      `fileCount: 23`, `dependencies: {}`) + `node --test test/cli-hub.test.mjs test/server-http.test.mjs`
+      pass counts.'
+    refs:
+    - package.json
+    - docs/ARCHITECTURE.md
+    - README.md
+    - docs/DESIGN.md
+    - AGENTS.md
+    depends_on:
+    - v8.6
+    agent: software-engineer
+  - id: v8.gate
+    name: Phase v8 Dual-Node (26.x & 20.11.0), ES2020/M85 Lint, npm pack (23 files),
+      Tizen .wgt --check & Full Playwright Gate
+    status: pending
+    description: 'step_type: gate
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - [V8-GATE-DUAL-NODE] Execute full zero-skip `node --test` (with `FLEET_PLAYWRIGHT_MODULE`
+      and `FLEET_SMOKE_LIVE_HOST=1`) on BOTH Node `26.x` and Node `20.11.0`, verifying
+      0 failures and 0 skips across all core, collector, server, CLI, extension, Tizen
+      shell, widget, focus-controller, ES2020/M85 lint, and 9-viewport Playwright
+      smoke suites.
+
+      - [V8-GATE-PACK-TIZEN] Verify `npm pack --dry-run --json` reports `fleet-dashboard@0.6.0`
+      with exact 23 runtime files, `"dependencies": {}`, and zero leaked dev/tizen/test
+      artifacts; verify `bash deploy/tizen/build-wgt.sh --check` passes cleanly.
+
+      - [V8-GATE-CONTRACTS] Verify Law II Pi_down removals (`isOrchestrator` removed
+      from `src/core/normalize.mjs`; dead bipartite barycenter loop removed from `src/core/cito-model.mjs`;
+      legacy bipartite rail SVG removed from `web/cito-graph.mjs`), zero static imports
+      in `web/icons.mjs`/`web/canvas-widgets.mjs`/`web/focus-controller.mjs`/`web/cito-graph.mjs`,
+      zero hard runtime deps on `pi-larva`/`vectl`/`pi-nunc`/`cito`, read-only `GET`/`HEAD`
+      API surface, and English-only generic-placeholder hygiene across tracked files.
+
+
+      Implementation Notes:
+
+      - Strictly read-only gate (`no_repo_change`): do not modify repository files
+      or disrupt any running local daemon ports.
+
+
+      Boundary:
+
+      - owner: gate-reviewer; authority: read-only verification and gate adjudication;
+      material effects: none (read-only checks and temp logs only); rollback: n/a.
+
+      - scope.allowed_paths: `[]` (read-only)
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `src/**`, `web/**`, `test/**`,
+      `docs/**`, `deploy/**`
+
+
+      Admit:
+
+      - Checks: Dual-Node zero-skip `node --test`, `test/web-es2020-lint.test.mjs`,
+      `npm pack --dry-run --json` (23 files, `0.6.0`), `bash deploy/tizen/build-wgt.sh
+      --check`, and contract audit all PASS.
+
+      - Consumers: Phase `v8` release acceptance.
+
+
+      Recovery:
+
+      - On any blocking failure, issue FAIL with exact file:line citations and minimal
+      reproduction commands without editing repository files.'
+    verification: node --test && npm pack --dry-run --json && bash deploy/tizen/build-wgt.sh
+      --check
+    evidence_template: Gate Verdict (PASS/FAIL) + HEAD SHA + dual-Node (`26.x` and
+      `20.11.0`) zero-skip test counts + ES2020/M85 lint + `npm pack --dry-run --json`
+      (23 files, `0.6.0`) + `build-wgt.sh --check` receipts + contract audit findings.
+    refs:
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    - package.json
+    - README.md
+    depends_on:
+    - v8.7
+    agent: gate-reviewer
+  - id: v8.uiux
+    name: Phase v8 Independent Multimodal Visual Screenshot Audit Against docs/DESIGN.md
+      v0.6.0
+    status: pending
+    description: 'step_type: gate
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - [V8-UIUX-CAPTURE] Capture fresh real Playwright PNG screenshots against a
+      multi-host, multi-agent fixture covering all `docs/DESIGN.md` `v0.6.0` states
+      across: `3840x2160` `?mode=tv` (Daylight, `.quiet-gallery`, `.gallery-dim`,
+      and `?theme=dark`), `1920x1080` `?mode=tv`, `1440x850` `?mode=tv`, `1280x800`
+      `/`, `1210x834` `/`, `1133x744` `/`, `820x1180` `/`, and `390x844` `/`.
+
+      - [V8-UIUX-INSPECT] Visually inspect every captured PNG multimodally against
+      `docs/DESIGN.md` `v0.6.0`: Swiss Precision Lithography cotton-paper palette
+      (`#F4F1EA`), Evening Linen `.gallery-dim` (`#DFDAD0`, root `opacity: 1`), `.quiet-gallery`
+      composure, `?theme=dark` warm obsidian, zero-tax Passe-Partout print mat & corner
+      crop-marks inside bezel inset, role-scoped OP-1 pixel step blocks vs `CTX %`,
+      zero-height-tax Companion Entourage (`8px`/`16px` chibis), Mission Phase Ribbon
+      & Standby Hangar (`sleep` pose), `paintHostRack` + aligned `15m` sparklines,
+      Workbench Forward Horizon Strip / Action Ticket / Git ratio bar / Nunc archival
+      slips / OP-1 Seismograph, and Kinetic Constellation Cito (sprite badges, twin
+      arcs, unread capsules, 3-column Telegraph Ledger with `arrow_right` SVG) vs
+      Single-Column fallback below bounds (`1440x850`, `390x844`).
+
+      - [V8-UIUX-CLEANUP] Delete any temporary screenshot files after visual inspection
+      and issue structured audit verdict.
+
+
+      Implementation Notes:
+
+      - Strictly read-only audit (`no_repo_change`): never modify repository files,
+      never rely solely on DOM text dumps without visually inspecting actual rendered
+      PNGs, and verify zero consumer emoji chrome, zero box-shadow/blur artifacts,
+      and `>= 16px` (`1080p`) / `>= 24px` (`4K`) TV font floors.
+
+
+      Boundary:
+
+      - owner: uiux-auditor; authority: read-only multimodal visual verification;
+      material effects: temporary screenshots in `/tmp` only (cleaned up before exit);
+      rollback: n/a.
+
+      - scope.allowed_paths: `[]` (read-only)
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `src/**`, `web/**`, `test/**`,
+      `docs/**`, `deploy/**`
+
+
+      Admit:
+
+      - Checks: Fresh multimodal PNG visual inspection across all 11 viewport/mode
+      captures passes with zero blocking `docs/DESIGN.md` `v0.6.0` defects.
+
+      - Consumers: Phase `v8` release acceptance.
+
+
+      Recovery:
+
+      - On any visual/layout/contrast/overlap defect, issue FAIL with exact viewport,
+      screenshot crop observations, and `docs/DESIGN.md` clause citations without
+      editing repository files.'
+    verification: Capture and multimodally inspect Playwright PNGs across 4K Daylight/Quiet/Dim/Dark,
+      1080p TV, 1440x850, 1280x800, 1210x834, 1133x744, 820x1180, 390x844 against
+      docs/DESIGN.md v0.6.0
+    evidence_template: Visual Audit Verdict (PASS/FAIL) + HEAD SHA + inspected viewport/mode
+      checklist (4K Daylight/Quiet/Dim/Dark, 1080p TV, 1440x850, 1280x800, 1210x834,
+      1133x744, 820x1180, 390x844) + any non-blocking/blocking findings.
+    refs:
+    - docs/DESIGN.md
+    - web/app.mjs
+    - web/styles.css
+    - web/index.html
+    - web/cito-graph.mjs
+    - web/canvas-widgets.mjs
+    - web/icons.mjs
+    depends_on:
+    - v8.7
+    agent: uiux-auditor
