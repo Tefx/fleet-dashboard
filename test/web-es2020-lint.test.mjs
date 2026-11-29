@@ -273,9 +273,16 @@ test('compatibility policy catches forbidden executable tokens across trivia and
   ['color-mix()', 'SVG feGaussianBlur', 'innerHTML', 'document.write']);
 });
 
-test('TV policy rejects shadows and post-ES2020 array and regex features', () => {
-  assert.deepEqual(cssViolations('.meter { box-shadow: 0 0 8px red; }'), ['CSS shadow']);
-  assert.deepEqual(cssViolations('.headline { text-shadow: 0 0 2px red; }'), ['CSS shadow']);
+test('TV policy rejects forbidden CSS even with case, comments, escaped names, or none values', () => {
+  for (const [css, reading] of [
+    ['.a { BOX-SHADOW: none }', 'CSS shadow'], ['.a { text-/**/shadow: none }', 'CSS shadow'],
+    ['.a { Inset: 0 }', 'inset'], ['.a { PADding-inline: 4px }', 'padding-inline'],
+    ['.a { padding-block: 4px }', 'padding-block'], ['.a:HAs(.b) {}', ':has()'],
+    [String.raw`.a { color: color\2d mix(in srgb, red, blue); }`, 'color-mix()'],
+  ]) assert.deepEqual(cssViolations(css), [reading], css);
+});
+
+test('TV policy rejects post-ES2020 array and regex features', () => {
   assert.deepEqual(jsViolations('xs.findLast(Boolean); xs.findLastIndex(Boolean); "a".replaceAll("a", "b"); /a/d.test(x);'),
     ['.findLast()', '.findLastIndex()', '.replaceAll()', 'RegExp d flag']);
 });

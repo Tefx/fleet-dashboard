@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { SPRITE_ARCHETYPES } from '../src/core/persona.mjs';
-import { etag, getSpritePayload, height, palette, sprites, v, width } from '../src/core/sprites.mjs';
+import { companions, etag, getSpritePayload, height, human, palette, sprites, v, width } from '../src/core/sprites.mjs';
 
 const states = ['working', 'sub_wait', 'idle', 'blocked', 'done', 'sleep'];
 
@@ -52,10 +52,46 @@ test('preserves the 60 HUD matrices verbatim and changes only idle bubbles for s
     '6d2464e030571bfee09dcb72e4edef5b63910659c474fcc57d8310bd96605368');
 });
 
-test('sprite payload has a stable SHA-256 over exactly the versioned render content', () => {
+function assertFrozenPair(frames, size, label) {
+  assert.ok(Array.isArray(frames) && Object.isFrozen(frames), label);
+  assert.equal(frames.length, 2, label);
+  for (const [index, frame] of frames.entries()) {
+    const context = `${label}[${index}]`;
+    assert.ok(Array.isArray(frame) && Object.isFrozen(frame), context);
+    assert.equal(frame.length, size, context);
+    for (const [y, row] of frame.entries()) {
+      assert.equal(typeof row, 'string', `${context} row ${y}`);
+      assert.equal(row.length, size, `${context} row ${y}`);
+      assert.ok([...row].every((key) => Object.hasOwn(palette, key)), `${context} row ${y} palette`);
+    }
+    assert.ok(frame.some((row) => /[^.]/.test(row)), `${context} is visible`);
+  }
+  assert.notDeepEqual(frames[0], frames[1], `${label} has two distinct frames`);
+}
+
+test('human has two frozen 20×20 frames using the shared palette', () => {
+  assertFrozenPair(human, 20, 'human');
+});
+
+test('each archetype has two frozen 8×8 companion frames using the shared palette', () => {
+  assert.deepEqual([companions.width, companions.height], [8, 8]);
+  assert.ok(Object.isFrozen(companions));
+  assert.ok(Object.isFrozen(companions.sprites));
+  assert.deepEqual(Object.keys(companions.sprites), SPRITE_ARCHETYPES);
+  for (const archetype of SPRITE_ARCHETYPES) {
+    assertFrozenPair(companions.sprites[archetype], 8, archetype);
+  }
+});
+
+test('sprite payload preserves its original content and hashes both additive assets', () => {
   const payload = getSpritePayload();
   const { etag: payloadTag, ...content } = payload;
-  assert.deepEqual(content, { v, width, height, palette, sprites });
+  assert.deepEqual(content, { v, width, height, palette, sprites, human, companions });
+  assert.strictEqual(payload.human, human);
+  assert.strictEqual(payload.companions, companions);
+  // The original payload's hash pins the version, geometry, palette, and all poses.
+  assert.equal(createHash('sha256').update(JSON.stringify({ v, width, height, palette, sprites })).digest('hex'),
+    'a96e346a7a6ccd413665ef1b51dc5440303f579fb6c84b381f687a643754cd2a');
   assert.equal(payloadTag, etag);
   assert.equal(payloadTag, createHash('sha256').update(JSON.stringify(content)).digest('hex'));
   assert.strictEqual(getSpritePayload(), payload);

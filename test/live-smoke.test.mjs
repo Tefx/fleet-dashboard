@@ -20,7 +20,7 @@ const playwrightModule = process.env.FLEET_PLAYWRIGHT_MODULE;
 const liveHost = process.env.FLEET_SMOKE_LIVE_HOST === '1';
 const panelKey = '["workstation","panel"]';
 // Nine sizes: the portrait tablet tier has two distinct widths to exercise.
-const viewports = [[3840, 2160, true, 1, false, 440], [1920, 1080, true, 2, false, 200],
+const viewports = [[3840, 2160, true, 1, false, 440], [1920, 1080, true, 2, false, 256],
   [1440, 850, true, 2, false, 170], [1280, 800, false, 2, false, 200], [1210, 834, false, 2, true, 180],
   [1133, 744, false, 2, true, 156], [820, 1180, false, 2, true], [744, 1133, false, 2, true],
   [390, 844, false, 2, true]];
@@ -112,21 +112,23 @@ const densePlan = { ...plan, total_steps: 8, rem_total_steps: 7, active: { ...ac
   }))] } };
 
 function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = false, legacyName = 'Legacy workspace',
-  panelCwd = rich ? denseCwd : cwd, model = 'Build model', sessionLabel = 'Build room', intent = detail.intent }) {
+  panelCwd = rich ? denseCwd : cwd, model = 'Build model', sessionLabel = 'Build room', intent = detail.intent, mission = false,
+  spotlightPlan, releaseRepo, releaseTitle = 'Release agent', phoneMission = false,
+  panelState = rich ? 'blocked' : 'working' }) {
   const record = (id, fields) => ({ app: 'pi', id, msg: JSON.stringify({ v: 1, ...fields }) });
   const row = { session_id: 'work', session_label: sessionLabel, window_id: 'service', window_index: 2,
     program_status_ok: true, process_ok: true };
-  const status = (state, title) => ({ app: 'pi', state, title, updated_at: new Date(Date.now() - 125_000).toISOString() });
+  const status = (state, title, age = 125) => ({ app: 'pi', state, title, updated_at: new Date(Date.now() - age * 1000).toISOString() });
   const reported = summaryOnly ? { ...detail, intent, subagents: [] } : !rich ? { ...detail, intent } : { ...detail, intent,
     usage: { ...detail.usage, ctx_tok: 68400, win_tok: 200000, turns: 142, in_tok: 45200, out_tok: 12400 }, subagents: [...detail.subagents,
     { id: 'review-run.jsonl', persona: 'software-engineer', status: 'running', active_tool: 'read', age_s: 35 },
     { id: 'check-run.jsonl', persona: 'frontend-engineer', status: 'running', active_tool: 'test', age_s: 30 }] };
   const panels = endpoint !== 'buildbox' ? {} : {
-    panel: { ...row, focused: true, foreground: { cwd: panelCwd, pid: 74 }, records: [status(rich ? 'blocked' : 'working', 'Agent work'),
-      record('pi/meta', { sid: 'alice-session', larva: true, persona: 'software-engineer', branch: 'main', model,
+    panel: { ...row, focused: true, foreground: { cwd: panelCwd, pid: 74 }, records: [status(panelState, 'Agent work'),
+      record('pi/meta', { sid: 'alice-session', larva: true, persona: spotlightPlan ? 'orchestrator' : 'software-engineer', branch: 'main', model,
         think: 'high', ctx: rich ? 34 : 50, cache: rich ? 88 : 20, cost: rich ? 122.71 : 1.25, sub: rich ? 3 : 1, rem: 2, mesh: 'Alice (1)',
         ...(rich ? { blocked_kind: blocker } : {}), sys: { ...sysFields, ...(rich ? { load1: 13.1, swap_gb: 3.6 } : {}), ts: Date.now() } }),
-      record('pi/detail', reported), record('vectl/plan', rich ? densePlan : plan),
+      record('pi/detail', reported), record('vectl/plan', rich ? spotlightPlan ?? densePlan : plan),
       record('pi/nunc', { count: rich ? denseSlots.length : slots.length, slots: rich ? denseSlots : slots })] },
     shell: { ...row, foreground: { cwd: rich ? denseCwd : cwd, name: 'bash' }, records: [] },
     waiting: { ...row, window_id: 'tools', window_index: 3, foreground: { cwd: '/home/alice/tools' },
@@ -139,6 +141,13 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
           pipeline: [{ id: 'v1', status: 'done', done: 2, total: 3 }],
         } : { phases: [], pipeline: [{ id: 'v1', name: 'Delivery', status: 'active', done: 2, claimed: 1, total: 3 }] })] },
   };
+  if (releaseRepo !== undefined && endpoint === 'buildbox') {
+    for (const [id, repo, sid] of [['panel', releaseRepo === null ? undefined : 'billing', 'alice-session'],
+      ['waiting', releaseRepo ?? undefined, 'vector-session']]) {
+      Object.assign(panels[id], { window_id: id, window_label: repo, foreground: {}, records: [status('working', id === 'panel' ? releaseTitle : 'Release agent'),
+        record('pi/meta', { sid, persona: 'orchestrator' }), record('vectl/plan', { ...densePlan, project: 'Release' })] });
+    }
+  }
   if (rich) {
     const states = endpoint === 'buildbox' ? ['working', 'done', 'idle', 'idle', 'idle', 'idle', 'idle'] :
       endpoint === 'runner' ? ['working', 'working', 'idle', 'idle', 'idle', 'idle'] : ['idle', 'idle'];
@@ -146,20 +155,30 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
     const idlePersonas = ['software-engineer', 'frontend-engineer', 'uiux-auditor', 'devops-engineer'];
     for (const [i, state] of states.entries()) {
       const id = `agent-${i}`;
-      const agentCwd = endpoint === 'buildbox' && i === 2 ? cwd : `/home/alice/${endpoint}-${i}`;
+      const ownsMission = endpoint === 'buildbox' && i === 0;
+      const sleeps = mission && endpoint === 'buildbox' && (i === 3 || i === 4);
+      const joinsPhoneMission = phoneMission && endpoint === 'buildbox' && (i === 2 || i === 4);
+      const agentCwd = (mission && (ownsMission || (sleeps && i === 3))) || joinsPhoneMission ? panelCwd :
+        endpoint === 'buildbox' && i === 2 ? cwd : `/home/alice/${endpoint}-${i}`;
       panels[id] = { ...row, window_id: id, window_index: i + 5, foreground: { cwd: agentCwd },
-        records: [status(state, `Checking ${endpoint}`), record('pi/meta', {
+        records: [status(sleeps ? 'done' : joinsPhoneMission ? 'working' : state, `Checking ${endpoint}`,
+          sleeps ? (i === 3 || phoneMission ? 1300 : 1190) : 125), record('pi/meta', {
           persona: agentCwd === cwd ? 'software-engineer' : state === 'idle' ? idlePersonas[i % idlePersonas.length] : personas[i],
-          branch: 'main',
+          branch: 'main', ...(endpoint === 'runner' && i === 1 ? { think: 'xhigh' } : {}),
           ctx: 13 + i, last: 'Checking build artifacts', ...(i === 0 && endpoint !== 'buildbox' ? {
             sys: { ...sysFields, ts: Date.now(), cpu_pct: endpoint === 'runner' ? 29 : 63, load1: 1.1, swap_gb: 0, pressure: 'normal' },
-          } : {}) })] };
+          } : {}) }), ...(ownsMission ? [record('vectl/plan', { ...densePlan,
+          done_phases: 75, total_phases: 79, more_phases: 1,
+          ...(phoneMission && { active: { ...densePlan.active, id: 'v8', done: 2 }, more_phases: 0 }),
+          pipeline: [{ ...active, id: phoneMission ? 'v8' : active.id, steps: undefined },
+            { id: 'v3', status: 'pending', total: 3 }, { id: 'v4', status: 'pending', total: 6 }],
+        })] : endpoint === 'runner' && i === 1 ? [record('vectl/plan', plan)] : [])] };
     }
   }
   return { complete_inventory: true, panels };
 }
 
-function seedCito(db, { empty, tabletHandoffs, globPreviews, flatPreview }) {
+function seedCito(db, { empty, tabletHandoffs, globPreviews, flatPreview, releaseChecks, ledgerClip, denseTvMesh, denseTabletMesh }) {
   const receipt = "'Build receipt '||i";
   const preview = globPreviews ? `CASE i
   ${globSignals.map(([source], i) => `WHEN ${i + 1} THEN '${source.replaceAll("'", "''")}'`).join('\n  ')}
@@ -181,6 +200,11 @@ INSERT INTO local_signals VALUES ('work','review','alice','zoe','Zoe','${flatPre
 WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<33)
 INSERT INTO local_signals SELECT 'work','build-'||i,'carol','bob','Bob',${preview},
   strftime('%Y-%m-%dT%H:%M:%fZ','now','-'||i||' seconds'),0,NULL,'RECEIVED',1 FROM n;
+${ledgerClip ? `
+WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<14)
+INSERT INTO local_signals SELECT 'work','late-'||i,'carol','sender-'||i,'Peer','Older distinct route',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now','-40 seconds'),0,NULL,'RECEIVED',1 FROM n;
+` : ''}
 ${tabletHandoffs ? `
 UPDATE local_signals SET acknowledged_at_ms = 1;
 INSERT INTO local_listeners VALUES ('work','ivy','ivy-public','ivy-session',78,'Ivy','ACTIVE',NULL),
@@ -193,6 +217,50 @@ INSERT INTO local_signals VALUES
   ('work','remote-1','ivy','lee','Lee','Checked build',strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,NULL,'RECEIVED',1),
   ('work','remote-2','jules','mina','Mina','Checked release',strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,NULL,'RECEIVED',1);
 ` : ''}
+${releaseChecks ? `
+DELETE FROM local_signals;
+DELETE FROM local_listeners WHERE listener_id <> 'alice';
+ALTER TABLE local_listeners ADD COLUMN harness;
+INSERT INTO local_listeners VALUES ('work','human','human-public',NULL,NULL,'Human','ACTIVE',NULL,'human'),
+  ('work','vector','vector-public','vector-session',NULL,'Vector','ACTIVE',NULL,'pi');
+WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<8)
+INSERT INTO local_signals SELECT 'work','release-'||i,
+  CASE i % 4 WHEN 0 THEN 'human' WHEN 1 THEN 'vector' WHEN 2 THEN 'alice' ELSE 'human' END,
+  CASE i % 4 WHEN 0 THEN 'vector' WHEN 1 THEN 'human' WHEN 2 THEN 'human' ELSE 'alice' END,
+  'Release', 'Review the signed release checklist before publishing',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now','-'||i||' seconds'),0,NULL,'RECEIVED',NULL FROM n;
+INSERT INTO local_signals VALUES ('work','release-handoff','vector','alice','Atlas','Release handoff',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,NULL,'RECEIVED',1);
+${denseTvMesh ? `
+INSERT INTO local_listeners VALUES ('work','carol','carol-public',NULL,NULL,'Carol','ACTIVE',NULL,'pi'),
+  ('work','dana','dana-public',NULL,NULL,'Dana','ACTIVE',NULL,'pi'),
+  ('work','eli','eli-public',NULL,NULL,'Eli','ACTIVE',NULL,'pi');
+WITH peers(id) AS (VALUES ('alice'), ('vector'), ('human'), ('carol'), ('dana'), ('eli'))
+INSERT INTO local_signals SELECT 'work','dense-'||a.id||'-'||b.id,b.id,a.id,a.id,'Recent handoff',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 seconds'),0,NULL,'RECEIVED',1
+  FROM peers a CROSS JOIN peers b WHERE a.id < b.id AND (a.id <> 'alice' OR b.id IN ('human','vector'));
+INSERT INTO local_signals VALUES ('work','sent-review','alice','vector','Vector','Build ready',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now','-20 seconds'),0,NULL,'RECEIVED',1);
+${denseTvMesh === 'quiet' ? `
+UPDATE local_signals SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours'), acknowledged_at_ms = 1
+  WHERE signal_id NOT IN ('release-2', 'release-3', 'sent-review');
+` : ''}
+` : ''}
+${denseTabletMesh ? `
+DELETE FROM local_signals;
+INSERT INTO local_listeners VALUES ('work','carol','carol-public',NULL,NULL,'Carol','ACTIVE',NULL,'pi'),
+  ('work','dana','dana-public',NULL,NULL,'Dana','ACTIVE',NULL,'pi'),
+  ('work','eli','eli-public',NULL,NULL,'Eli','ACTIVE',NULL,'pi'),
+  ('work','ivy','ivy-public',NULL,NULL,'Ivy','ACTIVE',NULL,'pi'),
+  ('work','jules','jules-public',NULL,NULL,'Jules','ACTIVE',NULL,'pi');
+WITH routes(i,a,b) AS (VALUES (1,'alice','human'), (2,'vector','human'), (3,'carol','alice'),
+  (4,'dana','vector'), (5,'eli','human'), (6,'carol','dana'), (7,'ivy','alice'), (8,'jules','vector'))
+INSERT INTO local_signals SELECT 'work','tablet-in-'||i,b,a,a,'Release handoff',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now','-'||i||' seconds'),0,NULL,'RECEIVED',NULL FROM routes
+UNION ALL SELECT 'work',CASE i WHEN 1 THEN 'sent-review' ELSE 'tablet-back-'||i END,a,b,b,'Handoff confirmed',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now','-20 seconds'),0,NULL,'RECEIVED',1 FROM routes;
+` : ''}
+` : ''}
 `}
 `], { timeout: 2_000 });
 }
@@ -200,7 +268,8 @@ INSERT INTO local_signals VALUES
 // The public HTTP server and real collectors share a kernel-assigned port. The
 // CLI's flag parser rejects port 0; do not release a reservation and race to bind.
 async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs = false, globPreviews = false,
-  flatPreview = false, authToken, maxClients } = {}, run) {
+  flatPreview = false, releaseChecks = false, ledgerClip = false, denseTvMesh = false, denseTabletMesh = false,
+  citoNow, authToken, maxClients } = {}, run) {
   const scratch = await mkdtemp(join(tmpdir(), 'fleet-live-'));
   let cito;
   let hub;
@@ -210,7 +279,8 @@ async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs
     const endpoints = rich ? ['buildbox', 'runner', 'archive'] : ['buildbox'];
     const updateInventory = (options) => Promise.all(endpoints.map(async (endpoint) => {
       const path = join(scratch, endpoint);
-      const inventory = quietCitoDb ? { complete_inventory: true, panels: {} } : rexInventory(endpoint, { rich, ...options });
+      const inventory = quietCitoDb ? { complete_inventory: true, panels: {} } : rexInventory(endpoint, { rich,
+        ...(releaseChecks && { panelCwd: '/home/alice/release-checks' }), ...options });
       await writeFile(`${path}.next`, JSON.stringify(inventory));
       await rename(`${path}.next`, path);
     }));
@@ -229,7 +299,8 @@ case "$4" in
   *) exit 2 ;;
 esac
 `, { mode: 0o700 });
-      if (rich || quietCitoDb === 'sqlite') seedCito(citoDb, { empty: Boolean(quietCitoDb), tabletHandoffs, globPreviews, flatPreview });
+      if (rich || quietCitoDb === 'sqlite') seedCito(citoDb, { empty: Boolean(quietCitoDb), tabletHandoffs, globPreviews,
+        flatPreview, releaseChecks, ledgerClip, denseTvMesh, denseTabletMesh });
       cito = createServer((_req, res) => res.writeHead(rich ? 200 : 503).end(rich ? '{"ok":true}' : ''));
       await listenWithHandover(cito, { bind: loopback, port: 0 });
       const hosts = parseHostsSpec(['workstation=buildbox', ...(rich ? ['runner=runner', 'archive-node=archive'] : [])].join(','));
@@ -239,7 +310,7 @@ esac
     rexCollector = createRexCollector(config);
     const citoPort = await resolveCitoPort(config);
     assert.notEqual(citoPort, 4790, 'Smoke collection must not contact the default fleet hub');
-    const citoCollector = createCitoCollector({ ...config, citoPort, citoHostId: config.citoHost });
+    const citoCollector = createCitoCollector({ ...config, citoPort, citoHostId: config.citoHost, now: citoNow });
     hub = createHttpServer({ authToken, maxClients, ...config, rexCollector, citoCollector, version, heartbeatMs: 50 });
     await listenWithHandover(hub.server, config);
     await rexCollector.start();
@@ -248,7 +319,7 @@ esac
       ...(authToken ? { headers: { Authorization: `Bearer ${authToken}` } } : {}), ...options });
     const health = await (await request('/health')).json();
     assert.deepEqual([health.ok, health.app, health.pid, health.version], [true, 'fleet-hub', process.pid, packageVersion]);
-    return await run({ base, health, request, updateInventory, close: hub.close, server: hub.server });
+    return await run({ base, health, request, updateInventory, citoDb: config.citoDb, close: hub.close, server: hub.server });
   } finally {
     try { await Promise.all([hub?.close(), rexCollector?.stop()]); }
     finally {
@@ -281,13 +352,13 @@ function assertInventory(snapshot) {
   assert.deepEqual(panel.nunc.slots, slots);
   const { cito } = snapshot;
   assert.equal(cito.unread_count, 1);
-  assert.deepEqual(cito.rails.local.map(({ label }) => label), ['Alice']);
-  assert.deepEqual(cito.rails.remote.map(({ label }) => label), ['zoe']);
+  assert.deepEqual(cito.rails.local.map(({ label }) => label), ['Serpens']);
+  assert.deepEqual(cito.rails.remote.map(({ label }) => label), ['@Human']);
   assert.equal(cito.edges.length, 1);
   assert.equal(cito.edges[0].recent, true);
   assert.equal(cito.panel_bindings[panelKey][0].unread_count, 1);
   assert.deepEqual(cito.signals.map(({ from_label, to_label, unread, acknowledged, text }) =>
-    [from_label, to_label, unread, acknowledged, text]), [['Alice', 'zoe', false, false, 'Build ready']]);
+    [from_label, to_label, unread, acknowledged, text]), [['Serpens', '@Human', false, false, 'Build ready']]);
   assert.ok(snapshot.events.some(({ panel_key, from, to, kind, text }) => panel_key === panelKey &&
     from === null && to === 'working' && kind === 'joined' && text === 'service joined'));
 }
@@ -488,14 +559,14 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
         if (!hasBox(child)) continue;
         check(box(child).bottom <= box(row).bottom + 1 && box(child).top >= box(row).top - 1, `child outside row: ${child.className}`);
       }
-      const sprites = row.querySelectorAll('canvas');
+      const sprites = row.querySelectorAll('.character-sprite');
       if (row.dataset.idle === 'true') {
         check(sprites.length === 0 && !row.querySelector('.row-metrics,.row-headline'), 'idle row contains active widgets');
         const metrics = row.querySelector('.idle-metrics');
         check(/(?:Idle|\d+[smh])/.test(metrics.textContent) && metrics.scrollWidth <= metrics.clientWidth + 1 &&
           within(box(metrics), box(row)), 'idle metrics clipped');
         if (touch || innerWidth < 1024) check(box(row).height >= 44, 'idle touch target below 44px');
-        if (phoneStage) {
+        if (phoneStage && !row.matches('.standby-row')) {
           const repo = box(row.querySelector('.repo-col'));
           check(repo.top < box(metrics).bottom && repo.bottom > box(metrics).top && repo.right <= box(metrics).left,
             'phone idle repo and metrics are not on the same line');
@@ -508,6 +579,7 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       }
       if (tv) check(within(box(row), box(one('#roster'))), 'TV row clipped');
       if (phoneStage) for (const el of row.querySelectorAll('.row-vitals > span')) {
+        if (!hasBox(el)) continue;
         check(el.scrollWidth <= el.clientWidth && within(box(el), box(row)), `phone Stage vital clipped: ${el.textContent}`);
       }
     }
@@ -531,20 +603,23 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       const [repo, host, role] = cols.map(box);
       if (phoneStage) {
         check(repo.right <= host.left && (!role || role.top >= Math.max(repo.bottom, host.bottom)), 'phone identity lines overlap');
-        if (!idle) check([...row.querySelectorAll('.row-vitals > span')].some((el) => el.textContent === '$122.71'),
-          'fixture is missing dense Stage cost');
+        if (!idle) check([...row.querySelectorAll('.row-vitals > span')].some((el) => el.textContent === '$122.71' && !hasBox(el)),
+          'phone Stage did not yield cost to Inspect');
       }
     }
     const cito = one('#cito');
     if (dockFloor || surface === 'cito') {
       check(cito && box(cito).height >= (dockFloor || 100), `crushed Cito dock: ${cito && box(cito).height}`);
       const topology = one('#cito svg.topology');
-      check(topology && box(topology).height >= (innerWidth >= 2560 ? 220 : 100), `crushed topology: ${topology && box(topology).height}`);
-      if (dockFloor) check(onScreen(topology) && within(box(topology), box(cito)), 'topology clipped');
+      const routes = one('#cito .cito-route-list');
+      check(Boolean(topology) !== Boolean(routes), 'expected exactly one canonical route presentation');
+      if (tv) check(Boolean(topology) === (innerWidth >= 1920), 'wrong TV constellation admission');
+      if (innerWidth < 520) check(Boolean(routes), 'phone did not fall back to a single route column');
+      if (topology && dockFloor) check(onScreen(topology) && within(box(topology), box(cito)), 'topology clipped');
       if (tv) for (const signal of all('#cito .signal')) check(onScreen(signal), 'TV signal clipped');
       if (topology) {
         const graphWidth = topology.viewBox.baseVal.width;
-        const target = Math.max(360, Math.min(1800, Math.floor(box(cito).width)));
+        const target = Math.floor(box(cito).width);
         check(graphWidth <= target && graphWidth >= target - 20, `Cito width does not track the dock: ${graphWidth}`);
         for (const text of all('#cito svg text')) {
           const projectedSize = parseFloat(getComputedStyle(text).fontSize) * text.getScreenCTM().a;
@@ -583,11 +658,17 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       check(hostRows.length === 3 && hostRows.every((row) => box(row).height === 27 && onScreen(row)),
         `Expected three visible 27px host rows; got ${hostRows.map((row) => box(row).height).join(', ')}px`);
     }
-    if ([1133, 1210, 1440].includes(innerWidth)) for (const row of hostRows) {
+    if ([1133, 1210, 1280, 1440, 1920, 3840].includes(innerWidth)) for (const row of hostRows) {
       for (const node of row.querySelectorAll('.host-name, .host-readings .load-level[data-level="overloaded"]')) {
         check(node.scrollWidth <= node.clientWidth, `host text clipped: ${node.textContent} ${node.scrollWidth}/${node.clientWidth}`);
       }
       check(box(row.querySelector('.sparkline')).right <= box(one('#stage')).right - 8, 'host chart lost its right gutter');
+    }
+    if (!tv && innerWidth === 1280) {
+      const names = hostRows.map((row) => row.querySelector('.host-name').title);
+      check(names.includes('workstation') && names.includes('archive-node'), 'missing host identity witnesses');
+      check(all('#host-strip .sparkline').every((chart) => chart.getAttribute('aria-label').includes('over 15 minutes')),
+        'missing 15m sparkline label');
     }
     for (const selector of ['.host-counts', '.host-readings > span:nth-child(1)', '.host-readings > span:nth-child(2)',
       '.host-readings > span:nth-child(3)', '.host-readings > span:nth-child(4)', '.sparkline']) {
@@ -615,6 +696,12 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       check(cost && cost.textContent === '$122.71' && cost.scrollWidth <= cost.clientWidth && onScreen(cost), 'cost clipped or missing');
       check(all('.subagents tbody tr').some((el) => box(el).height >= 18 && onScreen(el)), 'no visible subagent row');
       check(!one('#detail canvas'), 'duplicate detail sprite');
+      const needle = one('#pulse .seismograph');
+      check(needle && box(needle).height === 16 && needle.width > 0, 'missing Fleet Pulse seismograph');
+      check(one('.action-ticket')?.textContent.startsWith('Question'), 'missing urgent action ticket');
+      const diff = one('.git-balance');
+      check(diff && box(diff).width === 36 && box(diff).height === 4 && Math.abs(box(diff.firstElementChild).width - 28.8) < 0.1,
+        'Git balance is not proportional');
       const memory = all('#inspect h4').find((el) => el.textContent.startsWith('Nunc memory'));
       const pulse = all('#inspect h4').find((el) => el.textContent === 'Fleet Pulse');
       check(memory && pulse && (!tv || (onScreen(memory) && onScreen(pulse) && all('.pulse li').some(onScreen))), 'Nunc or Fleet Pulse not visible');
@@ -639,15 +726,8 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
         const pulseRows = all('.pulse li');
         check(pulseRows.length === (innerHeight <= 920 ? 4 : 5) && pulseRows.every(onScreen),
           `TV Pulse rows clipped: ${pulseRows.filter(onScreen).length}/${pulseRows.length} fit`);
-        const plan = all('#inspect h4').find((el) => el.textContent.startsWith('Plan'));
-        check(onScreen(plan) && all('#inspect .dag li').every(onScreen), 'TV Plan is clipped');
+        check(!one('#inspect .spotlight-plan'), 'an engineer’s repo plan stole TV spotlight space');
         check(onScreen(one('.trail h4')) && all('.trail li').every(onScreen), 'TV tool trail is clipped');
-        const longStep = all('.spotlight-plan .dag li').find((row) => row.querySelector('strong').title === 'phase-v5-remediation-step-01');
-        const badge = longStep?.querySelector('.step-agent');
-        const name = longStep?.querySelector('.step-title');
-        check(badge?.textContent.endsWith('eng') && badge.getClientRects().length === 1 && badge.clientWidth >= badge.scrollWidth &&
-          within(box(badge), box(longStep)) && name?.title.endsWith('against the complete fleet deployment checklist') &&
-          box(longStep).height < box(badge).height * 1.6, 'TV DAG step or persona did not fit on one painted line');
       }
     }
     if (touch || innerWidth < 1024) {
@@ -677,8 +757,8 @@ async function assertVoice(locator, mono) {
 }
 
 async function assertRoster(page, tv) {
-  const row = page.locator('.agent-row').filter({ hasText: '[#2] service:main' });
-  const sprite = row.locator('canvas');
+  const row = page.locator('.agent-row').filter({ hasText: '2 service:main' });
+  const sprite = row.locator('.character-sprite');
   await page.waitForFunction(() => {
     const canvas = document.querySelector('.agent-row[data-state="blocked"] canvas');
     return canvas && canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
@@ -691,14 +771,26 @@ async function assertRoster(page, tv) {
   assert.match(await row.locator('.host-col').innerText(), /workstation/);
   assert.match(await row.locator('.row-headline').innerText(), /Waiting for release approval/);
   assert.match(await row.locator('.row-state').innerText(), /Blocked \d+m/);
+  const { width } = page.viewportSize();
   assert.deepEqual(await row.locator('.meter rect').evaluateAll((segments) => segments.map((el) =>
-    [el.getAttribute('x'), el.getAttribute('width'), getComputedStyle(el).fill])),
-  [['0%', '25%', 'rgb(29, 96, 64)'], ['25%', '12.5%', 'rgb(138, 74, 8)']]);
-  assert.deepEqual((await row.locator('.row-vitals > span').allTextContents()).map((text) => text.trim()), ['sub 3', 'rem 2', '1', '$122.71']);
-  assert.equal(await page.locator('.agent-row[data-state="sub_wait"] .row-vitals .low-cache').innerText(), 'cache 20%');
-  assert.equal(await row.locator('.row-progress').innerText(), '2/8');
+    [el.getAttribute('x'), el.getAttribute('width'), getComputedStyle(el).fill])), [['0%', '34%', 'rgb(28, 83, 122)']]);
+  assert.deepEqual((await row.locator('.row-vitals > span').allTextContents()).map((text) => text.trim()), ['3', '2', '1', '±3', '$122.71']);
+  assert.equal(await page.locator('.agent-row[data-state="sub_wait"] .row-vitals .low-cache').innerText(), '20%');
+  assert.equal(await row.locator('.row-progress').innerText(), 'CTX 34%');
   assert.equal(await row.locator('.row-progress .meter').evaluate((el) => el.getBoundingClientRect().width),
-    page.viewportSize().width >= 2560 ? 96 : 48);
+    width >= 2560 ? 96 : width < 430 ? 0 : 48);
+  const orchestrator = page.locator('.agent-row').filter({ has: page.locator('.role-col', { hasText: /◈ orch/ }) });
+  assert.equal(await orchestrator.locator('.row-progress').innerText(), 'v2 · 1/7 · +3p');
+  assert.equal(await orchestrator.locator('.step-blocks > span').count(), 7);
+  const advisor = page.locator('.agent-row').filter({ has: page.locator('.role-col', { hasText: /⌖ rev/ }) });
+  assert.equal(await advisor.locator('.row-progress').textContent(), 'CTX 14%');
+  assert.equal(await advisor.locator('.row-vitals [aria-label="Extra-high thinking"] svg').count(), 1);
+  assert.deepEqual(await orchestrator.locator('.step-done, .step-claimed').evaluateAll((cells) => cells.map((cell) => cell.className)),
+    ['step-done', 'step-claimed']);
+  assert.equal(await row.locator('.companion-strip').evaluate((canvas) =>
+    canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(Boolean) && canvas.height), width >= 2560 ? 16 : 8);
+  assert.equal(await row.locator('.window-index').textContent(), '2');
+  assert.equal(await row.locator('.row-headline').evaluate((node) => getComputedStyle(node, '::before').content), 'none');
   if (!tv) await row.click();
 }
 
@@ -796,25 +888,38 @@ async function assertInspectPath(page, path, { pinned = false } = {}) {
 }
 
 async function assertCito(page, full) {
-  const topology = page.locator('#cito svg.topology');
-  await topology.locator('.edge.unread.focused').waitFor({ state: 'attached' });
-  assert.equal(await topology.locator('.rail').count(), 2);
-  assert.equal(await topology.locator('.peer').count(), 8);
-  assert.equal(await topology.locator('.edge.unread.focused').count(), 1);
-  const badges = topology.locator('.edge-unread-badge rect');
-  assert.equal(await badges.count(), 3);
-  await assertBadgeSeparation(badges);
-  assert.match(await topology.locator('.edge-unread-badge text').first().textContent(), /^●\d+$/);
+  const topology = page.locator('#cito .cito-constellation');
+  const routes = page.locator('#cito .cito-route-list');
+  const { width, height } = page.viewportSize();
+  const tv = await page.locator('html.tv').count();
+  if (tv && width >= 1920) {
+    await topology.locator('.edge.unread.focused').first().waitFor({ state: 'attached' });
+    assert.ok(await topology.locator('.cito-actor').count() <= 6);
+    await topology.locator('.cito-actor image').first().waitFor({ state: 'attached' });
+    const badges = topology.locator('.edge-unread-badge rect');
+    assert.ok(await badges.count() > 0);
+    await assertBadgeSeparation(badges);
+    assert.match(await topology.locator('.edge-unread-badge text').first().textContent(), /^•\d+$/);
+  } else {
+    await page.locator('#cito .cito-constellation, #cito .cito-route-list').waitFor({ state: 'visible' });
+    if (width < 520 || (tv && width === 1440) || height < 620) assert.ok(await routes.isVisible());
+    if (full && width === 820 && height === 1180) {
+      assert.ok(await topology.isVisible());
+      assert.ok(await topology.evaluate((svg) => svg.viewBox.baseVal.height >= 272 && svg.viewBox.baseVal.width >= 520 &&
+        svg.getBoundingClientRect().bottom <= document.querySelector('#views').getBoundingClientRect().top));
+    }
+  }
   const signals = page.locator('#cito .signal');
   assert.equal(await signals.count(), full ? 30 : page.viewportSize().height <= 780 ? 1 : 2);
   const review = signals.filter({ hasText: 'Ready for review' });
-  const line = await review.textContent();
-  assert.match(line, /^Zoe ╌●▶ Alice · Unread · .+ · Ready for review/i);
-  assert.ok(line.endsWith(plainReview), line);
+  assert.equal(await review.locator('.signal-preview').textContent(), `● ${plainReview}`);
   const title = await review.getAttribute('title');
-  assert.ok(title.endsWith(plainReview), title);
+  const handles = await review.locator('.peer-handle').allTextContents();
+  assert.match(handles[0], /^(?:◇ peer · #[0-9a-f]{4}|@Human)$/);
+  assert.match(handles[1], /^λ Serpens/);
+  assert.equal(title, `${await review.locator('.cito-age').textContent()} · ${handles.join(' → ')} · Unread · ${plainReview}`);
+  assert.equal(await review.locator('.cito-arrow svg').getAttribute('viewBox'), '0 0 12 8');
   assert.equal(await review.locator('strong').textContent(), 'Ready');
-  assert.deepEqual(await review.locator('.peer-handle').allTextContents(), ['Zoe', 'Alice']);
   await assertVoice(review.locator('.peer-handle'), true);
 }
 
@@ -872,10 +977,69 @@ async function withChromium(run) {
   finally { await browser.close(); }
 }
 
+async function scrollToPulseEnd(page, [width, height, , dpr], nativeSnap) {
+  const workbench = page.locator('#workbench');
+  const alignment = await workbench.evaluate(async (port, nativeSnap) => {
+    // Also bypass proximity snap to exercise the native scroll limit directly.
+    if (!nativeSnap) port.style.scrollSnapType = 'none';
+    port.scrollTop = 0;
+    const scrolled = new Promise((resolve) => port.addEventListener('scroll', resolve, { once: true }));
+    port.scrollTop = port.scrollHeight;
+    const requested = port.scrollTop;
+    const atLimit = requested + port.clientHeight >= port.scrollHeight - 1;
+    await scrolled;
+    return { requested, atLimit };
+  }, nativeSnap);
+  try {
+    // Advance past the scroll event and the 120 ms deferred alignment.
+    await page.clock.runFor(250);
+    await assertPulseEnd(page, width, height, dpr, nativeSnap, alignment);
+  } finally {
+    if (!nativeSnap) await workbench.evaluate((port) => port.style.removeProperty('scroll-snap-type'));
+  }
+}
+
+async function assertPulseEnd(page, width, height, dpr, nativeSnap, alignment) {
+  const geometry = await page.locator('#workbench').evaluate((port) => {
+    const { top, bottom } = port.getBoundingClientRect();
+    const timeline = port.querySelector('ol.pulse');
+    const rows = [...timeline.children].map((row) => row.getBoundingClientRect());
+    return { dpr: devicePixelRatio, offset: port.scrollTop, hidden: rows.filter((row) => row.bottom <= top).length,
+      partial: rows.filter((row) => row.top < top && row.bottom > top).map((row) => row.bottom - top),
+      whole: rows.filter((row) => row.top >= top && row.bottom <= bottom).length,
+      tailFits: timeline.getBoundingClientRect().bottom <= bottom };
+  });
+  const label = `${width}×${height} DPR ${dpr} (native snap: ${nativeSnap}): ${JSON.stringify({ ...geometry, ...alignment })}`;
+  for (const host of ['workstation', 'archive-node']) {
+    assert.ok(await page.locator(`#host-strip .host-name[title="${host}"]`).evaluate((name) => {
+      const { top, bottom, width } = name.getBoundingClientRect();
+      return width > 0 && top >= 0 && bottom <= innerHeight;
+    }), `${label}: ${host} not visible`);
+  }
+  assert.equal(geometry.dpr, dpr, label);
+  assert.ok(geometry.hidden > 0 && geometry.whole > 0 && geometry.tailFits, label);
+  assert.deepEqual(geometry.partial, [], label);
+  if (!nativeSnap) assert.ok(alignment.atLimit && geometry.offset < alignment.requested, label);
+}
+
+test('Chromium keeps Pulse rows whole at Workbench scroll end at DPR 1', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withHub({ rich: true }, ({ base }) => withChromium(async (browser) => {
+  for (const [width, height, tv, , touch, dockFloor] of viewports.filter(([w]) => [1133, 1210, 1280].includes(w))) {
+    const viewport = [width, height, tv, 1, touch, dockFloor];
+    await withPage(browser, viewport, async (page) => {
+      await page.clock.install();
+      await openDashboard(page, base, false);
+      await page.locator('#workbench .pulse li').last().waitFor({ state: 'attached' });
+      await scrollToPulseEnd(page, viewport, true);
+    });
+  }
+})));
+
 test('Chromium renders the rich fleet fixture across every wallboard and web breakpoint', {
   skip: !playwrightModule, timeout: 100_000,
 }, (t) => withHub({ rich: true }, ({ base, request, updateInventory }) => withChromium(async (browser) => {
-  const screenshots = await mkdtemp(join(tmpdir(), 'fleet-png-'));
+  const screenshots = await mkdtemp('/tmp/fleet-v86-png-');
   try {
     for (const viewport of viewports) {
       const [width, height, tv] = viewport;
@@ -884,6 +1048,8 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         await page.clock.install();
         await openDashboard(page, base, tv);
         await page.locator('[data-counter="unread_count"]').filter({ hasText: /^3$/ }).waitFor();
+        // The shared hub may replay its last SSE publication before flushing the restored fixture.
+        await page.locator('.agent-row').filter({ hasText: 'buildbox-0:main' }).waitFor({ state: 'attached' });
         const snapshot = await (await request('/api/snapshot')).json();
         assert.ok(snapshot.hosts.length >= 2 && snapshot.hosts.every((host) => host.history.length === 60 && host.history.some(Boolean)));
         const activePanels = snapshot.panels.filter((panel) => panel.display_state !== 'idle');
@@ -922,7 +1088,7 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         await assertRoster(page, tv);
         if ([1280, 1440, 1920].includes(width)) {
           await assertWorkbenchHeading(page,
-            ['[#2] service:main', 'λ eng · Serpens II', 'workstation · Build room', 'Build model • high']);
+            ['2 service:main', 'λ eng · Serpens II', 'workstation · Build room', 'Build model • high']);
         }
         assert.equal(await page.locator('.subagents tbody tr').count(), tv && height <= 920 ? 2 : 3);
         assert.match(await page.locator('.subagents tbody').innerText(), /build · Thinking[\s\S]*read/);
@@ -935,36 +1101,19 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         if (tv || width >= 1024) await assertCito(page, false);
         if (!tv) await page.locator('.subagents tbody tr').first().scrollIntoViewIfNeeded();
         await assertLayout(page, viewport, 'inspect');
-        if (!tv && width >= 1024) {
-          // The collector sends at most six peers per rail; exercise the larger
-          // input against the production widget in its actual measured dock.
-          const model = snapshot.cito;
-          for (const [rail, labels] of [['local', ['Ivy', 'Jules', 'Kai']], ['remote', ['Lee', 'Mina', 'Nora']]]) {
-            assert.equal(model.rails[rail].length, 4);
-            model.rails[rail].push(...labels.map((label) => ({ id: label, label })));
-          }
-          await page.evaluate(async ({ model, panelKey, compact }) => {
-            const [{ renderCito }, markdown] = await Promise.all([import('/cito-graph.mjs'), import('/markdown-inline.mjs')]);
-            const dock = document.querySelector('#cito');
-            renderCito(dock, model, false, true, { markdown, full: false, tv: false, width: dock.getBoundingClientRect().width,
-              compact, selectedPanelKey: panelKey, onExpand: () => document.querySelector('#views [data-view="cito"]').click() });
-          }, { model, panelKey, compact: height <= 780 });
-          assert.equal(await page.locator('#cito .peer').count(), 8);
-          assert.equal(await page.locator('#cito .topology-overflow').textContent(), '[+6 quiet]');
-          assert.ok(await page.locator('#cito svg').evaluate((svg) => svg.viewBox.baseVal.height <= 156));
-          await assertLayout(page, viewport, 'inspect'); // Checks projectedSize >= 12 on every SVG label.
-        }
+        assert.ok(await page.locator('#pulse .seismograph').evaluate((canvas) =>
+          canvas.getContext('2d').getImageData(0, 0, canvas.width, 16).data.some(Boolean)));
         await screenshot('inspect');
-        if (width === 1133 || width === 1210) {
-          await page.locator('#workbench').evaluate((port) => { port.scrollTop = port.scrollHeight; });
-          await page.waitForFunction(() => {
-            const port = document.querySelector('#workbench');
-            const { top, bottom } = port.getBoundingClientRect();
-            const rows = [...port.querySelectorAll('.pulse li')].map((row) => row.getBoundingClientRect());
-            const last = rows[rows.length - 1];
-            return last.top >= top && last.bottom <= bottom + 1 && rows.every((row) => row.bottom <= top + 1 || row.top >= top - 1);
-          }, null, { timeout: 1500 });
-          await screenshot('pulse-bottom');
+        if (!tv && width === 1280) {
+          await page.setViewportSize({ width: 1440, height: 850 });
+          await assertLayout(page, [1440, 850, ...viewport.slice(2)], 'inspect');
+          await page.setViewportSize({ width, height });
+        }
+        if (!tv && [1133, 1210, 1280].includes(width)) {
+          for (const nativeSnap of [true, false]) {
+            await scrollToPulseEnd(page, viewport, nativeSnap);
+            if (nativeSnap) await screenshot('pulse-bottom');
+          }
           await page.locator('#workbench').evaluate((port) => { port.scrollTop = 0; });
         }
         if (tv || width <= 1240) {
@@ -1003,10 +1152,10 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
                   const head = document.querySelector('.wb-head');
                   return head?.querySelector('h3').textContent === repo &&
                     head.querySelector('.host-col').textContent === host && head.querySelector('.wb-model').textContent === telemetry;
-                }, { repo: `[#2] ${repo}`, host, telemetry });
+                }, { repo: `2 ${repo}`, host, telemetry });
                 await heading.scrollIntoViewIfNeeded();
                 if (compactHeading) {
-                  await assertWorkbenchHeading(page, [`[#2] ${repo}`, role, host, telemetry],
+                  await assertWorkbenchHeading(page, [`2 ${repo}`, role, host, telemetry],
                     { allowModelEllipsis: label === model, alternateRoles });
                 }
               }
@@ -1043,9 +1192,8 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           await page.locator('.wb-head h3').filter({ hasText: 'service:main' }).waitFor();
         }
         if (tv) {
-          await assertVoice(page.locator('.step-agent'), false);
           assert.equal(await page.locator('#focus-mode').innerText(), 'Needs attention');
-          assert.equal(await page.locator('.dag li').count(), height <= 920 ? 3 : 4);
+          assert.equal(await page.locator('.dag li').count(), 0);
           await assertDim(page, screenshot);
           if (width === 3840) {
             await page.evaluate(() => localStorage.setItem('fleet.tv.theme', 'light'));
@@ -1092,6 +1240,63 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           }), [true, true]);
           if (width < 1024) await tab(page, 'Stage').click();
         }
+        // Exercise the same filter/group transition in every paint geometry.
+        try {
+          await updateInventory({ mission: true });
+          if (tv) {
+            for (let i = 0; i < 4; i++) await page.locator('#chip-group').click();
+          } else await page.locator('#group').selectOption('mission');
+          const ribbon = page.locator('.mission-ribbon').filter({ hasText: /service · 2 active · 1 standby/i });
+          if (tv) {
+            await page.locator('#chip-filter').click(); // Active moves the mission ahead of the idle-only groups.
+            const active = page.locator('.mission-ribbon').filter({ hasText: /service · 2 active · 0 standby/i });
+            await active.waitFor();
+            assert.match(await active.locator('.row-progress').textContent(), /v2 · 1\/7 · \+3p/);
+            await page.locator('.agent-row').filter({ has: page.locator('.role-col', { hasText: /◈ orch/ }) }).click();
+            assert.match(await page.locator('.forward-horizon').textContent(), /▶ v2 · 1\/7 → ○ v3 · 0\/3 → ○ v4 · 0\/6 · \+1 ahead/);
+            assert.equal(await page.locator('.prior-phases').textContent(), '75 prior phases complete');
+            assert.doesNotMatch(await page.locator('.forward-horizon').textContent(), /omitted/);
+            await page.keyboard.press('Escape');
+          } else {
+            await ribbon.waitFor();
+            assert.match(await ribbon.locator('.row-progress').textContent(), /v2 · 1\/7 · \+3p/);
+            assert.equal(await ribbon.evaluate((node) => node.clientHeight), await ribbon.evaluate((node) => parseFloat(getComputedStyle(node).getPropertyValue('--divider-height'))));
+            if (width < 744) {
+              for (const boundary of [390, 429, 430]) {
+                await page.setViewportSize({ width: boundary, height: 844 });
+                const progress = await ribbon.locator('.row-progress').evaluate((node) => {
+                  const { top, bottom, left, right } = node.parentElement.getBoundingClientRect();
+                  const range = document.createRange();
+                  range.selectNodeContents(node.lastElementChild);
+                  const lines = [...range.getClientRects()];
+                  const { whiteSpace, flexShrink } = getComputedStyle(node);
+                  return { whiteSpace, flexShrink, lines: lines.length, fits: lines.every((ink) =>
+                    ink.top >= top && ink.bottom <= bottom && ink.left >= left && ink.right <= right),
+                  meterVisible: getComputedStyle(node.querySelector('.meter')).display !== 'none' };
+                });
+                assert.deepEqual(progress, { whiteSpace: 'nowrap', flexShrink: '0', lines: 1, fits: true, meterVisible: boundary >= 430 });
+              }
+              await page.setViewportSize({ width, height });
+              const toggle = page.getByRole('button', { name: 'Show Standby Hangar · 1', exact: true });
+              await toggle.waitFor();
+              const box = await toggle.boundingBox();
+              assert.ok(box.width >= 44 && box.height >= 44);
+              await toggle.click();
+            }
+            assert.equal(await page.locator('.standby-hangar .standby-row:visible').count(), 1, 'raw done grace is not standby time');
+            assert.match(await page.locator('.standby-row .idle-metrics').textContent(), /^Idle 16m$/);
+            await page.locator('#filter').selectOption('working');
+            assert.equal(await page.locator('.mission-ribbon').count(), 0, 'filtered-out rows cannot contribute to missions');
+            assert.equal(await page.locator('.standby-hangar').count(), 0);
+          }
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
+        } finally {
+          await updateInventory();
+          // Keep the final watchdog checks on the baseline roster.
+          await page.locator('#group').evaluate((node) => { node.value = 'persona'; node.dispatchEvent(new Event('change')); });
+          await page.locator('#filter').evaluate((node) => { node.value = 'all'; node.dispatchEvent(new Event('change')); });
+          await page.locator('.agent-row').filter({ hasText: 'buildbox-0:main' }).waitFor({ state: 'attached' });
+        }
         // Keep the real stream open; its comment heartbeats cannot prevent the watchdog.
         await page.clock.fastForward(36_000);
         await page.locator('#connection').filter({ hasText: /^Offline · reconnecting…$/ }).waitFor();
@@ -1109,6 +1314,59 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         assert.deepEqual(geometry, { status: true, clipped: [], host: [['L13.1', true], ['sw3.6G', true], ['critical', true], ['STALE', true]] });
       }));
     }
+    await t.test('late sprite payload repaints all four surfaces without remounting the actor or losing a Standby pin', () =>
+      withPage(browser, viewports[0], async (page) => {
+        const sprites = deferred();
+        try {
+          await page.route('**/api/sprites', async (route) => { await sprites.promise; await route.continue(); });
+          await openDashboard(page, base, true);
+          await updateInventory({ mission: true });
+          // Filter before pagination so the shelf and blocked Engineer are both on screen.
+          for (let i = 0; i < 3; i++) await page.locator('#chip-host').click();
+          const standby = page.locator('.standby-row');
+          await standby.waitFor();
+          const active = page.locator('.agent-row[data-state="blocked"] .character-sprite');
+          const resting = standby.locator('.character-sprite');
+          const actor = page.locator('#cito .cito-actor').filter({ has: page.locator('.cito-actor-name', { hasText: /λ Serpens/ }) });
+          await actor.waitFor();
+          const handle = await actor.elementHandle();
+          assert.equal(await actor.locator('image').count(), 0);
+          assert.equal(await page.locator('.subagents .child-sprite').count(), 0);
+          assert.equal(await active.evaluate((node) => node.nextElementSibling.hidden), false);
+          assert.equal(await resting.evaluate((node) => node.nextElementSibling.hidden), false);
+          sprites.resolve();
+          await actor.locator('image').waitFor({ state: 'attached' });
+          await page.locator('.subagents .child-sprite').first().waitFor();
+          assert.equal(await actor.evaluate((node, original) => node === original, handle), true);
+          for (const canvas of [active, resting]) assert.ok(await canvas.evaluate((node) =>
+            node.getContext('2d').getImageData(0, 0, node.width, node.height).data.some(Boolean)));
+          // Compare the shelf pixels with the endpoint’s native sleep pose, not just non-blank output.
+          assert.equal(await resting.evaluate(async (node) => {
+            const { bakeSprites } = await import('/canvas-widgets.mjs');
+            const baked = bakeSprites(await (await fetch('/api/sprites')).json());
+            const expected = document.createElement('canvas');
+            expected.width = expected.height = node.width;
+            const ctx = expected.getContext('2d');
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(baked.get('engineer').get('sleep')[0], 0, 0, expected.width, expected.height);
+            return expected.toDataURL() === node.toDataURL();
+          }), true);
+          const saved = await standby.elementHandle();
+          const before = await standby.evaluate((node) => [...node.closest('#roster').querySelectorAll('button')].indexOf(node));
+          await page.locator('#roster button').nth(before - 1).focus();
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await saved.evaluate((node) => node === document.activeElement && node.getAttribute('aria-pressed') === 'true' &&
+            !node.matches('.standby-row')), true);
+          assert.equal(await page.locator('#focus-mode').textContent(), 'Pinned');
+          await updateInventory(); // The same key moves to recent idle; no pin steal on publication.
+          await page.waitForFunction((node) => node.isConnected && /Idle 2m/.test(node.title), saved);
+          assert.equal(await saved.evaluate((node) => node.getAttribute('aria-pressed')), 'true');
+        } finally {
+          sprites.resolve();
+          await page.unrouteAll({ behavior: 'ignoreErrors' });
+          await updateInventory();
+        }
+      }));
     await t.test('TV paging, pinned non-stealing alert, and summary-only subagents', () =>
       withPage(browser, viewports[1], async (page) => {
         await openDashboard(page, base, true);
@@ -1148,6 +1406,8 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           assert.equal(headings.length, activeDividers + 1, group);
           assert.equal(headings[activeDividers], 'Idle · 12', group);
         }
+        await key('Enter');
+        assert.equal(await page.locator('#chip-group').textContent(), 'Group: Mission / Repo');
         await key('Enter');
         assert.equal(await page.locator('#chip-group').textContent(), 'Group: Persona');
         assert.equal(await page.locator('#chip-group').getAttribute('data-active'), 'false');
@@ -1255,33 +1515,25 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         }
       }));
     }
-    await t.test('compact split-screen Cito refits long labels each time the dock reopens', () =>
+    await t.test('compact split-screen Cito remeasures fallback routes when the dock reopens', () =>
       withPage(browser, [1133, 610, ...viewports[5].slice(2)], async (page) => {
         await openDashboard(page, base, false);
         const svg = page.locator('#cito svg.topology');
-        const peer = svg.locator('g').filter({ has: page.locator('title', { hasText: longPeer }) }).locator('text');
-        await peer.waitFor({ state: 'attached' });
-        assert.equal(await svg.isVisible(), false);
-        for (const height of [744, 610, 744, 610]) {
+        const cito = page.locator('#cito');
+        for (const height of [610, 744, 610, 744, 610]) {
           await page.setViewportSize({ width: 1133, height });
-          await svg.waitFor({ state: height === 744 ? 'visible' : 'hidden' });
-          if (height === 744) await page.waitForFunction((name) => Array.from(document.querySelectorAll('#cito svg g')).some((node) => {
-            const text = node.querySelector('text');
-            return node.querySelector('title')?.textContent === name && text.textContent.endsWith('…') &&
-              text.getComputedTextLength() > 0 && text.getComputedTextLength() <= 248;
-          }), longPeer);
+          await page.locator(height === 610 ? '#cito.collapsed' : '#cito:not(.collapsed)').waitFor();
+          if (height === 744) await cito.locator('.cito-route-list').waitFor({ state: 'visible' });
+          else assert.ok((await cito.boundingBox()).height >= 44);
         }
-        await page.locator('.agent-row[data-state="blocked"]').filter({ hasText: '[#2] service:main' }).click();
+        await page.locator('.agent-row[data-state="blocked"]').filter({ hasText: '2 service:main' }).click();
         await page.locator('.cito-expand').click();
         await assertCito(page, true);
         assert.equal(await page.locator('#cito.collapsed').count(), 0);
-        const before = await svg.evaluate((node) => node.viewBox.baseVal.width);
+        assert.equal(await svg.count(), 0);
         await page.setViewportSize({ width: 1210, height: 610 });
-        await page.waitForFunction((previous) => {
-          const dock = document.querySelector('#cito');
-          const width = dock.querySelector('svg.topology').viewBox.baseVal.width;
-          return width !== previous && Math.abs(width - dock.getBoundingClientRect().width) <= 1;
-        }, before);
+        await cito.locator('.cito-route-list').waitFor({ state: 'visible' });
+        assert.ok(await cito.evaluate((dock) => dock.scrollWidth <= dock.clientWidth));
       }));
     await t.test('portrait filters and the selected legacy panel survive an SSE inventory update', () =>
       withPage(browser, viewports[8], async (page) => {
@@ -1306,12 +1558,473 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
   } finally { await rm(screenshots, { recursive: true, force: true }); }
 })));
 
+test('Chromium fits whole tool rows in the ambient TV spotlight', {
+  skip: !playwrightModule, timeout: 27_000,
+}, () => withHub({ rich: true }, ({ base, updateInventory }) => withChromium(async (browser) => {
+  const tools = ['build', 'lint', 'test'];
+  const inspectTrail = (page) => page.locator('#detail').evaluate((detail) => {
+    const rows = [...detail.querySelectorAll('.tool-trail li')].filter((row) => row.getClientRects().length);
+    const badge = detail.querySelector('.trail .preview-heading .muted:not([hidden])');
+    const bottom = detail.getBoundingClientRect().bottom;
+    return { names: rows.map((row) => row.querySelector('.tool-name').textContent),
+      clipped: rows.map((row) => row.getBoundingClientRect().bottom).filter((edge) => edge > bottom),
+      omitted: badge?.textContent ?? null, badgeFits: !badge || badge.getBoundingClientRect().bottom <= bottom,
+      pulseReserved: bottom <= document.querySelector('#inspect > #pulse').getBoundingClientRect().top };
+  });
+  await updateInventory({ spotlightPlan: { ...densePlan, done_phases: 0,
+    pipeline: [{ id: 'v3', status: 'pending', total: 7 }] } });
+  for (const viewport of [viewports[1], viewports[2]]) await withPage(browser, viewport, async (page) => {
+    const [width, height] = viewport;
+    const size = `${width}×${height}`;
+    await openDashboard(page, base, true);
+    await page.locator('.spotlight-plan h4').filter({ hasText: 'Delivery' }).waitFor();
+    await page.locator('.pulse li').nth(height === 1080 ? 4 : 3).waitFor();
+    const ambient = { names: ['build'], clipped: [], omitted: '+2 omitted', badgeFits: true, pulseReserved: true };
+    assert.deepEqual(await inspectTrail(page), ambient, `${size} must fit one whole tool row and report two omissions`);
+    // Stay in the same row-limit tier: the extra room must re-admit rows without a data or selection change.
+    await page.setViewportSize({ width, height: height + 68 });
+    await page.waitForFunction(() => document.querySelectorAll('.tool-trail li:not([hidden])').length > 1);
+    const expanded = await inspectTrail(page);
+    assert.deepEqual(expanded.names, tools.slice(0, expanded.names.length));
+    assert.deepEqual(expanded.clipped, []);
+    assert.equal(expanded.omitted, expanded.names.length < tools.length ? `+${tools.length - expanded.names.length} omitted` : null);
+    assert.ok(expanded.badgeFits && expanded.pulseReserved);
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(() => document.querySelectorAll('.tool-trail li:not([hidden])').length === 1);
+    assert.deepEqual(await inspectTrail(page), ambient);
+    await page.locator('.agent-row[data-state="blocked"]').click();
+    const pinned = await inspectTrail(page);
+    assert.deepEqual(pinned.names, tools);
+    assert.equal(pinned.omitted, null);
+  });
+
+  await updateInventory({ spotlightPlan: plan, intent: 'Validate the build.' });
+  for (const [viewport, limit] of [[viewports[1], 2], [viewports[0], 3]]) await withPage(browser, viewport, async (page) => {
+    await openDashboard(page, base, true);
+    await page.getByText('Validate the build.', { exact: true }).waitFor();
+    await page.locator('.spotlight-plan h4').filter({ hasText: 'Delivery' }).waitFor();
+    assert.match(await page.locator('.tool-trail li:visible').first().innerText(), /build \(running\)/);
+    assert.deepEqual(await inspectTrail(page), { names: tools.slice(0, limit), clipped: [],
+      omitted: limit === 2 ? '+1 omitted' : null, badgeFits: true, pulseReserved: true });
+  });
+})));
+
+async function assertNoRouteCrossings(mesh, view, twinsOnly = false) {
+  const crossings = await mesh.evaluate((svg, twinsOnly) => {
+    const paths = [...svg.querySelectorAll('.edge')].map((edge) => {
+      const name = edge.textContent.replace(/ · \d+ unread$/, '');
+      const d = edge.getAttribute('d');
+      // Keep polyline vertices exact so a T-junction at a bend or port cannot be sampled away.
+      const points = d.includes('C') ? (() => {
+        const length = edge.getTotalLength(), steps = Math.ceil(length * 2);
+        return Array.from({ length: steps + 1 }, (_, i) => edge.getPointAtLength(i * length / steps));
+      })() : d.split(/[ML] /).slice(1).map((point) => {
+        const [x, y] = point.trim().split(' ').map(Number);
+        return { x, y };
+      });
+      return { name, points };
+    });
+    const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    const interior = (p, a, b) => cross(a, b, p) === 0 &&
+      (p.x - a.x) * (p.x - b.x) + (p.y - a.y) * (p.y - b.y) < 0;
+    const sharedBend = (points, other) => points.some((p, i) => other.some((q, j) => p.x === q.x && p.y === q.y &&
+      ((i > 0 && i < points.length - 1) || (j > 0 && j < other.length - 1))));
+    const hits = [];
+    for (const [i, { name, points }] of paths.entries()) for (const other of paths.slice(i + 1)) {
+      if (twinsOnly && name.split(' → ').reverse().join(' → ') !== other.name) continue;
+      const segments = other.points.slice(1);
+      if ((twinsOnly && sharedBend(points, other.points)) || points.slice(1).some((b, k) => segments.some((d, j) => {
+        const a = points[k], c = other.points[j];
+        if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return true;
+        if (!twinsOnly) return false;
+        return interior(a, c, d) || interior(b, c, d) || interior(c, a, b) || interior(d, a, b) ||
+          interior({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, c, d);
+      }))) hits.push([name, other.name]);
+    }
+    return hits;
+  }, twinsOnly);
+  assert.deepEqual(crossings, [], `${view}: crossing centerlines`);
+}
+
+function measureCitoInk(svg) {
+  const actors = [...svg.querySelectorAll('.cito-actor')];
+  const boxes = actors.map((actor) => [...actor.querySelectorAll('.cito-actor-name,.cito-actor-repo,circle')]
+    .map((node) => node.getBoundingClientRect()));
+  const rects = boxes.flat();
+  const capsules = [...svg.querySelectorAll('.edge-unread-badge rect')];
+  const edges = [...svg.querySelectorAll('.edge')];
+  const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const actorHits = boxes.filter((group, i) => boxes.slice(i + 1).some((other) =>
+    group.some((a) => other.some((b) => intersects(a, b))))).length;
+  const capsuleHits = capsules.filter((node) => rects.some((box) => intersects(node.getBoundingClientRect(), box))).length;
+  const routeHits = edges.filter((edge) => {
+    const transform = edge.getScreenCTM();
+    const length = edge.getTotalLength();
+    for (let i = 0; i <= Math.ceil(length); i++) {
+      const { x, y } = edge.getPointAtLength(Math.min(i, length)).matrixTransform(transform);
+      if (rects.some((box) => x > box.left && x < box.right && y > box.top && y < box.bottom)) return true;
+    }
+    return false;
+  }).length;
+  const trim = innerWidth >= 3840 ? 32 : 24;
+  const paths = edges.map((edge) => {
+    const matrix = edge.getScreenCTM(), length = edge.getTotalLength();
+    const points = [];
+    for (let at = trim; at <= length - trim; at += 1) points.push(edge.getPointAtLength(at).matrixTransform(matrix));
+    return { name: edge.textContent.replace(/ · \d+ unread$/, ''), points };
+  });
+  const pairs = paths.flatMap(({ name, points }, i) => paths.slice(i + 1).map((other) => {
+    let gap = Infinity;
+    for (const a of points) for (const b of other.points) gap = Math.min(gap, Math.hypot(a.x - b.x, a.y - b.y));
+    return { name, other: other.name, gap };
+  }));
+  const { width, height } = svg.viewBox.baseVal;
+  return { width, height, actors: actors.length, capsules: capsules.length, directions: edges.length,
+    actorHits, capsuleHits, routeHits, pairs };
+}
+
+async function measureTvFallback(page, height) {
+  const list = page.locator('#cito .cito-route-list');
+  await page.setViewportSize({ width: 1440, height });
+  // An already-visible list can still contain the previous viewport's rows
+  // until the resize event runs before the next animation frame.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+  await list.waitFor({ state: 'visible' });
+  const { total, shown, clipped, scrollOverflow, overflow } = await list.evaluate((node) => {
+    const bounds = node.getBoundingClientRect();
+    const visible = [...node.children].filter((row) => row.getClientRects().length);
+    return { total: node.children.length, shown: visible.length, clipped: visible.filter((row) => {
+      const { top, bottom } = row.getBoundingClientRect();
+      return top < bounds.top || bottom > bounds.bottom;
+    }).length, scrollOverflow: node.scrollHeight - node.clientHeight,
+    overflow: node.closest('#cito').querySelector('.topology-overflow').textContent };
+  });
+  assert.ok(shown > 0 && shown <= total, `${height}px shows ${shown} routes`);
+  assert.ok(clipped === 0 && scrollOverflow <= 0, `${height}px: ${clipped} clipped rows, ${scrollOverflow}px scroll overflow`);
+  return { total, shown, overflow };
+}
+
+test('Chromium retains the 1080p TV constellation and fits whole fallback routes at 1440×850', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => withHub({ rich: true, releaseChecks: true, denseTvMesh: true }, ({ base, request }) => withChromium((browser) =>
+  withPage(browser, viewports[1], async (page) => {
+    await openDashboard(page, base, true);
+    const constellation = page.locator('#cito svg.topology.cito-constellation');
+    await constellation.locator('.edge.unread.focused').first().waitFor({ state: 'attached' });
+    assert.equal(await page.locator('#cito .cito-route-list').count(), 0);
+    const [width, height] = await constellation.evaluate((svg) => [svg.viewBox.baseVal.width, svg.viewBox.baseVal.height]);
+    assert.ok(width >= 700 && height >= 200, `drawable area ${width}×${height}`);
+    assert.equal(await constellation.locator('.cito-actor').count(), 6);
+    const { cito } = await (await request('/api/snapshot')).json();
+    assert.equal(cito.edges.length, 12);
+    assert.equal(cito.edges.filter((edge) => edge.unread && edge.bidirectional).length, 2);
+    assert.equal(await constellation.locator('.edge.unread').count(), 4);
+    assert.deepEqual((await constellation.locator('.edge.focused title').allTextContents()).map((title) =>
+      title.replace(/ · \d+ unread$/, '').replace(/λ /g, '')).sort(),
+    ['@Human → Ophidia', 'Ophidia → @Human', 'Ophidia → Vector', 'Vector → Ophidia']);
+    await assertBadgeSeparation(constellation.locator('.edge-unread-badge rect'));
+    await assertNoRouteCrossings(constellation, 'dense 1080p TV');
+    await assertNoRouteCrossings(constellation, 'dense 1080p TV opposing lanes', true);
+    const retained = await constellation.evaluate((svg) => new Set([...svg.querySelectorAll('.edge title')].map((title) =>
+      title.textContent.replace(/ · \d+ unread$/, '').split(' → ').sort().join(' / '))).size);
+    assert.ok(retained > 2 && retained < cito.edges.length, `${retained} rendered canonical routes`);
+    assert.ok((await constellation.getAttribute('aria-label')).includes(`+${cito.edges.length - retained} active/unread omitted`));
+
+    assert.ok(cito.edges.every((edge) => edge.recent || edge.unread));
+    const measureFallback = async (height) => {
+      const { total, shown, overflow } = await measureTvFallback(page, height);
+      assert.equal(total, cito.edges.length);
+      const hidden = total - shown;
+      assert.equal(overflow, hidden ? `+${hidden} active/unread omitted` : '');
+      return shown;
+    };
+    const compact = await measureFallback(850);
+    assert.ok(compact < cito.edges.length, 'The 850px fixture must exercise route omissions');
+    assert.ok(await measureFallback(920) > compact, 'A taller fallback dock must re-admit cached rows');
+    assert.equal(await measureFallback(850), compact);
+  }))));
+
+test('Chromium reports clipped quiet routes separately in the 1440×850 TV fallback', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => withHub({ rich: true, releaseChecks: true, denseTvMesh: 'quiet' }, ({ base, request }) => withChromium((browser) =>
+  withPage(browser, viewports[2], async (page) => {
+    const { cito } = await (await request('/api/snapshot')).json();
+    assert.equal(cito.edges.length, 12);
+    const active = cito.edges.filter((edge) => edge.recent || edge.unread).length;
+    assert.ok(active > 0 && active < cito.edges.length, 'the fixture must contain both active and quiet routes');
+    await openDashboard(page, base, true);
+    const { total, shown, overflow } = await measureTvFallback(page, 850);
+    assert.equal(total, cito.edges.length);
+    assert.ok(shown >= active && shown < total, `${shown} of ${total} shown, ${active} active routes`);
+    assert.equal(overflow, `+${total - shown} quiet omitted`);
+  }))));
+
+test('Chromium keeps release routes clear and the narrow Cito controls and handles intact', {
+  skip: !playwrightModule, timeout: 45_000,
+}, () => withHub({ rich: true, releaseChecks: true }, ({ base }) => withChromium(async (browser) => {
+  for (const index of [0, 1, 3, 4, 5, 6, 7, 8]) {
+    const viewport = viewports[index];
+    const [width, , tv] = viewport;
+    await withPage(browser, viewport, async (page) => {
+      await openDashboard(page, base, tv);
+      if (width === 1133) {
+        const expand = page.locator('.cito-expand');
+        await expand.waitFor();
+        const metrics = await expand.evaluate((button) => {
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const lines = [...range.getClientRects()];
+          return { lines: lines.length, inkHeight: range.getBoundingClientRect().height, height: button.offsetHeight,
+            flexShrink: getComputedStyle(button).flexShrink, whiteSpace: getComputedStyle(button).whiteSpace };
+        });
+        assert.equal(metrics.lines, 1);
+        assert.ok(metrics.inkHeight > 0 && metrics.inkHeight < metrics.height);
+        assert.deepEqual([metrics.flexShrink, metrics.whiteSpace], ['0', 'nowrap']);
+      }
+      const mesh = page.locator('#cito svg.cito-constellation');
+      if ([1133, 1210].includes(width)) {
+        assert.equal(await mesh.locator('.edge.unread').count(), 4);
+        await assertNoRouteCrossings(mesh, `${width} unselected dock`);
+        await page.locator('.agent-row[data-state="blocked"]').filter({ hasText: '2 release-checks:main' }).click();
+        await mesh.locator('.edge.unread.focused').first().waitFor({ state: 'attached' });
+        assert.equal(await mesh.locator('.edge.unread').count(), 4);
+        await assertNoRouteCrossings(mesh, `${width} selected dock`);
+        if (!(await mesh.locator('.edge.recent.focused title').filter({ hasText: /Ophidia → Vector$/ }).count())) {
+          assert.match(await mesh.getAttribute('aria-label'), /active\/unread omitted/);
+        }
+      }
+      if (!tv) await tab(page, 'Cito').click();
+      if (width === 390) {
+        const route = page.locator('#cito .cito-signal .cito-route[aria-label="@Human to Vector"]').first();
+        await route.waitFor();
+        const layout = await route.evaluate((node) => {
+          const rect = node.querySelector('svg').getBoundingClientRect();
+          const lines = [...node.querySelectorAll('.peer-handle')].map((handle) => {
+            const range = document.createRange();
+            range.selectNodeContents(handle);
+            return [handle.textContent, range.getClientRects().length];
+          });
+          const overflow = [document.documentElement, node.closest('#cito'), node.closest('.cito-signal')]
+            .map((el) => el.scrollWidth - el.clientWidth);
+          return { arrow: [rect.width, rect.height], lines, overflow };
+        });
+        assert.deepEqual(layout.arrow, [12, 8]);
+        assert.deepEqual(layout.lines, [['@Human', 1], ['Vector', 1]]);
+        assert.deepEqual(layout.overflow, [0, 0, 0]);
+        return;
+      }
+      const verifyGaps = ({ pairs }) => {
+        for (const { name, other, gap } of pairs) {
+          assert.ok(Number.isFinite(gap) && gap >= (width >= 3840 ? 10 : 6), `${width}: ${name} / ${other} gap ${gap}px`);
+        }
+      };
+      if ([1210, 1133].includes(width)) {
+        // Check the same compact shared-endpoint mesh in a real browser content box.
+        const compact = page.locator('#compact-route-fixture');
+        try {
+          await page.evaluate(async (width) => {
+            const { renderCito } = await import('/cito-graph.mjs');
+            const scope = (hub, id) => JSON.stringify(['listener', hub, id]);
+            const a = scope('a', 'shared'), b = scope('b', 'shared'), h = scope('a', 'owner');
+            const model = { rails: { local: [{ id: h, kind: 'human' }] }, panel_bindings: {
+              atlas: [{ hub: 'a', listener_id: 'shared' }], vector: [{ hub: 'b', listener_id: 'shared' }],
+            }, edges: [{ from: a, to: h, unread_count: 3, bidirectional: true },
+              { from: b, to: h, unread_count: 2, bidirectional: true }, { from: a, to: b, recent: true }] };
+            const panels = [{ panel_key: 'atlas', callsign: 'Atlas', repo_name: 'release-checks', mission_key: 'release' },
+              { panel_key: 'vector', callsign: 'Vector', mission_key: 'release' }];
+            const dock = document.createElement('section');
+            dock.id = 'compact-route-fixture';
+            dock.style.cssText = `position:absolute;top:0;left:0;width:${width}px;background:var(--ground)`;
+            document.body.append(dock);
+            renderCito(dock, model, false, true, { panels, width, height: 160, full: false });
+          }, width === 1210 ? 535 : 520);
+          const compactInk = await compact.locator('svg.topology').evaluate(measureCitoInk);
+          assert.ok(compactInk.pairs.some(({ name, other }) => name === '@Human → ◇ Vector' && other === '◇ Atlas → ◇ Vector'),
+            `${width}: missing adjacent route witnesses`);
+          assert.equal(compactInk.directions, 5);
+          verifyGaps(compactInk);
+        } finally { await compact.evaluateAll((nodes) => nodes.forEach((node) => node.remove())); }
+      }
+      if (width === 1133) {
+        // The uncapped ledger takes this expanded view below the SVG height floor.
+        const routes = page.locator('#cito .cito-route-list');
+        assert.ok(await routes.isVisible());
+        assert.equal(await mesh.count(), 0);
+        assert.equal(await routes.getByText(/two-way · •4 unread/).count(), 2);
+        assert.equal(await routes.getByLabel('λ Ophidia to Vector', { exact: true }).count(), 1);
+        return;
+      }
+      await mesh.locator('.cito-actor-repo').getByText('release-checks', { exact: true }).waitFor({ state: 'attached' });
+      await assertNoRouteCrossings(mesh, `${width} ${tv ? 'TV dock' : 'expanded Cito'}`);
+      const ink = await mesh.evaluate(measureCitoInk);
+      const paired = ink.pairs.filter(({ name, other }) => name.split(' → ').reverse().join(' → ') === other);
+      assert.equal(paired.length, 2, `${width}: two bidirectional routes`);
+      assert.ok(ink.directions >= 5 && ink.capsules >= 2, `${width}: ${JSON.stringify(ink)}`);
+      assert.deepEqual([ink.capsuleHits, ink.routeHits], [0, 0], `${width}: ${JSON.stringify(ink)}`);
+      verifyGaps(ink);
+    });
+  }
+})));
+
+test('Chromium admits dense bidirectional Cito routes in the tablet dock and expanded tab', {
+  skip: !playwrightModule, timeout: 45_000,
+}, (t) => withHub({ rich: true, releaseChecks: true, denseTabletMesh: true }, ({ base, request, citoDb }) => withChromium(async (browser) => {
+  const { cito } = await (await request('/api/snapshot')).json();
+  assert.equal(new Set(cito.signals.flatMap(({ from, to }) => [from, to])).size, 8);
+  assert.equal(cito.unread_count, 8);
+  const unread = cito.signals.filter((signal) => signal.unread);
+  assert.equal(unread.length, 8);
+  assert.ok(unread.every(({ from, to }) => cito.signals.some((signal) => signal.from === to && signal.to === from)));
+
+  const assertMesh = async (page, mesh, mode, actors, drawable) => {
+    await page.locator('#cito .cito-constellation, #cito .cito-route-list').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#cito .cito-route-list').count(), 0, `${mode}: drawable mesh fell back to the list`);
+    assert.ok(await mesh.isVisible(), `${mode}: expected a visible constellation`);
+    const ink = await mesh.evaluate(measureCitoInk);
+    const twins = ink.pairs.filter(({ name, other }) => name.split(' → ').reverse().join(' → ') === other);
+    assert.deepEqual([ink.width, ink.height], drawable, `${mode}: drawable dimensions`);
+    assert.deepEqual([ink.actors, ink.directions, ink.capsules, twins.length], [actors, actors * 2, actors, actors], mode);
+    assert.ok(twins.every(({ gap }) => Number.isFinite(gap) && gap > 0), `${mode}: opposing lanes retrace each other`);
+    await assertNoRouteCrossings(mesh, `${mode} opposing lanes`, true);
+    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.routeHits], [0, 0, 0], mode);
+    await assertBadgeSeparation(mesh.locator('.edge-unread-badge rect'));
+    const underlays = mesh.locator('path.edge-underlay[stroke="var(--ground)"] + path.edge');
+    assert.equal(await underlays.count(), ink.directions, mode);
+    assert.ok(await underlays.evaluateAll((edges) => edges.every((edge) =>
+      edge.previousElementSibling.getAttribute('d') === edge.getAttribute('d'))), `${mode}: bridge underlay must match its edge`);
+  };
+
+  await withPage(browser, viewports[4], async (page) => {
+    await openDashboard(page, base, false);
+    const dock = page.locator('#cito.cito-dock svg.cito-constellation');
+    for (const selected of [false, true]) {
+      if (selected) await page.locator('.agent-row[data-state="blocked"]').filter({ hasText: '2 release-checks:main' }).click();
+      const mode = selected ? 'blocked-selected dock' : 'unselected dock';
+      await assertMesh(page, dock, mode, 6, [563, 167]);
+      assert.match(await dock.getAttribute('aria-label'), /\+2 active\/unread omitted/);
+      assert.equal(await dock.locator('.edge.focused').count() > 0, selected, mode);
+    }
+  });
+  for (const [index, drawable] of [[4, [563, 380]], [5, null], [6, [796, 982]], [7, [720, 935]]]) {
+    const viewport = viewports[index];
+    const [width, height] = viewport;
+    const mode = `${width}×${height} expanded`;
+    const landscape = index === 4 || index === 5;
+    for (const selected of landscape ? [false, true] : [false]) {
+      const from = landscape ? `${mode} from ${selected ? 'blocked-selected' : 'unselected'} dock` : mode;
+      await t.test(from, () => withPage(browser, viewport, async (page) => {
+        await openDashboard(page, base, false);
+        const mesh = page.locator('#cito svg.cito-constellation');
+        if (!landscape) {
+          await tab(page, 'Cito').click();
+          await assertMesh(page, mesh, mode, 8, drawable);
+          return;
+        }
+        if (selected) await page.locator('.agent-row[data-state="blocked"]').filter({ hasText: '2 release-checks:main' }).click();
+        assert.equal(await page.locator('.agent-row[aria-pressed="true"]').count(), Number(selected), from);
+        // Observe the scene left by the opening click before another event can repaint it.
+        const first = await page.locator('#cito .cito-expand').evaluate((button) => {
+          button.click();
+          const cito = document.querySelector('#workbench > #cito');
+          const svg = cito.querySelector('.cito-constellation');
+          return { viewBox: svg?.getAttribute('viewBox') ?? null, actors: svg?.querySelectorAll('.cito-actor').length ?? 0,
+            routes: cito.querySelectorAll('.cito-canonical-route').length };
+        });
+        assert.deepEqual(first, drawable ? { viewBox: `0 0 ${drawable.join(' ')}`, actors: 8, routes: 0 } :
+          { viewBox: null, actors: 0, routes: 8 }, `${from}: first paint`);
+
+        const checkScene = async (phase) => {
+          if (drawable) await assertMesh(page, mesh, `${from}: ${phase}`, 8, drawable);
+          else {
+            assert.equal(await mesh.count(), 0, `${from}: ${phase}`);
+            assert.ok(await page.locator('#cito .cito-route-list').isVisible(), `${from}: ${phase}`);
+            assert.equal(await page.locator('#cito .cito-canonical-route').count(), 8, `${from}: ${phase}`);
+          }
+        };
+        await checkScene('first paint');
+        // Change the real ledger payload without changing its row count or topology.
+        const preview = `Handoff refreshed ${width}-${Number(selected)}`;
+        execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb,
+          `UPDATE local_signals SET message = '${preview}' WHERE signal_id = 'tablet-in-1'`], { timeout: 2_000 });
+        await page.locator('#cito .signal-preview').getByText(preview, { exact: false }).waitFor();
+        await checkScene('after SSE');
+      }));
+    }
+  }
+})));
+
+test('Chromium separates Stage and Cito missions by repository when sharing a plan project without cwd', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => withHub({ rich: true, releaseChecks: true }, ({ base, updateInventory, request }) => withChromium((browser) =>
+  withPage(browser, viewports[3], async (page) => {
+    await updateInventory({ releaseRepo: 'search' });
+    await openDashboard(page, base, false);
+    await page.locator('#group').selectOption('mission');
+    const heading = (name) => page.locator('#roster .divider-label').filter({ hasText: name });
+    await heading(/^billing · 1$/).waitFor();
+    await heading(/^search · 1$/).waitFor();
+    const { panels } = await (await request('/api/snapshot')).json();
+    assert.deepEqual(panels.filter(({ plan }) => plan?.project === 'Release').map(({ host_id, repo_name, cwd }) =>
+      [host_id, repo_name, cwd]).sort(), [['workstation', 'billing', ''], ['workstation', 'search', '']]);
+    await tab(page, 'Cito').click();
+    const graph = page.locator('#cito svg.cito-constellation');
+    await graph.locator('.cito-actor-repo').getByText('billing', { exact: true }).waitFor();
+    await graph.locator('.cito-actor-repo').getByText('search', { exact: true }).waitFor();
+    assert.equal(await graph.locator('.cito-project-arc').count(), 0);
+
+    await updateInventory({ releaseRepo: 'billing' });
+    await graph.locator('.cito-project-arc').waitFor({ state: 'attached' });
+    assert.equal(await graph.locator('.cito-project-arc').count(), 1);
+    const ribbon = page.locator('#roster .mission-ribbon');
+    await ribbon.filter({ hasText: /^billing · 2 active · 0 standby/ }).waitFor();
+
+    await updateInventory({ releaseRepo: null });
+    await ribbon.filter({ hasText: /^Release agent · 2 active · 0 standby/ }).waitFor();
+    const release = (await (await request('/api/snapshot')).json()).panels.filter(({ plan }) => plan?.project === 'Release');
+    assert.equal(release.length, 2);
+    assert.ok(release.every(({ cwd, repo_name }) => !cwd && !repo_name));
+    await graph.locator('.cito-project-arc').waitFor();
+    await updateInventory({ releaseRepo: null, releaseTitle: 'Renamed release agent' });
+    await page.locator('#roster .agent-row[title^="2 Renamed release agent"]').waitFor();
+    assert.equal(await ribbon.count(), 1);
+    assert.equal(await ribbon.locator('.divider-counts').textContent(), '· 2 active · 0 standby');
+    assert.equal(await graph.locator('.cito-project-arc').count(), 1);
+    assert.ok(await graph.locator('.cito-project-arc').isVisible());
+  }))));
+
+test('Chromium protects Mission counts and phase progress beside an elided phone title', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => withHub({ rich: true }, ({ base, updateInventory }) => withChromium((browser) =>
+  withPage(browser, viewports[8], async (page) => {
+    const repo = 'release-checks-for-a-long-repository-name';
+    await updateInventory({ mission: true, phoneMission: true, panelCwd: `/home/alice/${repo}` });
+    await openDashboard(page, base, false);
+    await page.locator('#group').selectOption('mission');
+    const ribbon = page.locator('.mission-ribbon').filter({ hasText: repo });
+    await ribbon.waitFor();
+    for (const width of [390, 429]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await ribbon.locator('.divider-counts').textContent(), '· 3 active · 2 standby');
+      assert.equal(await ribbon.locator('.row-progress').textContent(), 'v8 · 2/7 · +2p');
+      const fits = await ribbon.evaluate((node) => {
+        const { left, right } = node.getBoundingClientRect();
+        const title = node.querySelector('.divider-label');
+        return title.clientWidth > 0 && title.scrollWidth > title.clientWidth &&
+          [...node.querySelectorAll('.divider-counts, .row-progress')].every((part) => {
+            const bounds = part.getBoundingClientRect();
+            return part.clientWidth > 0 && part.scrollWidth <= part.clientWidth && bounds.left >= left && bounds.right <= right;
+          });
+      });
+      assert.ok(fits, `${width}px: Mission metadata must fit while only the title elides`);
+    }
+  }))));
+
 test('Chromium preserves SQLite Cito glob previews in both rows and tooltips', {
   skip: !playwrightModule, timeout: 20_000,
 }, () => withHub({ rich: true, globPreviews: true }, ({ base }) => withChromium((browser) =>
   withPage(browser, viewports[3], async (page) => {
     await openDashboard(page, base, false);
-    await page.locator('.agent-row').filter({ hasText: '[#2] service:main' }).click();
+    await page.locator('.agent-row').filter({ hasText: '2 service:main' }).click();
     await page.locator('.cito-expand').click();
     await assertCito(page, true);
     const rows = await page.locator('#cito .signal').evaluateAll((nodes) => nodes.map((row) => {
@@ -1324,14 +2037,14 @@ test('Chromium preserves SQLite Cito glob previews in both rows and tooltips', {
       assert.ok(row, source);
       assert.deepEqual(row.emphasis, emphasis, source);
       assert.ok(row.title.endsWith(` · ${plain}`), source);
-      assert.equal(row.line, row.title, source);
+      assert.ok(row.line.endsWith(plain) && !row.line.includes('╌●▶'), source);
     }
   }))));
 
 test('Chromium keeps four SQLite local handoffs readable in both landscape tablet docks', {
   skip: !playwrightModule, timeout: 30_000,
 }, () => withHub({ rich: true, tabletHandoffs: true }, ({ base, request }) => withChromium(async (browser) => {
-  const screenshots = await mkdtemp(join(tmpdir(), 'fleet-png-'));
+  const screenshots = await mkdtemp('/tmp/fleet-png-');
   try {
     for (const viewport of viewports.filter(([width]) => width === 1210 || width === 1133)) {
       await withPage(browser, viewport, async (page) => {
@@ -1345,16 +2058,12 @@ test('Chromium keeps four SQLite local handoffs readable in both landscape table
         assert.equal(unread.length, 4);
         assert.ok(unread.every(({ from, to }) => local.has(from) && local.has(to)));
 
-        const topology = page.locator('#cito svg.topology');
-        await topology.locator('.edge-unread-badge').nth(3).waitFor({ state: 'visible' });
-        const badges = topology.locator('.edge-unread-badge rect');
-        assert.equal(await badges.count(), 4);
-        const { height, labels } = await topology.evaluate((svg) => ({ height: svg.viewBox.baseVal.height,
-          labels: [...svg.querySelectorAll('text')].map((text) => ({ text: text.textContent,
-            projectedSize: parseFloat(getComputedStyle(text).fontSize) * text.getScreenCTM().a })) }));
-        assert.ok(height <= 156, `${viewport[0]}px dock viewBox grew to ${height}px`);
-        for (const { text, projectedSize } of labels) assert.ok(projectedSize >= 12, `${text}: ${projectedSize}px`);
-        await assertBadgeSeparation(badges);
+        const routes = page.locator('#cito .cito-canonical-route').filter({ hasText: /•1 unread/ });
+        await routes.nth(3).waitFor();
+        assert.equal(await routes.count(), 4);
+        assert.ok((await routes.allTextContents()).some((route) => route.includes('Serpens')));
+        assert.equal(await routes.evaluateAll((rows) => rows.every((row) =>
+          row.scrollWidth <= row.clientWidth && parseFloat(getComputedStyle(row).fontSize) >= 12)), true);
         await page.screenshot({ path: join(screenshots, `${viewport[0]}x${viewport[1]}-handoffs.png`), scale: 'css' });
       });
     }
@@ -1381,10 +2090,19 @@ test('Chromium eases into verified idle and wakes immediately', {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await openDashboard(page, base, true);
       const reminders = page.locator('[data-counter="reminders"]');
-      for (let i = 1; i <= 20; i++) {
-        await page.clock.fastForward(i === 20 ? 29_900 : 30_000);
+      for (let i = 1; i <= 26; i++) {
+        await page.clock.fastForward(i === 26 ? 29_900 : 30_000);
         publish({ ...idle, summary: { ...idle.summary, reminders: i % 2 } });
         await reminders.filter({ hasText: new RegExp(`^${i % 2}$`) }).waitFor();
+        if (i === 5) assert.equal(await page.locator('html.quiet-gallery').count(), 0);
+        if (i === 6) {
+          await page.locator('html.quiet-gallery').waitFor({ state: 'attached' });
+          assert.equal(await page.locator('#gallery-dateline').textContent(), 'All 0 agents nominal · Next timer —');
+          assert.equal(await page.locator('html.gallery-dim').count(), 0);
+          await page.keyboard.press('Escape');
+          assert.equal(await page.locator('html.quiet-gallery, html.gallery-dim').count(), 0);
+          assert.equal(await page.locator('#wall.tv-active').count(), 0, 'root Back must not pin Stage');
+        }
       }
       assert.equal(await page.locator('html.gallery-dim').count(), 0);
       await page.clock.runFor(120);
@@ -1394,6 +2112,7 @@ test('Chromium eases into verified idle and wakes immediately', {
       await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(223, 218, 208)');
       await page.locator('#pause').click();
       const awake = await themeReadings(page);
+      assert.equal(await page.locator('html.quiet-gallery, html.gallery-dim').count(), 0);
       assert.equal(awake.ground, 'rgb(244, 241, 234)');
       assert.equal(awake.transition, '0s');
 
@@ -1433,7 +2152,7 @@ test('Chromium eases into verified idle and wakes immediately', {
   } finally { await hub.close(); }
 });
 
-test('Chromium shows STALE for empty SQLite Cito with a down daemon, but stays quiet without a DB', {
+test('Chromium shows an unbroken STALE badge for empty SQLite Cito, but stays quiet without a DB', {
   skip: !playwrightModule, timeout: 30_000,
 }, () => withChromium(async (browser) => {
   for (const quietCitoDb of ['sqlite', 'absent']) {
@@ -1462,6 +2181,22 @@ test('Chromium shows STALE for empty SQLite Cito with a down daemon, but stays q
       };
       await withPage(browser, viewports[1], (page) => checkCito(page, true));
       await withPage(browser, viewports[3], (page) => checkCito(page, false));
+      if (emptySqlite) await withPage(browser, viewports[8], async (page) => {
+        await page.route('**/api/stream', (route) => route.fulfill({ contentType: 'text/event-stream', body: ': offline\n\n' }));
+        await page.goto(base);
+        await page.locator('#connection').getByText('Offline · reconnecting…', { exact: true }).waitFor();
+        await tab(page, 'Cito').click();
+        const stale = page.locator('#cito .cito-status').getByText('STALE', { exact: true });
+        await stale.waitFor();
+        const layout = await stale.evaluate((badge) => {
+          const range = document.createRange();
+          range.selectNodeContents(badge);
+          const head = badge.closest('.cito-head');
+          const { flexShrink, whiteSpace } = getComputedStyle(badge);
+          return { lines: range.getClientRects().length, overflow: head.scrollWidth - head.clientWidth, flexShrink, whiteSpace };
+        });
+        assert.deepEqual(layout, { lines: 1, overflow: 0, flexShrink: '0', whiteSpace: 'nowrap' });
+      });
     });
   }
 }));
@@ -1913,7 +2648,7 @@ test('Chromium boots the token-protected dashboard standalone and through Tizen 
         allowStream.resolve();
         await stream;
         await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
-        await page.locator('.agent-row').filter({ hasText: '[#2] service:main' }).click();
+        await page.locator('.agent-row').filter({ hasText: '2 service:main' }).click();
         const intent = page.locator('.intent-text').filter({ hasText: 'Check the signed release' });
         assert.equal(await intent.innerText(), `请看：重要更新，以及次要说明！ Check the signed release ${literalHashes} ### literal`);
         assert.deepEqual(await intent.locator('strong, em, code').allTextContents(), ['重要更新', '次要说明', 'signed release', '### literal']);
@@ -2191,7 +2926,7 @@ test('Chromium advances tool elapsed across Cito-only SSE and resets for a new t
       await page.clock.install({ time });
       await page.clock.pauseAt(time + 1000);
       await openDashboard(page, base, false);
-      await page.locator('.agent-row').filter({ hasText: '[#2] service:main' }).click();
+      await page.locator('.agent-row').filter({ hasText: '2 service:main' }).click();
       const read = async () => parseFloat(await page.locator('.tool-time').first().textContent());
       assert.equal(await read(), 10);
       assert.equal(await page.locator('.git-status').textContent(), '±3 +48/−12');
@@ -2211,6 +2946,42 @@ test('Chromium advances tool elapsed across Cito-only SSE and resets for a new t
     }));
   } finally { await hub.close(); }
 }));
+
+test('Chromium keeps clipped Cito signal ages advancing across a Rex-only SSE update', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => {
+  let t0;
+  return withHub({ rich: true, ledgerClip: true, citoNow: () => (t0 ??= Date.now()) }, ({ base, request, updateInventory }) => withChromium((browser) =>
+    withPage(browser, viewports[3], async (page) => {
+      const before = await (await request('/api/snapshot')).json();
+      assert.equal(before.cito.now_ms, t0);
+      assert.ok(before.cito.omitted_active_routes > 0);
+      assert.equal(before.cito.signals.length, 30, 'retained ledger excludes older receipts');
+      const { ts: signalTs } = before.cito.signals.find(({ text }) => text.includes('Ready'));
+      const ts = typeof signalTs === 'number' ? signalTs : Date.parse(signalTs);
+      assert.ok(Number.isFinite(ts));
+      await page.clock.install({ time: ts - 1000 });
+      await page.clock.pauseAt(ts);
+      await openDashboard(page, base, false);
+      const signal = page.locator('#cito .cito-signal').filter({ hasText: 'Ready for review' });
+      const age = signal.locator('.cito-age');
+      assert.equal(Number(await age.getAttribute('data-ts')), ts);
+      const row = page.locator('.agent-row').filter({ hasText: '2 service:main' });
+      await row.locator('.row-state').filter({ hasText: /Blocked/ }).waitFor();
+      await row.click();
+      await page.clock.runFor(2000);
+      assert.equal(await age.textContent(), '2s ago');
+      // Advance the display wall clock without a timer tick: the incoming render
+      // must supply the new age itself, rather than waiting for the next tick.
+      await page.clock.setSystemTime(ts + 3000);
+      await updateInventory({ panelState: 'done', model: 'Rex updated' });
+      await page.locator('#detail .wb-model').filter({ hasText: 'Rex updated' }).waitFor();
+      const after = await (await request('/api/snapshot')).json();
+      assert.ok(after.snapshot_rev > before.snapshot_rev);
+      assert.deepEqual(after.cito, before.cito, 'only Rex changed');
+      assert.equal(await age.textContent(), '3s ago');
+    })));
+});
 
 test('Chromium recovers SSE omissions without applying an older full snapshot', {
   skip: !playwrightModule, timeout: 30_000,
@@ -2237,15 +3008,15 @@ test('Chromium recovers SSE omissions without applying an older full snapshot', 
     await withChromium((browser) => withPage(browser, viewports[3], async (page) => {
       await page.clock.install();
       await openDashboard(page, base, false);
-      const pick = page.locator('.agent-row').filter({ hasText: '[#2] service:main' });
+      const pick = page.locator('.agent-row').filter({ hasText: '2 service:main' });
       await pick.click();
       const pulseRow = page.locator('#pulse li').first();
       assert.ok((await pulseRow.textContent()).endsWith(`service blocked: Awaiting release receipt. ${longPulseCopy}`));
       assert.equal(await pulseRow.locator('strong').textContent(), 'release');
       const elapsed = page.locator('.tool-time').first();
       const before = Number.parseFloat(await elapsed.textContent());
-      const graph = page.locator('#cito svg.topology');
-      await graph.evaluate((svg) => svg.setAttribute('data-tick-witness', 'true'));
+      const graph = page.locator('#cito .cito-constellation, #cito .cito-route-list');
+      await graph.evaluate((node) => node.setAttribute('data-tick-witness', 'true'));
       const signalAge = page.locator('#cito .cito-age').first();
       const beforeAge = await signalAge.textContent();
       await page.clock.fastForward(2200);
@@ -2364,7 +3135,7 @@ test('Chromium retries a fatal SSE close independently of the snapshot and sprit
     const offline = page.locator('#connection').filter({ hasText: 'Offline · reconnecting…' });
     await offline.waitFor();
     release.resolve();
-    await page.locator('.agent-row').filter({ hasText: '[#2] service:main' }).waitFor();
+    await page.locator('.agent-row').filter({ hasText: '2 service:main' }).waitFor();
     await page.locator('#fleet-counts [data-counter="working"]').filter({ hasText: /^[1-9]\d*$/ }).waitFor();
     for (const [width, height] of [[390, 844], [744, 1133], [820, 1180]]) {
       await page.setViewportSize({ width, height });

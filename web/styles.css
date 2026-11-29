@@ -44,6 +44,11 @@
   --idle-height: 28px;
   --divider-height: 22px;
   --sprite: 40px;
+  --companion: 8px;
+  --rack: 16px;
+  --hangar-columns: 3;
+  --hangar-height: 44px;
+  --step-pixel: 1px;
   --row-gap: 10px;
   --row-padding: 6px;
   --host-height: 30px;
@@ -178,6 +183,41 @@ canvas, svg { max-width: 100%; }
 .tv .wall[data-shift-y="2"] { --shift-y: 2px; }
 .tv .wall[data-shift-y="-2"] { --shift-y: -2px; }
 .tv .wall[data-shift-x] { transform: translate3d(var(--shift-x, 0px), var(--shift-y, 0px), 0); }
+.tv body::before, .tv body::after {
+  content: '';
+  position: fixed;
+  z-index: 1;
+  pointer-events: none;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+.tv body::before { border: 10px solid var(--surface); }
+.tv body::after {
+  top: 4px;
+  right: 4px;
+  bottom: 4px;
+  left: 4px;
+  --registration-ink: linear-gradient(var(--subtle), var(--subtle));
+  background:
+    var(--registration-ink) top left / 6px 1px, var(--registration-ink) top left / 1px 6px,
+    var(--registration-ink) top right / 6px 1px, var(--registration-ink) top right / 1px 6px,
+    var(--registration-ink) bottom left / 6px 1px, var(--registration-ink) bottom left / 1px 6px,
+    var(--registration-ink) bottom right / 6px 1px, var(--registration-ink) bottom right / 1px 6px;
+  background-repeat: no-repeat;
+}
+.gallery-dateline {
+  flex: none;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--subtle);
+  font: 600 var(--label-font)/1.25 var(--font-sans);
+  letter-spacing: .065em;
+  text-transform: uppercase;
+}
+:root.tv.quiet-gallery .agent-row.resting-row { display: grid; padding-left: var(--row-padding); }
+:root.quiet-gallery .packet, :root.gallery-dim .packet { display: none; }
 .masthead {
   display: flex;
   align-items: center;
@@ -252,7 +292,7 @@ canvas, svg { max-width: 100%; }
 .group-divider, .section-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .section-head { justify-content: space-between; }
 .group-divider, .host-strip .section-head, .cito-head, .workbench h4,
-.vitals-strip dt, .subagents th, svg.topology .rail-label {
+.vitals-strip dt, .subagents th {
   color: var(--subtle);
   font: 600 var(--label-font)/1.2 var(--font-sans);
   letter-spacing: 0.065em;
@@ -260,6 +300,27 @@ canvas, svg { max-width: 100%; }
 }
 .group-divider, .host-strip .section-head, .cito-head { min-height: var(--divider-height); }
 .group-divider { height: var(--divider-height); overflow: hidden; }
+.divider-label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.divider-counts, .mission-ribbon .row-progress { flex: none; white-space: nowrap; }
+.mission-ribbon .row-progress { font: 500 var(--telemetry-font)/1.2 var(--font-mono); text-transform: none; letter-spacing: normal; }
+.standby-hangar { display: grid; grid-template-columns: repeat(var(--hangar-columns), minmax(0, 1fr)); }
+.roster .agent-row.standby-row {
+  display: grid;
+  grid-template-columns: var(--standby-sprite, 20px) minmax(0, 1fr);
+  height: var(--hangar-height);
+  padding: 0 var(--row-padding);
+  gap: 4px;
+}
+.standby-copy {
+  display: grid;
+  grid-template: 'repo age' auto 'role role' auto / minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 6px;
+}
+.standby-copy .repo-col { grid-area: repo; }
+.standby-copy .role-col { grid-area: role; }
+.standby-copy .idle-metrics { grid-area: age; font-size: var(--label-font); }
+.hangar-toggle { min-width: 44px; min-height: 44px; text-align: left; }
 .group-divider::before, .group-divider::after {
   content: '';
   height: 1px;
@@ -301,7 +362,10 @@ canvas, svg { max-width: 100%; }
 .agent-row[aria-pressed="true"], .agent-row:hover { background: var(--row-selected); color: var(--text); }
 .agent-row[aria-pressed="true"] .repo-col { color: var(--accent); }
 .agent-row:focus { outline-offset: -3px; }
-.agent-row canvas { display: block; width: var(--sprite); height: var(--sprite); image-rendering: pixelated; }
+.character-dock { position: relative; display: grid; justify-items: center; align-items: center; row-gap: 2px; }
+.character-dock canvas, .host-rack, .child-sprite, .seismograph { display: block; image-rendering: pixelated; }
+.sprite-fallback { position: absolute; color: var(--state); font-size: var(--row-font); }
+.companion-strip { height: var(--companion); }
 .agent-row > * { min-width: 0; }
 .row-identity {
   display: grid;
@@ -315,12 +379,12 @@ canvas, svg { max-width: 100%; }
 .role-col { color: var(--muted); font: 450 var(--body-font)/1.25 var(--font-sans); }
 .host-col { color: var(--subtle); text-align: right; }
 .window-index, .branch { font-size: var(--row-telemetry-font); letter-spacing: normal; }
+.window-index { padding: 0 3px; border: 1px solid var(--line); border-radius: 2px; }
 .row-metrics, .row-progress, .row-vitals { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .row-metrics { overflow: hidden; white-space: nowrap; }
 .row-state, .row-progress { flex: none; }
 .row-state { color: var(--state); }
 .row-headline { display: block; color: var(--muted); font: 400 var(--body-font)/1.25 var(--font-sans); }
-.row-headline::before { content: '▎'; color: var(--state); }
 .agent-row[data-state="done"] .row-headline, .agent-row[data-urgent="true"] .row-headline { color: var(--state); }
 .agent-row[data-idle="true"] {
   display: block;
@@ -343,6 +407,14 @@ canvas, svg { max-width: 100%; }
 }
 .meter { display: flex; height: var(--meter-height); border-radius: 2px; overflow: hidden; background: var(--meter-track); }
 .row-progress .meter { flex: 0 0 var(--meter-width); width: var(--meter-width); }
+.row-progress { white-space: nowrap; }
+.step-blocks { gap: var(--step-pixel); background: none; border-radius: 0; }
+.step-blocks > span { width: calc(3 * var(--step-pixel)); background: var(--meter-track); }
+.step-blocks > .step-done { background: var(--good); }
+.step-blocks > .step-claimed { background: var(--warning); }
+.row-vitals > span { display: inline-flex; align-items: center; gap: 2px; }
+.row-vitals .ico { width: var(--row-icon, 16px); height: var(--row-icon, 16px); }
+.think { color: var(--accent); }
 .unread, .violet { color: var(--violet); }
 .muted, .signal, .badge { color: var(--muted); }
 .low-cache, .badge.cito-status { color: var(--warning); }
@@ -351,7 +423,15 @@ canvas, svg { max-width: 100%; }
 .ico { display: inline-flex; flex: none; width: 1em; height: 1em; align-items: center; justify-content: center; vertical-align: -0.125em; }
 .ico svg { width: 100%; height: 100%; display: block; }
 .md-code { padding: 2px; border-radius: 2px; background: var(--code-bg); }
-.slot-id { display: inline-block; flex: 0 0 4ch; width: 4ch; }
+.slot-id {
+  display: inline-block;
+  flex: 0 0 4ch;
+  width: 4ch;
+  margin-right: 4px;
+  border: 1px solid var(--line);
+  padding: 0 2px;
+  background: var(--code-bg);
+}
 .mono, .window-index, .branch, .host-col, .md-code, .slot-id, .vitals-strip dd,
 .step-id, .subagents td:nth-child(2), .subagents td:nth-child(4), .tool-name, .tool-time, .pulse time, .peer-handle {
   font-family: var(--font-mono);
@@ -367,13 +447,14 @@ canvas, svg { max-width: 100%; }
 .host-row {
   --host-ram-track: 5ch;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 11ch calc(34ch + var(--host-ram-track)) var(--spark-width);
+  grid-template-columns: var(--rack) minmax(0, 1fr) 11ch calc(34ch + var(--host-ram-track)) var(--spark-width);
   align-items: center;
   gap: 8px;
   height: var(--host-height);
   border-bottom: 1px solid var(--line-subtle);
 }
 .host-counts { white-space: nowrap; }
+.host-rack { width: var(--rack); height: calc(var(--rack) * 1.5); }
 .host-row .host-readings {
   display: grid;
   /* Leave a character of breathing room between load, swap and pressure. */
@@ -470,8 +551,22 @@ canvas, svg { max-width: 100%; }
 }
 .vital-cost { min-width: 76px; white-space: nowrap; overflow-wrap: normal; }
 .git-cwd { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 4px; min-width: 0; }
-.git-status { flex: 0 0 auto; white-space: nowrap; }
+.git-status { position: relative; flex: 0 0 auto; white-space: nowrap; }
 .git-status:empty { display: none; }
+.git-balance { position: absolute; left: 0; top: 100%; width: 36px; height: 4px; background: var(--danger); }
+.git-cwd { padding-bottom: 4px; }
+@media (min-width: 1024px) and (max-height: 920px) {
+  .tv .git-cwd { padding-bottom: 0; }
+}
+.git-balance > span { display: block; height: 100%; background: var(--good); }
+.action-ticket { background: var(--urgent-surface); }
+.action-ticket[data-state='error'] { color: var(--danger); }
+.action-ticket strong { text-transform: uppercase; letter-spacing: .065em; }
+.forward-horizon { color: var(--accent); font-family: var(--font-mono); }
+.forward-horizon > span { white-space: nowrap; }
+.prior-phases { text-align: right; }
+.child-sprite { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: middle; }
+.seismograph { width: 100%; height: 16px; margin: 2px 0; }
 /* Truncate from the start when the cell cannot fit the middle-elided path. */
 .cwd-tail {
   flex: 1 1 0;
@@ -520,17 +615,34 @@ canvas, svg { max-width: 100%; }
 .cito-dock { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); }
 .cito-dock > :not(svg) { flex: none; }
 .cito-signals { padding: 0; list-style: none; }
+.cito-head h2 { min-width: 0; }
+.cito-head .cito-status { flex: none; white-space: nowrap; }
+/* Keep the TV header height independent of the count fitted below it. */
+.tv .cito-dock .topology-overflow { flex: 1 1 0; text-align: right; }
+.cito-expand { flex-shrink: 0; white-space: nowrap; }
+.cito-signal { display: grid; grid-template-columns: 8ch minmax(0, 2fr) minmax(0, 3fr); gap: 0.5em; align-items: baseline; }
+.cito-route { display: inline-flex; align-items: center; gap: 0.35em; min-width: 0; max-width: 100%; }
+.cito-route .peer-handle { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.cito-arrow { width: 12px; height: 8px; flex: none; align-self: center; }
+@media (max-width: 600px) {
+  .cito-signal { grid-template-columns: 8ch minmax(0, 1fr); }
+  .cito-signal .signal-preview { grid-column: 1 / -1; }
+  .cito-route { flex-wrap: wrap; }
+  .cito-route .peer-handle { max-width: 100%; }
+}
+.cito-dock .signal-preview { white-space: nowrap; }
+.cito-canonical-route { padding: 2px 0; border-bottom: 1px solid var(--line-subtle); }
+#cito .cito-route-list { min-height: 0; flex: 0 1 auto; overflow-y: auto; }
+.tv #cito.cito-dock .cito-route-list { overflow-y: hidden; }
+#workbench #cito .cito-route-list { overflow-y: visible; }
 svg.topology { display: block; width: 100%; height: auto; }
 svg.topology text { fill: var(--muted); font: 500 var(--telemetry-font)/1.2 var(--font-mono); }
-.topology .rail { stroke: var(--chart-grid); }
 .topology .edge-underlay { stroke: var(--ground); stroke-width: var(--edge-underlay); fill: none; }
 .topology .quiet { --route-ink: var(--subtle); }
 .topology .recent { --route-ink: var(--cpu); }
 .topology .unread { --route-ink: var(--violet); }
 .topology .edge { stroke: var(--route-ink, var(--subtle)); stroke-width: 2px; fill: none; }
-.topology .edge-marker { fill: var(--route-ink, var(--subtle)); }
-.topology .badge-leader, .topology .edge-unread-badge rect { stroke: var(--violet); }
-.topology .edge-unread-badge rect { fill: var(--ground); }
+.topology .edge-unread-badge rect { stroke: var(--violet); fill: var(--ground); }
 svg.topology .edge-unread-badge text { fill: var(--violet); }
 .topology .edge.focused { stroke-width: 4px; }
 .topology.stale .edge, .topology.stale .edge-underlay,
@@ -586,7 +698,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   .tv .roster { overflow: hidden; }
   .tv .wall:not(.pinned) #workbench { display: flex; flex-direction: column; overflow: hidden; }
   .tv .wall:not(.pinned) #inspect { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
-  .tv .wall:not(.pinned) #detail { min-height: 0; overflow: hidden; }
+  .tv .wall:not(.pinned) #detail { flex: 1 1 0; min-height: 0; overflow: hidden; }
   .tv .wall:not(.pinned) #inspect > #pulse { flex: none; margin-top: auto; padding-top: 6px; }
   .spotlight-plan > * + * { margin-top: 4px; }
   .spotlight-plan .dag li { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
@@ -666,6 +778,12 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
     --sprite: 60px;
     --row-gap: 12px;
     --host-height: 32px;
+    --cito-min: 256px;
+  }
+  :root.tv.quiet-gallery {
+    --idle-height: var(--row-height);
+    --standby-sprite: var(--sprite);
+    --hangar-height: var(--row-height);
   }
 }
 
@@ -694,7 +812,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
     --cito-share: 38;
     --cito-min: 170px;
   }
-  .tv .host-row { column-gap: 4px; font-size: var(--label-font); }
+  .tv .host-row { --host-ram-track: 15ch; column-gap: 2px; font-size: var(--label-font); }
   .tv .vitals-strip {
     font-size: 13px;
     column-gap: 5px;
@@ -705,7 +823,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   .tv .vitals-strip dd:not(.vital-cost) { letter-spacing: -.025em; }
 }
 
-/* Keep the full tool trail visible inside the 1080p bezel budget. */
+/* Leave more room for the tool trail inside the 1080p bezel budget. */
 @media (min-width: 1024px) and (min-height: 921px) and (max-width: 2559px) {
   .tv .wall:not(.pinned) .spotlight-plan .dag li { padding: 1px 0; }
 }
@@ -747,6 +865,12 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
     --idle-height: 56px;
     --divider-height: 44px;
     --sprite: 120px;
+    --companion: 16px;
+    --standby-sprite: 40px;
+    --hangar-height: 62px;
+    --rack: 24px;
+    --row-icon: 24px;
+    --step-pixel: 2px;
     --row-gap: 20px;
     --row-padding: 12px;
     --host-height: 60px;
@@ -767,28 +891,35 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   .tv .urgent { min-height: 56px; line-height: 56px; }
 }
 
-@media (min-width: 1024px) and (max-width: 1279px) {
+@media (min-width: 1024px) {
   :root:not(.tv) #workbench { scroll-snap-type: y proximity; }
   :root:not(.tv) #workbench > section, :root:not(.tv) .pulse li { scroll-snap-align: start; }
-  :root:not(.tv) #pulse { padding-bottom: 4em; }
+  /* Land between rows even when the browser rounds the snap offset. */
+  :root:not(.tv) .pulse li { scroll-margin-top: 1px; }
+  :root:not(.tv) .pulse li + li { margin-top: 2px; }
+  :root:not(.tv) #pulse { padding-bottom: 6.5em; }
+}
+
+/* Stack identity above readings without increasing the docked row height. */
+@media (min-width: 1024px) and (max-width: 1360px) {
+  :root:not(.tv) .host-row {
+    grid-template-columns: var(--rack) minmax(0, 1fr) 11ch var(--spark-width);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    grid-template-areas: 'rack name counts spark' 'rack readings readings spark';
+    row-gap: 0;
+    line-height: 1;
+  }
+  :root:not(.tv) .host-row .host-rack { grid-area: rack; }
+  :root:not(.tv) .host-row .host-name { grid-area: name; }
+  :root:not(.tv) .host-row .host-counts { grid-area: counts; }
+  :root:not(.tv) .host-row .sparkline { grid-area: spark; }
+  :root:not(.tv) .host-row .host-readings { grid-area: readings; }
 }
 
 /* M85 has no container queries. Leave extra room for Git status and the
    middle-elided path to share a line in the narrow landscape workbench. */
 @media (min-width: 1024px) and (max-width: 1240px) {
   .vitals-strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr); }
-  /* Stack identity above readings without increasing the docked row height. */
-  :root:not(.tv) .host-row {
-    grid-template-columns: minmax(0, 1fr) 11ch var(--spark-width);
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-    grid-template-areas: 'name counts spark' 'readings readings spark';
-    row-gap: 0;
-    line-height: 1;
-  }
-  :root:not(.tv) .host-row .host-name { grid-area: name; }
-  :root:not(.tv) .host-row .host-counts { grid-area: counts; }
-  :root:not(.tv) .host-row .sparkline { grid-area: spark; }
-  :root:not(.tv) .host-row .host-readings { grid-area: readings; }
   :root:not(.tv) .row-identity {
     grid-template-columns: minmax(0, 1fr) minmax(16.5ch, 0.45fr) minmax(13ch, 0.35fr);
     column-gap: 2px;
@@ -824,7 +955,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   .host-strip { margin-top: 8px; }
   .right.view-cito > .workbench, .right.view-hosts > .cito-dock { display: none; }
   .cito-dock svg.topology { min-height: var(--topology-min); }
-  .git-cwd { flex-direction: column; gap: 1px; }
+  .git-cwd { flex-direction: column; gap: 5px; }
   .cwd-tail { flex: 0 0 auto; }
   #views {
     position: fixed;
@@ -842,7 +973,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
 }
 
 @media not all and (min-width: 744px) {
-  :root { --spark-width: 96px; --spark-height: 20px; --row-gap: 8px; }
+  :root { --spark-width: 96px; --spark-height: 20px; --row-gap: 8px; --hangar-columns: 2; }
   /* Reserve the longest status word before sharing the remaining width. */
   .masthead { grid-template-columns: repeat(3, minmax(44px, 1fr)) minmax(min-content, 0.9fr); gap: 6px; }
   .masthead h1 { grid-column: 1; grid-row: 1; white-space: normal; }
@@ -866,18 +997,19 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   .row-identity > .host-col { grid-area: host; max-width: 13ch; }
   .row-identity > .role-col { grid-area: role; }
   .agent-row[data-idle="true"] .row-identity { grid-template-areas: 'repo host'; }
-  .agent-row[data-idle="true"] .role-col { display: none; }
+  .agent-row[data-idle="true"] .row-identity .role-col { display: none; }
   .idle-repo { gap: 4px; }
   .row-metrics { flex-wrap: wrap; row-gap: 2px; white-space: normal; overflow: visible; }
   .row-vitals { flex-wrap: wrap; gap: 2px 8px; }
   .row-vitals > span { white-space: nowrap; }
   .host-row, .tv .host-row {
-    grid-template-columns: minmax(0, 1fr) 11ch var(--spark-width);
-    grid-template-areas: 'name counts spark' 'readings readings readings';
+    grid-template-columns: var(--rack) minmax(0, 1fr) 11ch var(--spark-width);
+    grid-template-areas: 'rack name counts spark' 'rack readings readings readings';
     gap: 2px 4px;
     height: auto;
     padding: 3px 0;
   }
+  .host-row .host-rack { grid-area: rack; }
   .host-row .host-name { grid-area: name; }
   .host-row .host-counts { grid-area: counts; white-space: nowrap; }
   .host-row .sparkline { grid-area: spark; }
@@ -885,6 +1017,12 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   .subagents th:last-child, .subagents td:last-child:not([colspan]) { white-space: nowrap; }
   .spotlight-columns { flex-direction: column; }
   .spotlight-columns > div { width: 100%; }
+}
+
+@media (max-width: 429px) {
+  .row-progress .meter, .row-vitals .vital-cost-row, .row-vitals [aria-label^='Dirty files'] { display: none; }
+  .agent-row .row-progress { flex: 0 1 auto; max-width: 20ch; }
+  .agent-row .row-progress > :last-child { white-space: normal; overflow-wrap: anywhere; }
 }
 
 @media (prefers-reduced-motion: reduce) {

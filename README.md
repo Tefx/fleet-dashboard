@@ -2,7 +2,7 @@
 
 Fleet Dashboard monitors Pi coding agents in Rex terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves the same zero-build app on phones, tablets, desktops, and TV wallboards.
 
-## The Frame Passe-Partout (v0.5.0)
+## What's new in v0.6.0: Swiss Precision Lithography × Living Pixel Diorama
 
 Daylight Cotton Paper (`#F4F1EA`) is the default. Add `?theme=dark` to opt into Gallery Obsidian, or combine it with the wallboard layout using `?mode=tv&theme=dark`. The two-voice typography uses system sans-serif for controls, headings, and prose, and tabular monospace for telemetry and technical identifiers. No webfonts are downloaded.
 
@@ -18,9 +18,12 @@ The zero-build ES2020 browser app uses `web/icons.mjs` for monochrome SVG instru
 | Tablet portrait | `820×1180` or `744×1133` | Full-width views with bottom navigation. |
 | Mobile portrait | `390×844` | Full-width views with bottom navigation and no horizontal scrolling. |
 
-- **Masthead and Left Stage:** One row shows fleet counts, filters, and connection status. The roster stays single-column, with pixel-art sprites in active rows and one line per idle agent. The Left-Bottom Host Telemetry Strip pairs host health and agent counts with inline 15-minute CPU/RAM sparklines. Missing samples appear as gaps, not zeros.
-- **Right Workbench:** TV combines Inspect and Plan into one view with unclipped context, turns, cost, and Git vitals, plus the step DAG, live subagents, tool trail, optional Nunc memory, and Fleet Pulse. Sprites stay in the roster rather than repeating in the workbench. Desktop and landscape tablets use tabs on the right; portrait uses bottom tabs for Stage, Inspect, Plan, Cito, and Hosts.
-- **CITO MESH:** The docked graph uses two vertical columns, Local and Remote / Human, with routes and unread counts between them. Wide layouts place it below the workbench, separate from host telemetry. The interactive Cito tab expands it for closer inspection.
+- **Role-Scoped Plan Runway:** Orchestrators with a plan show active phase progress and what's left; advisors and engineers keep their context meter (`CTX %`). A completed plan can show its final phase during the done window. The web Plan tab is still available for any selected panel with plan telemetry.
+- **Companion Entourage:** Active agents keep their main pixel sprite in the Stage, with smaller sprites for observed subagents and pips or a count for the rest. The entourage fits inside the existing row.
+- **Mission Grouping and Standby Hangar:** Choose Mission to group related agents within a host and see a shared phase ribbon where an orchestrator reports progress. Long-idle agents without reminders or unread signals move to a sleep-sprite shelf at the foot of the Stage. On phones, use the disclosure button to open it.
+- **Host Telemetry and Workbench:** Pixel rack indicators sit next to host readings and 15-minute CPU/RAM sparklines; missing samples stay gaps. The TV Workbench combines Inspect with Plan details for orchestrators. It includes live subagents, the tool trail, and a Fleet Pulse barcode anchored to snapshot time. Desktop and landscape tablets use tabs on the right; portrait uses bottom tabs for Stage, Inspect, Plan, Cito, and Hosts.
+- **Kinetic Constellation Cito:** A persistent graph shows bound agents, `@Human`, and external peers. New signals can pulse along their route. When the dock is too small, the same actors appear in a single-column route list. The Telegraph Ledger shows age, route, and preview, with unread markers. Open the Cito tab for the full feed.
+- **Quiet Gallery:** TV mode frames the dashboard with an inset Passe-Partout mat and crop marks. After three minutes of verified idle, an unpinned wallboard shows the resting cast; after ten minutes, the palette dims without reducing the opacity of the page.
 
 ## Core requirements
 
@@ -37,7 +40,7 @@ These integrations are not imported or required by the hub. Features appear auto
 | Integration | What appears when available | When absent |
 | --- | --- | --- |
 | `pi-larva` | Persona sprites and subagent metadata | Default engineer persona and no subagents |
-| `vectl` | Plan progress for the selected panel | No plan details |
+| `vectl` | Role-scoped Stage progress and Plan details for the selected panel | No plan details |
 | `pi-nunc` | Working-memory slot summaries | No memory section |
 | `cito` | Peer topology and signal previews from OSC and, when available, local SQLite state | OSC-only if those records are present; otherwise no topology |
 
@@ -90,7 +93,7 @@ Open <http://localhost:4790/>. `--hosts` is a comma-separated `id=endpoint` stri
 
 ## TV, kiosk, and Tailnet access
 
-`?mode=tv` fits as many single-column roster rows as the stage height allows, placing active agents first and filling remaining space with compact idle rows. The spotlight rotates automatically and urgent agents can preempt it unless pinned. The wallboard shifts by up to two pixels every three minutes to reduce burn-in. After 10 minutes of verified idle (live stream, fresh and complete inventory across all hosts, no working or urgent agents, and no unread Cito signals), the automatic `--gallery-dim` CSS palette preserves text contrast and the focus ring. Input or renewed activity restores the normal palette; `--gallery-dim` is not a CLI flag.
+`?mode=tv` pages the Stage to fit its available height, including the Standby Hangar. The spotlight rotates automatically and urgent agents can preempt it unless pinned. Both Quiet Gallery stages require a live stream, fresh and complete inventory across reachable hosts, no working, waiting, or urgent agents, and no unread, uncertain, or omitted Cito data. Input or loss of verified idle restores the normal view; at the dim stage the palette preserves text contrast and the focus ring. Separately, the wallboard shifts by up to two pixels every three minutes to reduce burn-in.
 
 - **Samsung The Frame (browser):** In Samsung Internet, open `http://workstation.local:4790/?mode=tv` (replace the hostname with the hub's LAN address or name). No app sideload is required.
 - **Samsung The Frame (Tizen app):** The standalone `deploy/tizen/` wrapper targets `tv-samsung` 6.5+. It uses classic scripts and loads the dashboard in an iframe. From a source checkout, use `deploy/tizen/build-wgt.sh` to stage the app or build a signed `.wgt` with a Tizen signing profile. The build generates the PNG launcher icon and splash. See [the sideload guide](deploy/tizen/README.md); the wrapper is not part of the npm package.

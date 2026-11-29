@@ -1448,6 +1448,8 @@ export const palette = Object.freeze({
 // bubble rows for sleep, leaving the character and baseline untouched.
 const idleBubbleTop = { commander: 1, architect: 2, forgemaster: 4, crab: 3, detective: 4, engineer: 4 };
 
+const freezeFrames = (frames) => Object.freeze(frames.map((frame) => Object.freeze(frame)));
+
 /** Frozen sprites[archetype][state][frameIndex]: 20 strings of 20 palette keys. */
 export const sprites = Object.freeze(Object.fromEntries(SPRITE_ARCHETYPES.map((archetype) => {
   const poses = KITTY_SPRITES_20X20[archetype];
@@ -1459,14 +1461,202 @@ export const sprites = Object.freeze(Object.fromEntries(SPRITE_ARCHETYPES.map((a
     return row.slice(0, x) + cue + row.slice(x + cue.length);
   }));
   return [archetype, Object.freeze(Object.fromEntries(Object.entries({ ...poses, sleep }).map(([state, frames]) => [
-    state, Object.freeze(frames.map((frame) => Object.freeze(frame))),
+    state, freezeFrames(frames),
   ])))];
 })));
 
-const content = { v, width, height, palette, sprites };
+/** Sovereign @Human: a crowned face and royal mantle, with a blink and jewel glint. */
+export const human = freezeFrames([
+  [
+    "....................",
+    "......O..OO..O......",
+    ".....OGOOGGOOGO.....",
+    ".....OGGGHGGGgO.....",
+    ".....OggggggggO.....",
+    ".....OTTTTTTttO.....",
+    "....OTTFFFFFFtO.....",
+    "....OFFEHFFEHFfO....",
+    "....OFFEEFFEEFfO....",
+    ".....OFPFFFFPfO.....",
+    "......OFFffFfO......",
+    ".....OOnGGGGnOO.....",
+    "....OONNNGGNNNOO....",
+    "...OOdNNNBBNNNdOO...",
+    "...OFdNNNNNNNNdFO...",
+    "....OdnnnnnnnndO....",
+    "....OOOOnnnnOOOO....",
+    "......OnO..OnO......",
+    "......OOO..OOO......",
+    "....................",
+  ],
+  [
+    "....................",
+    "......O..OO..O......",
+    ".....OGOOGGOOGO.....",
+    ".....OGGGYGGGgO.....",
+    ".....OggggggggO.....",
+    ".....OTTTTTTttO.....",
+    "....OTTFFFFFFtO.....",
+    "....OFFffFFffFfO....",
+    "....OFFffffffFfO....",
+    ".....OFPFFFFPfO.....",
+    "......OFFffFfO......",
+    ".....OOnGGGGnOO.....",
+    "....OONNNGGNNNOO....",
+    "...OOdNNNHHNNNdOO...",
+    "...OFdNNNNNNNNdFO...",
+    "....OdnnnnnnnndO....",
+    "....OOOOnnnnOOOO....",
+    "......OnO..OnO......",
+    "......OOO..OOO......",
+    "....................",
+  ],
+]);
+
+/** Chibi idle loops with each archetype's signature headgear or claws. */
+export const companions = Object.freeze({
+  width: 8,
+  height: 8,
+  sprites: Object.freeze({
+    commander: freezeFrames([
+      [
+        ".O.OO.O.",
+        ".OGGGgO.",
+        ".OggggO.",
+        ".OFEFEO.",
+        ".OFFFFO.",
+        "..ONGO..",
+        "..OnnO..",
+        "..O..O..",
+      ],
+      [
+        ".O.OO.O.",
+        ".OGYGgO.",
+        ".OggggO.",
+        ".OFfFfO.",
+        ".OFFFFO.",
+        "..ONGO..",
+        "..OnnO..",
+        "..O..O..",
+      ],
+    ]),
+    architect: freezeFrames([
+      [
+        "..OOOO..",
+        ".OHHHHO.",
+        "OHSHHHHO",
+        "OBHBHBOO",
+        ".OFFFFO.",
+        "..ONNO..",
+        "..OssO..",
+        "..O..O..",
+      ],
+      [
+        "..OOOO..",
+        ".OHHHHO.",
+        "OHSHHHHO",
+        "OBbbbbBO",
+        ".OFFFFO.",
+        "..ONNO..",
+        "..OssO..",
+        "..O..O..",
+      ],
+    ]),
+    forgemaster: freezeFrames([
+      [
+        "..OOOO..",
+        ".ORRRRO.",
+        "ORGEGGRO",
+        ".OFFFFO.",
+        ".OCCGCO.",
+        "OTOSSO..",
+        "..OccO..",
+        "..O..O..",
+      ],
+      [
+        "..OOOO..",
+        ".ORRRRO.",
+        "ORGGYGRO",
+        ".OFFFFO.",
+        ".OCCGCOY",
+        ".OTOSO..",
+        "..OccO..",
+        "..O..O..",
+      ],
+    ]),
+    crab: freezeFrames([
+      [
+        "O......O",
+        "CO....OC",
+        "OCOOOOCO",
+        ".OCECEO.",
+        ".OCCCCO.",
+        "OcOCCOcO",
+        ".O.OO.O.",
+        "........",
+      ],
+      [
+        "........",
+        "O......O",
+        "COOOOOOC",
+        "OCCECCEO",
+        ".OCCCCO.",
+        ".OcCCcO.",
+        "O.OOOO.O",
+        "........",
+      ],
+    ]),
+    detective: freezeFrames([
+      [
+        "..OOOO..",
+        ".OTTTTO.",
+        "OTttttTO",
+        ".OFEFEO.",
+        ".OFFOSO.",
+        "..OTOBSO",
+        "..OtOSO.",
+        "..O..O..",
+      ],
+      [
+        "..OOOO..",
+        ".OTTTTO.",
+        "OTttttTO",
+        ".OFEFEO.",
+        ".OFFOSO.",
+        "..OTObSO",
+        "..OtOSO.",
+        "..O..O..",
+      ],
+    ]),
+    engineer: freezeFrames([
+      [
+        ".OOOOOO.",
+        "OBuuuuBO",
+        "OBOFFOBO",
+        "OBOEFEOO",
+        ".OvVVvO.",
+        ".OOSMO..",
+        "..OuuO..",
+        "..O..O..",
+      ],
+      [
+        ".OOOOOO.",
+        "OBuuuuBO",
+        "OBOFFOBO",
+        "OBOfFfOO",
+        ".OvVVvO.",
+        ".OOSmO..",
+        "..OuuO..",
+        "..O..O..",
+      ],
+    ]),
+  }),
+});
+
+const content = { v, width, height, palette, sprites, human, companions };
 /** Lowercase SHA-256 hex; add HTTP entity-tag quotes at the transport boundary. */
 export const etag = createHash('sha256').update(JSON.stringify(content)).digest('hex');
-const payload = Object.freeze({ v, etag, width, height, palette, sprites });
+const payload = Object.freeze({ ...content, etag });
 
 /** @returns {typeof payload} */
 export function getSpritePayload() {

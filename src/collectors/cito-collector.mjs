@@ -12,15 +12,20 @@ const identifier = (value) => typeof value === 'string' && value.length > 0;
 const STAT_KEYS = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'];
 const listenerKey = (hub, id) => JSON.stringify(['listener', hub, id]);
 const signalKey = (hub, id) => JSON.stringify([hub, id]);
+const SCHEMA = `SELECT
+  EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'local_sent_idempotency') AS has_sent,
+  EXISTS(SELECT 1 FROM pragma_table_info('local_listeners') WHERE name = 'harness') AS has_harness,
+  EXISTS(SELECT 1 FROM pragma_table_info('local_signals') WHERE name = 'from_harness') AS has_from_harness;`;
 const SENT = `SELECT json_group_array(json_object('hub',hub,'signal_id',signal_id,'to_listener_id',to_listener_id))
   FROM (SELECT hub, signal_id, to_listener_id FROM local_sent_idempotency
     WHERE status != 'PENDING_PUBLISH' AND signal_id != '' ORDER BY rowid DESC LIMIT 200)`;
 
 // Read the daemon's local state DB, not the hub DB. Hidden and old hub-incarnation
 // traffic is not eligible. Bound previews to retained recipients; count all eligible unread rows.
-const query = (sent) => `
+const query = ({ has_sent, has_harness, has_from_harness }) => `
 WITH listeners AS (
-  SELECT hub, listener_id, public_id, session_id, endpoint_pid, substr(title,1,120) AS title
+  SELECT hub, listener_id, public_id, session_id, endpoint_pid, substr(title,1,120) AS title,
+    ${has_harness ? 'harness' : 'NULL'} AS harness
   FROM local_listeners WHERE status IN ('ACTIVE','REBINDING')
   ORDER BY (status = 'ACTIVE') DESC, hub, listener_id LIMIT 200
 ), eligible AS (
@@ -34,13 +39,14 @@ WITH listeners AS (
   SELECT hub, listener_id, count(*) AS n FROM eligible WHERE acknowledged_at_ms IS NULL GROUP BY hub, listener_id
 )
 SELECT (SELECT json_group_array(json_object('hub',l.hub,'listener_id',l.listener_id,
-  'public_id',public_id,'session_id',session_id,'endpoint_pid',endpoint_pid,'title',title,'unread_count',coalesce(u.n,0)))
-  FROM listeners l LEFT JOIN unread_by_listener u USING (hub, listener_id)) AS listeners,
+  'public_id',public_id,'session_id',session_id,'endpoint_pid',endpoint_pid,'title',title,'harness',harness,
+  'unread_count',coalesce(u.n,0))) FROM listeners l LEFT JOIN unread_by_listener u USING (hub, listener_id)) AS listeners,
   (SELECT json_group_array(json_object('hub',hub,'signal_id',signal_id,'listener_id',listener_id,
     'from_listener_id',from_listener_id,'from_title',substr(from_title,1,120),
+    'from_harness',${has_from_harness ? 'from_harness' : 'NULL'},
     'ts',created_at,'acknowledged_at_ms',acknowledged_at_ms,'preview',substr(message,1,121))) FROM recent) AS signals,
   (SELECT coalesce(sum(n),0) FROM unread_by_listener) AS unread,
-  (${sent}) AS sent;
+  (${has_sent ? SENT : "SELECT '[]'"}) AS sent;
 `;
 
 function portNumber(value) {
@@ -109,16 +115,16 @@ async function readDb(path, { sqliteBin, tempRoot, statFile }) {
       if (copies.some((copy) => copy.status === 'rejected') || !(await stable())) return { status: 'stale' };
       uri = pathToFileURL(staged).href;
     }
-    const run = (sent) => runFile(sqliteBin, ['-init', devNull, '-batch', '-bail', '-readonly', '-json', uri, query(sent)], {
-      encoding: 'utf8', timeout: 2_000, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024,
-    });
-    const { stdout } = await run(SENT).catch((error) => {
-      // Older local DBs may not have send receipts; inbound data is still valid.
-      if (!/^.*no such table: local_sent_idempotency\r?$/m.test(error.stderr ?? '')) throw error;
-      return run("'[]'");
-    });
+    const run = async (sql) => {
+      const { stdout } = await runFile(sqliteBin, ['-init', devNull, '-batch', '-bail', '-readonly', '-json', uri, sql], {
+        encoding: 'utf8', timeout: 2_000, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024,
+      });
+      return JSON.parse(stdout)[0];
+    };
+    // Probe optional schema pieces independently on the staged copy or the
+    // immutable URI, whose source fingerprint is checked after both reads.
+    const { listeners, signals, unread, sent } = await run(query(await run(SCHEMA)));
     if (!walBefore && !(await stable())) return { status: 'stale' };
-    const [{ listeners, signals, unread, sent }] = JSON.parse(stdout);
     return { status: 'ok', db: { listeners: JSON.parse(listeners), signals: JSON.parse(signals), sent: JSON.parse(sent), unread } };
   } catch (error) {
     if (error.code === 'ENOENT' && error.syscall === `spawn ${sqliteBin}`) return { status: 'disabled' };
@@ -145,24 +151,28 @@ function projectTopology(panels, db, hostId) {
   const inbound = db?.signals ?? [];
   const evidence = indexEvidence(inbound, db?.sent ?? []);
   const nodes = new Map();
+  const listenerTitles = new Map(listeners.map(({ hub, listener_id, title }) => [listenerKey(hub, listener_id), title?.trim()]));
   const bindings = new Map();
   const reports = new Map();
   const focusedNodes = new Set();
   const boundNodes = new Set();
   let unread = db?.unread ?? 0;
-  function node(id, rail, label) {
+  function node(id, rail, label, kind, hub, panel_key = null) {
     const existing = nodes.get(id);
-    if (!existing) nodes.set(id, { id, rail, label });
-    else existing.label ||= label;
+    if (!existing) nodes.set(id, { id, rail, label, kind, hub, panel_key });
+    else if (kind === 'human') existing.kind = kind;
     return id;
   }
   for (const panel of panels) {
     const { host_id, block_id, focused } = panel;
     const key = panelKey(host_id, block_id);
     const badge = decodeMesh(panel.meta?.mesh);
+    const panelLabel = panel.callsign?.trim() || panel.repo_name?.trim() || badge?.label || panel.title?.trim() || 'Agent';
     const matched = bindCitoListeners(panel, listeners, hostId);
-    if (matched.length) bindings.set(key, matched.map(({ hub, listener_id, public_id, unread_count, title }) => {
-      const id = node(listenerKey(hub, listener_id), 'local', title || badge?.label || public_id || listener_id);
+    if (matched.length) bindings.set(key, matched.map(({ hub, listener_id, public_id, unread_count, harness }) => {
+      const id = listenerKey(hub, listener_id);
+      const human = harness === 'human';
+      node(id, 'local', listenerTitles.get(id) || (human ? '@Human' : panelLabel), human ? 'human' : 'agent', hub, key);
       boundNodes.add(id);
       if (focused) focusedNodes.add(id);
       return { hub, listener_id, public_id, unread_count };
@@ -170,9 +180,8 @@ function projectTopology(panels, db, hostId) {
     const tx = panel.detail?.cito_tx;
     const hints = (Array.isArray(tx) ? tx : [tx]).filter((hint) => identifier(hint?.to) || identifier(hint?.sig ?? hint?.id));
     if (!badge && !matched.length && !hints.length) continue;
-    const panelLabel = badge?.label || panel.title || block_id;
     const osc = matched.length ? null : node(JSON.stringify(['osc', host_id, block_id]),
-      host_id === hostId ? 'local' : 'remote', panelLabel);
+      host_id === hostId ? 'local' : 'remote', panelLabel, 'agent', null, key);
     if (osc !== null) {
       if (focused) focusedNodes.add(osc);
       boundNodes.add(osc);
@@ -203,28 +212,43 @@ function projectTopology(panels, db, hostId) {
       const to = ambiguous || targets.length > 1 || !identifier(targetId) || (hub === null && matched.length) ? null :
         hub !== null ? listenerKey(hub, targetId) : JSON.stringify(['osc-peer', host_id, targetId]);
       if (id === null && (from === null || to === null)) continue;
-      const envelope = { id, hub, from, to, from_label: from === null ? null : panelLabel,
-        to_label: receipt ? targetId : hint.to, ts: hint.ts, preview: hint.preview };
+      const envelope = { id, hub, from, to, from_label: from === null ? null : panelLabel, ts: hint.ts, preview: hint.preview };
       const reportKey = id === null ? JSON.stringify([from, to]) : signalKey(hub, id);
       const previous = reports.get(reportKey);
       if (!previous) reports.set(reportKey, envelope);
       else if (previous.from !== from || previous.to !== to) {
-        reports.set(reportKey, { ...previous, from: null, to: null, from_label: null, to_label: null });
+        reports.set(reportKey, { ...previous, from: null, to: null, from_label: null });
       }
     }
   }
-  for (const row of listeners) node(listenerKey(row.hub, row.listener_id), 'local', row.title || row.public_id || row.listener_id);
+  for (const { hub, listener_id, harness } of listeners) {
+    const id = listenerKey(hub, listener_id);
+    const kind = harness === 'human' ? 'human' : identifier(harness) ? 'agent' : 'peer';
+    node(id, 'local', listenerTitles.get(id) || (kind === 'human' ? '@Human' : kind === 'agent' ? 'Agent' : 'Peer'), kind, hub);
+  }
   const sqliteSignals = inbound.flatMap((row) => {
-    const { hub, signal_id, listener_id, from_listener_id, from_title, ts, preview } = row;
+    const { hub, signal_id, listener_id, from_listener_id, from_title, from_harness, ts, preview } = row;
     const to = listenerKey(hub, listener_id);
     if (!nodes.has(to)) return [];
-    const from = identifier(from_listener_id) ? node(listenerKey(hub, from_listener_id), 'remote', from_title || from_listener_id) : null;
+    const to_label = listenerTitles.get(to) || '@Human';
+    let from = null;
+    if (identifier(from_listener_id)) {
+      const id = listenerKey(hub, from_listener_id);
+      const title = from_title?.trim();
+      const human = from_harness === 'human';
+      if (title && !listenerTitles.has(id)) listenerTitles.set(id, title);
+      from = node(id, 'remote', title || (human ? '@Human' : 'Peer'), human ? 'human' : 'peer', hub);
+    }
     const unread = row.acknowledged_at_ms == null;
-    return [{ id: signalKey(hub, signal_id), hub, from, to, direction: 'inbound', from_label: from_title, to_label: listener_id,
+    return [{ id: signalKey(hub, signal_id), hub, from, to, direction: 'inbound', from_label: from_title, to_label,
       ts, unread, acknowledged: !unread, preview }];
   });
-  const txHints = [...reports.values()];
-  for (const { to, to_label } of txHints) if (to !== null) node(to, 'remote', to_label);
+  const txHints = [...reports.values()].map((report) => {
+    const { to, hub } = report;
+    const to_label = to === null ? null : listenerTitles.get(to) || '@Human';
+    if (to !== null) node(to, 'remote', to_label, 'peer', hub);
+    return { ...report, to_label };
+  });
   return { nodes: [...nodes.values()], sqliteSignals, txHints, focusedNodes, boundNodes,
     panelBindings: Object.fromEntries(bindings), unreadCount: unread };
 }

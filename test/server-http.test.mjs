@@ -392,11 +392,15 @@ test('health reads cached observations without waking idle; snapshots delegate w
   const to = '["osc-peer","workstation","buildbox"]';
   assert.deepEqual(cito, {
     lifecycle: 'running', db_status: 'disabled', source: 'osc_only', citoAvailable: true, unread_count: 2,
-    rails: { local: [{ id: from, label: 'alice', rail: 'local' }], remote: [{ id: to, label: 'buildbox', rail: 'remote' }] },
+    rails: {
+      local: [{ id: from, label: 'Altair I', rail: 'local', kind: 'agent', panel_key: '["workstation","alice"]', hub: null }],
+      remote: [{ id: to, label: '@Human', rail: 'remote', kind: 'peer', panel_key: null, hub: null }],
+    },
     edges: [{ from, to, unread: false, unread_count: 0, bidirectional: false, recent: true }],
+    standby_count: 0,
     summary_lines: [{ id: 'signal-1', from, to, direction: 'outbound', source: 'osc', text: '' }],
     panel_bindings: { '["workstation","alice"]': [{ hub: null, listener_id: from, public_id: null, unread_count: 2 }] },
-    signals: [{ id: 'signal-1', hub: null, from, to, from_label: 'alice', to_label: 'buildbox',
+    signals: [{ id: 'signal-1', hub: null, from, to, from_label: 'Altair I', to_label: '@Human',
       direction: 'outbound', ts: now, unread: false, acknowledged: false, source: 'osc', text: '' }],
   });
 });

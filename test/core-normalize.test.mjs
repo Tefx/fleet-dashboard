@@ -24,8 +24,11 @@ test('unattended requires an incomplete claimed orchestration plan and both stre
   const meta = { persona: 'orchestrator', sub: 0, rem: 0 };
   const plan = { complete: false, rem_claimed_steps: 1 };
   const idle = panel('workstation', 'alice', 'idle', { meta, plan });
-  for (const persona of ['orchestrator', 'vectl-orchestrator', 'Vectl-Orchestrator']) {
-    assert.equal(effectivePanelState({ ...idle, meta: { ...meta, persona } }), 'unattended');
+  for (const [persona, expected] of [['orchestrator', 'unattended'], ['commander', 'unattended'],
+    ['vectl-orchestrator', 'unattended'], ['Vectl-Orchestrator', 'unattended'], ['vectl-planner', 'idle']]) {
+    const entry = { ...idle, meta: { ...meta, persona } };
+    assert.equal(effectivePanelState(entry), expected, persona);
+    assert.equal(normalizeFleetSnapshot({ panels: [entry] }).panels[0].display_state, expected, persona);
   }
   assert.equal(effectivePanelState({ ...idle, state: 'done', age_sec: 10 }), 'unattended');
   for (const state of ['blocked', 'error', 'working']) assert.equal(effectivePanelState({ ...idle, state }), state);
@@ -149,6 +152,9 @@ for (const [label, state, extra, effective, display, subagents, reminders] of [
     'working', 'sub_wait', 0, 0],
   ['recent done panel with reminders', 'done', { age_sec: 1, meta: { persona: 'engineer', rem: 2 } }, 'done', 'rem_wait', 0, 2],
   ['expired done panel still displays reminder wait', 'done', { age_sec: 300, meta: { rem: 1 } }, 'idle', 'rem_wait', 0, 1],
+  ['idle commander with reminders', 'idle', { meta: { persona: 'commander', rem: 1 } }, 'idle', 'rem_wait', 0, 1],
+  ['idle Vectl planner with reminders and claimed steps', 'idle', { meta: { persona: 'vectl-planner', sub: 0, rem: 1 },
+    plan: { complete: false, rem_claimed_steps: 1 } }, 'idle', 'idle', 0, 1],
   ['error takes precedence over wait states', 'error', { meta: { sub: 1, rem: 1 } }, 'error', 'error', 1, 1],
   ['unattended takes precedence over flat subagents', 'idle', { meta: { persona: 'orchestrator', sub: 0, rem: 0 },
     plan: { complete: false, rem_claimed_steps: 1 }, subagents: [{}] }, 'unattended', 'unattended', 1, 0],

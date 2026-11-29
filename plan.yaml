@@ -8709,7 +8709,7 @@ phases:
 - id: v8
   name: 'v0.6.0: Swiss Precision Lithography × Living Pixel Diorama — Role-Scoped
     Plan Runway, Companion Entourage, Kinetic Constellation Cito & Quiet Gallery'
-  status: pending
+  status: done
   gate: 'All v8 steps (v8.1..v8.7, v8.gate, v8.uiux) DONE; zero-skip node --test passes
     on BOTH Node 26.x and Node 20.11.0 (including 9-viewport Playwright E2E, ?theme=dark,
     .quiet-gallery, and .gallery-dim); ES2020/M85 lint passes across web/, src/core/persona.mjs,
@@ -8734,7 +8734,7 @@ phases:
   - id: v8.1
     name: Single Role-Class Authority (personaRoleClass), isOrchestrator Pi_down Consolidation
       & validPlan last_phase Validation
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -8819,9 +8819,19 @@ phases:
     - src/collectors/rex-collector.mjs
     - test/web-es2020-lint.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T11:49:23.367639Z'
+    done_at: '2026-11-29T11:52:58.529523+00:00'
+    evidence: Integrated v8.1 (0cd4928 fast-forward onto main). Exported pure ES2020-compliant
+      personaRoleClass(persona) in src/core/persona.mjs ('orchestrator' | 'advisor'
+      | 'engineer'), deleted duplicate isOrchestrator from src/core/normalize.mjs
+      so effectivePanelState & displayPanelState share personaRoleClass (keeping vectl-planner
+      with rem_claimed_steps > 0 idle), and admitted optional last_phase in src/collectors/rex-collector.mjs:validPlan.
+      Verified 60/60 tests (core-persona, core-normalize, collectors-rex, web-es2020-lint)
+      on main (child verified 60/60 on Node 26.13.1 and offline Node 20.11.0).
   - id: v8.2
     name: Additive Living Pixel Assets (human 20x20 & companions 8x8 in src/core/sprites.mjs)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -8894,10 +8904,20 @@ phases:
     - src/core/sprites.mjs
     - test/core-sprites.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T11:49:23.367733Z'
+    done_at: '2026-11-29T11:53:17.751613+00:00'
+    evidence: 'Integrated v8.2 (d7ebe1d fast-forward onto main). Added deep-frozen
+      20x20 2-frame Sovereign @Human sprite (human) and 8x8 2-frame archetype chibis
+      (companions) across all 6 sprite families in src/core/sprites.mjs using shared
+      palette keys only, included both in getSpritePayload() and SHA-256 etag while
+      keeping v: 1 and all 72 existing sprite frames intact. Executed node --test
+      test/core-sprites.test.mjs test/server-http.test.mjs (22/22 pass, 0 skips; child
+      verified 22/22 on Node 26.13.1 and offline Node 20.11.0).'
   - id: v8.3
     name: Cito Collector 2x2 Legacy SQLite Fallback, Identity Enrichments & cito-model.mjs
       Barycenter Pi_down Removal
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -8979,10 +8999,23 @@ phases:
     - test/collectors-cito.test.mjs
     - test/core-cito-model.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T11:49:23.367778Z'
+    done_at: '2026-11-29T11:56:39.583301+00:00'
+    evidence: Integrated v8.3 (6425e0f fast-forward onto main). Implemented 2x2 SQLite
+      legacy schema fallback (local_sent_idempotency x harness/from_harness) in src/collectors/cito-collector.mjs,
+      fixed panelLabel/to_label to resolve metadata/listener title or '@Human' without
+      leaking raw block_id/listener_id, propagated additive kind/panel_key/hub fields
+      and pre-cap standby_count in src/core/cito-model.mjs, and deleted the dead 30-line
+      bipartite barycenter sweep loop in layout(). Executed node --test test/collectors-cito.test.mjs
+      test/core-cito-model.test.mjs (26/26 pass, 0 skips; child verified 26/26 on
+      Node 26.13.1 and offline Node 20.11.0). Noted legacy raw-label assertions in
+      test/collectors-rex.test.mjs, test/server-http.test.mjs, and test/live-smoke.test.mjs:285-290
+      to align in Wave 2.
   - id: v8.4
     name: 16x16 Monochrome Micro-Icons, Integer Pixel Canvas Widgets & Two-Stage Quiet
       Gallery Focus Controller
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -9078,10 +9111,23 @@ phases:
     - test/web-widgets.test.mjs
     - test/web-es2020-lint.test.mjs
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T11:49:23.367822Z'
+    done_at: '2026-11-29T11:57:14.933430+00:00'
+    evidence: Integrated v8.4 (dc5fd3f fast-forward onto main). Upgraded web/icons.mjs
+      (subagents fork, rem_wait chronograph, unread dot, cache, git, think, stale,
+      12x8 arrow_right via createElementNS), extended web/canvas-widgets.mjs (bakeSprites
+      human + companions, lazy spriteDataUrl, spritePose standby sleep, paintCompanionStrip,
+      paintHostRack, snapshot-anchored paintSeismograph), and added QUIET_MS=180000
+      two-stage Quiet Gallery + DIM_MS=600000 scheduling to web/focus-controller.mjs
+      with zero static imports and strict ES2020/M85 compliance. Executed node --test
+      test/focus-controller.test.mjs test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      (77/77 pass, 0 skips; child verified 77/77 on Node 26.13.1 and offline Node
+      20.11.0).
   - id: v8.5
     name: Canonical Cito Actor Resolution, Option A Kinetic Constellation & Telegraph
       Ledger (web/cito-graph.mjs)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -9184,11 +9230,27 @@ phases:
     - v8.3
     - v8.4
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T11:57:20.834320Z'
+    done_at: '2026-11-29T12:17:34.352956+00:00'
+    evidence: Integrated v8.5 (0cb5cf1 fast-forward onto main). Implemented resolveCitoActors
+      (human singleton, exact panel_bindings join, zero cross-host title collision,
+      opaque peer formatting, separate standbyCount vs active/unread omitted), deleted
+      legacy bipartite rail SVG, implemented Option A Kinetic Constellation (WeakMap
+      persistent SVG, synchronous 35-step force relaxation + lattice packing fallback,
+      cached pixel-sprite PNG badges + monogram fallback, twin asymmetric arcs with
+      ground underlay, recipient-docked unread capsules, single unseen-arrival rAF
+      packet pulse), enforced measured drawable bounds + Single-Column fallback, and
+      upgraded 3-column Telegraph Signal Ledger with 12x8 arrow_right SVG. Executed
+      node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs (31/31 pass,
+      0 skips; child verified 40/40 on widgets+lint across Node 26.13.1 & offline
+      20.11.0, noting 1 out-of-scope legacy assertion in test/web-markdown.test.mjs:276-279
+      for v8.6 alignment).
   - id: v8.6
     name: Role-Scoped Plan Runway, Companion Entourage, Mission Grouping, Standby
       Hangar, Passe-Partout Mat, Quiet Gallery, Polished Workbench & 9-Viewport Playwright
       E2E
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -9288,10 +9350,25 @@ phases:
     - v8.4
     - v8.5
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T12:17:38.890235Z'
+    done_at: '2026-11-29T12:45:45.373904+00:00'
+    evidence: Integrated v8.6 (606bf69 fast-forward onto main). Implemented role-scoped
+      OP-1/CTX meters via personaRoleClass, zero-row-height Companion Entourage (paintCompanionStrip),
+      85/15 de-punctuation + vector micro-vitals, Mission/Repo filter-first grouping
+      + phase ribbon, Standby Hangar (>900s / done-300s, native sleep pose, D-pad
+      button nav, 44x44px disclosure, pin preservation), Host Rack + 15m sparkline,
+      Workbench Horizon Strip + snapshot-anchored paintSeismograph + urgent ticket
+      + 36x4 git bar + Nunc slips, late-sprite repaint across all 4 surfaces, Passe-Partout
+      mat + crop marks, .quiet-gallery / .gallery-dim (root opacity 1), 1080p Cito
+      >=256px floor, plus aligned test/web-markdown.test.mjs:276-279 and 9-viewport
+      Playwright + ES2020/CSS lint assertions. Verified 84/84 lint/markdown/widget/focus
+      tests on main (child verified 58/58 on Node 26.13.1 + 57/57 + 1 real-fleet on
+      Node 20.11.0 across all 9 viewports + dark + quiet/dim).
   - id: v8.7
     name: Release 0.6.0 Manifest (package.json), docs/ARCHITECTURE.md & README.md
       Sync
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -9365,11 +9442,22 @@ phases:
     - AGENTS.md
     depends_on:
     - v8.6
+    - v8.3b
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T12:45:50.520209Z'
+    done_at: '2026-11-29T12:50:30.099007+00:00'
+    evidence: 'Integrated v8.7 (1257835 fast-forward onto main). Bumped package.json
+      version from 0.5.0 to 0.6.0 preserving dependencies: {}, engines.node >=20.11.0,
+      and exact 23-file runtime tarball (verified npm pack --dry-run --json -> fleet-dashboard
+      0.6.0, entryCount: 23). Synced docs/ARCHITECTURE.md and README.md with all Phase
+      v8 contracts in English using generic placeholders. Executed node --test test/cli-hub.test.mjs
+      test/server-http.test.mjs (25/25 pass, 0 skips on main; child verified 25/25
+      on Node 26.13.1 and offline Node 20.11.0).'
   - id: v8.gate
     name: Phase v8 Dual-Node (26.x & 20.11.0), ES2020/M85 Lint, npm pack (23 files),
       Tizen .wgt --check & Full Playwright Gate
-    status: pending
+    status: done
     description: 'step_type: gate
 
       repo_change_policy: no_repo_change
@@ -9437,12 +9525,24 @@ phases:
     - package.json
     - README.md
     depends_on:
-    - v8.7
+    - v8.fix-r11-web
+    - v8.3b
     agent: gate-reviewer
+    claimed_by: gate-reviewer
+    claimed_at: '2026-11-29T19:55:09.640570Z'
+    done_at: '2026-11-29T20:06:56.209215+00:00'
+    evidence: 'Round 11 DELTA gate-reviewer PASS at git:1fabb6270b11f4b4fd5abbbf2bcff4bb32a81803
+      (/tmp/v8.gate.report.json validated: valid=true, binding_checked=true, evidence_disposition=POSITIVE_GATE_EVIDENCE):
+      18/18 test files 316 passed / 0 failed / 0 skipped / 0 todo on both Node 26.13.1
+      and offline Node 20.11.0 (with Playwright); ES2020/M85 lint passed on both versions
+      (Acorn 9 scripts + 2 inline, 0 static imports in named modules); npm pack --dry-run
+      exact 23 runtime entries with dependencies={}; Tizen build-wgt.sh --check passed;
+      opposing twin lanes non-crossing at 563x380 and 1210x834 / 1133x744 first-paint
+      + post-SSE consistency verified.'
   - id: v8.uiux
     name: Phase v8 Independent Multimodal Visual Screenshot Audit Against docs/DESIGN.md
       v0.6.0
-    status: pending
+    status: done
     description: 'step_type: gate
 
       repo_change_policy: no_repo_change
@@ -9520,5 +9620,1536 @@ phases:
     - web/canvas-widgets.mjs
     - web/icons.mjs
     depends_on:
-    - v8.7
+    - v8.fix-r11-web
     agent: uiux-auditor
+    claimed_by: uiux-auditor
+    claimed_at: '2026-11-29T19:55:09.640658Z'
+    done_at: '2026-11-29T20:06:51.581966+00:00'
+    evidence: 'Round 11 DELTA uiux-auditor PASS at git:1fabb6270b11f4b4fd5abbbf2bcff4bb32a81803:
+      inspected 37 PNGs across all 11 viewport/DPR targets and modes under SCOPE_BOUNDARY_CLOSE
+      (sig_262ae16dab4c4d898606e1715e14429a). 1210x834 expanded stayed 563x380 8-actor
+      SVG across first paint and SSE refreshes from both unselected and blocked-selected
+      docks (0 actor/label/capsule occlusion, 0 twin crossings, 5px var(--ground)
+      bridges); 1133x744 expanded stayed .cito-route-list across first paint and SSE
+      refreshes with 0 SVG flash; 820x1180, 744x1133, 1920x1080, 1440x850, 3840x2160
+      (Daylight/Quiet/Escape/Evening/Dark), 1280x800 DPR 1&2, and 390x844/429x844
+      phones all passed with temp artifacts cleaned.'
+  - id: v8.3b
+    name: Align Legacy Raw-Label Cito Test Assertions in test/collectors-rex.test.mjs
+      and test/server-http.test.mjs with v8.3
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-3B-REX-SIGNALS] `test/collectors-rex.test.mjs` (lines ~887 and ~925, in
+      the `validates v1 detail sub-fields independently` and `admits fractional ISO
+      times` tests): update the two `projectCitoForPanels` `signals` assertions so
+      unresolved `cito_tx` targets expect `to_label: ''@Human''` (replacing legacy
+      raw `hint.to` strings `''buildbox''`/`''workstation''`/`''leap-day''` and `''nano''`/`''micro''`/`''centi''`/`''deci''`/`''legacy''`)
+      while preserving all `ts`, `source: ''osc''`, `in_flight`, `cito_tx`, and sibling-field
+      assertions untouched.
+
+      - [V8-3B-HTTP-CITO] `test/server-http.test.mjs` (line ~393, `/api/snapshot`
+      `cito` deepEqual assertion): align the expected `cito` object with `v8.3`''s
+      projection contract — `panelLabel` using `callsign` `''Altair I''` (instead
+      of raw `''alice''`), unresolved `cito_tx` `to_label` / remote node label `''@Human''`
+      (instead of raw `''buildbox''`), additive node `{ kind, panel_key, hub }` fields
+      on `rails.local` and `rails.remote`, and `standby_count: 0` — without weakening
+      any other snapshot, health, header, or Cito assertions.
+
+
+      Implementation Notes:
+
+      - Do not modify production code (`src/**`, `web/**`) or any test assertions
+      outside these 3 legacy pre-v8.3 Cito label/shape expectations.
+
+      - Inspect `src/collectors/cito-collector.mjs` (`projectTopology` / `projectCitoForPanels`)
+      and `src/core/cito-model.mjs` (`buildCitoModel` / `layout`) to confirm exact
+      additive node `{ kind, panel_key, hub }` values emitted for OSC-only local and
+      remote peer nodes.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: the two named test files only; material
+      effects: repo test files only; rollback: git revert.
+
+      - scope.allowed_paths: `test/collectors-rex.test.mjs`, `test/server-http.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+
+      Admit:
+
+      - Checks: `node --test test/collectors-rex.test.mjs test/server-http.test.mjs`
+      passes with 0 failures and 0 skips on BOTH Node `26.13.1` and Node `20.11.0`.
+
+      - Consumers: `v8.7`, `v8.gate`.
+
+
+      Recovery:
+
+      - If an assertion mismatch reflects a genuine regression in `v8.3` rather than
+      a stale raw-label expectation, stop and report without altering `src/**`.'
+    verification: node --test test/collectors-rex.test.mjs test/server-http.test.mjs
+    evidence_template: Commit SHA + dual-Node (`26.13.1` and `20.11.0`) `node --test
+      test/collectors-rex.test.mjs test/server-http.test.mjs` pass/fail counts + confirmation
+      only the 3 pre-v8.3 assertions were aligned without weakening other assertions.
+    refs:
+    - test/collectors-rex.test.mjs
+    - test/server-http.test.mjs
+    - src/collectors/cito-collector.mjs
+    - src/core/cito-model.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.3
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T11:59:03.273721Z'
+    done_at: '2026-11-29T12:01:18.731978+00:00'
+    evidence: 'Integrated v8.3b (cd12d8a fast-forward onto main). Aligned the 3 legacy
+      raw-label test expectations in test/collectors-rex.test.mjs:887,925 and test/server-http.test.mjs:393
+      with v8.3''s canonical panelLabel/to_label (''@Human'', ''Altair I''), rail
+      node fields (kind, panel_key, hub), and standby_count: 0 without weakening any
+      other assertions. Executed node --test test/collectors-rex.test.mjs test/server-http.test.mjs
+      (46/46 pass, 0 skips; child verified 46/46 on Node 26.13.1 and offline Node
+      20.11.0).'
+  - id: v8.fix-model
+    name: Preserve Omitted-Route vs Zero-Degree Standby Distinction Across Cito Wire
+      Caps
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-CITO-STANDBY-PROJECTION-MODEL] `src/core/cito-model.mjs`:`layout`, `buildCitoModel`
+      — preserve the exact distinction between genuinely zero-degree standby listeners
+      (`standby_count`) and retained rail nodes whose routes were clipped by the `12`-edge
+      (`EDGE_LIMIT`) and `30`-signal (`SIGNAL_LIMIT`) caps. Cut-set seam contract
+      with `v8.fix-cito`: (1) keep pre-cap `standby_count = nodes.size - connected.size`
+      unchanged; (2) on any retained node in `rails.local`/`rails.remote` that is
+      in pre-cap `connected` but has no incident edge in emitted `edges`, attach sparse
+      additive `has_routes: true`; (3) emit sparse additive `omitted_active_routes`
+      (count of pre-cap `rankedEdges` with `unread || recent` excluded from emitted
+      `edges`) only when `> 0`, so unclipped payloads and SSE shedding in `src/server/http-server.mjs`
+      remain byte-for-byte compatible.
+
+      - [V8-CITO-STANDBY-PROJECTION-TESTS] `test/core-cito-model.test.mjs` — add regression
+      tests covering both 29 and 30 newer signals when an older recent route falls
+      outside `EDGE_LIMIT = 12` while its endpoint is retained on a rail, asserting
+      `standby_count === 0`, sparse `has_routes: true` on the clipped-route retained
+      node, and `omitted_active_routes >= 1` in both cases, while verifying unclipped
+      graphs omit both sparse fields.
+
+
+      Implementation Notes:
+
+      - Keep `src/core/cito-model.mjs` zero-dependency ES module; do not break existing
+      `assert.deepEqual` expectations in `test/core-cito-model.test.mjs` or `test/server-http.test.mjs`
+      (sparse emission when `omitted_active_routes === 0` and node has an emitted
+      edge avoids wire bloat and churn).
+
+      - Verify SSE shedding in `src/server/http-server.mjs` still resets to an empty
+      `buildCitoModel(...)` with `standby_count: 0` and no stray omission fields.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: `src/core/cito-model.mjs` and its unit
+      test suite; material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `src/core/cito-model.mjs`, `test/core-cito-model.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: `node --test test/core-cito-model.test.mjs test/server-http.test.mjs
+      test/collectors-cito.test.mjs` passes with 0 failures and 0 skips on BOTH Node
+      `26.13.1` and offline Node `20.11.0`.
+
+      - Consumers: `v8.fix-cito`, `v8.gate`.
+
+
+      Recovery:
+
+      - Fix model or regression test failures in place; stop and report if any unrelated
+      collector/server contract contradicts the sparse seam.'
+    verification: node --test test/core-cito-model.test.mjs test/server-http.test.mjs
+      test/collectors-cito.test.mjs
+    evidence_template: Commit SHA + dual-Node (26.13.1 & 20.11.0) test counts for
+      test/core-cito-model.test.mjs, test/server-http.test.mjs, test/collectors-cito.test.mjs
+      + sparse has_routes/omitted_active_routes verification.
+    refs:
+    - src/core/cito-model.mjs
+    - test/core-cito-model.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.7
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T13:05:25.012476Z'
+    done_at: '2026-11-29T13:08:05.656648+00:00'
+    evidence: 'Integrated v8.fix-model (4a5bcd6 fast-forward onto main). Preserved
+      pre-cap standby_count in src/core/cito-model.mjs while emitting sparse additive
+      has_routes: true on retained connected nodes lacking emitted edges and sparse
+      omitted_active_routes (> 0) for clipped unread/recent routes, keeping unclipped
+      wire payloads and SSE shedding empty frames identical. Executed node --test
+      test/core-cito-model.test.mjs test/server-http.test.mjs test/collectors-cito.test.mjs
+      (45/45 pass, 0 skips on main; child verified 45/45 on Node 26.13.1 and offline
+      Node 20.11.0 plus live SSE overshoot frame verification).'
+  - id: v8.fix-layout
+    name: Fix Ambient TV Tool Trail Clipping and 1280x800 Host Strip Identity Clipping
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-UIUX-AMBIENT-CLIP] `web/app.mjs`:`renderDetail` (`#detail` / `.tool-trail`
+      row budgeting) — in ambient TV mode (`clipped` / unpinned `.tv`, covering `1920x1080`
+      and `1440x850`), budget whole `.tool-trail` rows against the remaining available
+      `#detail` height after Plan, Subagents, and `#pulse` reservations, updating
+      the `previewHeading` omitted-row counter (`tools.length - shown.length`) for
+      every budgeted-out row so no painted tool-trail row straddles or clips across
+      the bottom boundary of `#detail`.
+
+      - [V8-UIUX-HOST-CLIP] `web/styles.css`:`.host-row` responsive grid & breakpoints
+      — prevent `workstation` / `archive` host identity clipping at `1280x800` (currently
+      `@media (min-width: 1024px) and (max-width: 1240px)` leaves `1280x800` in the
+      cramped single-line grid) while preserving aligned `.host-readings` metrics,
+      `.host-counts`, and `15m` `.sparkline` alignment across desktop and TV viewports
+      without horizontal overflow.
+
+      - [V8-LAYOUT-SMOKE-TESTS] `test/live-smoke.test.mjs` — add Playwright assertions
+      verifying zero clipped/straddling `.tool-trail` rows inside `#detail` at `1920x1080`
+      and `1440x850` `?mode=tv`, and unclipped `workstation` / `archive` host identity
+      with aligned metrics and `15m` sparklines at `1280x800` `/`.
+
+
+      Implementation Notes:
+
+      - Strictly maintain ES2020 and Tizen M85 CSS compatibility (`test/web-es2020-lint.test.mjs`
+      must pass with 0 violations; no `:has()`, `color-mix()`, `backdrop-filter`,
+      or container queries).
+
+      - Runs in parallel with `v8.fix-model` on disjoint files; do not modify `web/cito-graph.mjs`
+      or Cito-specific selectors in `web/styles.css` (owned by Wave 2 `v8.fix-cito`).
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: ambient TV `#detail` row budgeting and
+      `.host-row` responsive layout plus live-smoke tests; material effects: repo
+      files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/app.mjs`, `web/styles.css`, `test/live-smoke.test.mjs`,
+      `test/web-es2020-lint.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: Dual-Node (`26.13.1` & offline `20.11.0`) `node --test test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs` (with `FLEET_PLAYWRIGHT_MODULE` and `FLEET_SMOKE_LIVE_HOST=1`)
+      passes with 0 failures and 0 skips.
+
+      - Consumers: `v8.fix-cito`, `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix layout/budget or ES2020 lint regressions in place; stop and report if
+      any `docs/DESIGN.md` viewport floor conflicts.'
+    verification: node --test test/web-es2020-lint.test.mjs test/live-smoke.test.mjs
+    evidence_template: Commit SHA + dual-Node (26.13.1 & 20.11.0) pass counts for
+      test/web-es2020-lint.test.mjs and test/live-smoke.test.mjs (with Playwright)
+      covering 1920x1080 TV, 1440x850 TV, and 1280x800 desktop.
+    refs:
+    - web/app.mjs
+    - web/styles.css
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.7
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T13:05:25.012574Z'
+    done_at: '2026-11-29T13:24:33.719709+00:00'
+    evidence: 'Integrated v8.fix-layout (f0a2819 fast-forward onto main). Fixed ambient
+      TV #detail flex sizing (flex: 1 1 0) and added fitAmbientTrail() whole-row height
+      budgeting in web/app.mjs so zero tool-trail rows straddle or clip at 1920x1080
+      and 1440x850 while updating +N omitted cleanly. Extended desktop stacked .host-row
+      media query to max-width: 1360px in web/styles.css so 1280x800 displays full
+      workstation and archive-node names without ellipsis while keeping aligned counts,
+      readings, and 15m sparklines. Verified 10/10 ES2020 lint tests on main; child
+      verified 49/49 Playwright + ES2020 lint tests on both Node 26.13.1 and offline
+      Node 20.11.0.'
+  - id: v8.fix-cito
+    name: Remediate Cito Standby Projection, Project Affinity, Render Residue, Constellation
+      Overlap & Narrow Telegraph Wrapping
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-CITO-STANDBY-PROJECTION-WEB] `web/cito-graph.mjs`:`resolveCitoActors`,
+      `admit`, `renderCito` — consume `v8.fix-model`''s sparse `has_routes` node flag
+      and `omitted_active_routes` count so retained actors whose routes fell outside
+      `EDGE_LIMIT`/`SIGNAL_LIMIT` are excluded from `standby` and accounted in `+N
+      active/unread omitted` (never `+1 standby`), preserving legacy fallback when
+      fields are absent; add a collector-to-render test in `test/web-widgets.test.mjs`
+      across 29 vs 30 newer signals.
+
+      - [V8-CITO-PROJECT-AFFINITY] `web/app.mjs` (`missionKey` extraction & `joined`
+      cache key) + `web/cito-graph.mjs`:`resolveCitoActors`, `relax`, `paintRoutes`,
+      `renderCito` — drive layout springs, `.cito-project-arc` paths, and `scene.geometry`
+      keys strictly from confirmed project/mission identity (`missionKey` from host
+      + repo + `cwd` or explicit `plan.project`, matching `web/app.mjs:grouped`),
+      keeping `repo_name` display-only; add tests for confirmed-project arc, zero
+      arc for same-basename distinct hosts/paths, and rerender when confirmed project
+      identity changes without label change.
+
+      - [V8-CITO-RENDER-RESIDUE] `web/styles.css` + `web/cito-graph.mjs` + `web/app.mjs`
+      — delete orphaned `.rail`, `.rail-label`, `.edge-marker`, and `.badge-leader`
+      CSS selectors (`web/styles.css`); remove the dead always-true `renderCito` return
+      and `fitted` retry branch (`web/cito-graph.mjs` + `web/app.mjs`); unify the
+      `arrow_right` SVG fallback in `web/cito-graph.mjs:routeLabel` so missing/null
+      icon returns still render the `<path>` while keeping `web/cito-graph.mjs` zero-static-import.
+
+      - [V8-UIUX-CITO-OVERLAP] `web/cito-graph.mjs`:`relax`, `curve`, `paintRoutes`,
+      `dockBadge` — keep Constellation routes and `.edge-unread-badge` capsules clear
+      of actor circles and measured/estimated actor text bounds (including `release-checks`
+      at 4K `3840x2160`, 1080p `1920x1080`, and `1210x834`).
+
+      - [V8-UIUX-NARROW-CITO] `web/cito-graph.mjs`:`routeLabel`, `renderCito` + `web/styles.css`
+      — keep `.cito-expand` on one line (`white-space: nowrap; flex-shrink: 0`) at
+      `1133x744` and prevent mid-word breaks on short Telegraph Ledger handles (`@Human`,
+      `Vector`) at `390x844` while preserving the `12x8` arrow SVG and zero horizontal
+      overflow.
+
+
+      Implementation Notes:
+
+      - Keep `web/cito-graph.mjs` strictly zero-static-import and ES2020/M85 compliant;
+      verify `test/web-es2020-lint.test.mjs`, `test/web-widgets.test.mjs`, and `test/live-smoke.test.mjs`
+      (Playwright assertions for Constellation clearance, `.cito-expand` single-line
+      at `1133x744`, and short Telegraph handle wrapping at `390x844`).
+
+      - For `omitted` accounting in `renderCito`, avoid double-counting routes reconstructed
+      from `model.signals` that are also counted in `model.omitted_active_routes`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: Cito graph/ledger rendering, Cito caller
+      seam in `web/app.mjs`, Cito CSS rules, and web/Playwright tests; material effects:
+      repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `web/app.mjs`, `web/styles.css`,
+      `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`, `test/web-es2020-lint.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: Dual-Node (`26.13.1` & offline `20.11.0`) `node --test test/web-widgets.test.mjs
+      test/web-es2020-lint.test.mjs test/live-smoke.test.mjs` (with `FLEET_PLAYWRIGHT_MODULE`
+      and `FLEET_SMOKE_LIVE_HOST=1`) passes with 0 failures and 0 skips.
+
+      - Consumers: `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix Cito rendering, geometry, CSS, or test regressions in place; stop and
+      report if `v8.fix-model` seam fields are missing or mismatched.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: Commit SHA + dual-Node (26.13.1 & 20.11.0) pass counts for
+      test/web-widgets.test.mjs, test/web-es2020-lint.test.mjs, and test/live-smoke.test.mjs
+      (Playwright) covering all 5 Cito/UIUX obligations.
+    refs:
+    - web/cito-graph.mjs
+    - web/app.mjs
+    - web/styles.css
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-model
+    - v8.fix-layout
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T13:24:37.483601Z'
+    done_at: '2026-11-29T13:45:50.698088+00:00'
+    evidence: Integrated v8.fix-cito (5fdeaef fast-forward onto main). Consumed sparse
+      has_routes and omitted_active_routes with union accounting so clipped routes
+      never report +1 standby across 29 vs 30 newer signals; drove Cito project arcs,
+      springs, and geometry keys strictly from confirmed missionKey(panel); deleted
+      orphaned .rail/.rail-label/.edge-marker/.badge-leader CSS selectors, dead renderCito
+      return/retry branch, and duplicated inline styles; added obstacle-aware cubic-Bezier
+      + shortest-detour route clearance and measured actor circle/label collision
+      avoidance in dockBadge (fallback to canonical list if unplaceable); protected
+      single-line .cito-expand and unbroken narrow Telegraph handles. Executed 45/45
+      widget/markdown/lint tests on main; child verified 85/85 (widgets + markdown
+      + lint + Playwright) on both Node 26.13.1 and offline Node 20.11.0.
+  - id: v8.fix-r3-model
+    name: Emit Sparse omitted_active_edges in Cito Model for Canonical Omission Folding
+    status: skipped
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-R3-MODEL-OMITTED-EDGES] `src/core/cito-model.mjs`:`layout`, `buildCitoModel`
+      — replace `omitted_active_routes` with sparse `omitted_active_edges` (omitted
+      when empty; each item `{ from, to }` or `{ from, to, hub }` when `ranked.hub
+      != null`) for every active (`ranked.unread || ranked.recent`) edge excluded
+      from emitted `edges` by `EDGE_LIMIT` or node retention. Cut-set seam contract
+      with `v8.fix-r3-web`: preserve pre-cap `standby_count`, preserve sparse `has_routes:
+      true` on retained `rails` nodes in pre-cap `connected` lacking emitted edges,
+      and keep unclipped wire payloads and empty SSE shedding frames untouched.
+
+      - [V8-R3-MODEL-TESTS] `test/core-cito-model.test.mjs` — update existing assertions
+      from `omitted_active_routes` to `omitted_active_edges` and add a two-alias test
+      verifying clipped raw edge descriptors are emitted cleanly in `omitted_active_edges`
+      while `standby_count` stays `0`.
+
+
+      Implementation Notes:
+
+      - Keep `src/core/cito-model.mjs` zero-dependency ES module; ensure unclipped
+      models omit `omitted_active_edges` and `has_routes` completely so `test/server-http.test.mjs`
+      and SSE shedding empty frames remain unchanged.
+
+      - Verify whether `ranked.hub` is preserved or absent on `rankEdges` outputs
+      when constructing `{ from, to }` vs `{ from, to, hub }`.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: `src/core/cito-model.mjs` and `test/core-cito-model.test.mjs`;
+      material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `src/core/cito-model.mjs`, `test/core-cito-model.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: `node --test test/core-cito-model.test.mjs test/server-http.test.mjs
+      test/collectors-cito.test.mjs` passes with 0 failures and 0 skips on BOTH Node
+      `26.13.1` and offline Node `20.11.0`.
+
+      - Consumers: `v8.fix-r3-web`, `v8.gate`.
+
+
+      Recovery:
+
+      - Fix model or test regressions in place; stop and report if any server or collector
+      test contradicts the sparse `omitted_active_edges` seam.'
+    verification: node --test test/core-cito-model.test.mjs test/server-http.test.mjs
+      test/collectors-cito.test.mjs
+    evidence_template: Commit SHA + dual-Node (`26.13.1` & offline `20.11.0`) pass
+      counts for `test/core-cito-model.test.mjs`, `test/server-http.test.mjs`, `test/collectors-cito.test.mjs`
+      + confirmation `omitted_active_routes` was replaced by sparse `omitted_active_edges`
+      with two-alias coverage and `standby_count === 0`.
+    refs:
+    - src/core/cito-model.mjs
+    - test/core-cito-model.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-cito
+    agent: software-engineer
+    skipped_reason: superseded
+  - id: v8.fix-r3-web
+    name: Close Canonical Cito Omission, Mission Repo Fallback, Single Arrow Authority,
+      Bidirectional Arc Separation, Phone Ribbon & Tablet Scroll Snap
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-R3-WEB-OMITTED-FOLD] `web/cito-graph.mjs`:`resolveCitoActors`, `admit`
+      — close `V8-CITO-STANDBY-PROJECTION` with zero wire changes (`src/core/cito-model.mjs`
+      unchanged) via raw-space pre-folding reconciliation (`rawRanked`, `rawConnected`,
+      `rawReconstructed` + `has_routes` / `omitted_active_routes`), eliminating two-human-alias
+      false omission (`+0 omitted` when restored by signals).
+
+      - [V8-R3-WEB-MISSION-KEY] `web/app.mjs`:`missionKey(panel)` — retain `panel.repo_name`
+      alongside `cwd` / `plan.project` so distinct repos without `cwd` sharing a `plan.project`
+      stay separate in Stage Mission ribbons and Cito project affinity.
+
+      - [V8-R3-WEB-ARROW-AUTH] `web/icons.mjs`, `web/cito-graph.mjs`:`routeLabel`
+      — establish single `arrow_right` shape authority in `web/icons.mjs` via `globalThis[Symbol.for(''fleet.createStatusIcon'')]`,
+      deleting the duplicate SVG `<path>` in `web/cito-graph.mjs:routeLabel` while
+      keeping zero static imports across both files; update `test/web-markdown.test.mjs:274`
+      + `test/web-widgets.test.mjs:798-802` to inspect the `<svg>` inside `.cito-arrow`.
+
+      - [V8-R3-WEB-BIDIR-ARCS] `web/cito-graph.mjs`:`peerArc`, `detour`, `paintRoutes`
+      — separate paired bidirectional Constellation curves with `[0.35, 0.5, 0.65]`
+      min gap `9px` (`16px` at 4K) and midpoint obstacle handling in `detour`.
+
+      - [V8-R3-WEB-PHONE-RIBBON] `web/styles.css`:`1014-1017` (`@media (max-width:
+      429px)`) — scope `.row-progress` wrapping to `.agent-row .row-progress` so `.mission-ribbon
+      .row-progress` stays on one unclipped line at `390px`/`429px`/`430px`.
+
+      - [V8-R3-WEB-TABLET-SNAP] `web/styles.css`:`892`, `web/app.mjs` — add `:root:not(.tv)
+      #pulse { padding-bottom: 6.5em; }` in `web/styles.css:892` and immediate top-sliver
+      settle at the bottom scroll wall (`scrollTop + clientHeight >= scrollHeight
+      - 1`) in `web/app.mjs` so settled tablet scroll-end (`1210x834`, `1133x744`)
+      leaves zero clipped preceding `.pulse li` sliver.
+
+      - [V8-R3-WEB-TESTS] `test/web-widgets.test.mjs`, `test/web-markdown.test.mjs`,
+      `test/live-smoke.test.mjs`, `test/web-es2020-lint.test.mjs` — add unit & Playwright
+      regressions covering all 6 fixes.
+
+
+      Implementation Notes:
+
+      - `src/core/cito-model.mjs` holds unchanged (`v8.fix-r3-model` skipped as `superseded`
+      under `software-architect`''s `PIVOT_PI_DOWN` ruling); reconcile `has_routes`
+      and `omitted_active_routes` in raw space (`rawRanked`, `rawConnected`, `rawReconstructed`)
+      inside `web/cito-graph.mjs` before canonical alias folding.
+
+      - Keep `web/icons.mjs` and `web/cito-graph.mjs` strictly zero-static-import
+      and ES2020/Tizen M85 compliant (`test/web-es2020-lint.test.mjs` must pass with
+      0 violations; no `.at()`, `Object.hasOwn`, `:has()`, `color-mix()`, `backdrop-filter`).
+
+      - Verify Playwright live-smoke assertions with `FLEET_PLAYWRIGHT_MODULE` and
+      `FLEET_SMOKE_LIVE_HOST=1`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/cito-graph.mjs`, `web/app.mjs`,
+      `web/styles.css`, `web/icons.mjs`, and the four listed web/smoke/lint test files;
+      material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `web/app.mjs`, `web/styles.css`,
+      `web/icons.mjs`, `test/web-widgets.test.mjs`, `test/web-markdown.test.mjs`,
+      `test/live-smoke.test.mjs`, `test/web-es2020-lint.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: Dual-Node (`26.13.1` & offline `20.11.0`) zero-skip pass across `node
+      --test test/web-widgets.test.mjs test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs`.
+
+      - Consumers: `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix Cito raw-space reconciliation, mission key, `arrow_right` authority, arc
+      separation, CSS/scroll settle, or test regressions in place; stop and report
+      if any `src/core/cito-model.mjs` field contract contradicts the raw-space reconciliation
+      seam.'
+    verification: node --test test/web-widgets.test.mjs test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs test/live-smoke.test.mjs
+    evidence_template: Commit SHA + dual-Node (`26.13.1` & offline `20.11.0`) zero-skip
+      pass counts for `test/web-widgets.test.mjs`, `test/web-markdown.test.mjs`, `test/web-es2020-lint.test.mjs`,
+      `test/live-smoke.test.mjs` covering all 6 fixes.
+    refs:
+    - web/cito-graph.mjs
+    - web/app.mjs
+    - web/styles.css
+    - web/icons.mjs
+    - test/web-widgets.test.mjs
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-cito
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T14:15:51.299423Z'
+    done_at: '2026-11-29T14:36:55.101400+00:00'
+    evidence: 'Integrated v8.fix-r3-web (77a23a3 fast-forward onto main) implementing
+      software-architect''s PIVOT_PI_DOWN closed-form contract: reconciled clipped
+      routes and standby aliases in raw scoped space before canonical folding in web/cito-graph.mjs
+      (zero false omissions across 1- and 2-alias human routes and 29/30 signal boundary),
+      restored repo(panel) into missionKey(panel) in web/app.mjs so billing vs search
+      sharing plan.project stay separate in Stage and Cito, removed duplicate SVG
+      path from web/cito-graph.mjs:routeLabel via Symbol.for(''fleet.createStatusIcon'')
+      in web/icons.mjs (verified single match in src/ web/), scoped phone .row-progress
+      wrapping to .agent-row so .mission-ribbon stays 1-line at 390/429/430px, enforced
+      >= 9px (16px 4K) paired bidirectional arc separation, and raised tablet #pulse
+      padding-bottom to 6.5em with immediate bottom-scroll settle. Verified 57/57
+      unit/lint/markdown tests on main; child verified 87/87 (widgets + markdown +
+      lint + live-host Playwright) on both Node 26.13.1 and offline Node 20.11.0.'
+  - id: v8.fix-r4-model
+    name: Emit Sparse Collector now_ms on Clipped Active Cito Models for Clock-Invariant
+      Omission Reconciliation
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-R4-MODEL-NOW-MS] `src/core/cito-model.mjs`:`layout`, `buildCitoModel`
+      — when `omitted_active_routes > 0` and `Number.isFinite(now)`, emit sparse `now_ms:
+      now` alongside `omitted_active_routes` in the returned Cito model; omit `now_ms`
+      whenever `omitted_active_routes === 0` or `now` is not finite so unclipped wire
+      payloads and empty SSE shedding frames remain byte-for-byte unchanged.
+
+      - [V8-R4-MODEL-TESTS] `test/core-cito-model.test.mjs` — add discriminating regression
+      tests verifying `now_ms` is emitted iff `omitted_active_routes > 0` and `nowMs`
+      is finite (including unclipped control, non-finite `nowMs` control, and clipped
+      active route with finite `nowMs`).
+
+
+      Implementation Notes:
+
+      - Shared cut-set seam contract (`delta s|_partial = 0`) with parallel `v8.fix-r4-web`:
+      `web/cito-graph.mjs:resolveCitoActors` consumes `model.now_ms` ahead of `options.nowMs`
+      / browser `Date.now()` to reconcile clipped active omissions against the collector''s
+      exact 30-minute boundary timestamp without clock skew.
+
+      - Keep `src/core/cito-model.mjs` strictly zero-DOM, zero-ANSI, zero-dependency
+      ESM; preserve `test/server-http.test.mjs` and SSE shedding empty-frame compatibility.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: `src/core/cito-model.mjs` and `test/core-cito-model.test.mjs`;
+      material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `src/core/cito-model.mjs`, `test/core-cito-model.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: `node --test test/core-cito-model.test.mjs test/server-http.test.mjs
+      test/collectors-cito.test.mjs` passes with 0 failures and 0 skips on BOTH Node
+      `26.13.1` and offline Node `20.11.0`.
+
+      - Consumers: `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix model or regression assertions in place and re-run targeted tests; stop
+      and report if any server or collector test conflicts with sparse `now_ms` emission.'
+    verification: node --test test/core-cito-model.test.mjs test/server-http.test.mjs
+      test/collectors-cito.test.mjs
+    evidence_template: Commit SHA + dual-Node (`26.13.1` & offline `20.11.0`) pass
+      counts for `test/core-cito-model.test.mjs`, `test/server-http.test.mjs`, `test/collectors-cito.test.mjs`
+      + confirmation `now_ms` is emitted iff `omitted_active_routes > 0` and finite
+      `nowMs`.
+    refs:
+    - src/core/cito-model.mjs
+    - test/core-cito-model.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-r3-web
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T14:49:24.681950Z'
+    done_at: '2026-11-29T14:51:48.058201+00:00'
+    evidence: Integrated v8.fix-r4-model (5543065 fast-forward onto main). Emitted
+      sparse collector now_ms alongside omitted_active_routes when omitted_active_routes
+      > 0 and Number.isFinite(now) in src/core/cito-model.mjs, preserving unclipped
+      wire payloads and empty SSE shedding frames verbatim. Executed node --test test/core-cito-model.test.mjs
+      test/server-http.test.mjs test/collectors-cito.test.mjs (45/45 pass, 0 skips
+      on main; child verified 45/45 on Node 26.13.1 and offline Node 20.11.0).
+  - id: v8.fix-r4-web
+    name: Fix Cito Clock-Skew Omission, Stable Mission Identity Fallback, Full-Path
+      Stroke Separation, 820x1180 Cito Portrait Height, Mobile Mission Counts & Escape
+      Quiet Reset
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-R4-WEB-CLOCK-SKEW] `web/cito-graph.mjs`:`resolveCitoActors` — prioritize
+      finite `model.now_ms` over `options.nowMs` / browser `Date.now()` when classifying
+      `recent` so `+/- 2ms` browser clock skew at the 30-minute boundary never adds
+      or hides omissions (gracefully falling back when `model.now_ms` is omitted).
+
+      - [V8-R4-WEB-MISSION-ID] `web/app.mjs`:`missionKey` — use immutable `panel.repo_name
+      ?? null` instead of mutable display `repo(panel)` fallback so changing an agent''s
+      display `panel.title` over SSE never splits a Mission ribbon or Cito project
+      arc when `cwd`/`repo_name` are absent and `plan.project` matches.
+
+      - [V8-R4-WEB-STROKE-SEP] `web/cito-graph.mjs`:`curve`, `detour`, `paintRoutes`
+      — sample interior points (`[1..15]/16`) across placed route strokes and detour
+      segments (not just 3 matched points) so bidirectional pairs and adjacent detours
+      stay visibly separated at `1280x800`, `1210x834`, and `1133x744` without merging
+      strokes.
+
+      - [V8-R4-WEB-PORTRAIT-CITO] `web/cito-graph.mjs`:`drawable` — on portrait web
+      (`!options.tv`, `< 1024px`) measure available viewport height above fixed bottom
+      `#nav` before subtracting header + ledger so `820x1180` full Cito tab admits
+      the Constellation while `390x844` still falls back to Single-Column.
+
+      - [V8-R4-WEB-MOBILE-COUNTS] `web/app.mjs` + `web/styles.css` — separate Mission
+      divider repo label (ellipsizes first) from counts (`· N active · M standby`,
+      `flex: none; white-space: nowrap`) so `390x844` and `429x844` keep both counts
+      and `v8 · 2/7 · +2p` visible.
+
+      - [V8-R4-WEB-ESC-QUIET] `web/app.mjs` — on `Back` (`Escape`) in ambient `.quiet-gallery`
+      / `.gallery-dim`, call `refresh({ type: ''activity'' })` before `post(''fleet:root-back'')`
+      so `Escape` clears quiet gallery immediately without changing Back''s destination.
+
+      - [V8-R4-WEB-TESTS] `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`
+      — add unit and Playwright regression assertions covering all 6 items across
+      Node `26.13.1` and offline Node `20.11.0`.
+
+
+      Implementation Notes:
+
+      - Shared cut-set seam contract (`delta s|_partial = 0`) with parallel `v8.fix-r4-model`:
+      `src/core/cito-model.mjs` emits sparse `now_ms` when `omitted_active_routes
+      > 0` and `nowMs` is finite; `resolveCitoActors` prioritizes finite `model.now_ms`
+      over `options.nowMs` / `Date.now()`.
+
+      - Keep `web/cito-graph.mjs` strictly zero-static-import and keep `web/*` ES2020/Tizen
+      M85 compliant (`test/web-es2020-lint.test.mjs` must pass with 0 violations;
+      no `.at()`, `Object.hasOwn`, `:has()`, `color-mix()`, `backdrop-filter`).
+
+      - Verify Playwright live-smoke assertions with `FLEET_PLAYWRIGHT_MODULE` and
+      `FLEET_SMOKE_LIVE_HOST=1`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/cito-graph.mjs`, `web/app.mjs`,
+      `web/styles.css`, `test/web-widgets.test.mjs`, and `test/live-smoke.test.mjs`;
+      material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `web/app.mjs`, `web/styles.css`,
+      `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: Dual-Node (`26.13.1` & offline `20.11.0`) zero-skip pass across `node
+      --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+      covering all 6 items.
+
+      - Consumers: `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix Cito omission/geometry/portrait-height, Mission identity/counts, Escape
+      wake, ES2020 lint, or Playwright regressions in place; stop and report if any
+      contract conflicts with `docs/DESIGN.md`.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: Commit SHA + dual-Node (`26.13.1` & offline `20.11.0`) zero-skip
+      pass counts for `test/web-widgets.test.mjs`, `test/web-es2020-lint.test.mjs`,
+      `test/live-smoke.test.mjs` covering all 6 items.
+    refs:
+    - web/cito-graph.mjs
+    - web/app.mjs
+    - web/styles.css
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-r3-web
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T14:49:24.682040Z'
+    done_at: '2026-11-29T15:12:38.805093+00:00'
+    evidence: 'Integrated v8.fix-r4-web (775c7c4 fast-forward onto main). Prioritized
+      sparse producer model.now_ms in web/cito-graph.mjs:resolveCitoActors so browser
+      clock skew (+/- 2ms) never invents or hides omissions; removed mutable display
+      fallback from web/app.mjs:missionKey (using panel.repo_name ?? null) so SSE
+      title updates keep one Mission ribbon and Cito project arc; enforced full-path
+      interior sample & detour lane separation (occupied + pad lanes) in web/cito-graph.mjs:curve/detour;
+      measured portrait available height above #views in web/cito-graph.mjs:drawable
+      so 820x1180 admits the Constellation while 390x844 keeps route list; separated
+      .divider-counts with flex: none / white-space: nowrap so 390/429px phones preserve
+      counts and phase summary; cleared .quiet-gallery / .gallery-dim immediately
+      on Escape in web/app.mjs. Verified 59/59 widget/markdown/lint/model tests on
+      main; child verified 90/90 incl. live-host Playwright on both Node 26.13.1 and
+      offline Node 20.11.0.'
+  - id: v8.fix-r5-web
+    name: Decouple Ledger Display Clock from Producer Clock, Enforce Non-Shared Endpoint
+      Clearance, Preserve 1920x1080 Constellation & Extend Pulse Scroll Settle to
+      1280px
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-R5-WEB-LEDGER-CLOCK] `web/app.mjs` (`renderCito` call) + `web/cito-graph.mjs`
+      (`resolveCitoActors`, `renderLedger`, `renderCito`): pass live `nowMs: Date.now()`
+      from `web/app.mjs` to `renderCito`, keep `resolveCitoActors` classifying `recent`
+      strictly from `model.now_ms ?? options.nowMs` (producer clock), and have `renderLedger`
+      compute ages strictly from `options.nowMs ?? model.now_ms ?? Date.now()` (live
+      browser wall clock) so Rex-only SSE refreshes never reset clipped Ledger ages
+      backward (`2s ago` -> `0s ago` -> `3s ago`).
+
+      - [V8-R5-WEB-ENDPOINT-CLEARANCE] `web/cito-graph.mjs` (`routeClear`, `curve`,
+      `detour`, `paintRoutes`): store route endpoints `(from, to)` on placed stroke
+      segments and exempt the `trim` port-convergence zone (`24px`/`32px`) in `routeClear`
+      ONLY near an actor endpoint shared by BOTH routes (`positions.get(sharedActor)`),
+      keeping non-shared route endpoints fully protected (fixing `Ophidia -> Vector`
+      crossing purple routes `5-11px` from their endpoints on selected `1133x744`).
+
+      - [V8-R5-WEB-DENSE-DROP] `web/cito-graph.mjs` (`paintRoutes`, `renderCito`):
+      when `paintRoutes` cannot place a lower-priority route (`!link.unread && !link.focused`,
+      or non-unread route when higher-priority unread/focused routes already placed
+      cleanly) in a dense scene meeting drawable bounds (`>= 700x200` at `1920x1080`),
+      drop ONLY the unplaceable lower-priority route(s) and account omitted active
+      routes in `+N active/unread omitted` while preserving the Constellation SVG
+      (falling back to route list only if zero routes or an essential unread/focused
+      route cannot place).
+
+      - [V8-R5-WEB-PULSE-SETTLE] `web/app.mjs` (`settle` scroll handler) + `web/styles.css`
+      (`@media (min-width: 1024px)`): extend Workbench Pulse bottom-scroll whole-row
+      settlement (`scroll-snap-type: y proximity`, `scroll-snap-align: start`, `#pulse
+      { padding-bottom: 6.5em; }`, and `settle()` in `web/app.mjs`) to desktop widths
+      (`min-width: 1024px` non-TV, removing `< 1280px` cap) so `1280x800` leaves zero
+      partial Pulse row slice at the bottom scroll end.
+
+      - [V8-R5-WEB-TESTS] `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`:
+      add regression assertions covering all 4 fixes across Node `26.13.1` and offline
+      Node `20.11.0`.
+
+
+      Implementation Notes:
+
+      - Keep `web/cito-graph.mjs` strictly zero-static-import and keep `web/*` ES2020/Tizen
+      M85 compliant (`test/web-es2020-lint.test.mjs` must pass with 0 violations;
+      no `.at()`, `Object.hasOwn`, `:has()`, `color-mix()`, `backdrop-filter`).
+
+      - Verify Playwright live-smoke assertions with `FLEET_PLAYWRIGHT_MODULE` and
+      `FLEET_SMOKE_LIVE_HOST=1`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/cito-graph.mjs`, `web/app.mjs`,
+      `web/styles.css`, `test/web-widgets.test.mjs`, and `test/live-smoke.test.mjs`;
+      material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `web/app.mjs`, `web/styles.css`,
+      `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: Dual-Node (`26.13.1` & offline `20.11.0`) zero-skip pass across `node
+      --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+      covering all 4 fixes.
+
+      - Consumers: `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix Ledger clock separation, non-shared endpoint clearance, dense lower-priority
+      route omission, `>= 1024px` Pulse scroll settlement, ES2020 lint, or Playwright
+      regressions in place; stop and report if any contract conflicts with `docs/DESIGN.md`.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: '## Verification
+
+      - Command: `node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs`
+
+      - Result: <pass/fail counts on Node 26.13.1 & offline Node 20.11.0>
+
+      - Files changed: <list>
+
+      - Gaps: <none or explicit gaps>'
+    refs:
+    - web/cito-graph.mjs
+    - web/app.mjs
+    - web/styles.css
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-r4-web
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T15:24:47.446984Z'
+    done_at: '2026-11-29T16:13:48.645016+00:00'
+    evidence: Integrated v8.fix-r5-web (8e4b39a fast-forward onto main). Decoupled
+      Ledger live display clock (options.nowMs ?? model.now_ms ?? Date.now() with
+      web/app.mjs passing Date.now()) from producer route-recency clock (model.now_ms
+      ?? options.nowMs); enforced full-path stroke clearance right to non-shared sprite
+      ports with shared-endpoint-only convergence trim; preserved 1920x1080 Constellation
+      when lower-priority unplaceable routes drop (folding skippedActive into overflow);
+      and extended desktop Pulse scroll-snap + bottom settle across >=1024px non-TV
+      viewports including 1280x800. Verified 49/49 widget/markdown/lint tests on main;
+      child verified 93/93 incl. live-host Playwright on both Node 26.13.1 and offline
+      Node 20.11.0.
+  - id: v8.fix-r6-web
+    name: Eliminate Shared-Actor Port-Zone Cito Crossings & Strict Zero-Pixel Pulse
+      Scroll-End Settlement at DPR 1/2
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-R6-CITO-NO-CROSSINGS] `web/cito-graph.mjs` (`routeClear`, `curve`, `paintRoutes`):
+      never exempt strict centerline crossings (`u * v < 0 && cross(a, b, c) * cross(a,
+      b, d) < 0`) anywhere along a route, including inside the `trim` port-approach
+      zone around shared actors (`@Human <-> Vector`, etc.); keep `exempt` solely
+      for non-crossing distance clearance (`near`) near shared actor ports. Guarantee
+      ZERO sampled centerline intersections across ALL rendered edge pairs (not just
+      `Ophidia -> Vector` vs unread) in both docked and expanded Cito views at `1210x834`,
+      `1133x744`, `1920x1080`, `3840x2160`, `820x1180`, and `744x1133`, without breaking
+      `1920x1080` dense TV Constellation admission or ES2020/M85 compatibility.
+
+      - [V8-R6-PULSE-ZERO-SLICE] `web/app.mjs` (`settle`) + `web/styles.css` (`.pulse`
+      non-TV row spacing if needed): guarantee ZERO intersecting preceding Pulse rows
+      (`bounds.bottom <= top` strictly, with zero `<= 1px` exemption) and ZERO bottom-clipped
+      last row at settled `1280x800` (and `1133x744` / `1210x834`) Workbench scroll
+      end at both DPR 1 and DPR 2 (`deviceScaleFactor: 2`).
+
+      - [V8-R6-WEB-TESTS] `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`:
+      add regression assertions covering (a) zero all-pair sampled edge crossings
+      including inside port zones at `1210x834` and `1133x744` expanded/docked Cito,
+      and (b) strict zero-pixel intersection (`bounds.bottom <= container.top`) for
+      preceding Pulse rows and zero bottom-clipped last row at `1280x800` DPR 2 settled
+      scroll end.
+
+
+      Implementation Notes:
+
+      - Keep `web/cito-graph.mjs` strictly zero-static-import and keep `web/*` ES2020/Tizen
+      M85 compliant (`test/web-es2020-lint.test.mjs` must pass with 0 violations;
+      no `.at()`, `Object.hasOwn`, `:has()`, `color-mix()`, `backdrop-filter`).
+
+      - Do NOT modify `src/`. Run full Chromium `live-smoke`, `web-widgets`, and `web-es2020-lint`
+      (with `FLEET_PLAYWRIGHT_MODULE` and `FLEET_SMOKE_LIVE_HOST=1`) on both Node
+      `26.13.1` and offline Node `20.11.0`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/cito-graph.mjs`, `web/app.mjs`,
+      `web/styles.css`, `test/web-widgets.test.mjs`, and `test/live-smoke.test.mjs`
+      only (do not modify `src/`); material effects: repo files only; rollback: git
+      revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `web/app.mjs`, `web/styles.css`,
+      `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: Dual-Node (`26.13.1` & offline `20.11.0`) zero-skip pass across `node
+      --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+      covering all-pair port-zone Cito crossing freedom and strict zero-pixel Pulse
+      scroll-end settlement at DPR 1 & DPR 2.
+
+      - Consumers: `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix Cito strict crossing rejection/port-zone routing, dense `1920x1080` Constellation
+      admission, strict DPR 1/2 Pulse scroll settlement, ES2020 lint, or Playwright
+      regressions in place; stop and report if any contract conflicts with `docs/DESIGN.md`.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs
+    refs:
+    - web/cito-graph.mjs
+    - web/app.mjs
+    - web/styles.css
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-r5-web
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T16:27:18.655997Z'
+    done_at: '2026-11-29T16:51:49.692997+00:00'
+    evidence: Integrated v8.fix-r6-web (9d5e77e fast-forward onto main). Removed strict-crossing
+      exemption around shared actor ports and blocked collinear lane retracing in
+      web/cito-graph.mjs:routeClear; added 2px Pulse row spacing + 1px scroll-margin-top
+      in web/styles.css and strict bounds.bottom <= top scroll-end settlement in web/app.mjs.
+      Strengthened test/web-widgets.test.mjs and test/live-smoke.test.mjs for all-pair
+      end-to-end crossings and DPR 1/2 Pulse scroll-end settlement. Verified 49/49
+      on main; child verified 94/94 incl. Playwright on both Node 26.13.1 and offline
+      Node 20.11.0.
+  - id: v8.fix-r7-web
+    name: Cap 1080p TV Ambient Tool Trail to 2 Rows, Fit 1440x850 TV Fallback Cito
+      Routes & Prevent Mobile STALE Badge Wrap
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-R7-TV-1080P-TRAIL] `web/app.mjs` (`renderInspect`, `fitAmbientTrail`):
+      cap ambient `1920x1080` TV (`tv && !isPinned() && window.innerHeight < 1440`)
+      Tool Trail preview at `<= 2` rows while retaining accurate `+N omitted` via
+      `fitAmbientTrail()`, preserving `4K` (`>= 1440`) Tool Trail at `rowLimit = 3`
+      and leaving non-trail `rowLimit` consumers (`subagents`, `plan`, `nunc`) unperturbed.
+
+      - [V8-R7-TV-1440-FALLBACK-ROUTES] `web/cito-graph.mjs` (`showRoutes`, `renderCito`)
+      + `web/styles.css` (`.cito-route-list`): at `1440x850` TV fallback (`options.tv
+      && (!size || !fit)`), never silently clip `.cito-route-list` rows below an unreachable
+      scroll viewport; fit visible `.cito-route-list` rows cleanly inside the container
+      height (`whole rows only`, `scrollHeight <= clientHeight`) and fold hidden routes
+      into `.topology-overflow` (`+N active/unread omitted`).
+
+      - [V8-R7-CITO-STALE-NOWRAP] `web/styles.css` (`.cito-status`, `.cito-head`)
+      + `web/cito-graph.mjs`: set `.cito-status` (`STALE`) strictly `white-space:
+      nowrap; flex: none;` so it never wraps into `STAL`/`E` at `390x844` offline,
+      while keeping `.cito-head` free of horizontal overflow.
+
+      - [V8-R7-WEB-TESTS] `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`:
+      add regressions verifying (a) 3-eligible-tool (`1 running + 2 completed`) fixture
+      fitting in height renders `<= 2` rows + `+1 omitted` at `1920x1080` TV while
+      preserving `3` rows at `4K`, (b) 12-route fixture at `1440x850` TV fallback
+      renders unclipped whole rows (`scrollHeight <= clientHeight`) with omitted count
+      in `.topology-overflow`, and (c) `STALE` stays single-line with zero horizontal
+      overflow in `.cito-head` at `390x844` offline.
+
+
+      Implementation Notes:
+
+      - Include the Tool Trail cap (or `< 1440` flag) in `renderInspect`''s `detailKey`
+      cache key so resizes across `< 1440` and `>= 1440` re-render cleanly.
+
+      - Keep `web/cito-graph.mjs` zero-static-import and `web/*` strictly ES2020/Tizen
+      M85 compliant (`test/web-es2020-lint.test.mjs` must pass with 0 violations;
+      no `.at()`, `Object.hasOwn`, `:has()`, `color-mix()`, `backdrop-filter`).
+
+      - Do NOT modify `src/`. Run full Playwright + widgets + ES2020/M85 lint (`FLEET_PLAYWRIGHT_MODULE`,
+      `FLEET_SMOKE_LIVE_HOST=1`) on both Node `26.13.1` and offline Node `20.11.0`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/app.mjs`, `web/cito-graph.mjs`,
+      `web/styles.css`, `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs` only
+      (do NOT modify `src/`); material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/app.mjs`, `web/cito-graph.mjs`, `web/styles.css`,
+      `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: Dual-Node (`26.13.1` & offline `20.11.0`) zero-skip pass across `node
+      --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+      covering all 3 Round 7 invariants.
+
+      - Consumers: `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix ambient Tool Trail cap, `1440x850` TV fallback route fitting/omission,
+      `.cito-status` nowrap/overflow, ES2020 lint, or Playwright regressions in place;
+      stop and report if any requirement conflicts with `docs/DESIGN.md`.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs
+    refs:
+    - web/app.mjs
+    - web/cito-graph.mjs
+    - web/styles.css
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-r6-web
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T17:04:19.925834Z'
+    done_at: '2026-11-29T17:27:38.732993+00:00'
+    evidence: 'Integrated v8.fix-r7-web (22fa224 fast-forward onto main). Capped 1080p
+      TV ambient Tool Trail preview to <= 2 rows (trailLimit = clipped && window.innerHeight
+      < 1440 ? 2 : rowLimit) preserving +N omitted; fitted TV fallback .cito-route-list
+      to whole unclipped rows with exact hidden count folded into .topology-overflow
+      (+N active/unread omitted) and height-resizing refit; kept .cito-status STALE
+      nowrap with zero mobile header overflow. Verified 49/49 on main; child verified
+      94/94 incl. Playwright on both Node 26.13.1 and offline Node 20.11.0.'
+  - id: v8.fix-r8-web
+    name: Separate Quiet vs Active/Unread Omitted Labels, Eliminate Constellation
+      Edge Crossings & Restore 1133x744 Dock Constellation
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-R8-QUIET-OMIT-LABEL] `web/cito-graph.mjs` (`showRoutes`, `renderCito`):
+      separate hidden `activity > 0` routes (`+N active/unread omitted`) from hidden
+      `activity === 0` quiet routes (`+M quiet omitted`) — never label hidden quiet
+      routes as `active/unread omitted`. Verify at `1440x850` TV on both quiet-heavy
+      (`1` active/unread visible + `4` quiet hidden -> `+4 quiet omitted`, `0` active/unread
+      omitted) and unread-heavy (`+3 active/unread omitted`) fixtures.
+
+      - [V8-R8-PORT-AND-CHORD-CROSSINGS] `web/cito-graph.mjs` (`routeClear`, `detour`,
+      `curve`, `paintRoutes`): eliminate all Constellation edge crossings (including
+      `Prism I -> Scipio` & `Eli -> Prism I` near `(378, 447)` at `820x1180`) via
+      finer Bézier sampling (e.g. 65 points / endpoint tangent & port separation),
+      rejecting shared detour corners and vertex-touching crossings (`u === 0`/`v
+      === 0`), and preferring unused ports on shared actors before reusing occupied
+      ports. Verify `0` all-pair sampled edge crossings (`0..getTotalLength()`) across
+      `1920x1080`, `1210x834`, `1133x744`, `820x1180`, `744x1133` on dense 8-peer
+      / 8-unread bidirectional fixtures.
+
+      - [V8-R8-1133-DOCK-CONSTELLATION] `web/cito-graph.mjs` (`drawable`, `renderCito`,
+      layout/routing) + optional `web/styles.css`: at `1133x744` (unselected & blocked-selected
+      `526.6px`-wide dock), render bound Constellation SVG (`>= 520x144`, `<= 6` actors,
+      retaining unread routes, `0` crossings, `docs/DESIGN.md:655, 815-820`) for the
+      dense 6-actor / 8-unread mesh instead of `.cito-route-list` (updating legacy
+      `test/live-smoke.test.mjs:1507-1509` while keeping `[1210, 610]` / `height <
+      620` `.cito-route-list` coverage).
+
+      - [V8-R8-WEB-TESTS] `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`:
+      add regressions for all 3 invariants and pass full Playwright + widgets + ES2020/M85
+      lint on Node `26.13.1` and offline Node `20.11.0`.
+
+
+      Implementation Notes:
+
+      - In `showRoutes()`, partition clipped `routes.slice(firstClipped)` by `route.activity
+      > 0` vs `route.activity === 0` so `.topology-overflow` reports `+N active/unread
+      omitted` and `+M quiet omitted` separately.
+
+      - In `routeClear()` / `detour()` / `curve()`, tighten chord resolution (e.g.
+      65 samples), block crossing/touching segments (`u === 0` / `v === 0` through
+      a shared corner or port) without letting `exempt()` hide crossings, and rank
+      unused ports on shared actors ahead of already-occupied ports.
+
+      - Keep `web/cito-graph.mjs` zero-static-import and `web/*` strictly ES2020/Tizen
+      M85 compliant (`test/web-es2020-lint.test.mjs` must pass with 0 violations;
+      no `.at()`, `Object.hasOwn`, `:has()`, `color-mix()`, `backdrop-filter`).
+
+      - Do NOT modify `src/`. Run full Playwright + widgets + ES2020/M85 lint (`FLEET_PLAYWRIGHT_MODULE`,
+      `FLEET_SMOKE_LIVE_HOST=1`) on both Node `26.13.1` and offline Node `20.11.0`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/cito-graph.mjs`, `web/styles.css`
+      (optional), `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs` only (do
+      NOT modify `src/`); material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `web/styles.css`, `test/web-widgets.test.mjs`,
+      `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: Dual-Node (`26.13.1` & offline `20.11.0`) zero-skip pass across `node
+      --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+      covering all 3 Round 8 invariants with 0 edge crossings.
+
+      - Consumers: `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix quiet-vs-active omission labels, Constellation port/chord crossing checks,
+      `1133x744` dock Constellation layout/admission, ES2020 lint, or Playwright regressions
+      in place; stop and report if any requirement conflicts with `docs/DESIGN.md`.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs
+    refs:
+    - web/cito-graph.mjs
+    - web/styles.css
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-r7-web
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T17:44:51.460510Z'
+    done_at: '2026-11-29T18:00:38.461337+00:00'
+    evidence: Integrated v8.fix-r8-web (d2c7e3e fast-forward onto main) under Architect
+      SCOPE_BOUNDARY_CLOSE ruling (sig_262ae16dab4c4d898606e1715e14429a). Separated
+      hidden quiet routes (+M quiet omitted) from hidden active/unread routes (+N
+      active/unread omitted) in web/cito-graph.mjs showRoutes/renderCito with zero
+      extra detour/port-routing heuristics. Verified 50/50 widget/markdown/lint tests
+      on main; child verified 96/96 incl. Chromium 1440x850 quiet vs active/unread
+      fallback regressions on both Node 26.13.1 and offline Node 20.11.0.
+  - id: v8.fix-r9-web
+    name: Preserve 6-Actor 1210x834 Dock Constellation via Obstacle-Clear Bridge Underlay
+      Fallback
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-R9-1210-BRIDGE-ADMISSION] `web/cito-graph.mjs` (`paintRoutes`): do NOT
+      add detour or port-routing heuristics. Keep planar `curve(..., occupied)` as
+      the primary path. ONLY when a required (`unread || !drawn`) route in an admitted
+      `<= 6`-actor Constellation (`actors.length <= 6`) has no planar path, fall back
+      to obstacle-clear `curve(from, to, positions, size, obstacles, twin, [])` (and
+      for `reverse` twins, `curve(to, from, positions, size, obstacles, true, [forward])`
+      so bidirectional edges still separate cleanly), preserving strict actor/label
+      obstacle avoidance (`obstacles`), `dockBadge` collision avoidance, and `var(--ground)`
+      bridge underlays (`.edge-underlay`). Preserve `.cito-route-list` fallback on
+      the tight 12-actor / 11-spoke star (`actors.length > 6`) in `test/web-widgets.test.mjs`.
+
+      - [V8-R9-1210-VERIFICATION] `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`:
+      add/update regressions verifying BOTH unselected and blocked-agent-selected
+      `1210x834` docks (`563x167` drawable >= `520x144`) render the 6-actor Constellation
+      SVG on the dense 8-peer / 8-unread / bidirectional fixture with ZERO actor/label/capsule
+      overlap and clean `var(--ground)` bridge underlays, while preserving the 12-actor
+      / 11-spoke `.cito-route-list` fallback and `height < 620` fallback. Pass dual-Node
+      (`26.13.1` + offline `20.11.0`) Playwright, widget, and ES2020/M85 lint suites.
+
+
+      Implementation Notes:
+
+      - Per Architect `SCOPE_BOUNDARY_CLOSE` ruling (`sig_262ae16dab4c4d898606e1715e14429a`),
+      keep the change strictly local to `paintRoutes` bridge fallback admission (`actors.length
+      <= 6 && (unread || !drawn)`) without adding new detour/port-routing heuristics
+      or touching `src/`.
+
+      - Ensure `forward` falls back with `occupied = []` only if planar `forward`
+      failed (or if `twin` planar `reverse` failed and retrying `reverse` with `[forward]`
+      still fails, fall back cleanly so both twin arcs stay obstacle-clear and mutually
+      separated via `[forward]`).
+
+      - Keep `web/cito-graph.mjs` zero-static-import and strictly ES2020/Tizen M85
+      compliant (`test/web-es2020-lint.test.mjs` must pass with 0 violations).
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/cito-graph.mjs`, `test/web-widgets.test.mjs`,
+      `test/live-smoke.test.mjs` only (do NOT modify `src/`); material effects: repo
+      files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: Dual-Node (`26.13.1` + offline `20.11.0`) zero-skip pass across `node
+      --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+      (with `FLEET_PLAYWRIGHT_MODULE` and `FLEET_SMOKE_LIVE_HOST=1`), confirming both
+      unselected and blocked-agent-selected `1210x834` docks render the 6-actor Constellation
+      SVG with zero actor/label/capsule overlap and `var(--ground)` underlays, while
+      preserving the 12-actor / 11-spoke `.cito-route-list` fallback.
+
+      - Consumers: `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix `paintRoutes` fallback admission, obstacle/badge clearance, ES2020 lint,
+      or Playwright regressions in place; stop and report if any requirement conflicts
+      with `docs/DESIGN.md` or the Architect `SCOPE_BOUNDARY_CLOSE` ruling.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs
+    refs:
+    - web/cito-graph.mjs
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-r8-web
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T18:13:25.764723Z'
+    done_at: '2026-11-29T18:31:04.399232+00:00'
+    evidence: Integrated v8.fix-r9-web (0ebe20c fast-forward onto main) under Architect
+      SCOPE_BOUNDARY_CLOSE ruling (sig_262ae16dab4c4d898606e1715e14429a). Added a
+      7-line obstacle-clear bridge fallback in web/cito-graph.mjs paintRoutes for
+      required routes when actors.length <= 6 lacks a planar path (keeping twin separation
+      and var(--ground) bridge underlays while preserving 12-actor 11-spoke fallback).
+      Verified 50/50 on main; child verified 97/97 incl. 1210x834 unselected & blocked-selected
+      563x167 Constellation on both Node 26.13.1 and offline Node 20.11.0.
+  - id: v8.fix-r10-web
+    name: Preserve Expanded <=12-Actor Cito Constellation via Incident-Separated Bridge
+      Underlay Fallback
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-R10-EXPANDED-BRIDGE-ADMISSION] `web/cito-graph.mjs` (`paintRoutes`): keep
+      planar `curve(..., occupied)` as the primary path and do NOT add new detour/port-routing
+      heuristics or modify `src/`. Extend the required-route (`unread || !drawn`)
+      bridge underlay fallback admission from `actors.length <= 6` to the expanded
+      actor range (`actors.length <= 12`) while STILL enforcing incident/shared-endpoint
+      lane separation (both shared-endpoint incident arcs and bidirectional twin lanes
+      remain mutually separated; only non-incident arcs may cross via `var(--ground)`
+      `.edge-underlay`). Preserve strict actor/label obstacle avoidance (`obstacles`)
+      and `dockBadge` collision avoidance, so the tight 12-actor / 11-spoke star at
+      `520x272` in `test/web-widgets.test.mjs` still falls back cleanly to `.cito-route-list`,
+      whereas 8-actor expanded Constellations with bidirectional unread-heavy pairs
+      at `1210x834` (`563x380`), `820x1180` (`796x982`), and `744x1133` (`720x935`)
+      render the 8-actor Constellation SVG with zero actor/label/capsule occlusion
+      and `var(--ground)` bridge underlays.
+
+      - [V8-R10-EXPANDED-VERIFICATION] `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`:
+      add unit + Chromium regressions verifying the 8-actor bidirectional unread-heavy
+      expanded Cito tab renders the Constellation SVG (`0` actor/label/capsule overlap,
+      clean `var(--ground)` bridge underlays) at `1210x834`, `820x1180`, and `744x1133`,
+      while retaining the tight 12-actor / 11-spoke star `.cito-route-list` fallback
+      at `520x272` and existing compact `1210x834` dock & `height < 620` coverage.
+      Pass dual-Node (`26.13.1` + offline `20.11.0`) Playwright, widget, and ES2020/M85
+      lint checks.
+
+
+      Implementation Notes:
+
+      - Filtering `occupied` to incident arcs sharing `from` or `to` (`arc.from ===
+      from || arc.to === from || arc.from === to || arc.to === to`) for `forward`,
+      and `[...incident, forward]` for `reverse` twins, enforces shared-endpoint lane
+      separation (keeping all 11 hub-incident spokes separated on the tight `520x272`
+      star) while letting non-incident routes bridge cleanly over `.edge-underlay`.
+
+      - Keep `web/cito-graph.mjs` zero-static-import and strictly ES2020/Tizen M85
+      compliant (`test/web-es2020-lint.test.mjs` must pass with 0 violations).
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/cito-graph.mjs`, `test/web-widgets.test.mjs`,
+      `test/live-smoke.test.mjs` only (do NOT modify `src/`); material effects: repo
+      files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: Dual-Node (`26.13.1` + offline `20.11.0`) zero-skip pass across `node
+      --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs test/live-smoke.test.mjs`
+      (with `FLEET_PLAYWRIGHT_MODULE` and `FLEET_SMOKE_LIVE_HOST=1`), confirming 8-actor
+      bidirectional unread-heavy expanded Cito tab renders the Constellation SVG (`0`
+      actor/label/capsule overlap, `var(--ground)` bridge underlays) at `1210x834`,
+      `820x1180`, and `744x1133`, while preserving the tight 12-actor / 11-spoke star
+      `.cito-route-list` fallback at `520x272`.
+
+      - Consumers: `v8.gate`, `v8.uiux`.
+
+
+      Recovery:
+
+      - Fix `paintRoutes` incident-separated bridge fallback admission, obstacle/badge
+      clearance, ES2020 lint, or Playwright regressions in place; stop and report
+      if any requirement conflicts with `docs/DESIGN.md`.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs
+    refs:
+    - web/cito-graph.mjs
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-r9-web
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T18:43:10.787095Z'
+    done_at: '2026-11-29T19:09:06.104824+00:00'
+    evidence: 'Integrated v8.fix-r10-web (f42afee fast-forward onto main) under Architect
+      SCOPE_BOUNDARY_CLOSE ruling (sig_262ae16dab4c4d898606e1715e14429a). Extended
+      web/cito-graph.mjs paintRoutes with a 2-tier bridge retry: unrelated-arc bridging
+      via shared first, then low-degree/compact incident-arc bridging (actors.length
+      <= 6 || maxDegree < 8) keeping twin separation, actor/label/capsule avoidance,
+      and var(--ground) underlays while preserving the 12-actor/11-spoke star fallback.
+      Verified 50/50 on main; child verified 100/100 (0 fail, 0 skipped, 0 todo) incl.
+      1210x834, 820x1180, and 744x1133 8-actor expanded Constellations on both Node
+      26.13.1 and offline Node 20.11.0.'
+  - id: v8.fix-r11-web
+    name: Fix Pre-Measure Ledger Signal-Feed State Order and Opposing Twin Endpoint
+      Clearance
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V8-R11-LEDGER-PRE-MEASURE] `web/app.mjs` (`renderCito` callsite ~1346-1357)
+      & `web/cito-graph.mjs` (`renderLedger`): delete the post-render `.signal-feed`
+      / `tabindex` DOM mutation in `web/app.mjs` and pass `signalFeed: false` into
+      `renderCito(...)`. Apply `options.signalFeed !== false` inside `renderLedger`
+      (including it in `scene.ledgerKey`) strictly before `drawable()` measures `heightOf(feed)`,
+      preserving default `.signal-feed` + `tabIndex = 0` when `options.signalFeed
+      !== false` for standalone `test/web-widgets.test.mjs`.
+
+      - [V8-R11-TWIN-ENDPOINT-CLEAR] `web/cito-graph.mjs` (`routeClear`): reject T-intersection
+      crossings where a segment passes over an occupied segment''s non-shared endpoint
+      (`u * v <= 0 && cross(a, b, c) * cross(a, b, d) <= 0` when segments do not literally
+      share that exact `(x, y)` endpoint), eliminating opposing twin lane T-intersections
+      (`Carol -> Dana` / `Dana -> Carol` at `563x380`) while preserving 8-actor `1210x834`,
+      `820x1180`, and `744x1133` expanded Constellations and Architect `SCOPE_BOUNDARY_CLOSE`
+      ruling (`sig_262ae16dab4c4d898606e1715e14429a`: incidental non-planar unrelated-route
+      bridges with `var(--ground)` underlays and zero node/label/capsule occlusion
+      remain non-blocking).
+
+      - [V8-R11-REGRESSION] `test/live-smoke.test.mjs`: delete the synthetic resize
+      workaround (~1892-1897); assert identical first-paint and post-SSE refresh results
+      without resizing from both unselected and blocked-selected docks (`1210x834`
+      expanded opens directly at `563x380` 8-actor SVG and stays `563x380`; `1133x744`
+      expanded (`526x223 < 272`) opens directly as `.cito-route-list` and never flashes/withdraws
+      an SVG), and assert opposing-twin separation at `563x380`. Pass dual-Node (`26.13.1`
+      + offline `20.11.0`) Playwright + widgets + ES2020/M85 lint (`0` fail, `0` skipped,
+      `0` todo).
+
+
+      Implementation Notes:
+
+      - In `routeClear`, ensure collinear overlap (`u === 0 && v === 0`) and literally
+      shared-endpoint segments (`(a === c || a === d || b === c || b === d)` by `(x,
+      y)` equality) are handled without false rejections while rejecting non-shared
+      endpoint touch/crossings (`u * v <= 0 && cross(a, b, c) * cross(a, b, d) <=
+      0`).
+
+      - Keep `web/cito-graph.mjs` zero-static-import and strictly ES2020/Tizen M85
+      compliant.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/app.mjs`, `web/cito-graph.mjs`,
+      `test/live-smoke.test.mjs` only (do NOT modify `src/`); material effects: repo
+      files only; rollback: git revert.
+
+      - scope.allowed_paths: `web/app.mjs`, `web/cito-graph.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Checks: Dual-Node (`26.13.1` + offline `20.11.0`) zero-skip pass (`0` fail,
+      `0` skipped, `0` todo) on `node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs` (with `FLEET_PLAYWRIGHT_MODULE` and `FLEET_SMOKE_LIVE_HOST=1`),
+      proving pre-measure first-paint + post-SSE stability at `1210x834` and `1133x744`
+      expanded and opposing-twin endpoint clearance at `563x380`.
+
+      - Consumers: `v8.uiux`, `v8.gate`.
+
+
+      Recovery:
+
+      - Fix ledger pre-measure state order, `routeClear` non-shared endpoint T-intersection
+      handling, ES2020 lint, or Playwright regressions in place; stop and report if
+      any requirement conflicts with `docs/DESIGN.md`.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs
+    refs:
+    - web/app.mjs
+    - web/cito-graph.mjs
+    - test/live-smoke.test.mjs
+    - test/web-widgets.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v8.fix-r10-web
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T19:23:16.352503Z'
+    done_at: '2026-11-29T19:55:06.739109+00:00'
+    evidence: 'Committed 54e3586 (fast-forward merged onto main; worktree and branch
+      removed): passed signalFeed: false from web/app.mjs into renderCito so web/cito-graph.mjs:renderLedger
+      resolves final scrollFeed class and tabIndex before drawable() measures available
+      height (removing post-render DOM stripping and test/live-smoke.test.mjs synthetic
+      resize workaround, keeping 1210x834 expanded at 563x380 8-actor SVG and 1133x744
+      expanded at .cito-route-list identically on first paint and post-SSE refresh
+      from both dock states); enforced non-shared endpoint T-intersection and opposing-twin
+      interior-waypoint clearance in web/cito-graph.mjs:routeClear; verified 50/50
+      on main (web-widgets, web-markdown, web-es2020-lint) and child verified 103/103
+      (0 fail, 0 skipped, 0 todo) across both Node 26.13.1 and offline Node 20.11.0
+      with Playwright.'

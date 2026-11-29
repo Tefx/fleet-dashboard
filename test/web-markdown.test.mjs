@@ -273,10 +273,13 @@ test('Cito rows and tooltips agree on path emphasis, literal globs, and clipped 
       signals: [{ from_label: 'Alice', to_label: 'Bob', unread: true, ts: 0, text: source }],
     }, false, true, { markdown });
     const [row] = target.children[0].children[1].children;
-    const [fragment] = row.children[row.children.length - 1].children;
-    assert.deepEqual(emphasisNodes(fragment), emphasized, source);
-    assert.equal(row.title, `Alice ╌●▶ Bob · Unread · 1s ago · ${plain}`, source);
-    assert.equal(row.textContent, row.title, source);
+    const [age, route, body] = row.children;
+    assert.deepEqual([age.textContent, route.textContent, body.textContent], ['1s ago', 'AliceBob', `● ${plain}`], source);
+    const arrow = route.children[1];
+    assert.equal(arrow.className, 'ico cito-arrow');
+    assert.equal(arrow.children[0].attributes.viewBox, '0 0 12 8');
+    assert.deepEqual(emphasisNodes(body.children[1]), emphasized, source);
+    assert.equal(row.title, `1s ago · Alice → Bob · Unread · ${plain}`, source);
   }
 });
 

@@ -51,6 +51,17 @@ function strategy(id) {
   return 'fallback';
 }
 
+/** @param {string|null} [persona] @returns {'orchestrator'|'advisor'|'engineer'} */
+export function personaRoleClass(persona) {
+  switch (strategy(roleId(persona))) {
+    case 'orchestrator': return 'orchestrator';
+    case 'architect':
+    case 'auditor':
+    case 'advisory': return 'advisor';
+    default: return 'engineer';
+  }
+}
+
 /** @type {Record<string, [SpriteArchetype, string]>} */
 const badges = {
   orchestrator: ['commander', '👑'], architect: ['architect', '📐'], forgemaster: ['forgemaster', '🔨'],

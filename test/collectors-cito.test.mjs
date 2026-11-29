@@ -45,8 +45,12 @@ const uri = new URL(a[6]);
 const p = fileURLToPath(uri);
 fs.writeFileSync(${JSON.stringify(marker)}, JSON.stringify({args:a.slice(0,6), uri:a[6], path:p,
   db:fs.existsSync(p), wal:fs.existsSync(p+'-wal'), shm:fs.existsSync(p+'-shm')}));
-if (!a.includes('-readonly') || (a[7].match(/LIMIT 200/g) || []).length !== 3 ||
-    uri.search !== ${JSON.stringify(wal ? '' : '?immutable=1')}) process.exit(2);
+if (!a.includes('-readonly') || uri.search !== ${JSON.stringify(wal ? '' : '?immutable=1')}) process.exit(2);
+if (a[7].includes('pragma_table_info')) {
+  console.log(JSON.stringify([{has_sent:1, has_harness:1, has_from_harness:1}]));
+  process.exit(0);
+}
+if ((a[7].match(/LIMIT 200/g) || []).length !== 3) process.exit(2);
 if (${fail}) process.exit(3);
 console.log(JSON.stringify([{listeners:'[]', signals:'[]', sent:'[]', unread:0}]));
 `, { mode: 0o700 });
@@ -88,7 +92,7 @@ test('missing DB and missing SQLite retain OSC topology without degraded alerts'
     assert.deepEqual([model.lifecycle, model.db_status, model.source], ['running', 'disabled', 'osc_only']);
     assert.equal(model.unread_count, 3);
     assert.equal(model.rails.local[0].label, 'alice');
-    assert.equal(model.rails.remote[0].label, 'bob');
+    assert.equal(model.rails.remote[0].label, '@Human');
     assert.equal(model.summary_lines[0].id, 'sent-1');
     assert.deepEqual(model.panel_bindings, { '["workstation","build"]': oscBinding('workstation', 'build', 3) });
     assert.equal(model.summary_lines[0].from, model.panel_bindings['["workstation","build"]'][0].listener_id);
@@ -108,6 +112,28 @@ test('explicitly disabled DB still exposes live OSC without marking it stale', a
   const txOnly = await collector.collect([{ ...oscPanel, meta: {} }]);
   assert.deepEqual(txOnly.panel_bindings, { '["workstation","build"]': oscBinding('workstation', 'build', 0) });
   assert.equal(txOnly.unread_count, 0);
+});
+
+test('OSC actor labels use human-readable panel metadata and never display opaque destination IDs', async () => {
+  const collector = createCitoCollector({ citoDb: 'off', citoPort: 4290, fetchHealth: liveHealth,
+    citoHostId: 'workstation' });
+  const block_id = 'opaque-block-id';
+  const to = 'opaque-listener-id';
+  const panel = { host_id: 'workstation', block_id, detail: { cito_tx: { to, sig: 'outbound' } } };
+  const panel_key = JSON.stringify([panel.host_id, block_id]);
+  const title = { title: 'Terminal' };
+  const badge = { ...title, meta: { mesh: 'Mesh' } };
+  const repo = { ...badge, repo_name: 'Repository' };
+  for (const [fields, label] of [[{ ...repo, callsign: 'Callsign' }, 'Callsign'], [repo, 'Repository'],
+    [badge, 'Mesh'], [title, 'Terminal'], [{}, 'Agent']]) {
+    const model = await collector.collect([{ ...panel, ...fields }]);
+    assert.deepEqual(model.rails.local[0], { id: oscId(panel.host_id, block_id), rail: 'local', label,
+      kind: 'agent', panel_key, hub: null });
+    assert.deepEqual(model.rails.remote[0], { id: JSON.stringify(['osc-peer', panel.host_id, to]), rail: 'remote',
+      label: '@Human', kind: 'peer', panel_key: null, hub: null });
+    assert.equal(model.signals[0].from_label, label);
+    assert.equal(model.signals[0].to_label, '@Human');
+  }
 });
 
 test('SQLite immutable URI or private WAL pair, excludes SHM, cleanup also on query failure', async (t) => {
@@ -182,6 +208,48 @@ test('an asynchronously appearing WAL invalidates the immutable read', async (t)
   assert.equal(walChecks, 2);
   assert.equal(model.db_status, 'stale');
 });
+
+test('SQLite retains listeners, inbound routes and unread counts in all four optional-schema combinations',
+  { skip: !hasSqlite && 'sqlite3 missing' }, async (t) => {
+    const root = await fixture(t);
+    const key = (id) => JSON.stringify(['listener', 'work', id]);
+    const panel_key = JSON.stringify(['workstation', 'build']);
+    for (const hasSent of [false, true]) for (const hasHarness of [false, true]) {
+      await t.test(`receipts ${hasSent ? 'present' : 'absent'}, harness columns ${hasHarness ? 'present' : 'absent'}`, async () => {
+        const path = join(root, `${hasSent}-${hasHarness}.sqlite`);
+        execFileSync('sqlite3', [path, `${schema}
+UPDATE local_listeners SET title = '' WHERE listener_id = 'alice';
+INSERT INTO local_listeners VALUES ('work','inbox-id','inbox-public','default',NULL,'Inbox','ACTIVE','local://');
+${hasHarness ? `
+ALTER TABLE local_listeners ADD COLUMN harness TEXT;
+ALTER TABLE local_signals ADD COLUMN from_harness TEXT;
+UPDATE local_listeners SET harness = CASE listener_id WHEN 'inbox-id' THEN 'human' ELSE 'pi' END;
+UPDATE local_signals SET from_harness = 'human' WHERE from_listener_id = 'bob';` : ''}
+${hasSent ? `
+CREATE TABLE local_sent_idempotency (hub, signal_id, to_listener_id, status);
+INSERT INTO local_sent_idempotency VALUES ('work','return','inbox-id','PUBLISHED');` : ''}`]);
+        const model = await createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth,
+          citoHostId: 'workstation' }).collect([{ ...oscPanel, callsign: 'Callsign', detail: { cito_tx: [
+          { sig: 'return', to: 'opaque-target', ts: '2026-01-03' },
+          { sig: 'direct', to: 'inbox-public', hub: 'work', ts: '2026-01-03' },
+        ] } }]);
+        assert.equal(model.db_status, 'ok');
+        assert.equal(model.unread_count, 1);
+        assert.deepEqual(model.panel_bindings[panel_key], [{ hub: 'work', listener_id: 'alice', public_id: 'alice-public', unread_count: 1 }]);
+        const signal = (id) => model.signals.find((row) => row.id === JSON.stringify(['work', id]));
+        assert.deepEqual([signal('fresh').from, signal('fresh').to, signal('fresh').to_label, signal('fresh').unread],
+          [key('bob'), key('alice'), '@Human', true]);
+        assert.deepEqual([signal('return').from, signal('return').to, signal('return').to_label],
+          [key('alice'), key(hasSent ? 'inbox-id' : 'opaque-target'), hasSent ? 'Inbox' : '@Human']);
+        assert.deepEqual([signal('direct').to, signal('direct').to_label], [key('inbox-id'), 'Inbox']);
+        const nodes = new Map([...model.rails.local, ...model.rails.remote].map((node) => [node.id, node]));
+        assert.deepEqual(nodes.get(key('alice')), { id: key('alice'), rail: 'local', label: 'Callsign', kind: 'agent', panel_key, hub: 'work' });
+        assert.equal(nodes.get(key('inbox-id')).kind, hasHarness ? 'human' : 'peer');
+        assert.deepEqual(nodes.get(key('bob')), { id: key('bob'), rail: 'remote', label: 'Bob',
+          kind: hasHarness ? 'human' : 'peer', panel_key: null, hub: 'work' });
+      });
+    }
+  });
 
 test('SQLite retains previews for capped recipients without capping global unread',
   { skip: !hasSqlite && 'sqlite3 missing' }, async (t) => {
@@ -319,7 +387,8 @@ test('real Cito-schema SQLite retains last-good topology on a WAL race and recov
     assert.equal(first.unread_count, 1);
     assert.deepEqual(first.rails.local.map(({ label }) => label), ['Alice', 'other']);
     const bob = JSON.stringify(['listener', 'work', 'bob']);
-    assert.deepEqual(first.rails.remote.find(({ id }) => id === bob), { id: bob, rail: 'remote', label: 'Bob' });
+    assert.deepEqual(first.rails.remote.find(({ id }) => id === bob),
+      { id: bob, rail: 'remote', label: 'Bob', kind: 'peer', panel_key: null, hub: 'work' });
     const binding = [{ hub: 'work', listener_id: 'alice', public_id: 'alice-public', unread_count: 1 }];
     assert.deepEqual(first.panel_bindings, {
       '["buildbox","remote-alice"]': binding,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assignAgentCallsigns, CALLSIGN_POOLS, personaArchetype, personaBadge, personaCallsign,
-  personaIcon, SPRITE_ARCHETYPES, toRoman } from '../src/core/persona.mjs';
+  personaIcon, personaRoleClass, SPRITE_ARCHETYPES, toRoman } from '../src/core/persona.mjs';
 
 const roles = [
   ['orchestrator', 'commander'], ['vectl-planner', 'architect'], ['senior-engineer', 'forgemaster'],
@@ -17,6 +17,18 @@ test('persona roles and direct archetype names cover the six distinct sprite fam
     assert.equal(personaBadge(role).archetype, archetype);
   }
   assert.equal(new Set(roles.map(([role]) => personaIcon(role))).size, 6);
+});
+
+test('persona role classes follow the shared strategy across role families', () => {
+  for (const [expected, personas] of [
+    ['orchestrator', ['orchestrator', 'commander', ' Vectl-Orchestrator ']],
+    ['advisor', ['architect', 'planner', 'vectl-planner', 'auditor', 'reviewer', 'verifier',
+      'uiux', 'uiux-designer', 'advisor', 'gate-reviewer', 'pathway-auditor']],
+    ['engineer', ['software-engineer', 'frontend-engineer', 'executor', 'forgemaster', 'devops-engineer',
+      'senior-engineer', null, undefined, 'unknown']],
+  ]) {
+    for (const persona of personas) assert.equal(personaRoleClass(persona), expected, String(persona));
+  }
 });
 
 test('role badges carry compact labels without a callsign unless a project is supplied', () => {

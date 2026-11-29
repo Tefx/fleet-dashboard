@@ -46,6 +46,7 @@
         <option value="urgency">Urgency</option>
         <option value="session">Session</option>
         <option value="host">Host</option>
+        <option value="mission">Mission / Repo</option>
       </select>
       <select id="filter" aria-label="Filter by state">
         <option value="all">All panels</option>
@@ -72,6 +73,7 @@
     <p id="urgent" class="urgent" role="status" hidden></p>
     <main class="workspace">
       <section id="stage" class="stage" aria-label="Fleet stage">
+        <p id="gallery-dateline" class="gallery-dateline" hidden></p>
         <div id="roster" class="roster"></div>
         <p id="empty-roster" class="muted">Waiting for fleet data…</p>
         <div id="pagination" class="pagination" aria-label="Roster pagination" hidden>

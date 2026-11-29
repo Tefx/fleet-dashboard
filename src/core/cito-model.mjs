@@ -78,7 +78,7 @@ function signalEnvelopes(sqliteSignals, txHints, nodes) {
       const ts = typeof row.ts === 'number' ? row.ts : Date.parse(row.ts);
       signals.push({ id, hub, from, to,
         from_label: nodes.get(from)?.label || previewLine(row.from_label ?? from) || null,
-        to_label: nodes.get(to)?.label || previewLine(row.to_label ?? to) || null,
+        to_label: row.to_label == null ? nodes.get(to)?.label || previewLine(to) || null : previewLine(row.to_label) || '@Human',
         direction, ts: Number.isFinite(ts) ? ts : null,
         unread: source === 'sqlite' && row.unread === true,
         acknowledged: source === 'sqlite' && row.acknowledged === true,
@@ -117,14 +117,20 @@ function rankEdges(edges, signals, nodes, now) {
     .sort((a, b) => b.weight - a.weight || Number(b.recent) - Number(a.recent) || byNewest(a, b));
 }
 
-function layout(nodes, rankedEdges) {
+function layout(nodes, rankedEdges, now) {
+  const connected = new Set();
+  for (const { from, to } of rankedEdges) {
+    connected.add(from);
+    connected.add(to);
+  }
+  const standby_count = nodes.size - connected.size;
   const rails = { local: [], remote: [] };
   const retained = new Set();
   function admit(id) {
-    const { rail, label } = nodes.get(id);
-    if (retained.has(id) || rails[rail].length === NODE_LIMIT) return;
+    const { priority, ...node } = nodes.get(id);
+    if (retained.has(id) || rails[node.rail].length === NODE_LIMIT) return;
     retained.add(id);
-    rails[rail].push({ id, rail, label });
+    rails[node.rail].push({ id, ...node });
   }
   const fallback = [...nodes.keys()].sort((a, b) => nodes.get(b).priority - nodes.get(a).priority);
   for (const id of fallback) if (nodes.get(id).priority === FOCUSED) admit(id);
@@ -136,42 +142,27 @@ function layout(nodes, rankedEdges) {
     for (const id of missing) admit(id);
   }
   for (const id of fallback) admit(id);
-  const edges = rankedEdges.filter(({ from, to }) => retained.has(from) && retained.has(to)).slice(0, EDGE_LIMIT);
-
-  // Sweep opposite-rail ranks by weighted barycenter. Keep the best ordering,
-  // since a barycenter sweep on a fan-out graph need not improve every crossing.
-  const cross = edges.filter(({ from, to }) => nodes.get(from).rail !== nodes.get(to).rail).map((edge) => {
-    const { from, to, weight } = edge;
-    const [local, remote] = nodes.get(from).rail === 'local' ? [from, to] : [to, from];
-    return { local, remote, weight };
-  });
-  const ranks = (rail) => new Map(rails[rail].map(({ id }, i) => [id, i]));
-  function crossings() {
-    const l = ranks('local'), r = ranks('remote');
-    let cost = 0;
-    for (const [i, a] of cross.entries()) for (const b of cross.slice(i + 1)) {
-      if ((l.get(a.local) - l.get(b.local)) * (r.get(a.remote) - r.get(b.remote)) < 0) cost += a.weight * b.weight;
+  const edges = [];
+  const emittedEndpoints = new Set();
+  let omitted_active_routes = 0;
+  for (const ranked of rankedEdges) {
+    const { from, to } = ranked;
+    if (edges.length < EDGE_LIMIT && retained.has(from) && retained.has(to)) {
+      const { ts, weight, ...edge } = ranked;
+      edges.push(edge);
+      emittedEndpoints.add(from);
+      emittedEndpoints.add(to);
+    } else if (ranked.unread || ranked.recent) {
+      omitted_active_routes++;
     }
-    return cost;
   }
-  let best = { ...rails }, cost = crossings();
-  for (const rail of ['remote', 'local', 'remote', 'local']) {
-    if (!cost) break;
-    const own = ranks(rail), peer = rail === 'local' ? 'remote' : 'local', opposite = ranks(peer);
-    const barycenter = new Map();
-    for (const { id } of rails[rail]) {
-      let sum = 0, weight = 0;
-      for (const edge of cross) if (edge[rail] === id) {
-        sum += edge.weight * opposite.get(edge[peer]);
-        weight += edge.weight;
-      }
-      barycenter.set(id, weight ? sum / weight : own.get(id));
+  for (const rail of Object.values(rails)) {
+    for (const node of rail) {
+      if (connected.has(node.id) && !emittedEndpoints.has(node.id)) node.has_routes = true;
     }
-    rails[rail] = [...rails[rail]].sort((a, b) => barycenter.get(a.id) - barycenter.get(b.id));
-    const next = crossings();
-    if (next < cost) { cost = next; best = { ...rails }; }
   }
-  return { rails: best, edges: edges.map(({ ts, weight, ...edge }) => edge) };
+  return { rails, edges, standby_count,
+    ...(omitted_active_routes > 0 && { omitted_active_routes, ...(Number.isFinite(now) && { now_ms: now }) }) };
 }
 
 /** Build the read-only Cito view. IDs are opaque; the collector scopes them before calling. */
@@ -180,9 +171,10 @@ export function buildCitoModel({ lifecycle = 'unloaded', db_status = 'absent', s
   focusedNodes = new Set(), boundNodes = new Set(), nowMs } = {}) {
   const index = new Map();
   for (const node of nodes) {
-    const { id, rail, label } = node;
+    const { id, rail, label, kind, panel_key, hub } = node;
     if (identifier(id) && (rail === 'local' || rail === 'remote') && !index.has(id)) {
       index.set(id, { rail, label: previewLine(label) || undefined,
+        ...(kind !== undefined && { kind }), ...(panel_key !== undefined && { panel_key }), ...(hub !== undefined && { hub }),
         priority: focusedNodes.has(id) ? FOCUSED : boundNodes.has(id) ? BOUND : 0 });
     }
   }
@@ -190,6 +182,6 @@ export function buildCitoModel({ lifecycle = 'unloaded', db_status = 'absent', s
   const summary_lines = summaryLines(envelopes);
   envelopes.sort(byNewest);
   return { lifecycle, db_status, source, unread_count: count(unreadCount) ? unreadCount : 0,
-    ...layout(index, rankEdges(edges, envelopes, index, nowMs)), summary_lines,
+    ...layout(index, rankEdges(edges, envelopes, index, nowMs), nowMs), summary_lines,
     panel_bindings: panelBindings, signals: envelopes.slice(0, SIGNAL_LIMIT) };
 }

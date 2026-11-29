@@ -248,6 +248,70 @@ test('burn-in walks bounded integer shifts at 180s boundaries, independent of pi
   assert.deepEqual(step(999_999).shift, [0, 0]);
 });
 
+test('Quiet Gallery and dim use independent deadlines from an offset idle start; shift stays tied to origin', () => {
+  const step = drive(snapshot(['idle']));
+  const offset = 1234;
+  const quietAt = offset + 180_000;
+  const dimAt = offset + 600_000;
+  assert.equal(step(offset).nextAt, 180_000);
+  const shifted = step(180_000);
+  assert.equal(shifted.quiet, false);
+  assert.deepEqual(shifted.shift, [2, -2]);
+  assert.equal(shifted.nextAt, quietAt);
+  assert.equal(step(quietAt - 1).quiet, false);
+  const quiet = step(quietAt);
+  assert.equal(quiet.quiet, true);
+  assert.equal(quiet.dim, false);
+  assert.deepEqual(quiet.shift, shifted.shift);
+  assert.equal(quiet.nextAt, 360_000);
+  const beforeDim = step(dimAt - 1);
+  assert.equal(beforeDim.quiet, true);
+  assert.equal(beforeDim.dim, false);
+  assert.equal(beforeDim.nextAt, dimAt);
+  const dimmed = step(dimAt);
+  assert.equal(dimmed.quiet, true);
+  assert.equal(dimmed.dim, true);
+  assert.equal(dimmed.nextAt, 720_000);
+  const wake = step(dimAt + 1, { action: { type: 'activity' } });
+  assert.equal(wake.quiet, false);
+  assert.equal(wake.dim, false);
+  assert.equal(wake.state.idleSince, dimAt + 1);
+});
+
+test('Quiet Gallery yields to timed pin, Pause and Setup without changing their leases', () => {
+  const idle = snapshot(['idle']);
+  const key = idle.panels[0].panel_key;
+  const step = drive(idle);
+  step(0);
+  assert.equal(step(180_000).quiet, true);
+  const setup = step(180_001, { overlayOpen: true });
+  assert.equal(setup.quiet, false);
+  assert.equal(setup.state.mode, 'auto_carousel');
+  const pinned = step(180_002, { action: { type: 'select', panelKey: key }, overlayOpen: true });
+  assert.equal(pinned.state.releaseAt, Infinity);
+  const frozen = step(360_002, { overlayOpen: true });
+  assert.equal(frozen.quiet, false);
+  assert.equal(frozen.state.releaseAt, Infinity);
+  const closing = step(360_003);
+  assert.equal(closing.state.panelKey, key);
+  assert.equal(closing.state.releaseAt, 450_003);
+  assert.equal(closing.quiet, false);
+  assert.equal(closing.nextAt, 450_003);
+  assert.equal(step(450_002).quiet, false);
+  assert.equal(step(450_003).quiet, true);
+  step(450_004, { action: pause });
+  const paused = step(1_050_004, { overlayOpen: true });
+  assert.equal(paused.state.paused, true);
+  assert.equal(paused.state.releaseAt, Infinity);
+  assert.equal(paused.quiet, false);
+  assert.equal(paused.dim, true, 'existing dim remains independent of the Pause and Setup locks');
+  const resumed = step(1_050_005, { action: pause, overlayOpen: true });
+  assert.equal(resumed.state.releaseAt, Infinity);
+  assert.equal(resumed.state.paused, false);
+  assert.equal(resumed.quiet, false);
+  assert.equal(resumed.dim, false);
+});
+
 test('10m exactly of verified full-idle dims; input wakes immediately and restarts the window', () => {
   const idle = snapshot(['idle']);
   const step = drive(idle);
@@ -264,6 +328,8 @@ for (const [source, db_status] of [['osc_only', 'disabled'], ['disabled', 'disab
   test(`gallery dim accepts unloaded Cito with ${source} source and ${db_status} database`, () => {
     const step = drive(snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'unloaded', db_status, source }) }));
     assert.equal(step(0).dim, false);
+    assert.equal(step(179_999).quiet, false);
+    assert.equal(step(180_000).quiet, true);
     assert.equal(step(599_999).dim, false);
     assert.equal(step(600_000).dim, true);
   });
@@ -276,6 +342,7 @@ for (const [name, frame] of [['null', { ...idleWithoutCito, cito: null }], ['abs
     const started = step(0);
     assert.equal(started.state.idleSince, 0);
     assert.equal(started.dim, false);
+    assert.equal(step(180_000).quiet, true);
     assert.equal(step(599_999).dim, false);
     assert.equal(step(600_000).dim, true);
   });
@@ -293,12 +360,19 @@ const neverVerified = [
     `${status} Cito ${field}`, snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'running', source: 'osc_only', [field]: status }) }),
   ])),
   ...['working', 'blocked', 'error', 'unattended'].map((state) => [state, snapshot([state])]),
+  ...[['sub_wait', { sub: 1 }], ['rem_wait', { rem: 1 }]].map(([state, meta]) => [state,
+    normalizeFleetSnapshot({ hosts, panels: [{ host_id: 'workstation', block_id: state,
+      state: 'idle', meta: { persona: 'orchestrator', ...meta } }] })]),
 ];
 for (const [name, frame, sseConnected = true] of neverVerified) {
-  test(`gallery dim rejects ${name} and discards prior idle time`, () => {
+  test(`both gallery stages reject ${name} and discard prior idle time`, () => {
     const step = drive(snapshot([]));
     step(0);
-    assert.equal(step(599_999, { frame, sseConnected }).dim, false);
+    assert.equal(step(180_000).quiet, true);
+    const degraded = step(599_999, { frame, sseConnected });
+    assert.equal(degraded.quiet, false);
+    assert.equal(degraded.state.idleSince, null);
+    assert.equal(degraded.dim, false);
     assert.equal(step(600_000, { frame, sseConnected }).dim, false);
     assert.equal(step(600_001).dim, false);
     assert.equal(step(1_200_000).dim, false);

@@ -801,7 +801,8 @@ test('incomplete Rex inventory cannot turn a fresh idle subset into a host-wide 
 test('optional OSC records are admitted independently and in-flight times use the collector wall clock', async (t) => {
   const mock = await mockRex(t);
   let wallMs = 1_800_000_010_000;
-  const plan = { active: { id: 'phase', steps: [{ id: 'step', depends_on: ['earlier'] }] } };
+  const last_phase = { id: 'earlier', name: 'Preparation', done: 2, total: 2 };
+  const plan = { active: { id: 'phase', steps: [{ id: 'step', depends_on: ['earlier'] }] }, last_phase };
   const detail = { in_flight: [{ name: 'tool', started_at: new Date(wallMs - 750).toISOString(), elapsed_ms: 999 },
     { name: 'later', started_at: wallMs + 500 }, { name: 'legacy' }] };
   const nunc = { slots: [{ id: 'slot', head: 'note' }] };
@@ -814,6 +815,7 @@ test('optional OSC records are admitted independently and in-flight times use th
   const [fresh] = collector.getSnapshot().panels;
   assert.deepEqual(fresh.detail.in_flight.map(({ elapsed_ms }) => elapsed_ms), [750, 0, null]);
   assert.deepEqual(fresh.plan.active, plan.active);
+  assert.deepEqual(fresh.plan.last_phase, last_phase);
   assert.deepEqual(fresh.nunc.slots, nunc.slots);
   await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
   wallMs += 10_000;
@@ -824,6 +826,9 @@ test('optional OSC records are admitted independently and in-flight times use th
     ['plan', [detail, nunc, { active: { steps: [{ depends_on: ['earlier', 42] }] } }]],
     ['plan', [detail, nunc, { active: { steps: [{ depends_on: null }] } }]],
     ['plan', [detail, nunc, { active: [] }]],
+    ['plan', [detail, nunc, { ...plan, last_phase: [] }]],
+    ['plan', [detail, nunc, { ...plan, last_phase: { ...last_phase, id: 42 } }]],
+    ['plan', [detail, nunc, { ...plan, last_phase: { ...last_phase, total: '2' } }]],
     ['detail', [{ intent: [] }, nunc, plan]],
     ['nunc', [detail, { slots: [{ head: {} }] }, plan]],
     ['detail', [[], nunc, plan]],
@@ -880,7 +885,7 @@ test('pi/detail filters invalid nested fields without dropping valid records and
   const mixed = panels.find(({ block_id }) => block_id === 'mixed');
   const { signals } = projectCitoForPanels({ nowMs: wallMs }, [mixed]);
   assert.deepEqual(signals.map(({ to_label, ts, source }) => [to_label, ts, source]), [
-    ['buildbox', hints[0].ts, 'osc'], ['workstation', Date.UTC(2026, 0, 1), 'osc'], ['leap-day', offsetMs, 'osc'],
+    ['@Human', hints[0].ts, 'osc'], ['@Human', Date.UTC(2026, 0, 1), 'osc'], ['@Human', offsetMs, 'osc'],
   ]);
 });
 
@@ -918,7 +923,7 @@ test('Rex admits fractional ISO times in in-flight tools and Cito hints without 
   assert.deepEqual(panels[1].detail.cito_tx, legacy);
   const { signals } = projectCitoForPanels({ nowMs: wallMs }, panels);
   assert.deepEqual(signals.map(({ to_label, ts, source }) => [to_label, ts, source]), [
-    ...cases.map(([to, , ms]) => [to, baseMs + ms, 'osc']), ['legacy', baseMs, 'osc'],
+    ...cases.map(([, , ms]) => ['@Human', baseMs + ms, 'osc']), ['@Human', baseMs, 'osc'],
   ]);
 });
 

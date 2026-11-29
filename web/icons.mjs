@@ -6,11 +6,16 @@ const paths = new Map(Object.entries({
   unattended: 'M8 1.75 14.75 14H1.25Z M8 6v3.25 M8 11.5h.01',
   working: 'M9.25 1 3 9h4.5L6.75 15 13 7H8.5Z',
   sub_wait: 'M8 8h.01 M5.5 5.5a3.5 3.5 0 0 1 0 5m5-5a3.5 3.5 0 0 0 0 5 M3.4 3.4a6.5 6.5 0 0 1 0 9.2m9.2-9.2a6.5 6.5 0 0 0 0 9.2',
-  rem_wait: `${circle} M8 4.5V8l2.5 1.75`,
+  rem_wait: 'M13.5 9a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0Z M6 1h4 M8 1v2.5 M8 6v3l2 1.25',
   done: `${circle} M4.75 8l2.15 2.25 4.35-4.5`,
   idle: 'M9 1.75a6.3 6.3 0 1 0 5.25 8.6A5.65 5.65 0 0 1 9 1.75Z',
-  subagents: 'M2.5 2.5h4v4h-4Z M9.5 2.5h4v4h-4Z M2.5 9.5h4v4h-4Z M9.5 9.5h4v4h-4Z',
-  unread: 'M2 5h12m-3-3 3 3-3 3 M14 11H2m3-3-3 3 3 3',
+  subagents: 'M6.5 1.5h3v3h-3Z M8 4.5v3m-4.5 4v-4h9v4 M2 11.5h3v3H2Z M11 11.5h3v3h-3Z',
+  unread: 'M2 4h12m-2.5-2.5L14 4l-2.5 2.5 M14 12H2m2.5-2.5L2 12l2.5 2.5 M8.65 8a.65 .65 0 1 1-1.3 0 .65 .65 0 0 1 1.3 0Z',
+  cache: 'M8 2 14.5 5.5 8 9 1.5 5.5Z M1.5 8.5 8 12l6.5-3.5 M1.5 11.5 8 15l3.25-1.75',
+  git: 'M4 5v6 M4 9.25c0-2.5 7-1.25 7-5.25 M5.5 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z M5.5 12.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z M12.5 2.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z',
+  think: 'M8 1.5Q9.25 6.75 14.5 8 9.25 9.25 8 14.5 6.75 9.25 1.5 8 6.75 6.75 8 1.5Z',
+  stale: 'M5.5 5H4a3 3 0 0 0 0 6h1.5 M10.5 5H12a3 3 0 0 1 0 6h-1.5 M6 10l4-4',
+  arrow_right: 'M0 3h8V0l4 4-4 4V5H0Z',
   overloaded: `${circle} M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M8 8h.01`,
   locked: `${circle} M3.75 12.25l8.5-8.5`,
 }));
@@ -23,12 +28,15 @@ export function createStatusIcon(kind, className) {
   const data = paths.get(canonical);
   if (!data) return wrapper;
   const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('width', '16');
-  svg.setAttribute('height', '16');
+  const route = canonical === 'arrow_right';
+  const width = route ? 12 : 16;
+  const height = route ? 8 : 16;
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('width', String(width));
+  svg.setAttribute('height', String(height));
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
-  const solid = canonical === 'working';
+  const solid = route || canonical === 'working';
   svg.setAttribute('fill', solid ? 'currentColor' : 'none');
   svg.setAttribute('stroke', solid ? 'none' : 'currentColor');
   svg.setAttribute('stroke-width', '1.5');
@@ -40,6 +48,8 @@ export function createStatusIcon(kind, className) {
   wrapper.append(svg);
   return wrapper;
 }
+
+globalThis[Symbol.for('fleet.createStatusIcon')] = createStatusIcon;
 
 // Web chrome uses a different role vocabulary from the shared sprite badges.
 const roles = [

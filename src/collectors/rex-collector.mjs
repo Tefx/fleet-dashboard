@@ -215,6 +215,7 @@ function validPlan(plan) {
     numericFields(plan, 'done_steps', 'total_steps', 'done_phases', 'total_phases', 'more_phases', 'omitted',
       'rem_done_steps', 'rem_total_steps', 'rem_claimed_steps') &&
     optional(plan.phases, listOf(validPhase)) && optional(plan.pipeline, listOf(validPhase)) &&
+    optional(plan.last_phase, validPhase) &&
     optional(plan.active, (active) => validPhase(active) && optional(active.steps, listOf(validStep)));
 }
 

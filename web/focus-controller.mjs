@@ -1,6 +1,7 @@
 const CAROUSEL_MS = 12000;
 const PREEMPT_MS = 10000;
 const PIN_MS = 90000;
+const QUIET_MS = 180000;
 const DIM_MS = 600000;
 const SHIFT_MS = 180000;
 const shifts = [[0, 0], [2, -2], [-2, 2], [2, 2], [-2, -2]];
@@ -25,9 +26,9 @@ export function isCitoUncertain(cito) {
   return cito.lifecycle !== 'running' && cito.source !== 'osc_only' && cito.source !== 'disabled';
 }
 
-function fullyIdle(snapshot, connected) {
+function fullyIdle(snapshot, connected, waiting) {
   const cito = snapshot?.cito;
-  return !isCitoUncertain(cito) && connected && snapshot?.bootstrapping === false && snapshot.stale === false &&
+  return !waiting && !isCitoUncertain(cito) && connected && snapshot?.bootstrapping === false && snapshot.stale === false &&
     snapshot.hosts.length > 0 && snapshot.hosts.every((host) => host.reachable === true) &&
     snapshot.summary.complete_inventory === true && snapshot.summary.working === 0 &&
     Object.entries(snapshot.summary).every(([state, count]) => !isUrgentState(state) || count === 0) &&
@@ -54,9 +55,11 @@ export function updateFocus(state, { now, snapshot, sseConnected, action, overla
   const active = [];
   const staleUrgent = [];
   const urgent = [];
+  let waiting = false;
   for (const panel of panels) {
     const display = panel.display_state ?? panel.effective_state;
     if (display === 'idle') continue;
+    if (display === 'sub_wait' || display === 'rem_wait') waiting = true;
     if (isUrgentState(display)) {
       if (panel.stale) {
         staleUrgent.push(panel.panel_key);
@@ -94,13 +97,16 @@ export function updateFocus(state, { now, snapshot, sseConnected, action, overla
     selection.releaseAt = selection.paused || overlayOpen ? Infinity :
       (action || state.releaseAt === Infinity ? now + PIN_MS : state.releaseAt);
   }
-  const idleSince = fullyIdle(snapshot, sseConnected) ? (action ? now : state.idleSince ?? now) : null;
-  const dim = idleSince !== null && now - idleSince >= DIM_MS;
+  const idleSince = fullyIdle(snapshot, sseConnected, waiting) ? (action ? now : state.idleSince ?? now) : null;
+  const quietAt = idleSince === null ? Infinity : idleSince + QUIET_MS;
+  const dimAt = idleSince === null ? Infinity : idleSince + DIM_MS;
+  const quiet = now >= quietAt && selection.mode !== 'user_pinned' && !overlayOpen;
+  const dim = now >= dimAt;
   const shiftIndex = Math.floor((now - state.origin) / SHIFT_MS);
   const nextAt = Math.min(selection.releaseAt ?? selection.advanceAt,
-    dim || idleSince === null ? Infinity : idleSince + DIM_MS, state.origin + (shiftIndex + 1) * SHIFT_MS);
+    now < quietAt ? quietAt : Infinity, now < dimAt ? dimAt : Infinity, state.origin + (shiftIndex + 1) * SHIFT_MS);
   return { state: { ...selection, origin: state.origin, idleSince },
-    handled, dim, nextAt,
+    handled, quiet, dim, nextAt,
     shift: shifts[shiftIndex % shifts.length],
     backgroundUrgent: selection.mode === 'user_pinned' ? urgent.filter((key) => key !== selection.panelKey).length : 0 };
 }

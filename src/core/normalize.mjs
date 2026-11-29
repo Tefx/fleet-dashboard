@@ -1,6 +1,6 @@
 import { buildCitoModel } from './cito-model.mjs';
 import { classifyHostLoad } from './host-sys.mjs';
-import { assignAgentCallsigns } from './persona.mjs';
+import { assignAgentCallsigns, personaRoleClass } from './persona.mjs';
 
 export const DELTA_EVENT_LIMIT = 120;
 const DONE_WINDOW_SEC = 300;
@@ -30,13 +30,10 @@ export function panelKey(hostId, blockId) {
   return JSON.stringify([hostId, blockId]);
 }
 
-/** @param {string|null|undefined} persona */
-const isOrchestrator = (persona) => typeof persona === 'string' && persona.toLowerCase().includes('orchestrator');
-
 /** @param {Panel} panel @returns {PanelState} */
 export function effectivePanelState({ state, age_sec, meta, plan }) {
   if (state === 'blocked' || state === 'error' || state === 'working') return state;
-  if (meta && isOrchestrator(meta.persona) && meta.sub === 0 && meta.rem === 0 &&
+  if (meta && personaRoleClass(meta.persona) === 'orchestrator' && meta.sub === 0 && meta.rem === 0 &&
     plan?.complete === false && Number.isSafeInteger(plan.rem_claimed_steps) && plan.rem_claimed_steps > 0) {
     return 'unattended';
   }
@@ -58,7 +55,7 @@ function displayPanelState(panel, state, subagents, reminders) {
     return activeTool === 'larva_subagent_wait' || (subagents > 0 && !activeTool) ? 'sub_wait' : state;
   }
   if (subagents > 0) return 'sub_wait';
-  if (reminders > 0 && (isOrchestrator(panel.meta?.persona) || panel.state === 'done')) return 'rem_wait';
+  if (reminders > 0 && (personaRoleClass(panel.meta?.persona) === 'orchestrator' || panel.state === 'done')) return 'rem_wait';
   return state;
 }
 

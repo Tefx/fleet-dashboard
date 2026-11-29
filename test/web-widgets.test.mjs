@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { buildCitoModel } from '../src/core/cito-model.mjs';
 import { personaArchetype } from '../src/core/persona.mjs';
-import { bakeSprites, paintHistory, paintSprite, spritePose } from '../web/canvas-widgets.mjs';
-import { hasCito, normalizePanelBindings, renderCito, updateCitoAges } from '../web/cito-graph.mjs';
+import { bakeSprites, paintCompanionStrip, paintHistory, paintHostRack, paintSeismograph, paintSprite,
+  spriteDataUrl, spritePose } from '../web/canvas-widgets.mjs';
+import { createStatusIcon } from '../web/icons.mjs';
+import { hasCito, normalizePanelBindings, renderCito, resolveCitoActors, updateCitoAges } from '../web/cito-graph.mjs';
 import * as markdown from '../web/markdown-inline.mjs';
 import { isCitoUncertain, isUrgentState } from '../web/focus-controller.mjs';
 
@@ -13,27 +16,32 @@ class Element {
   scrollTop = 0;
   text = '';
   constructor(tag) { this.tag = tag; }
-  get previousSibling() {
-    const siblings = this.parentNode.children;
-    return siblings[siblings.indexOf(this) - 1];
-  }
-  get nextElementSibling() {
-    const siblings = this.parentNode.children;
-    return siblings.slice(siblings.indexOf(this) + 1).find(({ tag }) => tag !== '#text');
-  }
+  get isConnected() { return this.tag === 'body' || Boolean(this.parentNode?.isConnected); }
   get textContent() { return this.text + this.children.map((node) => node.textContent).join(''); }
-  set textContent(text) { this.text = text; this.children.length = 0; }
+  set textContent(text) { this.text = text; for (const node of [...this.children]) node.remove(); }
+  set innerHTML(value) { assert.fail(`Unexpected HTML insertion: ${value}`); }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   getAttribute(name) { return this.attributes.get(name); }
-  getBoundingClientRect() { return { width: 760 }; }
-  getComputedTextLength() { return Array.from(this.textContent).reduce((width, char) => width + (char === '界' ? 24 : 13), 0); }
+  removeAttribute(name) { this.attributes.delete(name); }
+  getBoundingClientRect() { return { width: 0, height: 0 }; }
+  getComputedTextLength() { return Array.from(this.textContent).reduce((width, char) => width + (char === '界' ? 24 : 8), 0); }
   addEventListener(type, callback) { this.listeners.set(type, callback); }
   click() { this.listeners.get('click')?.(); }
+  remove() {
+    if (!this.parentNode) return;
+    const { children } = this.parentNode;
+    children.splice(children.indexOf(this), 1);
+    this.parentNode = undefined;
+  }
+  insertBefore(node, before = null) {
+    node.remove();
+    const i = before === null ? this.children.length : this.children.indexOf(before);
+    assert.ok(i >= 0, 'reference node is a child');
+    node.parentNode = this;
+    this.children.splice(i, 0, node);
+  }
   append(...nodes) {
-    for (const node of nodes.flatMap((node) => node.tag === '#fragment' ? node.children : [node])) {
-      node.parentNode = this;
-      this.children.push(node);
-    }
+    for (const node of nodes.flatMap((node) => node.tag === '#fragment' ? [...node.children] : [node])) this.insertBefore(node);
   }
   querySelectorAll(selector) {
     const [, name, attribute] = /^\.(\S+?)(?:\[([^\]]+)\])?$/.exec(selector);
@@ -49,10 +57,9 @@ function descendants(node) {
 
 const hasClass = (node, name) => (node.className ?? node.getAttribute('class') ?? '').split(' ').includes(name);
 const withClass = (root, name) => descendants(root).filter((node) => hasClass(node, name));
-const peers = (root) => new Map(withClass(root, 'peer').map((dot) => {
-  const group = descendants(root).find((node) => node.children.includes(dot));
-  return [group.children[0].textContent, [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]];
-}));
+const actorPositions = (root) => Object.fromEntries(withClass(root, 'cito-actor').map((actor) => [
+  actor.querySelector('.cito-actor-name').textContent, actor.getAttribute('transform'),
+]));
 
 function setGlobal(t, key, value) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -60,17 +67,27 @@ function setGlobal(t, key, value) {
   t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
 }
 
-function setupDom(t, svgWidth = 760) {
+function setupDom(t, { width = 760, height = 320, heading = 28, ledger = 42 } = {}) {
+  const body = new Element('body');
+  const documentEvents = new Map();
   setGlobal(t, 'document', {
-    createElement: (tag) => new Element(tag),
+    hidden: false,
+    addEventListener: (type, callback) => documentEvents.set(type, callback),
+    removeEventListener: (type) => documentEvents.delete(type),
+    dispatchEvent: ({ type }) => documentEvents.get(type)?.(),
+    createElement: (tag) => Object.assign(new Element(tag), {
+      getBoundingClientRect: () => ({ width, height: tag === 'ul' ? ledger : tag === 'div' ? heading : 0 }),
+    }),
     createTextNode: (text) => Object.assign(new Element('#text'), { textContent: text }),
     createElementNS: (ns, tag) => {
       assert.equal(ns, 'http://www.w3.org/2000/svg');
-      return tag === 'svg' ? Object.assign(new Element(tag), { getBoundingClientRect: () => ({ width: svgWidth }) }) : new Element(tag);
+      return new Element(tag);
     },
     createDocumentFragment: () => new Element('#fragment'),
   });
-  return new Element('section');
+  const target = Object.assign(new Element('section'), { clientWidth: width, clientHeight: height });
+  body.append(target);
+  return target;
 }
 
 function canvas(width, height) {
@@ -94,6 +111,36 @@ test('sprite poses follow display state, preserve legacy state, and give stalene
   }
   assert.equal(spritePose({ stale: true, display_state: 'error', effective_state: 'error' }, isUrgentState), 'sleep');
   assert.equal(spritePose({ display_state: null, effective_state: 'idle' }, isUrgentState), 'idle');
+  assert.equal(spritePose({ display_state: 'idle' }, isUrgentState, { standby: true }), 'sleep');
+});
+
+test('new and upgraded icons are namespace-built monochrome symbols; routes use a 12×8 solid arrow', (t) => {
+  setupDom(t);
+  const shapes = new Set();
+  for (const kind of ['subagents', 'rem_wait', 'unread', 'cache', 'git', 'think', 'stale', 'arrow_right']) {
+    const wrapper = createStatusIcon(kind, 'vital');
+    const [svg] = wrapper.children;
+    const [path] = svg.children;
+    const route = kind === 'arrow_right';
+    assert.equal(wrapper.className, 'ico vital');
+    assert.equal(svg.tag, 'svg');
+    assert.equal(svg.getAttribute('aria-hidden'), 'true');
+    assert.equal(svg.getAttribute('focusable'), 'false');
+    assert.deepEqual(['viewBox', 'width', 'height'].map((attr) => svg.getAttribute(attr)),
+      route ? ['0 0 12 8', '12', '8'] : ['0 0 16 16', '16', '16']);
+    assert.equal(svg.getAttribute(route ? 'fill' : 'stroke'), 'currentColor');
+    assert.equal(path.tag, 'path');
+    assert.match(path.getAttribute('d'), /^M/);
+    shapes.add(path.getAttribute('d'));
+    if (kind === 'subagents') assert.match(path.getAttribute('d'), /v3m-4.5 4v-4h9v4/);
+    if (kind === 'rem_wait') assert.match(path.getAttribute('d'), /M6 1h4 M8 1v2.5/);
+    if (kind === 'unread') assert.match(path.getAttribute('d'), /M8\.65 8a\.65 \.65 .*Z$/);
+  }
+  assert.equal(shapes.size, 8);
+  for (const [alias, canonical] of [['unread_count', 'unread'], ['reminders', 'rem_wait']]) {
+    const shapesFor = (kind) => createStatusIcon(kind).children[0].children.map(({ tag, attributes }) => [tag, attributes]);
+    assert.deepEqual(shapesFor(alias), shapesFor(canonical));
+  }
 });
 
 test('sprite frames bake at 20×20 and paint both Hero and roster sizes without smoothing', (t) => {
@@ -118,11 +165,133 @@ test('sprite frames bake at 20×20 and paint both Hero and roster sizes without 
     assert.deepEqual(target.calls, [['clearRect', 0, 0, size, size], ['drawImage', waiting, 0, 0, size, size]]);
   }
   const legacy = bakeSprites({ width: 20, height: 20, palette, sprites: { [archetypeName]: { working: poses.working } } });
+  assert.equal(legacy.human, undefined);
+  assert.equal(legacy.companions, undefined);
   const target = canvas(40, 40);
   paintSprite(target, legacy, panel, 1, personaArchetype, isUrgentState);
   assert.deepEqual(target.calls[1], ['drawImage', legacy.get(archetypeName).get('working')[1], 0, 0, 40, 40]);
   paintSprite(target, legacy, null, 0, personaArchetype, isUrgentState);
   assert.deepEqual(target.calls.slice(2), [['clearRect', 0, 0, 40, 40]]);
+});
+
+function livingSprites(t) {
+  let encoded = 0;
+  setGlobal(t, 'document', { createElement: () => Object.assign(canvas(), {
+    toDataURL(type) {
+      assert.equal(type, 'image/png');
+      return `data:image/png;base64,${++encoded}`;
+    },
+  }) });
+  const grid = (size, first, last) => [first + '.'.repeat(size - 1), ...Array(size - 2).fill('.'.repeat(size)),
+    '.'.repeat(size - 1) + last];
+  const frames = (size) => [grid(size, 'W', '.'), grid(size, '.', 'R')];
+  const archetype = personaArchetype('frontend-engineer');
+  return bakeSprites({ width: 20, height: 20, palette: { W: 'white', R: 'red' },
+    sprites: { [archetype]: { working: frames(20), sleep: frames(20) } }, human: frames(20),
+    companions: { width: 8, height: 8, sprites: { [archetype]: frames(8) } } });
+}
+
+test('human and companion frames bake independently and only requested frames are encoded once', (t) => {
+  const cache = livingSprites(t);
+  const [first, second] = cache.human;
+  const [chibi, blink] = cache.companions.get(personaArchetype('frontend-engineer'));
+  for (const [sprite, size, x, color] of [[first, 20, 0, 'white'], [second, 20, 19, 'red'],
+    [chibi, 8, 0, 'white'], [blink, 8, 7, 'red']]) {
+    assert.deepEqual([sprite.width, sprite.height, sprite.ctx.fillStyle], [size, size, color]);
+    assert.deepEqual(sprite.calls, [['fillRect', x, x, 1, 1]]);
+  }
+  assert.equal(spriteDataUrl(undefined), undefined);
+  assert.equal(spriteDataUrl(blink), 'data:image/png;base64,1');
+  assert.equal(spriteDataUrl(blink), 'data:image/png;base64,1');
+  assert.equal(spriteDataUrl(first), 'data:image/png;base64,2');
+  const target = canvas(20, 20);
+  const panel = { display_state: 'idle', meta: { persona: 'frontend-engineer' } };
+  paintSprite(target, cache, panel, 1, personaArchetype, isUrgentState, { standby: true });
+  assert.deepEqual(target.calls[1], ['drawImage', cache.get(personaArchetype(panel.meta.persona)).get('sleep')[1],
+    0, 0, 20, 20]);
+});
+
+function pixelCanvas(t, width, height) {
+  setGlobal(t, 'getComputedStyle', () => ({ color: 'text', getPropertyValue: (prop) => prop }));
+  const target = canvas(width, height);
+  target.ctx.fillRect = (...coords) => target.calls.push([target.ctx.fillStyle, ...coords]);
+  return target;
+}
+
+test('companion strip staggers observed frames, marks unobserved slots and counts undisplayed children', (t) => {
+  const cache = livingSprites(t);
+  const target = pixelCanvas(t, 120, 16);
+  const subagents = Array.from({ length: 2 }, () => ({ persona: 'frontend-engineer' }));
+  const [first, second] = cache.companions.get(personaArchetype(subagents[0].persona));
+  paintCompanionStrip(target, { cache, subagents, total: 4, frame: 1, personaArchetype });
+  assert.equal(target.ctx.imageSmoothingEnabled, false);
+  assert.deepEqual(target.calls, [['clearRect', 0, 0, 120, 16], ['drawImage', second, 0, 0, 16, 16],
+    ['drawImage', first, 18, 0, 16, 16], ['--cpu', 42, 6, 4, 4], ['--cpu', 60, 6, 4, 4]]);
+  target.calls.length = 0;
+  paintCompanionStrip(target, { cache, subagents, total: 8, scale: 1, personaArchetype });
+  assert.deepEqual(target.calls.slice(1), [['drawImage', first, 0, 0, 8, 8], ['drawImage', second, 9, 0, 8, 8],
+    ['--cpu', 21, 3, 2, 2], ['fillText', '+5', 27, 0, 93]]);
+  target.calls.length = 0;
+  paintCompanionStrip(target, { subagents, total: 1 });
+  assert.deepEqual(target.calls.slice(1), [['--muted', 6, 6, 4, 4], ['--muted', 24, 6, 4, 4]]);
+  target.calls.length = 0;
+  paintCompanionStrip(target);
+  assert.deepEqual(target.calls, [['clearRect', 0, 0, 120, 16]]);
+});
+
+test('host rack paints integer LED levels and never shows stale metrics as fresh eco/offline readings', (t) => {
+  const target = pixelCanvas(t, 24, 36);
+  const sys = { cpu_pct: 26, mem_pct: 100 };
+  paintHostRack(target, { sys });
+  assert.equal(target.ctx.imageSmoothingEnabled, false);
+  assert.deepEqual(target.calls.slice(5), [['--chart-grid', 3, 9, 6, 12], ['--cpu', 3, 15, 6, 6],
+    ['--chart-grid', 15, 9, 6, 12], ['--ram', 15, 9, 6, 12]]);
+  target.calls.length = 0;
+  paintHostRack(target, { sys: { cpu_pct: 0, mem_pct: null } });
+  assert.deepEqual(target.calls.slice(5), [['--chart-grid', 3, 9, 6, 12]]);
+  target.calls.length = 0;
+  paintHostRack(target, { sys, eco: true });
+  assert.deepEqual(target.calls.slice(5), [['--good', 12, 27, 3, 3]]);
+  target.calls.length = 0;
+  paintHostRack(target, { sys, eco: true, reachable: false });
+  const cross = target.calls.slice(5);
+  assert.equal(cross.length, 8);
+  assert.deepEqual(cross[0], ['--muted', 6, 12, 3, 3]);
+  assert.ok(cross.every(([color, ...pixels]) => color === '--muted' && pixels.every((n) => n % 3 === 0)));
+  target.calls.length = 0;
+  paintHostRack(target, { sys, load_level: 'nominal' }, { level: 'stale' });
+  assert.equal(target.calls.length, 5);
+});
+
+test('Seismograph bins snapshot time, preserves coverage gaps and blinks only its write cursor', (t) => {
+  const target = pixelCanvas(t, 9, 16);
+  const options = { snapshot: { generated_at_ms: 5000 }, windowMs: 4000, coveredSinceMs: 2000,
+    gaps: [[3000, 4000]] };
+  const events = [{ ts: 999, kind: 'blocked' }, { ts: 2800, kind: 'blocked' }, { ts: 2200, to: 'working' },
+    { ts: 5000, kind: 'finished' }, { ts: 5001, to: 'error' }];
+  paintSeismograph(target, events, options);
+  assert.equal(target.ctx.imageSmoothingEnabled, false);
+  const track = [['--chart-grid', 0, 14, 2, 2], ['--meter-track', 2, 14, 2, 2],
+    ['--chart-grid', 4, 14, 2, 2], ['--meter-track', 6, 14, 2, 2]];
+  const expected = [['clearRect', 0, 0, 9, 16], ...track, ['--danger', 2, 2, 2, 10], ['--good', 6, 6, 2, 6]];
+  assert.deepEqual(target.calls, [...expected, ['--accent', 6, 0, 2, 2]]);
+  target.calls.length = 0;
+  paintSeismograph(target, events, { ...options, frame: 1 });
+  assert.deepEqual(target.calls, expected);
+  target.calls.length = 0;
+  paintSeismograph(target, events, { ...options, generatedAtMs: 6000, frame: 1 });
+  assert.deepEqual(target.calls.slice(5), [['--danger', 0, 2, 2, 10], ['--danger', 6, 2, 2, 10]]);
+  target.calls.length = 0;
+  paintSeismograph(target, [], { ...options, frame: 1 });
+  assert.deepEqual(target.calls.slice(1), track);
+  const hatched = [['--chart-grid', 0, 14, 2, 2], ['--chart-grid', 2, 12, 2, 2],
+    ['--chart-grid', 4, 14, 2, 2], ['--chart-grid', 6, 12, 2, 2]];
+  for (const [rows, view] of [[events, { ...options, snapshot: { ...options.snapshot, omitted_sections: ['events'] } }],
+    [[], { ...options, coveredSinceMs: undefined, frame: 1 }], [events, {}]]) {
+    target.calls.length = 0;
+    paintSeismograph(target, rows, view);
+    assert.deepEqual(target.calls.slice(1), hatched);
+  }
 });
 
 test('15-minute history right-aligns 60 slots, caps DPR at 2, and breaks each trace on gaps', (t) => {
@@ -182,7 +351,7 @@ test('Cito visibility follows content (including signal-only models) or stale/de
     { lifecycle: 'degraded' }, { lifecycle: 'stale' }, { lifecycle: 'offline' },
     { db_status: 'degraded' }, { db_status: 'stale' }, { db_status: 'offline' },
     { rails: { local: [peer('Agent')] } }, { edges: [{ from: 'a', to: 'b' }] },
-    { summary_lines: [{ text: 'Legacy' }] }, { signals: [{ text: 'Envelope' }] }, { unread_count: 1 },
+    { summary_lines: [{ text: 'Legacy' }] }, { signals: [{ text: 'Envelope' }] }, { unread_count: 1 }, { standby_count: 4 },
   ]) {
     const model = { ...empty, ...extension };
     assert.equal(hasCito(model, isCitoUncertain(model)), true, JSON.stringify(extension));
@@ -204,15 +373,79 @@ test('empty Cito uses the same uncertainty for admission, rendering, and gallery
   }
 });
 
-test('Cito preserves spatial order even for legacy rails with crossing routes', (t) => {
-  const target = setupDom(t);
-  const model = { ...empty, rails: { local: ['A', 'B', 'C'].map(peer), remote: ['X', 'Y'].map(peer) },
-    edges: [{ from: 'A', to: 'X' }, { from: 'B', to: 'Y' }, { from: 'X', to: 'C', unread: true }] };
-  for (const snapshot of [model, { ...model, signals: [], panel_bindings: {} }]) {
-    renderCito(target, snapshot, false, false);
-    assert.deepEqual([...peers(target)], [['A', [276, 43]], ['B', [276, 75]], ['C', [276, 107]],
-      ['X', [484, 43]], ['Y', [484, 75]]]);
-  }
+const listener = (hub, id) => JSON.stringify(['listener', hub, id]);
+const panelKeys = ['["workstation","one"]', '["buildbox","two"]'];
+const human = { id: listener('a', 'owner'), kind: 'human', label: 'Operator' };
+
+function mesh() {
+  const [first, second] = panelKeys;
+  const panels = [
+    { host_id: 'workstation', block_id: 'one', callsign: 'Alice', repo_name: 'fleet', display_state: 'working' },
+    { panel_key: second, callsign: 'Bob', repo_name: 'fleet', display_state: 'rem_wait' },
+  ].map((panel) => ({ ...panel, meta: { persona: 'frontend-engineer' } }));
+  const a = listener('a', 'shared'), b = listener('b', 'shared');
+  const alias = listener('a', 'public-alice'), outside = listener('a', 'opaque-peer-id');
+  const model = { ...empty, panel_bindings: {
+    [first]: [{ hub: 'a', listener_id: 'shared', public_id: 'public-alice' }],
+    [second]: { hub: 'b', listener_id: 'shared' },
+  }, rails: { local: [{ id: alias, label: 'Same' }, { id: b, label: 'Same' }, human, peer('standby')],
+    remote: [{ id: a, label: 'Same' }, { id: outside, label: '@Human', kind: 'peer' },
+      { id: 'sovereign', label: '@Human' }] }, standby_count: 9,
+  edges: [{ from: a, to: human.id, unread_count: 2, bidirectional: true },
+    { from: alias, to: 'sovereign', unread_count: 1 }, { from: b, to: outside, recent: true }],
+  now_ms: 59000, signals: [{ id: 'initial', hub: 'a', from: a, to: human.id, ts: 0, unread: true, text: '**Ready**' }],
+  unread_count: 3 };
+  return { model, panels, options: { panels, personaArchetype, personaMonogram: () => '◇', createStatusIcon, markdown } };
+}
+
+test('Cito resolves scoped listener and public IDs, human sovereignty and external labels without merging titles', () => {
+  const { model, panels, options } = mesh();
+  const result = resolveCitoActors(model, panels, { ...options, selectedPanelKey: panelKeys[0] });
+  assert.equal(result.actors.length, 4);
+  assert.equal(result.actors.filter(({ kind }) => kind === 'human').length, 1);
+  const labels = result.actors.map(({ label }) => label);
+  assert.ok(labels.includes('@Human'));
+  assert.match(labels.find((label) => label.startsWith('◇ peer')), /^◇ peer · #[0-9a-f]{4}$/);
+  const alice = result.actors.find(({ callsign }) => callsign === 'Alice');
+  assert.deepEqual([alice.monogram, alice.repo_name, alice.archetype, alice.display_state, alice.focused],
+    ['◇', 'fleet', personaArchetype('frontend-engineer'), 'working', true]);
+  assert.equal(result.actors.find(({ callsign }) => callsign === 'Bob').focused, false);
+  assert.deepEqual(result.routes.map(({ from, to, unread, bidirectional }) => [result.label(from), result.label(to), unread, bidirectional]),
+    [['◇ Alice', '@Human', 3, true], ['◇ Bob', labels.find((label) => label.startsWith('◇ peer')), 0, false]]);
+  assert.equal(result.standbyCount, 9);
+  assert.equal(resolveCitoActors({ ...model, standby_count: undefined }).standbyCount, 1);
+  const withoutEvidence = resolveCitoActors(model, panels, { selectedPanelKey: panelKeys[0] });
+  const noBindings = resolveCitoActors({ ...model, panel_bindings: {} }, panels);
+  assert.equal(withoutEvidence.actors.filter(({ callsign }) => callsign).length, 2);
+  assert.equal(noBindings.actors.filter(({ label }) => label === 'Same').length, 3);
+  assert.ok(noBindings.actors.every(({ callsign }) => !callsign));
+});
+
+test('Cito does not use an ambiguous unqualified ID or cross an explicitly different hub', () => {
+  const bare = (hub) => ({ id: 'same', hub, label: 'Title' });
+  const model = { ...empty, rails: { local: [bare('a'), bare('b'), human] }, edges: [
+    { from: 'same', to: human.id, hub: 'a', unread_count: 2 },
+    { from: 'same', to: human.id, hub: 'b', recent: true },
+  ], signals: [{ from: 'same', to: human.id }, { from: 'same', to: human.id, hub: 'c' }] };
+  const resolved = resolveCitoActors(model);
+  const sameTitle = resolved.actors.filter(({ label }) => label === 'Title');
+  assert.equal(sameTitle.length, 2);
+  assert.notEqual(sameTitle[0].id, sameTitle[1].id);
+  assert.equal(resolved.signals[0].fromActor, null);
+  assert.match(resolved.label(resolved.signals[1].fromActor), /^◇ peer · #/);
+});
+
+test('Cito keeps a positively bound OSC endpoint scoped to its host and panel when a receipt adds a hub', () => {
+  const from = JSON.stringify(['osc', 'workstation', 'one']);
+  const to = listener('a', 'recipient');
+  const model = { ...empty, rails: { local: [{ id: from, kind: 'agent', label: 'Old title' }] },
+    panel_bindings: { [panelKeys[0]]: [{ hub: null, listener_id: from }] },
+    edges: [{ from, to }], signals: [{ id: 'receipt', hub: 'a', from, to, unread: true }] };
+  const { actors, routes, signals } = resolveCitoActors(model, [{ panel_key: panelKeys[0], callsign: 'Alice' }]);
+  assert.equal(actors.length, 2);
+  assert.equal(routes.length, 1);
+  assert.equal(routes[0].from, signals[0].fromActor);
+  assert.equal(actors.find(({ id }) => id === routes[0].from).label, '◇ Alice');
 });
 
 test('Cito binding normalization accepts only own keys and preserves valid row order', () => {
@@ -231,340 +464,540 @@ test('Cito binding normalization accepts only own keys and preserves valid row o
   assert.deepEqual(normalizePanelBindings(null, 'rows'), []);
 });
 
-test('Cito classifies edges and highlights only the selected hub-scoped routes', (t) => {
+test('Cito keeps its scene and geometry across refreshes and relaxes deterministically', (t) => {
   const target = setupDom(t);
-  const a = JSON.stringify(['listener', 'first', 'same']);
-  const b = JSON.stringify(['listener', 'second', 'same']);
-  const key = '["workstation","panel"]';
-  const model = { ...empty, rails: { local: [{ id: a, label: 'Alpha' }, { id: b, label: 'Beta' }],
-    remote: [peer('Human')] },
-  edges: [{ from: a, to: 'Human', unread: true, unread_count: 12, recent: true, bidirectional: true },
-    { from: b, to: 'Human', recent: true }, { from: 'Human', to: 'Human' }],
-  panel_bindings: { [key]: [{ hub: 'first', listener_id: 'same', public_id: 'public', unread_count: 12 }] } };
-  renderCito(target, model, false, false, { selectedPanelKey: key });
-  const edges = withClass(target, 'edge');
-  const unread = edges.find((edge) => hasClass(edge, 'unread'));
-  assert.equal(unread.getAttribute('class'), 'edge unread focused bidirectional');
-  assert.deepEqual(withClass(target, 'edge-marker').map((marker) => marker.getAttribute('class')),
-    ['edge-marker recent', 'edge-marker quiet', 'edge-marker unread', 'edge-marker unread']);
-  assert.equal(withClass(target, 'focused').length, 2);
-  assert.equal(withClass(target, 'peer').filter((dot) => hasClass(dot, 'focused')).length, 1);
-  const [badge] = withClass(target, 'edge-unread-badge');
-  assert.equal(badge.textContent, '●12');
-  const [rect, text] = badge.children;
-  assert.equal(rect.getAttribute('rx'), '9999');
-  assert.equal(text.getAttribute('x'), '380');
-  assert.equal(text.getAttribute('y'), '43');
-  assert.equal(Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2, 380);
-  assert.equal(withClass(target, 'packet').length, 1);
-  renderCito(target, model, false, false);
-  assert.equal(withClass(target, 'focused').length, 0);
-  renderCito(target, { ...model, panel_bindings: undefined }, false, false, { selectedPanelKey: key });
-  assert.equal(withClass(target, 'focused').length, 0);
+  const { model, options } = mesh();
+  const opts = { ...options, selectedPanelKey: panelKeys[0] };
+  renderCito(target, model, false, false, opts);
+  const svg = target.querySelector('.cito-constellation');
+  const positions = actorPositions(svg);
+  const paths = withClass(svg, 'edge');
+  const [forward, reverse] = paths.filter((edge) => hasClass(edge, 'unread'));
+  assert.ok(hasClass(forward, 'focused') && hasClass(reverse, 'focused'));
+  assert.notEqual(forward.getAttribute('d'), reverse.getAttribute('d'));
+  assert.match(forward.getAttribute('d'), /^M .+ C /);
+  const underlays = withClass(svg, 'edge-underlay');
+  assert.deepEqual(underlays.map((arc) => arc.getAttribute('d')), paths.map((arc) => arc.getAttribute('d')));
+  assert.ok(underlays.every((arc) => arc.getAttribute('stroke') === 'var(--ground)'));
+  assert.equal(svg.querySelector('.cito-project-arc'), undefined);
+  const badge = svg.querySelector('.edge-unread-badge');
+  assert.equal(badge.textContent, '•3');
+  assert.equal(badge.children.find(({ tag }) => tag === 'rect').getAttribute('stroke'), 'var(--violet)');
+  assert.equal(positions['@Human'], 'translate(319 125)');
+  const actor = svg.querySelector('.cito-actor');
+  const next = { ...model, now_ms: 60000 };
+  renderCito(target, next, false, false, opts);
+  assert.equal(target.querySelector('.cito-constellation'), svg);
+  assert.equal(svg.querySelector('.cito-actor'), actor);
+  assert.equal(withClass(svg, 'edge')[0], paths[0]);
+  assert.deepEqual(actorPositions(svg), positions);
+  const changed = opts.panels.map((panel) => ({ ...panel, display_state: 'error' }));
+  renderCito(target, next, false, false, { ...opts, panels: changed });
+  assert.equal(svg.querySelector('.cito-actor'), actor);
+  assert.deepEqual(actorPositions(svg), positions);
+  assert.equal(withClass(svg, 'peer').filter((circle) => circle.getAttribute('style').includes('var(--danger)')).length, 1);
+  const other = Object.assign(new Element('section'), { clientWidth: 760, clientHeight: 320 });
+  renderCito(other, { ...model, edges: [...model.edges].reverse() }, false, false, opts);
+  assert.deepEqual(actorPositions(other), positions);
+  target.clientWidth = 900;
+  renderCito(target, next, false, false, opts);
+  assert.equal(actorPositions(svg)['@Human'], 'translate(378 125)');
+  assert.notDeepEqual(actorPositions(svg), positions);
 });
 
-test('Cito uses vertical anchors, width-fitted labels and channel-only connectors', (t) => {
+test('Cito keys project arcs and springs to confirmed missions, not a shared repo basename', (t) => {
   const target = setupDom(t);
-  const wide = '界'.repeat(20);
-  renderCito(target, { ...empty, signals: [], panel_bindings: {},
-    rails: { local: [{ id: 'a', label: wide }, peer('b')], remote: [peer('x'), peer('y')] }, edges: [
-      { from: 'a', to: 'y' }, { from: 'x', to: 'b' }, { from: 'a', to: 'b' }, { from: 'x', to: 'y' },
-    ] }, false, false);
-  const svg = target.querySelector('.topology');
-  assert.equal(svg.getAttribute('viewBox'), '0 0 760 92');
-  assert.deepEqual([...peers(target)], [[wide, [276, 43]], ['b', [276, 75]], ['x', [484, 43]], ['y', [484, 75]]]);
-  const labels = svg.children.filter((node) => node.tag === 'g').map((node) => node.children.find((n) => n.tag === 'text'));
-  assert.equal(labels[0].textContent, '界'.repeat(9) + '…');
-  assert.equal(labels[0].getAttribute('textLength'), undefined);
-  assert.deepEqual(labels.map((node) => [node.getAttribute('x'), node.getAttribute('text-anchor')]),
-    [['266', 'end'], ['266', 'end'], ['494', 'start'], ['494', 'start']]);
-  assert.deepEqual(svg.children.filter((node) => node.tag === 'text').map((node) => node.textContent), ['Local', 'Remote / Human']);
-  assert.deepEqual(withClass(svg, 'edge').map((node) => node.getAttribute('d')), [
-    'M 276 43 C 359.2 43, 400.8 75, 484 75', 'M 484 43 C 400.8 43, 359.2 75, 276 75',
-    'M 276 43 C 310 43, 310 75, 276 75', 'M 484 43 C 450 43, 450 75, 484 75',
-  ]);
-  for (const underlay of withClass(svg, 'edge-underlay')) {
-    const edge = svg.children[svg.children.indexOf(underlay) + 1];
-    assert.ok(hasClass(edge, 'edge'));
-    assert.equal(edge.getAttribute('d'), underlay.getAttribute('d'));
+  const { model, options, panels } = mesh();
+  const first = '["workstation","cwd","/home/alice/service"]';
+  const split = '["buildbox","cwd","/srv/service"]';
+  const changed = '["workstation","cwd","/home/bob/service"]';
+  const draw = (keys) => renderCito(target, model, false, false, { ...options, panels: panels.map((panel, i) =>
+    ({ ...panel, repo_name: 'service', mission_key: keys[i] })) });
+  for (const [a, b] of [[undefined, undefined], [first, split], [first, changed]]) {
+    draw([a, b]);
+    assert.equal(withClass(target, 'cito-project-arc').length, 0);
+  }
+  const unrelated = actorPositions(target);
+  draw([first, first]);
+  assert.equal(target.querySelector('.cito-project-arc').getAttribute('stroke-width'), '1');
+  assert.notDeepEqual(actorPositions(target), unrelated);
+  draw([first, changed]);
+  assert.equal(withClass(target, 'cito-project-arc').length, 0);
+  assert.deepEqual(actorPositions(target), unrelated);
+});
+
+test('Cito reconciles clipped routes on the producer clock despite positive and negative browser skew', (t) => {
+  const target = setupDom(t);
+  const now = 2_000_000;
+  for (const skew of [-10_000, -2, 2, 10_000]) for (const offset of [-1, 0, 1]) {
+    const recent = offset >= 0;
+    const model = { ...empty, now_ms: now, omitted_active_routes: 1,
+      signals: [{ from: 'a', to: 'b', ts: now - 1_800_000 + offset }] };
+    const options = { nowMs: now + skew, collapsed: true };
+    const resolved = resolveCitoActors(model, [], options);
+    const expected = recent ? 0 : 1;
+    assert.equal(resolved.routes[0].recent, recent, `skew ${skew}, cutoff offset ${offset}`);
+    assert.equal(resolved.omittedActive, expected, `skew ${skew}, cutoff offset ${offset}`);
+    renderCito(target, model, false, true, options);
+    assert.equal(target.querySelector('.topology-overflow').textContent, recent ? '' : '+1 active/unread omitted');
+  }
+  const legacy = { ...empty, omitted_active_routes: 1, signals: [{ from: 'a', to: 'b', ts: now - 1_800_000 }] };
+  renderCito(target, legacy, false, true, { nowMs: now, collapsed: true });
+  assert.equal(target.querySelector('.topology-overflow').textContent, '');
+});
+
+test('Cito ages an unchanged clipped ledger on the display clock without changing producer omissions', (t) => {
+  const target = setupDom(t);
+  const t0 = 2_000_000;
+  const model = { ...empty, now_ms: t0, omitted_active_routes: 2,
+    signals: [{ from: 'a', to: 'b', ts: t0, text: 'Latest' },
+      { from: 'c', to: 'd', ts: t0 - 1_800_000, text: 'Still recent at observation' }] };
+  const options = { collapsed: true };
+  renderCito(target, model, false, true, options);
+  const age = target.querySelector('.cito-age');
+  assert.equal(age.textContent, '0s ago', 'without a display clock, use producer time');
+  updateCitoAges(target, t0 + 2000);
+  assert.equal(age.textContent, '2s ago');
+  renderCito(target, model, false, true, { ...options, nowMs: t0 + 3000 });
+  assert.equal(target.querySelector('.cito-age'), age, 'same row across an unrelated render');
+  assert.equal(age.textContent, '3s ago');
+  assert.equal(target.querySelector('.topology-overflow').textContent, '');
+});
+
+test('Cito preserves active omissions as a retained actor crosses the 30-signal cutoff', (t) => {
+  const target = setupDom(t);
+  const now = 100000;
+  const dense = Array.from({ length: 5 }, (_, i) => `dense-${i}`);
+  const [a] = dense;
+  const nodes = [...dense, 'clipped'].map((id) => ({ id, rail: 'local', label: `Actor ${id}` }));
+  const edges = dense.flatMap((from, i) => dense.slice(i).map((to) => ({ from, to, unread_count: 1, ts: now })));
+  for (const newer of [29, 30]) {
+    const sqliteSignals = [...Array.from({ length: newer }, (_, i) => ({ id: `newer-${i}`, from: a, to: a,
+      direction: 'inbound', unread: true, ts: now - i })),
+    { id: 'clipped-signal', from: a, to: 'clipped', direction: 'inbound', unread: true, ts: now - 1000 }];
+    const model = buildCitoModel({ nodes, edges, sqliteSignals, nowMs: now });
+    assert.equal(model.rails.local.find(({ id }) => id === 'clipped').has_routes, true);
+    assert.equal(model.omitted_active_routes, 4);
+    assert.equal(model.signals.some(({ id }) => id === 'clipped-signal'), newer === 29);
+    renderCito(target, { ...model, now_ms: now }, false, true, { collapsed: true });
+    assert.equal(target.querySelector('.topology-overflow').textContent, '+4 active/unread omitted');
   }
 });
 
-test('Cito fits labels and disjoint shared-endpoint badges to the measured channel', (t) => {
+test('Cito restores clipped raw human aliases on a ranked canonical route before counting omissions', (t) => {
   const target = setupDom(t);
-  const wide = '界'.repeat(20);
-  const model = { ...empty, signals: [], panel_bindings: {},
-    rails: { local: [{ id: 'a', label: wide }, peer('b'), peer('c')], remote: [peer('x'), peer('y')] },
-    edges: [['a', 'x'], ['a', 'y'], ['b', 'x'], ['c', 'x'], ['a', 'a'], ['b', 'a'], ['x', 'x'], ['y', 'x']]
-      .map(([from, to], i) => ({ from, to, unread_count: 10 + i })) };
-  for (const [options, expectedWidth, left, right] of [
-    [{}, 760, 276, 484], [{ narrow: true }, 380, 136, 244],
-    [{ width: 527 }, 527, 191, 336], [{ width: 366 }, 366, 129, 237],
-  ]) {
-    renderCito(target, model, false, false, options);
-    const svg = target.querySelector('.topology');
-    const [, , width, height] = svg.getAttribute('viewBox').split(' ').map(Number);
-    assert.equal(width, expectedWidth);
-    assert.deepEqual(withClass(svg, 'rail').map((rail) => Number(rail.getAttribute('x1'))), [left, right]);
-    assert.deepEqual(svg.children.filter((node) => node.tag === 'text').map((text) => Number(text.getAttribute('x'))),
-      [left - 10, right + 10]);
-    const label = svg.children.find((node) => node.children.some((child) => child.tag === 'title' && child.textContent === wide))
-      .children.find((node) => node.tag === 'text');
-    assert.equal(Number(label.getAttribute('x')), left - 10);
-    assert.ok(label.getComputedTextLength() <= left - 24);
-    assert.match(label.textContent, /…$/);
-    const badges = withClass(svg, 'edge-unread-badge');
-    assert.deepEqual(badges.map((badge) => badge.textContent), model.edges.map(({ unread_count }) => `●${unread_count}`));
-    const boxes = badges.map(({ children: [rect] }) => ['x', 'y', 'width', 'height'].map((key) => Number(rect.getAttribute(key))));
-    for (const [i, [x, y, w, h]] of boxes.entries()) {
-      assert.ok(x >= left && y >= 0 && x + w <= right && y + h <= height);
-      for (const [a, b, c, d] of boxes.slice(i + 1)) {
-        assert.ok(x + w < a || a + c < x || y + h < b || b + d < y, `badge at ${x},${y} overlaps ${a},${b}`);
-      }
+  const now = 100000;
+  const agent = listener('a', 'agent');
+  const [panel_key] = panelKeys;
+  const dense = [agent, ...Array.from({ length: 4 }, (_, i) => listener('a', `dense-${i}`))];
+  const nodes = [...dense.map((id) => ({ id, hub: 'a', rail: 'local' })), { ...human, hub: 'a', rail: 'remote' },
+    { id: listener('a', 'standby-human'), hub: 'a', rail: 'remote', kind: 'human' },
+    { id: listener('a', 'standby-agent'), hub: 'a', rail: 'remote' },
+    { id: listener('a', 'standby-peer'), hub: 'a', rail: 'remote' }];
+  const panel_bindings = { [panel_key]: [{ hub: 'a', listener_id: 'agent', public_id: 'standby-agent' }] };
+  const panels = [{ panel_key, callsign: 'Alice' }];
+  const edges = [{ from: agent, to: human.id, unread_count: 2, ts: now },
+    ...dense.flatMap((from, i) => dense.slice(i).map((to) => ({ from, to, unread_count: 1, ts: now }))).slice(0, 11)];
+  const signal = (id, to, ts) => ({ id, hub: 'a', from: agent, to, ts, direction: 'inbound', unread: true });
+  for (const aliasCount of [1, 2]) {
+    const aliases = Array.from({ length: aliasCount }, (_, i) => ({ ...human, id: listener('a', `owner-${i}`), hub: 'a', rail: 'remote' }));
+    for (const newer of new Set([30 - aliasCount, 29, 30])) {
+      const sqliteSignals = [...Array.from({ length: newer }, (_, i) => signal(`ranked-${i}`, human.id, now - i)),
+        ...aliases.map(({ id }, i) => signal(`alias-${i}`, id, now - 1000 - i))];
+      const model = { ...buildCitoModel({ nodes: [...nodes, ...aliases], edges, sqliteSignals, nowMs: now,
+        panelBindings: panel_bindings }), now_ms: now };
+      const restored = Math.min(aliasCount, 30 - newer);
+      assert.equal(model.omitted_active_routes, aliasCount);
+      assert.equal(model.standby_count, 3);
+      const resolved = resolveCitoActors(model, panels);
+      assert.equal(resolved.routes.find(({ to }) => resolved.label(to) === '@Human').unread, 2 + newer + restored);
+      assert.equal(resolved.omittedActive, aliasCount - restored);
+      renderCito(target, model, false, true, { panels, collapsed: true });
+      const omitted = aliasCount - restored;
+      assert.equal(target.querySelector('.topology-overflow').textContent,
+        `+1 standby${omitted ? ` · +${omitted} active/unread omitted` : ''}`);
     }
   }
 });
 
-test('Cito packs four local unread handoffs inside the short landscape dock', (t) => {
+test('Cito shows integer baked badges and geometric fallbacks for missing sprites', (t) => {
+  const cache = livingSprites(t);
   const target = setupDom(t);
-  const local = ['a', 'b', 'c', 'd', 'e', 'f'].map(peer);
-  const remote = ['u', 'v', 'w', 'x', 'y', 'z'].map(peer);
-  renderCito(target, { ...empty, rails: { local, remote }, unread_count: 4,
-    edges: [['a', 'b'], ['a', 'c'], ['b', 'c'], ['a', 'd']].map(([from, to]) => ({ from, to, unread: true }))
-  }, false, false, { width: 527 });
-  const svg = target.querySelector('.topology');
-  const height = Number(svg.getAttribute('viewBox').split(' ')[3]);
-  assert.ok(height <= 156, `short dock viewBox grew to ${height}px`);
-  const boxes = withClass(svg, 'edge-unread-badge').map(({ children: [rect] }) =>
-    ['x', 'y', 'width', 'height'].map((key) => Number(rect.getAttribute(key))));
-  assert.equal(boxes.length, 4);
-  for (const [i, [x, y, w, h]] of boxes.entries()) {
-    assert.ok(x >= 191 && x + w <= 336 && y >= 14 && y + h <= 84);
-    for (const [a, b, c, d] of boxes.slice(i + 1)) assert.ok(x + w < a || a + c < x || y + h < b || b + d < y);
-  }
+  const { model, options } = mesh();
+  renderCito(target, model, false, false, { ...options, spriteCache: cache, spriteDataUrl });
+  const images = descendants(target).filter(({ tag }) => tag === 'image');
+  assert.equal(images.length, 3);
+  assert.deepEqual(new Set(images.map((image) => image.getAttribute('href'))),
+    new Set([spriteDataUrl(cache.human[0]), spriteDataUrl(cache.get(personaArchetype('frontend-engineer')).get('working')[0])]));
+  assert.ok(images.every((image) => image.getAttribute('width') === '20' && image.getAttribute('height') === '20'));
+  assert.equal(withClass(target, 'peer').length, 4);
+  assert.equal(withClass(target, 'cito-actor-repo').length, 2);
 });
 
-test('Cito measures the 4K dock proportionally and caps the viewBox at 1800', (t) => {
+test('Cito measures drawable space after chrome at each tier and reuses the SVG after fallback', (t) => {
   const target = setupDom(t);
-  const model = { ...empty, rails: { local: [peer('Agent')], remote: [peer('Human')] } };
-  for (const [measured, expected] of [[899, 899], [1797, 1797], [1800, 1800], [1840, 1800]]) {
-    renderCito(target, model, false, false, { tv: true, width: measured });
-    const svg = target.querySelector('.topology');
-    const [, , width] = svg.getAttribute('viewBox').split(' ').map(Number);
-    assert.equal(width, expected);
-    if (measured >= 1797) assert.ok(24 * measured / width <= 26);
-  }
-});
-
-test('192 unread signals fit as twelve readable, non-overlapping route badges in a compact dock', (t) => {
-  const target = setupDom(t);
-  const local = ['a', 'b', 'c', 'd'].map(peer);
-  const remote = ['w', 'x', 'y', 'z'].map(peer);
-  const edges = local.flatMap(({ id }) => remote.map(({ id: to }) => ({ from: id, to, unread_count: 16 }))).slice(0, 12);
-  const model = { ...empty, rails: { local: [...local, peer('quiet')], remote }, edges, unread_count: 192 };
-  for (const width of [366, 527]) {
-    renderCito(target, model, false, false, { width, compact: true });
-    const svg = target.querySelector('.topology');
-    const [, , boxWidth, height] = svg.getAttribute('viewBox').split(' ').map(Number);
-    // Account for aspect-ratio preservation at the CSS minimum SVG height.
-    assert.ok(13 * Math.min(width / boxWidth, 100 / height) >= 12);
-    assert.match(svg.getAttribute('aria-label'), /12 active routes, 12 unread routes shown/);
-    const badges = withClass(svg, 'edge-unread-badge');
-    assert.deepEqual(badges.map((badge) => badge.textContent), Array(12).fill('●16'));
-    const [left, right] = withClass(svg, 'rail').map((rail) => Number(rail.getAttribute('x1')));
-    const boxes = badges.map(({ children: [rect] }) => ['x', 'y', 'width', 'height'].map((key) => Number(rect.getAttribute(key))));
-    for (const [i, [x, y, w, h]] of boxes.entries()) {
-      assert.ok(x >= left && x + w <= right && y >= 14 && y + h <= 84);
-      for (const [a, b, c, d] of boxes.slice(i + 1)) assert.ok(x + w < a || a + c < x || y + h < b || b + d < y);
-    }
-  }
-});
-
-test('compact Cito spends side gutters on the scrollbar without shrinking rail headers', (t) => {
-  const target = setupDom(t, 512);
-  renderCito(target, { ...empty, rails: { local: [peer('Agent')], remote: [peer('Human')] } },
-    false, false, { width: 527, compact: true });
-  assert.equal(target.querySelector('.topology').getAttribute('viewBox'), '7.5 0 512 36');
-});
-
-test('Cito caps the visible graph and pauses packets with dashed strokes', (t) => {
-  const target = setupDom(t);
-  const model = { ...empty, rails: { local: Array.from({ length: 7 }, (_, i) => peer(`l${i}`)),
-    remote: Array.from({ length: 7 }, (_, i) => peer(`r${i}`)) }, edges: [
-    { from: 'l6', to: 'r6', recent: true },
-    ...Array.from({ length: 18 }, (_, i) => ({ from: `l${i % 6}`, to: `r${(i + Math.floor(i / 6)) % 6}`, recent: true })),
-  ] };
-  renderCito(target, model, false, false);
-  assert.equal(withClass(target, 'peer').length, 12);
-  assert.equal(withClass(target, 'edge').length, 12);
-  assert.equal(target.querySelector('.topology-overflow').textContent, '[+7 active/unread]');
-  assert.equal(withClass(target, 'packet').length, 6);
-  assert.equal(descendants(target).filter((node) => node.tag === 'animateMotion').length, 6);
-  assert.ok(withClass(target, 'edge').every((edge) => !edge.getAttribute('stroke-dasharray')));
-  for (const [data, degraded, reduced, options, stale] of [
-    [{}, false, true, {}, false], [{}, false, false, { galleryDim: true }, false],
-    [{ db_status: 'stale' }, false, false, {}, true], [{ lifecycle: 'degraded' }, false, false, {}, true],
-    [{}, true, false, {}, true],
+  const viewport = { innerWidth: 1920, innerHeight: 1080 };
+  setGlobal(t, 'window', viewport);
+  const { model, options } = mesh();
+  for (const [screen, tv, full, width, height, font] of [
+    [[3840, 2160], true, false, 1040, 300, 24], [[1920, 1080], true, false, 700, 200, 16],
+    [[1280, 900], false, false, 520, 144, 12], [[1280, 900], false, true, 520, 272, 12],
   ]) {
-    const snapshot = { ...model, ...data };
-    renderCito(target, snapshot, degraded, reduced, { ...options, citoUncertain: isCitoUncertain(snapshot) });
-    assert.equal(withClass(target, 'stale').length, Number(stale));
-    assert.equal(withClass(target, 'packet').length, 0);
-    assert.equal(target.querySelector('.cito-status')?.textContent, stale ? 'STALE' : undefined);
+    [viewport.innerWidth, viewport.innerHeight] = screen;
+    const opts = { ...options, tv, full };
+    target.clientWidth = width;
+    target.clientHeight = height + 70;
+    renderCito(target, model, false, false, opts);
+    const svg = target.querySelector('.topology');
+    assert.equal(svg.getAttribute('viewBox'), `0 0 ${width} ${height}`);
+    assert.match(svg.querySelector('.cito-actor-name').getAttribute('style'), new RegExp(`${font}px`));
+    for (const [w, h] of [[width - 1, height + 70], [width, height + 69]]) {
+      target.clientWidth = w;
+      target.clientHeight = h;
+      renderCito(target, model, false, false, opts);
+      assert.equal(target.querySelector('.topology'), undefined);
+      assert.deepEqual(withClass(target.querySelector('.cito-route-list'), 'peer-handle').slice(0, 2).map((n) => n.textContent),
+        ['◇ Alice', '@Human']);
+    }
+    target.clientHeight = height + 70;
+    renderCito(target, model, false, false, opts);
+    assert.equal(target.querySelector('.topology'), svg);
+    assert.equal(target.querySelector('.cito-route-list'), undefined);
+  }
+  for (const [screenW, screenH, width, height, tv] of [[1440, 850, 680, 290, true], [1280, 619, 600, 214, false],
+    [390, 844, 370, 340, false]]) {
+    Object.assign(viewport, { innerWidth: screenW, innerHeight: screenH });
+    Object.assign(target, { clientWidth: width, clientHeight: height });
+    renderCito(target, model, false, false, { ...options, tv });
+    assert.equal(target.querySelector('.topology'), undefined);
+    const rows = withClass(target.querySelector('.cito-route-list'), 'cito-canonical-route');
+    assert.equal(rows.length, 2);
+    assert.ok(rows.every((row) => !row.hidden), 'Fallback keeps all canonical routes when there is no measured layout');
+  }
+});
+
+test('Cito counts clipped TV fallback routes by activity on every fit', (t) => {
+  const target = setupDom(t, { width: 680 });
+  setGlobal(t, 'window', { innerWidth: 1440, innerHeight: 850 });
+  const peers = Array.from({ length: 12 }, (_, i) => peer(`peer-${i}`));
+  const options = { tv: true };
+  const draw = (active, omitted_active_routes = 0, standby_count = 0) => renderCito(target, {
+    ...empty, rails: { local: [human, ...peers] }, omitted_active_routes, standby_count,
+    edges: peers.map(({ id }, i) => ({ from: human.id, to: id, unread_count: Number(i === 0), recent: i < active })),
+  }, false, true, options);
+  draw(1);
+  const list = target.querySelector('.cito-route-list');
+  let budget = 8;
+  list.getBoundingClientRect = () => ({ bottom: budget * 20 });
+  list.children.forEach((row, i) => { row.getBoundingClientRect = () => ({ bottom: (i + 1) * 20 }); });
+  const check = (visible, copy) => {
+    assert.equal(target.querySelector('.cito-route-list'), list);
+    assert.deepEqual(list.children.map((row) => Boolean(row.hidden)), peers.map((_, i) => i >= visible));
+    assert.equal(target.querySelector('.topology-overflow').textContent, copy);
+  };
+  draw(1);
+  check(8, '+4 quiet omitted');
+  draw(10, 3, 2);
+  check(8, '+2 standby · +5 active/unread omitted · +2 quiet omitted');
+  budget = 9;
+  draw(12);
+  check(9, '+3 active/unread omitted');
+  budget = 12;
+  draw(12);
+  check(12, '');
+});
+
+test('Cito admits up to six docked or twelve expanded actors and distinguishes standby from omitted routes', (t) => {
+  const target = setupDom(t, { width: 520, height: 342 });
+  const local = [human, ...Array.from({ length: 11 }, (_, i) => ({ id: `actor-${i}`, label: `Actor ${i}` })), peer('standby')];
+  const model = { ...empty, rails: { local }, standby_count: 8,
+    edges: local.slice(1, -1).map(({ id }) => ({ from: id, to: human.id, unread_count: 2 })) };
+  renderCito(target, model, false, false, { full: false });
+  assert.equal(withClass(target, 'cito-actor').length, 6);
+  assert.equal(target.querySelector('.topology-overflow').textContent, '+8 standby · +6 active/unread omitted');
+  renderCito(target, model, false, false, { full: true });
+  // A tight eleven-spoke mesh must not draw overlapping lanes. All routes
+  // and their unread counts stay available in the canonical list.
+  const list = target.querySelector('.cito-route-list');
+  assert.equal(withClass(list, 'cito-canonical-route').length, 11);
+  assert.ok(withClass(list, 'signal-unread').every((badge) => badge.textContent === ' · •2 unread'));
+  assert.equal(target.querySelector('.topology-overflow').textContent, '+8 standby');
+  Object.assign(target, { clientWidth: 1120, clientHeight: 670 });
+  renderCito(target, model, false, false, { full: true });
+  assert.equal(withClass(target, 'cito-actor').length, 12);
+  assert.equal(target.querySelector('.topology-overflow').textContent, '+8 standby');
+  const positions = Object.values(actorPositions(target)).map((transform) => transform.match(/\d+/g).map(Number));
+  assert.equal(positions.length, 12);
+  for (const [i, [x, y]] of positions.entries()) {
+    assert.ok(x >= 68 && x <= 1052 && y >= 12 && y <= 561);
+    assert.ok(positions.slice(i + 1).every(([a, b]) => Math.abs(x - a) >= 119 || Math.abs(y - b) >= 49));
+  }
+  const capsules = descendants(target).filter((node) => node.tag === 'rect')
+    .map((node) => ['x', 'y', 'width', 'height'].map((key) => Number(node.getAttribute(key))));
+  assert.equal(capsules.length, 11);
+  for (const [i, [x, y, w, h]] of capsules.entries()) {
+    assert.ok(x >= 0 && x + w <= 1120 && y >= 0 && y + h <= 600);
+    assert.ok(capsules.slice(i + 1).every(([a, b, c, d]) => x + w <= a || a + c <= x || y + h <= b || b + d <= y));
+  }
+});
+
+function pointOn(route) {
+  const d = route.getAttribute('d');
+  const nums = d.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi).map(Number);
+  const points = nums.filter((_, i) => i % 2 === 0).map((x, i) => [x, nums[2 * i + 1]]);
+  const weighted = (points, weights) => [0, 1].map((axis) => weights.reduce((sum, w, i) => sum + w * points[i][axis], 0));
+  if (d.includes(' C ')) return (t) => {
+    const s = 1 - t;
+    return weighted(points, [s ** 3, 3 * s * s * t, 3 * s * t * t, t ** 3]);
+  };
+  const lengths = points.slice(1).map(([x, y], i) => Math.hypot(x - points[i][0], y - points[i][1]));
+  const total = lengths.reduce((sum, n) => sum + n, 0);
+  return (t) => {
+    let at = t * total;
+    for (const [i, length] of lengths.entries()) {
+      if (at <= length) return weighted(points.slice(i, i + 2), [1 - at / length, at / length]);
+      at -= length;
+    }
+    return points[points.length - 1];
+  };
+}
+
+function assertRouteClearance(routes, minGap, dock) {
+  const paths = routes.map((route) => {
+    const point = pointOn(route);
+    let length = 0, previous = point(0);
+    const samples = Array.from({ length: 513 }, (_, i) => {
+      const [x, y] = point(i / 512);
+      length += Math.hypot(x - previous[0], y - previous[1]);
+      previous = [x, y];
+      return { x, y, length };
+    });
+    const interior = minGap ? samples.filter((p) => p.length >= dock && p.length <= length - dock) : [];
+    if (minGap) assert.ok(interior.length > 1, `${route.textContent}: missing sampled interior`);
+    return { samples, interior };
+  });
+  const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  for (const [i, path] of paths.entries()) for (const [j, other] of paths.entries()) {
+    if (j <= i) continue;
+    const pair = `${routes[i].textContent} / ${routes[j].textContent}`;
+    const segments = other.samples.slice(1);
+    assert.ok(!path.samples.slice(1).some((b, k) => segments.some((d, l) => {
+      const a = path.samples[k], c = other.samples[l];
+      return cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0;
+    })), `${pair}: crossing centerlines ${routes[i].getAttribute('d')} / ${routes[j].getAttribute('d')}`);
+    let gap = Infinity;
+    for (const a of path.interior) for (const b of other.interior) gap = Math.min(gap, Math.hypot(a.x - b.x, a.y - b.y));
+    assert.ok(gap >= minGap, `${pair}: gap ${gap}px`);
+  }
+}
+
+test('Cito routes and unread capsules avoid circles and fitted release-checks labels', (t) => {
+  const target = setupDom(t);
+  const viewport = {};
+  setGlobal(t, 'window', viewport);
+  const { model, panels, options } = mesh();
+  const opts = { ...options, panels: panels.map((panel) => ({ ...panel, repo_name: 'release-checks' })) };
+  model.edges = model.edges.map((edge) => ({ ...edge, bidirectional: true, unread_count: 1234 }));
+  for (const [innerWidth, innerHeight, width, height, font, tv] of [
+    [3840, 2160, 1040, 300, 24, true], [1920, 1080, 700, 200, 16, true], [1210, 834, 530, 272, 12, false],
+  ]) {
+    Object.assign(viewport, { innerWidth, innerHeight });
+    Object.assign(target, { clientWidth: width, clientHeight: height + 70 });
+    renderCito(target, model, false, true, { ...opts, tv, full: !tv });
+    const obstacles = withClass(target, 'cito-actor').flatMap((actor) => {
+      const [x, y] = actor.getAttribute('transform').match(/\d+/g).map(Number);
+      const r = Number(actor.querySelector('.peer').getAttribute('r'));
+      const labels = [...withClass(actor, 'cito-actor-name'), ...withClass(actor, 'cito-actor-repo')];
+      return [[x - r, y - r, x + r, y + r], ...labels.map((node) => {
+        const w = node.getComputedTextLength(), base = y + Number(node.getAttribute('y'));
+        return [x - w / 2, base - font, x + w / 2, base + font / 4];
+      })];
+    });
+    const capsules = withClass(target, 'edge-unread-badge');
+    assert.equal(capsules.length, 2);
+    for (const badge of capsules) {
+      const box = badge.children.find(({ tag }) => tag === 'rect');
+      const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((name) => Number(box.getAttribute(name)));
+      assert.ok(obstacles.every(([l, t, r, b]) => x + w < l || x > r || y + h < t || y > b), `${innerWidth}: capsule overlaps actor ink`);
+    }
+    const routes = withClass(target, 'edge');
+    assert.equal(routes.length, 4);
+    const samples = routes.map(pointOn);
+    for (const point of samples) for (let i = 0; i <= 150; i++) {
+      const [x, y] = point(i / 150);
+      assert.ok(obstacles.every(([l, t, r, b]) => x < l || x > r || y < t || y > b), `${innerWidth}: path overlaps actor ink`);
+    }
+    assertRouteClearance(routes, font >= 24 ? 10 : 6, font >= 24 ? 32 : 24);
+  }
+});
+
+test('Cito keeps paired routes and adjacent detours in separate interior lanes', (t) => {
+  const target = setupDom(t);
+  const viewport = {};
+  setGlobal(t, 'window', viewport);
+  const { model, panels, options } = mesh();
+  const [{ from: a }, , { from: b }] = model.edges;
+  model.edges = [{ from: a, to: human.id, unread_count: 3, bidirectional: true },
+    { from: b, to: human.id, unread_count: 2, bidirectional: true }, { from: a, to: b, recent: true }];
+  const opts = { ...options, panels: panels.map((panel, i) => ({ ...panel, callsign: i ? 'Vector' : 'Atlas',
+    repo_name: i ? undefined : 'release-checks', mission_key: 'release' })) };
+  const layouts = [[1280, 800, 600, 450], [1210, 834, 535, 160], [1133, 744, 520, 160],
+    [1210, 834, 535, 156], [1133, 744, 520, 156], [1133, 744, 576, 161]];
+  const reversed = [...model.edges].reverse();
+  for (const [innerWidth, innerHeight, width, height] of layouts) {
+    Object.assign(viewport, { innerWidth, innerHeight });
+    const vectorFirst = width === 576;
+    renderCito(target, vectorFirst ? { ...model, edges: reversed } : model, false, true, { ...opts, full: false, width, height });
     const edges = withClass(target, 'edge');
-    assert.equal(edges.length, 12);
-    assert.ok(edges.every((edge) => edge.getAttribute('stroke-dasharray') === '6 5'));
+    const atlas = ['◇ Atlas → @Human · 3 unread', '@Human → ◇ Atlas'];
+    const vector = ['◇ Vector → @Human · 2 unread', '@Human → ◇ Vector'];
+    assert.deepEqual(edges.map((route) => route.textContent),
+      [...(vectorFirst ? [...vector, ...atlas] : [...atlas, ...vector]), '◇ Atlas → ◇ Vector']);
+    // At the tighter height both adjacent handoffs must exercise the detour path.
+    if (height === 156) assert.deepEqual(edges.filter((route) => route.getAttribute('d').includes(' L '))
+      .map((route) => route.textContent), ['@Human → ◇ Vector', '◇ Atlas → ◇ Vector']);
+    // The reversed ordering gives a detouring route that converges near Atlas
+    // even beyond 24px of arc length. Check the full centerlines in that case.
+    assertRouteClearance(edges, vectorFirst ? 0 : 6, 24);
   }
-  renderCito(target, model, false, false);
-  assert.equal(withClass(target, 'packet').length, 6);
-  const degradedModel = { ...empty, db_status: 'degraded' };
-  assert.equal(hasCito(degradedModel), false, 'admission does not infer uncertainty');
-  renderCito(target, degradedModel, false, false);
-  assert.equal(target.querySelector('.cito-status'), undefined, 'rendering does not infer uncertainty');
-  renderCito(target, degradedModel, false, false, { citoUncertain: isCitoUncertain(degradedModel) });
-  assert.equal(withClass(target, 'cito-status')[0].textContent, 'STALE');
-  assert.equal(withClass(target, 'topology').length, 0);
-
-  renderCito(target, { ...model, edges: [] }, false, false, { width: 564 });
-  assert.deepEqual([...peers(target).keys()], ['l0', 'l1', 'l2', 'l3', 'r0', 'r1', 'r2', 'r3']);
-  assert.equal(target.querySelector('.topology-overflow').textContent, '[+6 quiet]');
-  assert.ok(Number(target.querySelector('.topology').getAttribute('viewBox').split(' ')[3]) <= 156);
 });
 
-test('compact Cito keeps a recent route ahead of four quiet bindings in producer order', (t) => {
-  const target = setupDom(t);
-  const quiet = ['a', 'b', 'c', 'd'];
-  const model = { ...empty, rails: { local: ['a', 'b', 'recent', 'c', 'd'].map(peer), remote: [peer('human')] },
-    panel_bindings: Object.fromEntries(quiet.map((id) => [id, { listener_id: id }])),
-    edges: [{ from: 'recent', to: 'human', recent: true }] };
-  renderCito(target, model, false, false, { compact: true });
-  assert.deepEqual([...peers(target).keys()], ['a', 'b', 'recent', 'c', 'human']);
-  assert.equal(withClass(target, 'edge').length, 1);
-  assert.equal(target.querySelector('.topology-overflow').textContent, '[+1 quiet]');
-});
+function animationClock(t) {
+  let sequence = 0;
+  const frames = new Map();
+  setGlobal(t, 'requestAnimationFrame', (callback) => { frames.set(++sequence, callback); return sequence; });
+  setGlobal(t, 'cancelAnimationFrame', (id) => frames.delete(id));
+  return { frames, step(time) {
+    const next = [...frames];
+    frames.clear();
+    for (const [, callback] of next) callback(time);
+  } };
+}
 
-test('compact Cito caps both rails and the signal list and offers a focus-preserving Expand button', (t) => {
+test('Cito pulses only unseen arrivals, and settles the single frame chain on pause or unmount', (t) => {
   const target = setupDom(t);
-  const model = { ...empty, unread_count: 2, rails: { local: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(peer),
-    remote: ['v', 'w', 'x', 'y', 'z'].map(peer) },
-  panel_bindings: { selected: { listener_id: 'f' }, other: { listener_id: 'g' } },
-  edges: [{ from: 'e', to: 'x', unread_count: 2 }, { from: 'h', to: 'v', recent: true }, { from: 'd', to: 'z', recent: true }],
-  signals: [{ from: 'e', to: 'x', ts: 0, text: 'Delivered' }, { from: 'v', to: 'a', unread: true }], now_ms: 1000 };
-  let expansions = 0;
-  const options = { compact: true, selectedPanelKey: 'selected', onExpand: () => { expansions++; } };
-  renderCito(target, model, false, false, options);
-  const header = target.querySelector('.cito-head');
-  assert.equal(header.children[0].textContent, '◈ CITO MESH · 13 active · ●2 unread');
-  assert.equal(target.querySelector('.topology-overflow').textContent, '[+5 quiet]');
-  assert.deepEqual([...peers(target).keys()], ['d', 'e', 'f', 'h', 'v', 'w', 'x', 'z']);
-  assert.equal(withClass(target, 'edge').length, 3);
-  assert.equal(target.querySelector('.topology').getAttribute('aria-label'),
-    'Cito topology: 4 local and 4 remote / human peers; 3 active routes, 1 unread routes shown; 5 quiet peers omitted');
-  assert.deepEqual(withClass(target, 'signal').map((line) => line.textContent), ['e ╌●▶ x · Sent · 1s ago · Delivered']);
-  const expand = target.querySelector('.cito-expand');
-  assert.equal(expand.tag, 'button');
-  assert.equal(expand.textContent, 'Expand');
-  expand.click();
-  expand.focus();
-  renderCito(target, model, false, false, options);
-  assert.equal(expansions, 1);
-  assert.equal(document.activeElement, target.querySelector('.cito-expand'));
-  renderCito(target, model, false, false);
-  assert.equal(target.querySelector('.cito-expand'), undefined);
-  assert.equal(target.querySelector('.topology-overflow').textContent, '[+2 quiet]');
-  assert.equal(withClass(target, 'edge').length, 3);
-  assert.match(target.querySelector('.topology').getAttribute('aria-label'), /6 local and 5 remote.*3 active routes, 1 unread routes shown/);
-});
+  const clock = animationClock(t);
+  const { model, options } = mesh();
+  const draw = (signals, overrides, reduced = false) => renderCito(target, { ...model, signals }, false, reduced,
+    { ...options, ...overrides });
+  const [initial] = model.signals;
+  const incoming = (id) => ({ ...initial, id });
+  draw([initial]);
+  assert.equal(clock.frames.size, 0, 'first snapshot only seeds history');
+  const first = incoming('first');
+  draw([first, incoming('coalesced'), initial]);
+  const dot = target.querySelector('.packet');
+  assert.deepEqual([dot.tag, dot.getAttribute('width'), dot.getAttribute('height')], ['rect', '4', '4']);
+  clock.step(0);
+  const x = dot.getAttribute('x');
+  clock.step(160);
+  assert.notEqual(dot.getAttribute('x'), x);
+  draw([initial, first]);
+  assert.equal(target.querySelector('.packet'), dot);
+  assert.equal(clock.frames.size, 1);
+  clock.step(650);
+  assert.equal(target.querySelector('.packet'), undefined);
+  assert.equal(clock.frames.size, 0);
+  draw([{ ...first, hub: 'later-receipt' }, incoming('coalesced')]);
+  assert.equal(clock.frames.size, 0, 'displaced and coalesced IDs do not replay when metadata changes');
 
-test('Cito renders two pinned envelopes or up to 30 scrollable lines, then falls back to previews', (t) => {
-  const target = setupDom(t);
-  const now = Date.UTC(2026, 0, 15, 12);
-  const model = { ...empty, now_ms: now,
-    rails: { local: [peer('Agent')], remote: [peer('Human')] },
-    signals: Array.from({ length: 33 }, (_, i) => ({ from: 'Agent', to: 'Human', from_label: i === 0 ? 'Alice' : '',
-      ts: new Date(now - (i + 1) * 60_000).toISOString(), unread: i === 2, acknowledged: i !== 2,
-      text: i === 0 ? '<b>Literal signal</b>' : `Signal ${i}` })),
-    summary_lines: [{ from: 'Human', to: 'Agent', direction: 'inbound', text: 'Legacy preview' }], unread_count: 1 };
-  renderCito(target, model, false, false, { full: true });
-  const feed = target.querySelector('.signal-feed');
-  assert.equal(feed.tag, 'ul');
-  assert.equal(feed, target.querySelector('.cito-signals'));
-  assert.equal(feed.tabIndex, 0);
-  assert.equal(feed.children.length, 30);
-  assert.equal(feed.children[0].textContent, 'Alice ╌●▶ Human · Ack · 1m ago · <b>Literal signal</b>');
-  assert.equal(feed.children[0].title, feed.children[0].textContent);
-  assert.equal(feed.children[29].textContent, 'Agent ╌●▶ Human · Ack · 30m ago · Signal 29');
-  feed.focus();
-  feed.scrollTop = 140;
-  renderCito(target, model, false, false, { full: true });
-  assert.equal(target.querySelector('.signal-feed').scrollTop, 140);
-  assert.equal(document.activeElement, target.querySelector('.signal-feed'));
-
-  for (const options of [{}, { tv: true }, { tv: false, full: false }]) {
-    renderCito(target, model, false, false, options);
-    assert.equal(target.querySelector('.signal-feed'), undefined);
-    assert.deepEqual(withClass(target, 'signal').map((line) => line.textContent), [
-      'Alice ╌●▶ Human · Ack · 1m ago · <b>Literal signal</b>', 'Agent ╌●▶ Human · Unread · 3m ago · Signal 2',
-    ]);
+  for (const [i, pause] of [
+    () => draw([], { dim: true }), () => draw([], { quiet: true }), () => draw([], {}, true),
+    () => { document.hidden = true; document.dispatchEvent({ type: 'visibilitychange' }); },
+    () => { target.hidden = true; clock.step(10); },
+  ].entries()) {
+    const signal = incoming(`cancel-${i}`);
+    draw([signal]);
+    assert.equal(clock.frames.size, 1);
+    pause();
+    assert.equal(clock.frames.size, 0);
+    assert.equal(target.querySelector('.packet'), undefined);
+    document.hidden = target.hidden = false;
+    draw([signal]);
+    assert.equal(clock.frames.size, 0);
   }
-  renderCito(target, model, false, false, { tv: false });
-  assert.equal(withClass(target, 'signal').length, 30, 'legacy standalone tab');
-
-  const { signals, ...legacy } = model;
-  renderCito(target, legacy, false, false);
-  assert.deepEqual(withClass(target, 'signal').map((line) => line.textContent), ['1 unread · Incoming · Human → Agent · Legacy preview']);
-  renderCito(target, { ...model, signals: [] }, false, false);
-  assert.deepEqual(withClass(target, 'signal').map((line) => line.textContent), ['1 unread']);
+  const quiet = incoming('quiet-arrival');
+  draw([quiet], { quiet: true });
+  draw([quiet]);
+  assert.equal(clock.frames.size, 0);
+  draw([incoming('detach')]);
+  assert.equal(clock.frames.size, 1);
+  target.remove();
+  clock.step(20);
+  assert.equal(clock.frames.size, 0);
+  assert.equal(target.querySelector('.packet'), undefined);
 });
 
-test('Cito projects envelope and legacy previews as inert inline Markdown with plain titles', (t) => {
+test('Cito Telegraph rows have exactly three columns, namespace arrows and safe Markdown previews', (t) => {
   const target = setupDom(t);
-  const preview = '## **Ready `build`** [docs](https://example.com) <b>literal</b>';
-  const rich = { ...empty, now_ms: 1000, signals: [{ from_label: '*agent*', ts: 0, text: preview }] };
-  const legacy = { ...empty, summary_lines: [{ direction: 'inbound', text: preview }] };
-  for (const [model, prefix] of [[rich, '*agent* ╌●▶ Unattributed · Sent · 1s ago'], [legacy, 'Incoming']]) {
-    renderCito(target, model, false, false, { markdown });
-    const line = target.querySelector('.signal');
-    assert.equal(line.title, `${prefix} · Ready build docs <b>literal</b>`);
-    assert.equal(line.textContent, line.title);
-    assert.deepEqual(withClass(line, 'peer-handle').map((node) => node.textContent), model === rich ? ['*agent*', 'Unattributed'] : []);
-    const strong = descendants(line).find(({ tag }) => tag === 'strong');
-    assert.equal(strong.textContent, 'Ready build');
-    assert.equal(strong.children.find(({ tag }) => tag === 'code').className, 'md-code');
-    assert.ok(!descendants(line).some(({ tag }) => ['b', 'a', 'em'].includes(tag)));
-  }
-  renderCito(target, legacy, false, false);
-  const literal = target.querySelector('.signal');
-  assert.equal(literal.textContent, `Incoming · ${preview}`);
-  assert.equal(literal.title, literal.textContent);
-  assert.ok(!descendants(literal).some(({ tag }) => ['b', 'a', 'code', 'strong'].includes(tag)));
-});
-
-test('Cito age ticks keep the SVG, animateMotion, feed focus and preview nodes intact', (t) => {
-  const target = setupDom(t);
-  renderCito(target, { ...empty, now_ms: 59000, rails: { local: [peer('Agent')], remote: [peer('Human')] },
-    edges: [{ from: 'Agent', to: 'Human', recent: true }],
-    signals: [{ ts: 0, text: '**Ready**' }, { ts: null, text: 'No timestamp' }],
-  }, false, false, { full: true, markdown });
-  const svg = target.querySelector('.topology');
-  const motion = target.querySelector('.packet').children[0];
-  assert.equal(motion.tag, 'animateMotion');
-  const feed = target.querySelector('.signal-feed');
-  feed.focus();
-  feed.scrollTop = 30;
-  const line = feed.children[0];
-  const age = line.querySelector('.cito-age');
-  const strong = descendants(line).find(({ tag }) => tag === 'strong');
+  const { model, options } = mesh();
+  const [sample] = model.signals;
+  const signals = Array.from({ length: 33 }, (_, i) => ({ ...sample, id: `signal-${i}`, ts: i === 1 ? null : sample.ts,
+    unread: i === 2, acknowledged: i !== 2, text: i ? `Signal ${i}` : '**Ready `build`** [docs](https://example.com) <b>literal</b>' }));
+  const snapshot = { ...model, signals };
+  const render = (extra = {}) => renderCito(target, snapshot, false, true, { ...options, ...extra });
+  render();
+  const rows = withClass(target, 'signal');
+  assert.equal(rows.length, 2);
+  const [age, route, preview] = rows[0].children;
+  assert.equal(rows[0].children.length, 3);
   assert.equal(age.textContent, '59s ago');
+  assert.deepEqual(withClass(route, 'peer-handle').map((handle) => handle.textContent), ['◇ Alice', '@Human']);
+  assert.equal(route.querySelector('.cito-arrow').children[0].getAttribute('viewBox'), '0 0 12 8');
+  assert.equal(preview.textContent, 'Ready build docs <b>literal</b>');
+  assert.equal(descendants(preview).find(({ tag }) => tag === 'strong').textContent, 'Ready build');
+  assert.ok(!descendants(preview).some(({ tag }) => ['a', 'b'].includes(tag)));
+  assert.equal(rows[1].querySelector('.signal-unread').textContent, '● ');
+  assert.match(rows[1].title, /Unread · Signal 2$/);
+  assert.doesNotMatch(target.textContent, /[╌▶]/);
+  assert.equal(rows[0].title, '59s ago · ◇ Alice → @Human · Ack · Ready build docs <b>literal</b>');
+  render({ compact: true });
+  assert.equal(withClass(target, 'signal').length, 1);
+  render({ full: true });
+  const feed = target.querySelector('.signal-feed');
+  assert.equal(feed.children.length, 30);
+  assert.match(feed.children[1].title, /^Age unknown/);
+  feed.focus();
+  feed.scrollTop = 32;
+  const first = feed.children[0];
+  const svg = target.querySelector('.topology');
   updateCitoAges(target, 60000);
-  assert.equal(age.textContent, '1m ago');
-  assert.match(line.title, /1m ago · Ready$/);
-  assert.match(feed.children[1].title, /Age unknown/);
-  assert.equal(target.querySelector('.topology'), svg);
-  assert.equal(target.querySelector('.packet').children[0], motion);
+  assert.match(first.title, /^1m ago/);
+  renderCito(target, { ...snapshot, now_ms: 61000 }, false, true, { ...options, full: true });
   assert.equal(target.querySelector('.signal-feed'), feed);
-  assert.equal(feed.children[0], line);
-  assert.ok(descendants(line).includes(strong));
+  assert.equal(feed.children[0], first);
+  assert.equal(target.querySelector('.topology'), svg);
   assert.equal(document.activeElement, feed);
-  assert.equal(feed.scrollTop, 30);
+  assert.equal(feed.scrollTop, 32);
+});
+
+test('Cito preserves legacy previews, Expand focus and caller-owned freshness', (t) => {
+  const target = setupDom(t);
+  const { model } = mesh();
+  const { signals, ...legacy } = model;
+  legacy.summary_lines = [{ from: signals[0].from, to: human.id, direction: 'inbound', text: '**Ready**' }];
+  let clicks = 0;
+  renderCito(target, legacy, false, false, { onExpand: () => clicks++ });
+  const expand = target.querySelector('.cito-expand');
+  const row = target.querySelector('.signal');
+  assert.match(row.title, /Incoming · \*\*Ready\*\*$/);
+  assert.equal(row.children.length, 3);
+  for (const createStatusIcon of [undefined, () => null]) {
+    renderCito(target, { ...legacy, unread_count: 0 }, false, false, { createStatusIcon, onExpand: () => clicks++ });
+    const arrow = target.querySelector('.signal').querySelector('.cito-arrow');
+    assert.deepEqual([arrow.tag, arrow.className], ['span', 'ico cito-arrow']);
+    const [svg] = arrow.children;
+    assert.deepEqual([svg.tag, svg.getAttribute('viewBox')], ['svg', '0 0 12 8']);
+    assert.deepEqual(svg.children.map(({ tag }) => tag), ['path']);
+  }
+  expand.focus();
+  renderCito(target, { ...legacy, db_status: 'stale' }, false, false, { onExpand: () => clicks += 2 });
+  assert.equal(target.querySelector('.cito-status'), undefined, 'freshness is not inferred from the model');
+  assert.equal(document.activeElement, expand);
+  expand.click();
+  assert.equal(clicks, 2);
+  renderCito(target, legacy, false, false, { citoUncertain: true });
+  assert.equal(target.querySelector('.cito-status').textContent, 'STALE');
+  assert.equal(target.querySelector('.cito-expand'), undefined);
+  assert.ok(withClass(target, 'edge').every((edge) => edge.getAttribute('stroke-dasharray') === '6 5'));
 });
