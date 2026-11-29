@@ -1,7 +1,7 @@
 ---
 version: alpha
-name: "Fleet Dashboard — v0.5.0 The Frame Passe-Partout"
-description: "Matte gallery cotton-paper telemetry design system (with Evening Linen Art Mode, optional Apple Pro Graphite dark theme, and Samsung The Frame Tizen 10-foot remote & zero-typing LAN discovery shell) for zero-build ES2020 web, tablet, mobile, and 4K/1080p TV wallboard surfaces."
+name: "Fleet Dashboard — v0.6.0 Swiss Precision Lithography × Living Pixel Diorama"
+description: "Matte gallery cotton-paper telemetry design system pairing Swiss typographic precision with a unified 28-color living pixel diorama (role-scoped active phase runway, integer-scaled companion entourages, canonical Kinetic Constellation Cito mesh, Standby Hangar, Mission grouping, two-stage quiet gallery composure, and Samsung The Frame Tizen 10-foot remote shell) for zero-build ES2020 web, tablet, mobile, and 4K/1080p TV wallboard surfaces."
 colors:
   ground: "#F4F1EA"
   surface: "#EBE7DF"
@@ -683,25 +683,35 @@ Every flex/grid parent along the vertical chain MUST declare `min-height: 0` and
 
 ## Components
 
-### 1. Monochrome Vector Instrument Icons (`web/icons.mjs`) & Geometric Persona Monograms (`[SHARP]`)
+### 1. Monochrome Vector Instrument Icons (`web/icons.mjs`), Living Pixel Assets (`src/core/sprites.mjs`), & Geometric Persona Monograms (`[SHARP]`)
 
-Zero consumer emoji glyphs are permitted in status indicators, counters, persona badges, or host columns:
+Zero consumer emoji glyphs are permitted in status indicators, counters, persona badges, or host columns. All visual primitives obey a strict **two-layer discipline** (Swiss monochrome vector/typography for static structure & numerals; 28-color `KITTY_PAL` integer-scaled pixel sprites on a single `1000ms` heartbeat for live actors, companions, packets, and hardware pulses):
 
 1. **Monochrome Vector Instrument SVGs (`web/icons.mjs`)**:
-   - Constructed strictly via `document.createElementNS('http://www.w3.org/2000/svg', ...)` (`viewBox="0 0 16 16"`, `16×16` nominal scaled proportionally with surrounding text, `fill`/`stroke` bound to `currentColor`, zero `innerHTML`):
+   - Constructed strictly via `document.createElementNS('http://www.w3.org/2000/svg', ...)` (`viewBox="0 0 16 16"`, `16×16` nominal scaled proportionally with surrounding text, `1.5px` round-cap stroke, `fill`/`stroke` bound to `currentColor`, zero `innerHTML`, `>= 5.0:1` solid ink across all four palette states):
      - `blocked`: octagonal alert
      - `error`: cross-circle
      - `unattended`: warning triangle
      - `working`: solid bolt
      - `sub_wait`: concentric radar arcs
-     - `rem_wait` / `reminders`: clock dial
+     - `rem_wait` / `reminders`: chronograph timer dial with top pusher stem
      - `done` / `vectl_progress`: check-circle
      - `idle`: crescent moon
-     - `subagents`: `2×2` matrix
-     - `unread_count`: duplex arrows
+     - `subagents`: 1-to-2 delegation fork (replaces ambiguous 2×2 grid)
+     - `unread_count` / `unread`: duplex relay arrows with live center dot
+     - `cache`: depleted isometric stack (shown when `meta.cache < 25`)
+     - `git`: minimal branch tangent (shown on engineer/executor rows when `detail.git.dirty > 0`)
+     - `think`: 4-point astroid prism (shown on advisor rows when `working` and `meta.think === 'xhigh'`)
+     - `stale`: unlinked capsule (replaces `STALE` uppercase text on Stage rows)
+     - `arrow_right`: crisp inline `12×8` telegraph route arrow (replaces ASCII ` ╌●▶ `)
      - `overloaded`: bullseye
      - `locked`: barred-circle
-2. **Persona Archetype Monograms (`Emoji_Presentation = false`)**:
+2. **Additive Living Pixel Assets (`src/core/sprites.mjs`, `/api/sprites`)**:
+   - Preserves `v: 1`, `width: 20`, `height: 20`, `palette` (`KITTY_PAL`), and all 6 archetypes × **6 poses** (`working`, `sub_wait`, `idle`, `blocked`, `done`, `sleep`) intact.
+   - Adds two frozen additive fields hashed into `etag`: `human` (`20×20` 2-frame sovereign `@Human` pixel sprite) and `companions: { width: 8, height: 8, sprites: { <6 archetypes>: [frame0, frame1] } }` chibi companion sprites.
+   - All pixel surfaces (`paintSprite`, `paintCompanionStrip`, `paintHostRack`, `paintSeismograph` in `web/canvas-widgets.mjs`) render at strict integer scales (`imageSmoothingEnabled = false`), share the existing single `1000ms` tick, freeze cleanly in `.gallery-dim`, `.quiet-gallery`, and `prefers-reduced-motion`, and retain full text/monogram legibility if `/api/sprites` is unavailable or slow (repainting all four surfaces—Character Dock, Standby Hangar, Workbench subagents, and Cito Constellation—in place upon late resolution).
+3. **Persona Archetype Monograms (`Emoji_Presentation = false`) & Single Role-Class Authority (`src/core/persona.mjs`)**:
+   - `personaRoleClass(persona)` derives strictly from `strategy(roleId(persona))`: `'orchestrator'` (`orchestrator` / `commander`), `'advisor'` (`architect` / `planner` / `vectl-planner` / `auditor` / `reviewer` / `verifier` / `uiux` / `advisor`), and `'engineer'` (all other roles). `src/core/normalize.mjs` reuses `personaRoleClass(persona) === 'orchestrator'` directly so `vectl-planner` remains in `'advisor'` and never triggers false `unattended` alerts or `rem_wait`.
    - Monochrome geometric characters rendered in `--font-sans` and **always separated from the abbreviated role name by 1 ASCII space** (`<monogram> <role>`):
      - `◈` — orchestrator (`◈ orch`)
      - `△` — architect / planner / uiux / advisory (`△ arch`, `△ plan`, `△ uiux`)
@@ -728,88 +738,108 @@ All **6 human-prose surfaces**—(1) Nunc memory slots, (2) Cito signal previews
   - Ecosystem counters (after `·`, omitting zero optional counters only on `< 744px`): `subagents` (`2×2` matrix SVG), `reminders` (clock dial SVG), `cito.unread_count` (duplex arrows SVG, `violet` when `> 0`).
 - **Right Zone**:
   - **Interactive Web (`/`)**: Flat matte `<select>` controls (`#group`, `#filter` with all 9 states, `#host-filter`) on `var(--surface-elevated)` using `-webkit-appearance: none; appearance: none;` and an inline monochrome SVG chevron.
-  - **TV Wallboard (`?mode=tv`) — Inline Cycle Chips & Passive Ambient Split (`[SHARP]`)**: Replaces OS-trapping native `<select>` popups with compact `<button type="button">` inline cycle chips: `[Group]` (`Persona | Urgency | Session | Host`), `[Show]` (`All | Active | Urgent | Working`), `[Host]` (strictly bounded to `<= 14ch` ellipsis so `1440×850` dense recovery never clips counters or `#connection`), `[Setup]` (rendered only when `embed=tizen`, opening the Hub & Display sheet housing LAN Discovery, `Theme: Paper | Obsidian`, and `Screen Awake`—never adding a permanent `[Theme]` chip to the Masthead), and `[Pause]`/`[Resume]` (reusing the existing focus readout/control for state feedback without a redundant toast). In **Passive Ambient Mode** (`.tv .wall:not(.pinned)`), DOM focus is blurred and Masthead chips recede into quiet borderless tabular text (using a non-color dot cue plus `var(--accent)` whenever a filter differs from default).
+  - **TV Wallboard (`?mode=tv`) — Inline Cycle Chips & Passive Ambient Split (`[SHARP]`)**: Replaces OS-trapping native `<select>` popups with compact `<button type="button">` inline cycle chips: `[Group]` (`Mission | Persona | Urgency | Session | Host`), `[Show]` (`All | Active | Urgent | Working`), `[Host]` (strictly bounded to `<= 14ch` ellipsis so `1440×850` dense recovery never clips counters or `#connection`), `[Setup]` (rendered only when `embed=tizen`, opening the Hub & Display sheet housing LAN Discovery, `Theme: Paper | Obsidian`, and `Screen Awake`—never adding a permanent `[Theme]` chip to the Masthead), and `[Pause]`/`[Resume]` (reusing the existing focus readout/control for state feedback without a redundant toast). In **Passive Ambient Mode** (`.tv .wall:not(.pinned)`), DOM focus is blurred and Masthead chips recede into quiet borderless tabular text (using a non-color dot cue plus `var(--accent)` whenever a filter differs from default).
   - `#connection` & Focus readout (`● Live`, `Warming up…`, `Stale`, or `Offline · reconnecting…`) + `[Pause]` / `[Resume]` button (TV pins the spotlight; interactive web pauses the live feed). On `< 744px` mobile (`390×844`), `#connection` recovery copy is wrappable within the 2-row Masthead so long offline/reconnect diagnostics never overflow or clip.
 - **Non-Stealing Urgent Banner (`#urgent`, `?mode=tv` only)**: Hidden (`display: none`) unless `focus.mode === 'user_pinned'` and `backgroundUrgent > 0`; renders as a `28px` (`56px` on 4K) border-left warning bar (`"K other panels need attention"` on `var(--urgent-surface)`).
 
-### 4. Left Stage (`52%` Width) — Single-Column High-Density Fleet List
+### 4. Left Stage (`52%` Width) — Role-Scoped Fleet List, Mission Grouping, Companion Entourage & Standby Hangar
 
-#### Uppercase Hairline Group Dividers (`22–24px` Height)
-- Full-width flex row outside row buttons: `12px` left rule + uppercase `--font-sans` (`600`, `+0.065em`) `<monogram> GROUP TITLE · count` (e.g., `◈ ORCHESTRATORS · 3`, `△ ARCHITECTS & PLANNERS · 2`) + trailing `1px` `var(--line)` rule (`flex: 1`).
+#### Uppercase Hairline Group Dividers & Mission Phase Ribbon (`20–24px` / `44px` 4K Height)
+- Full-width flex row outside row buttons strictly bounded to `--divider-height`: `12px` left rule + uppercase `--font-sans` (`600`, `+0.065em`) `<monogram> GROUP TITLE · count` + trailing `1px` `var(--line)` rule (`flex: 1`).
+- **`Mission / Repo` Grouping (`[SHARP]`)**: Filters are evaluated first; mission membership and orchestrator ownership are computed from the **full filtered inventory before pagination** (by confirmed `repo_name`/project identity, never cross-host basename guesses or page-local `visible` slices so leaders never change across pages and filtered-out rows are never reintroduced). Multi-agent repos render a single-line Mission Phase Ribbon inside `--divider-height` (e.g., `LARVA · v79 [■■■■■▣□] 5/7 · +2p · 1 active · 2 standby`), repeating cleanly across page boundaries with explicit count scope; child rows strip redundant repo names and duplicate Plan meters.
 
-#### Active Agent Row (`68px` `/` · `72px` `1080p` TV · `62px` iPad mini L · `140px` Native 4K)
-- **Container (`button.agent-row`)**: Full-width, `overflow: hidden`, `border-bottom: 1px solid var(--line-subtle)`, `border-left: 3px solid var(--state)`, `[Sprite Column] [3-Line Telemetry Column]`.
-- **Sprite Column**: Exact integer-scaled `<canvas>` (`imageSmoothingEnabled = false`): `40×40px` (`2×`), `60×60px` (`3×`), or `120×120px` (`6×` at 4K).
-- **Line 1 — Identity, Persona Monogram + Callsign, and Clean `host_id`**:
-  1. **`repo-col`**: Focus marker `▶ ` (when selected) + `--font-mono` `[#${window_index}] ` + `--font-sans` (`600`, `-0.015em`) `repo_name` + `--font-mono` `:branch` (`text-overflow: ellipsis; white-space: nowrap; overflow: hidden`).
+#### Active Agent Row (`68px` `/` · `72px` `1080p` TV · `62px` iPad mini L · `140px` Native 4K — Fixed Row Density Preserved)
+- **Container (`button.agent-row`)**: Full-width, `overflow: hidden`, `border-bottom: 1px solid var(--line-subtle)`, `border-left: 3px solid var(--state)`, `[Character Dock] [3-Line Telemetry Column]`.
+- **Character Dock & Zero-Height-Tax Subagent Companion Entourage (`[SHARP]`)**:
+  - Main character `<canvas>` preserves exact integer scales of `20×20`: **`40×40px` (`2×`)** on web/compact TV, **`60×60px` (`3×`)** on `1080p` TV, **`120×120px` (`6×`)** on native 4K.
+  - Directly tucked along the lower edge of the existing sprite track with **zero row-height increase**: up to **4 integer-scaled `8×8` companion chibis** (`1× = 8px` on web/`1080p` TV so `60 + 2 + 8 = 70px <= 72px`; `2× = 16px` on native 4K so `120 + 2 + 16 = 138px <= 140px`). Observed `detail.subagents` render their real persona archetype staggered by `(frame + i)`; any unreported remainder (`meta.sub > detail.subagents.length`, e.g., trimmed or `detail_omitted`) renders as `--cpu` pixel spark pips; `sub > 4` renders 3 companions plus a compact tabular `+N` count.
+- **Line 1 — Identity, Persona Monogram + Callsign, and Clean `host_id` (De-Punctuated Lithography)**:
+  1. **`repo-col`**: Focus marker `▶ ` (when selected) + crisp hairline keycap numeral (`2`, replacing raw `[#2]`, styled via `1px` border without `box-shadow`) + `--font-sans` (`600`, `-0.015em`) `repo_name` + `--font-mono` `:branch` (`text-overflow: ellipsis; white-space: nowrap; overflow: hidden`).
   2. **`role-col`**: `--font-sans` (`450`) `${monogram} ${role} · ${callsign}` (1 space after monogram, e.g., `◈ orch · Cyrus`, `△ arch · Brunel`) in `var(--muted)`, left-aligned along a shared vertical column track.
   3. **`host-col`**: Clean `panel.host_id` (`workstation`, `buildbox`, `local`) in right-aligned `--font-mono` `var(--subtle)`—zero `💻`/`🌐` prefixes and zero pill borders.
-- **Line 2 — Vector State Icon, Progress Meter, and Borderless Tabular Vitals (`--font-mono`)**:
+- **Line 2 — Role-Scoped Progress Meter, OP-1 Pixel Step Blocks, & Vector Micro-Vitals (`--font-mono`, `[SHARP]`)**:
   1. **State + Elapsed Age**: Monochrome vector SVG (`web/icons.mjs`) + state word + `age(panel.age_sec)` in `var(--state)` (`Blocked 2m`, `Error 14s`, `Unattended 6m`, `Work 37s`, `Sub 7h`, `Wait 3m`, `Done 5m`).
-  2. **Graphical Progress Meter**: `48px × 6px` (`96px × 12px` on 4K) segmented bar on `var(--meter-track)` + `done/total` (or `✓Np`), or `CTX` bar + `${Math.round(meta.ctx)}%`.
-  3. **Inline Vitals**: `sub ${subCount}` (`accent`), `rem ${meta.rem}` (`violet`), unread duplex-arrows SVG + `${unread}` (`violet`), `cache ${Math.round(meta.cache)}%` (`warning` when `< 25`), `$${meta.cost.toFixed(2)}` (`muted`), `STALE` (`warning`).
-- **Line 3 — Safe Inline-Markdown Activity Headline (`--font-sans`)**:
-  - `2px` vertical bar (`▎` in `var(--state)`) + `web/markdown-inline.mjs` projection of `curateHeadline(panel)` (`white-space: nowrap; overflow: hidden; text-overflow: ellipsis`).
+  2. **Role-Scoped Progress Meter (Active Phase Runway vs `CTX %`)**:
+     - **Orchestrator (`personaRoleClass === 'orchestrator'`) with active `plan`**: Renders **discrete pixel step blocks** (`3px` cells + `1px` gaps, `<= 47px` inside the `48px` track; `96px` at 4K) when `active.total` is `1..12` (`--good` done, `--warning` claimed, `--meter-track` remaining), falling back to a continuous aggregate bar when `active.total > 12`, `0`, or legacy plan lacks `active`. Paired with tabular text `<active.id> · <done>/<total> · +<N>p` (or `<active.id> · <done>/<total> · final` when `otherRemaining === 0` and no other unfinished phase exists; `0/0` never prints `%` or `NaN`). When `plan.complete === true` and `display_state === 'done'`, shows `✓ <last_phase.id || tail.id || 'done'>`; once settled to `idle`, yields the meter slot back to `CTX %`.
+     - **Advisor & Engineer (`personaRoleClass !== 'orchestrator'`)**: Always renders `CTX` bar + `${Math.round(meta.ctx)}%` (or `CTX —`), never repo-wide `plan` counts.
+     - **Narrow-Screen Priority Budget (`20ch` witness)**: Preserve numeric text ahead of decorative bars and lower-priority vitals (`cost`, `git` yield to Inspect before clipping); on `< 430px` phone, drop the decorative meter bar first or break progress cleanly onto its own line.
+  3. **Zero-Prefix Vector Micro-Vitals (`>= 5.0:1` Solid Ink)**: Raw English prefixes (`sub N`, `rem N`, `cache N%`, `STALE`) are forbidden on Stage rows. Pair `16×16` (`24×24` at 4K) monochrome vector SVGs directly with tabular digits: chronograph timer + `rem` (`--violet`), duplex relay + `unread` (`--violet`), depleted stack + `cache%` (`--warning` when `< 25`), conditional `CTX%` (`--warning`/`--danger` on orchestrators when `>= 65%`), git branch + `±dirty` (`--muted` on engineers when `> 0`), 4-point prism `✦` (`--accent` on working `xhigh` advisors), unlinked capsule (`--warning` when `stale`), and tabular `$cost` (gated to `>= $0.50` on TV Stage rows).
+- **Line 3 — Clean Inline-Markdown Activity Headline (`--font-sans`)**:
+  - Clean left-aligned `web/markdown-inline.mjs` projection of `curateHeadline(panel)` (deleting the redundant `'▎'` prefix character; `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`).
 
-#### Ultra-Compact Single-Line Idle Row (`28px` Desktop · `30px` `1080p` TV · `56px` Native 4K · `>= 44px` Touch) — Anti-Crush Contract (`[SHARP]`)
-- Renders idle panels on a single horizontal track aligned with Active Row Line 1:
-  - **`.idle-repo` / `.repo-col` Shrinks**: `flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;` (truncating only long `repo:branch` / callsign strings when narrow).
-  - **Phone Idle Identity**: Keep repo, metrics, and host on the same line; the role remains available in Inspect and in the row's tooltip.
-  - **`.idle-metrics` Never Crushes**: `flex: 0 0 auto; white-space: nowrap;` in `--font-mono` (`tabular-nums`) holding the crescent-moon SVG + elapsed idle age (`Idle 7h` / `7h`), plan or context summary (`✓3p`, `3/6`, or `CTX 34%`), and right-aligned `host_id` so idle age/progress is **never** squeezed to `Idl…`.
-- **Dynamic TV Page Budgeting (`[SHARP]`)**: `?mode=tv` packs active rows (`72px` at `1080p`, `140px` at 4K) first and fills remaining `H_stage` with single-line idle rows (`30px` / `56px`) so 12–18 agents fit cleanly on Page 1 without overflow.
+#### Ultra-Compact Single-Line Idle Row & Multi-Column Standby Hangar (`[SHARP]`)
+- **Recent Idle Rows (`<= 900s` display-idle, or carrying unread/reminders/stale)**: Rendered on a single horizontal track (`28px` `/` · `30px` `1080p` TV · `56px` 4K · `>= 44px` Touch) with `.idle-repo` shrinking and `.idle-metrics` (`flex: 0 0 auto; white-space: nowrap;`) preserving `Idle <age> · CTX <N>%` (or `✓ <last_phase.id>` only while in `done` window).
+- **Standby Hangar (`> 900s` Verified Display-Idle Shelf)**:
+  - **Eligibility**: Strictly `display_state === 'idle'` with verified display-idle duration `> 900s` (subtracting `300s` when raw `state === 'done'`), `unread === 0`, `meta.rem === 0`, `stale !== true`, and not pinned/urgent (`sub_wait`, `rem_wait`, and `stale` never enter Standby Hangar).
+  - **Presentation**: Multi-column resting pixel bench at the foot of the Stage (`2–3` compact capsules per line, each showing native `20×20` `sleep` pose sprite via `spritePose()`, `repo_name`, `callsign`, and idle age). On `390×844` phone, folds behind one `>= 44×44px` disclosure toggle button.
+  - **Focus & Pagination Closure**: `navigate()` queries `roster.querySelectorAll('button')` so every Hangar button is reachable by Tizen D-pad and keyboard; TV pagination accounts for Hangar grid row heights; moving into or waking from Hangar is a keyed transition preserving selection and pin leases without stealing another panel's pin.
 
-### 5. Left-Bottom Host Telemetry Strip — Shared Tabular Column Tracks (`[SHARP]`)
+### 5. Left-Bottom Host Telemetry Strip — Pixel Rack LEDs & `15m` Shared Tabular Column Tracks (`[SHARP]`)
 
 Docked to the bottom of the Left Column (`border-top: 1px solid var(--line)`):
 - **Uppercase Hairline Header (`20–22px`)**: `--font-sans` (`600`, `+0.065em`) `HOST TELEMETRY · 15M` + right-aligned `CPU` (`var(--cpu)`) / `RAM` (`var(--ram)`) key (plus `[+K hosts →]` in `/` when `hosts.length > 3`).
 - **Strictly Aligned Shared Tabular Columns (`height: 30px` `/`, `32px` `1080p` TV, `27px` `850p` TV, `60px` 4K)**:
   - All host rows share identical fixed/grid `--font-mono` (`tabular-nums`) column tracks across rows plus explicit right-side gutter padding (`padding-right: 8px`, `16px` at 4K) before the central pane divider so every metric aligns **strictly vertically** across hosts:
-    1. **Load Indicator + `host_id`**: `overloaded` → bullseye SVG (`var(--danger)`), `elevated` → `▲` (`var(--warning)`), `nominal` → `●` (`var(--good)`), `eco` → `◌` (`var(--muted)`), `stale` → `◌` (`var(--warning)`), `offline` → `○` (`var(--danger)`), + `host.host_id`.
+    1. **Integer Pixel Rack LED (`paintHostRack`) + Load Indicator + `host_id`**: Compact integer-scaled `8×12` pixel server rack (`16×24px` at `1080p`/`/`, `24×36px` at 4K, 2×4 solid-ink CPU/RAM pixel level columns, single bottom green pixel in `eco`, cross mark in `offline`) paired with readable load glyph/text and `host.host_id` (additive glanceability; never replaces text health).
     2. **Panel Counts Track**: Fixed-width tabular `blocked / working / idle` counts with monochrome vector state icons (`—` when `!reachable || !complete_inventory`).
     3. **Numeric Telemetry Tracks**: Vertically aligned `C%` (`var(--cpu)`), `R%` (`var(--ram)`), `L` (`load1`, with explicit separation from `sw` so 2-digit loads such as `L13.1 sw3.6G` never touch while preserving full trailing `critical` / `STALE` readability), `sw` (`swap_gb`), and health/pressure status (`warn`, `critical`, `eco`, `STALE`, `OFFLINE`, `Warming up`).
     4. **Right-Aligned `<canvas>` Sparkline (`110×22px`, `220×40px` at 4K, `100×20px` at `744p`, `96×20px` mobile)**: 60-slot (`15m`) dual-line `cpu_pct` (`var(--cpu)`) + `mem_pct` (`var(--ram)`) over `1px` `var(--chart-grid)` hairlines, preserving `null` gaps cleanly.
 
-### 6. Right Workbench (`48%` Width, Top `64%` Height) — Single Scroll Owner & Responsive Anchor (`[SHARP]`)
+### 6. Right Workbench (`48%` Width, Top `64%` Height) — Role-Choreographed Instrument Modules & OP-1 Seismograph (`[SHARP]`)
 
 - **Single Vertical Scroll Owner (`#workbench`)**: In interactive `/` (`1280×800`, `1210×834`, `1133×744`) and `user_pinned` TV mode, `#workbench` is the **sole vertical scroll container**. Nested `max-height` / `overflow-y: auto` scroll traps on `.pulse` (or sub-panels) are forbidden. On landscape tablets, proximity snap and tail padding keep the first and last visible Pulse rows whole at the settled end of the Workbench.
 - **Responsive Focused Agent Anchor Header (`1-Line >= 1280px` · `2-Line < 1280px`)**:
-  - At `>= 1280px` (including `1920×1080` and `3840×2160` TV, with a `16px` heading gap on 4K), the single-line `.wb-head` prioritizes `[#idx] repo:branch`, role (`${monogram} ${role} · ${callsign}`), and `host_id · session_label`; the right-aligned `wb-model` (`model • think`) ellipsizes when it exceeds the remaining line budget.
+  - At `>= 1280px` (including `1920×1080` and `3840×2160` TV, with a `16px` heading gap on 4K), the single-line `.wb-head` prioritizes keycap index + `repo:branch`, role (`${monogram} ${role} · ${callsign}`), and `host_id · session_label`; the right-aligned `wb-model` (`model • think`) ellipsizes when it exceeds the remaining line budget.
   - Below `1280px`, the two-row grid (`'repo host' 'role model'`) uses `white-space: normal` so multi-word session and model values soft-wrap without clipping on phones below `744px`.
+- **Read-Only Action Ticket Banner (Urgent States)**: For `blocked`, `error`, or `unattended`, renders a crisp flat inset callout (`var(--urgent-surface)`, `border-left: 3px solid var(--state)`, zero shadow) with uppercase status tag (`QUESTION` / `PERMISSION` / `UNATTENDED CLAIM`) ahead of vitals.
 - **Unclipped 4-Cell Tabular Vitals Strip (`--font-mono` `<dd>`, `20px` `column-gap` at 4K)**:
-  - The compact `1440×850` TV `.vitals-strip` reserves space for `CTX` (`68.4k / 200k · 34%`), `Turns · I/C/O` (`42t · 1.8M / 91% / 48k`), unclipped `Cost` (`min-width: 76px`, `white-space: nowrap`, fits `$9,999.99` without ellipsis), and `Git · cwd` (`git-status` plus at least `11` trailing path characters); `.cwd-tail` uses RTL start-ellipsis (`…<suffix>`) when `/…/<leaf>` exceeds approximately `14ch`.
-- **Workbench Sections (`.spotlight-columns` `24px` gap at 4K)**:
-  - **Active Plan & Step DAG (`.dag .dependencies` Contract)**: Step rows render monochrome status SVG/glyph (`done` check-circle, `claimed` `▶`, `pending` `○`, `locked` barred-circle SVG) + `--font-mono` `step.id` + `${monogram} ${role}` + `--font-sans` `step.name`. In `/` `Plan` tab, `.dag .dependencies` (`← dep1, dep2`) renders on its own dedicated secondary line beneath the step title; in `?mode=tv`, `.dag .dependencies` stays inline with a strict `max-width` cap + ellipsis so `step.name` is never starved.
-  - **Live Subagents (`>= 1` visible row whenever `childCount > 0`)**: Shows `${monogram} ${role}` + `--font-mono` `shortId(id)` + tool/status + `age_s`, plus an explicit summary row when `meta.sub > detail.subagents.length`.
-  - **Task Intent, Tool Trail, & Nunc Memory**: Projected through `web/markdown-inline.mjs`; Nunc slots render `--font-mono` fixed-width `id` prefix (`s1`, `s10`) + `--font-sans` prose in both `?mode=tv` (`2–3` slots) and `/` (`<= 8` slots).
-  - **Live `FLEET PULSE` Timeline**: Uppercase `--font-sans` `FLEET PULSE` header + tabular `--font-mono` `HH:MM:SS` + monochrome vector SVG (`web/icons.mjs`) + `web/markdown-inline.mjs` event prose.
+  - Preserves unclipped `CTX`, `Turns · I/C/O`, `Cost` (`min-width: 76px`, `white-space: nowrap`), and `Git · cwd` (keeping exact `+ins/−del` counts and `.cwd-tail`, plus a crisp `36×4px` proportional `--good`/`--danger` diff balance bar omitted when zero or unknown).
+- **Role-Choreographed Workbench Sections (`.spotlight-columns` `24px` gap at 4K)**:
+  - **Active Plan & Forward Horizon Strip (Orchestrators in TV Spotlight; manual `Plan` tab on `/`)**: Replaces cumulative `+75 omitted` historical warnings with a **Forward Horizon Strip** (`[▶ v79 · 5/7] → [○ v80 · 0/4] → [○ v81 · 0/6]`, showing `+N ahead` only for future phases beyond `plan.pipeline`) and a quiet right-aligned `N prior phases complete` caption when `done_phases > 0`. Step DAG rows preserve `.dag .dependencies` line wrapping in `/` and bounded inline ellipsis in `?mode=tv`.
+  - **Live Subagents (`>= 1` visible row whenever `childCount > 0`)**: Prefixes each child with its `16×16` (`2×` `8×8` chibi) pixel sprite on desktop/`1080p`/4K (retaining geometric monograms on compact `1440×850` TV), compacts run IDs to `#xxxx`, and keeps an explicit summary row when `meta.sub > detail.subagents.length`.
+  - **Task Intent, Tool Trail, & Nunc Archival Index Slips**: Projected through `web/markdown-inline.mjs`; Nunc slot IDs (`s1`, `s10`) render as aligned flat `--code-bg` archival index tabs (`1px solid var(--line)`, zero `box-shadow` or logical padding) beside `--font-sans` prose (`2–3` slots on TV, `<= 8` in `/`).
+  - **Live `FLEET PULSE` + OP-1 Pixel Seismograph (`paintSeismograph`)**: A `16px`-tall `2px`-grid-aligned event barcode anchored strictly to **`snapshot.generated_at_ms`** (never `Date.now()`) with a `2×2` pixel write-head cursor synced to the `1000ms` tick. Explicitly distinguishes `wasOmitted(snapshot, 'events')` and uncovered pre-boot/gap intervals (muted empty/hatched track) from verified quiet intervals—never misrepresenting omitted events as quiet.
 
-### 7. Right-Bottom `CITO MESH` — Proportional 4K `viewBox` & Priority Selection (`[SHARP]`)
+### 7. Right-Bottom `CITO MESH` — Canonical Actor Resolution, Kinetic Constellation (Option A) & Telegraph Ledger (`[SHARP]`)
 
-- **Uppercase Hairline Header (`22–24px`)**: `CITO MESH · ${activePeers} ACTIVE · ${cito.unread_count} UNREAD` (with duplex-arrows SVG when unread `> 0`, conditional `STALE` warning, and `[Expand]` in `/`).
-- **Dual-Column Vertical Rail SVG (`LOCAL` Left · `REMOTE / HUMAN` Right)**:
-  1. **Proportional `viewBox` Width (Zero 4K Giant-Text Blowup `[SHARP]`)**: Instead of clamping SVG `viewBox` width at `760` on wide/4K displays (which stretched SVG `<text>` to `56.8px` at `3840×2160`), `viewBox="0 0 W H"` scales `W` proportionally to the measured Cito dock width **up to `1800px`** on native 4K (`3840×2160`), keeping rendered Cito rail headers and `--font-mono` peer handles strictly at **`24–26px`** on 4K (`13–14px` on `/`, `16px` on `1080p` TV) with ample horizontal room for long peer identifiers and zero `lengthAdjust="spacingAndGlyphs"` distortion.
-  2. **Focused/Unread Priority Selection Before Rail Ordering (`[SHARP]`)**: When total peers on a rail exceed the visible dock cap (`<= 6` per rail at `1080p`/4K/`850p`, `<= 4` per rail on `max-height: 780px`), candidate peers are ranked and selected by **(a) binding to the focused `panel_key`, (b) unread signal count `> 0`, (c) recent live edge activity, then (d) quiet bindings** before restoring the producer's per-rail spatial order—guaranteeing focused and unread routes are never dropped behind quiet peers.
-  3. **Bounded Unread Badge Stack & Honest Omission Footer (`[SHARP]`)**: Dense unread badge vertical offsets in the central Bezier channel are bounded so total SVG `viewBox` height `H` never inflates to compress rendered peer labels below **`12px`** on compact docks. When routes/listeners exceed the visible cap, the footer honestly distinguishes omitted active/unread routes from quiet listeners (e.g., `+K active/unread · +M quiet`, never misreporting omitted active/unread peers as `[+K quiet]`).
-  4. **Collapsed `< 620px` Touch Target**: When `100dvh < 620px` collapses `#cito` into a single interactive summary bar, its height is **`>= 44px` (`44px`)** to satisfy touch ergonomics.
-- **Pinned Signal Envelope Lines (`1–2` Docked, `<= 30` in `/` `Cito` Tab)**: `--font-mono` `from_label` / `to_label` / `age` + `web/markdown-inline.mjs` message preview.
+Replaces the storage-leaking `LOCAL / REMOTE / HUMAN` bipartite rail graph with a unified **Canonical Actor Resolution + Kinetic Constellation + Measured-Space Fallback** architecture:
 
-### 8. TV Interaction, 3-Zone Remote Navigation, Tizen `.wgt` Shell, & `FocusState` Machine (`[SHARP]`)
+- **Uppercase Hairline Header (`22–24px`)**: `CITO MESH · ${activeActors} ACTIVE · ${cito.unread_count} UNREAD` (duplex-arrows SVG when unread `> 0`, conditional `STALE`, `+N standby` quiet count, and `[Expand]` `>= 44×44px` on touch/`/`).
+- **Producer-Side & Client-Side Canonical Actor Resolution (`cito-collector.mjs`, `cito-model.mjs`, `web/cito-graph.mjs`)**:
+  1. `cito-collector.mjs` independently handles the 2×2 legacy SQLite matrix (`local_sent_idempotency` table × `harness`/`from_harness` columns), fixes `panelLabel`/`to_label` (never leaking raw `block_id` or `listener_id`), tags additive `kind: 'human' | 'agent' | 'peer'`, `panel_key`, and `hub`, and records `standby_count` before `NODE_LIMIT` truncation while keeping `v1` wire fields backward compatible (deleting the dead barycenter loop in `cito-model.mjs`).
+  2. `resolveCitoActors(model, panels, options)` merges actors **strictly on positive scoped evidence** (never merging distinct hosts/hubs by bare title): authoritative `kind === 'human'` unifies into one Sovereign `@Human` node; exact `panel_bindings` `(hub, listener_id)`/`(hub, public_id)` joins onto `snapshot.panels` (`callsign`, `monogram`, `repo_name`, `archetype`, `display_state`); genuinely external/departed opaque IDs format cleanly as `◇ peer · #xxxx` (preserving raw IDs only in internal keys/tooltips); 0-degree standby listeners fold into `+N standby` separate from `+N active/unread omitted`.
+  3. `citoKey` in `web/app.mjs` incorporates joined panel `{ panel_key, display_state, callsign, repo_name }` so actor state halos repaint immediately on panel transitions.
+- **Kinetic Constellation (Option A — Zero-Jitter Persistent SVG)**:
+  - **Persistent Mounted Scene & Synchronous Relaxation**: Per-container `WeakMap` preserves mounted SVG elements, surviving positions, focus, and active packet animations across 1 Hz updates (no `container.textContent = ''` churn). Deterministic FNV-1a initial angles + 35-step damped force relaxation (`@Human` focal well at `(0.42W, 0.50H)`, confirmed-repo affinity springs with subtle `1px` dashed project arcs) runs **synchronously (`< 0.2ms`) only on topology/size change**—zero idle CPU and zero physics `rAF` leaks.
+  - **Pixel Sprite Nodes & Zero-Tangle Edges**: Actors render cached integer-scaled SVG `<image href="data:image/png;base64,...">` sprites (`image-rendering: pixelated`, graceful fallback to geometric role-monogram circles) with two-line editorial labels (`◈ Cyrus` / `cito`). Bidirectional pairs draw twin asymmetric Bézier arcs; unread micro-capsules (`•N`) dock cleanly near the recipient (`t = 0.78`); a single bounded `rAF` per container animates a `4×4` pixel packet pulse **only** on genuinely new `signal.id` arrivals (canceled on dim/hidden/reduced-motion/unmount; never replaying seen packets).
+- **Measured Drawable Admission Bounds & Single-Column Fallback (`[SHARP]`)**:
+  - Measured **after** heading, Telegraph Ledger lines, and chrome (`8px` min node separation, `12px`/`18px` edge clearance):
+    - **Native 4K (`3840×2160`)**: Dock `>= 440px`, Constellation at drawable `>= 1040×300` (up to `6` actors, `60px` sprites, `24–26px` labels).
+    - **`1080p` TV (`1920×1080`)**: Dock floor raised to `>= 256px`, Constellation at drawable `>= 700×200` (up to `6` actors, `40px` sprites, `>= 16px` labels).
+    - **Desktop / iPad / Full Cito Tab**: Constellation at drawable `>= 520×144` (up to `6` actors); Full Cito Tab at `>= 520×272` admits up to **`12` actors**.
+    - **Below Admission Bounds (`1440×850` compact dock, `< 620px` short window, `390×844` phone)**: Automatically switches to a crisp **Single-Column Canonical Route & Telegraph List** using the same `resolveCitoActors` identities—never shrinking labels below floor or overlapping badges.
+- **3-Column Telegraph Signal Ledger (`1–2` Docked, `<= 30` in `/` `Cito` Tab)**: `[age] | [◈ Cyrus → @Human] | [●] preview` using inline `12×8` `arrow_right` vector SVG (deleting ASCII ` ╌●▶ `) and `web/markdown-inline.mjs`.
 
-Preserves `web/focus-controller.mjs` invariants while optimizing for Samsung The Frame SolarCell One Remote:
+### 8. TV Interaction, 3-Zone Remote Navigation, Tizen `.wgt` Shell, Passe-Partout Mat, & Two-Stage Quiet Gallery (`[SHARP]`)
+
+Preserves `web/focus-controller.mjs` invariants while unifying Samsung The Frame museum composure and SolarCell One Remote ergonomics:
 1. **`FocusState` & Modal/Pause Precedence**: `auto_carousel` (`12,000ms` dwell across non-idle panels) → `auto_preempt` (`10,000ms` dwell on `blocked | error | unattended`) → `user_pinned` (`90,000ms` inactivity lease, frozen while `[Pause]` is active OR a Setup/Exit modal is open). Transitioning back to ambient auto mode calls `blur()` so no stale focus ring remains; active focused controls always keep a visible `3px solid var(--focus)` outline.
 2. **Total Wake & Deterministic 3-Zone Navigation (`?mode=tv`)**:
    - **Total Destination Rule**: Waking from ambient or returning to Stage resolves strictly as `visible spotlight row -> first visible roster row -> first Masthead recovery control` (never orphaned `null` focus on empty, idle-only, or filtered-out fleets).
-   - **Zone A (Stage)**: `ArrowUp` / `ArrowDown` steps rows, live-updates Workbench, and auto-advances Roster pages at top/bottom edges (`ArrowUp` at Page 1 row 0 enters Zone C Masthead); `ArrowRight` jumps deterministically to Zone B (`Workbench`); `Enter` toggles hard Pause lock; bottom `Page k/N · +M more` is a read-only caption (no `<`/`>` TV focus stops).
+   - **Zone A (Stage)**: `ArrowUp` / `ArrowDown` steps all `roster.querySelectorAll('button')` controls (active rows, idle rows, and multi-column Standby Hangar pills), live-updates Workbench, and auto-advances Roster pages at top/bottom edges (`ArrowUp` at Page 1 row 0 enters Zone C Masthead); `ArrowRight` jumps deterministically to Zone B (`Workbench`); `Enter` toggles hard Pause lock; bottom `Page k/N · +M more` is a read-only caption.
    - **Zone B (Workbench)**: `ArrowUp` / `ArrowDown` scrolls nominally (`~120px` / `~240px` at 4K) clamped hard at `[0, maxScroll]` with a subtle `↑/↓` overflow cue on the non-scrolling Workbench container edge; `ArrowLeft` returns to Zone A on `focus.panelKey`.
    - **Zone C (Masthead)**: `ArrowLeft` / `ArrowRight` steps inline cycle chips linearly; `ArrowDown` returns to Zone A.
    - **1-Thumb Hardware Shortcuts & 4-Rung `Back` (`10009`) Ladder**: `MediaPlayPause` (`10252` / `415` / `19`) toggles Pause/Resume globally; `ChannelDown` (`428`) advances to `Page + 1` and `ChannelUp` (`427`) returns to `Page - 1` (no wrap, focusing row `0`). `Back` (`Escape` / `Backspace` / `10009`) unwinds deterministically: (1) close Setup/Exit overlay preserving prior focus & Pause state; (2) Zone B/C → Zone A; (3) Zone A pinned/paused → release to Ambient Passive Mode; (4) Ambient root (`embed=tizen`) → `position: fixed` bottom `[Stay]` (default focused) / `[Exit to TV]` confirmation bar (`8s` auto-dismiss; physical `Exit 10182` left to OS).
 3. **Samsung The Frame Tizen `.wgt` Shell (`deploy/tizen/`)**:
    - **Flat Matte Hub & Display Setup Dialog** (`var(--surface)`, `1px solid var(--line)`, zero blur/shadow, `>= 16px` at `1080p` / `>= 24px` at 4K, `>= 4.5:1` contrast): drives zero-typing LAN `/24` discovery (`webapis.network.getIp()` + bounded `GET /health` probes), explicitly separates **Verified Ready Hub**, **Unverified / Auth Required**, and **No Verified Hub**, houses `[Scan LAN]`, shell-owned `Theme: Paper | Obsidian` (persisting across DHCP), `Screen Awake: Smart | Always On | System Default` (`webapis.appcommon.setScreenSaver` with graceful fallback), and secondary `[Manual Entry]` disclosure.
    - **Smart Hub Identity**: `512×512` opaque PNG launcher icon (`#F4F1EA` ground, inset `#1C537A` + `#D8D2C6` passe-partout frame, centered `12×` pixel sprite) and `1920×1080` `#F4F1EA` launch splash.
-4. **Panel Protection & Resilience**:
-   - `180,000ms` (`3m`) periodic `±2px` integer `translate3d(x, y, 0px)` pixel-orbiter shift inside bezel-safe padding (`24px 28px` at `1080p`, `48px 56px` at 4K, `10px 14px` at compact `850p`), producing zero scrollbars.
-   - `600,000ms` (`10m`) verified full-idle `--gallery-dim` (`sseConnected && !bootstrapping && !stale && all hosts reachable && complete_inventory && working === 0 && urgent === 0 && cito.unread_count === 0` and fresh Cito), transitioning `:root` smoothly to **Evening Linen** (`#DFDAD0`)—or Dark `--gallery-dim` (`#0C0C0B`) under `?theme=dark`—with a `240ms` color transition on entry (none with reduced motion) and immediate wake.
-   - `35,000ms` monotonic SSE watchdog + `visibilitychange` immediate reconnect and full-snapshot resync.
+4. **Passe-Partout Print Mat, Two-Stage Quiet Gallery, & Panel Protection (`[SHARP]`)**:
+   - **Zero-Tax Print Mat**: Static `10px` warm mat border and `6px` corner registration crop-marks (`⌜ ⌝ ⌞ ⌟`) render **inside** the reserved TV bezel safe inset (`24px 28px` at `1080p`, `48px 56px` at 4K, `10px 14px` at compact `850p`) using pure CSS borders—zero extra layout margin, zero `box-shadow`, zero texture beneath text/data.
+   - **Two-Stage Verified Quiet Lifecycle (Single `fullyIdle()` Authority in `web/focus-controller.mjs`)**: Both quiet timers share the exact `fullyIdle()` predicate (`sseConnected && !bootstrapping && !stale && all hosts reachable && complete_inventory && working === 0 && urgent === 0 && cito.unread_count === 0` and fresh or absent/disabled Cito), and `nextAt` schedules both `idleSince + 180_000` and `idleSince + 600_000`:
+     - **`180,000ms` (`3m`) Ambient Quiet-Fleet Gallery Composure (`.quiet-gallery`, unpinned TV only)**: Smoothly opens a calm gallery composition showcasing the resting pixel sprite cast (`40×40`/`60×60` sprites) and quiet Braun dateline (`ALL N AGENTS NOMINAL · NEXT TIMER …`). Exits in `0ms` on any input, activity/wait, unread/urgent, or stale/incomplete data; never replaces a pinned/paused selection or consumes Setup focus.
+     - **`600,000ms` (`10m`) Evening Linen Dim (`.gallery-dim`)**: Transitions `:root` to **Evening Linen** (`#DFDAD0`)—or Dark `--gallery-dim` (`#0C0C0B`) under `?theme=dark`—with `240ms` color transition on entry (none with reduced motion) and immediate wake.
+   - **`180,000ms` (`3m`) Pixel Orbiter**: Orthogonal origin-based `±2px` integer `translate3d(x, y, 0px)` shift inside bezel-safe padding, producing zero scrollbars.
+   - **`35,000ms` Monotonic SSE Watchdog**: Plus `visibilitychange` immediate reconnect and full-snapshot resync.
 
 ---
 
@@ -826,7 +856,7 @@ Preserves `web/focus-controller.mjs` invariants while optimizing for Samsung The
 - **Don't** render consumer emojis (`🛑`, `⚡`, `📡`, `🎉`, `💤`, `👑`, `📐`, `💻`, `🌐`) in dashboard UI chrome, wrap telemetry tokens in `999px` pill borders, or leave OS-native glossy `<select>` arrows unstyled.
 - **Don't** hardcode Cito SVG `viewBox` width to `760` on native 4K (causing `56.8px` giant text), drop unread/focused Cito peers before rail ordering, or compress compact Cito labels below `12px`.
 - **Don't** add nested `max-height` / `overflow-y: auto` scroll traps on `.pulse` inside `#workbench`, crush idle rows to `Idl…`, clip `$122.71` cost, clip mobile `#connection` recovery copy, or shrink the `< 620px` collapsed Cito bar below `44px`.
-- **Don't** use `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, CSS nesting, `inset`, `backdrop-filter: blur()`, SVG `<feGaussianBlur>`, or `innerHTML`.
+- **Don't** use `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`, `/v` regex, `??=` / `||=` / `&&=`, numeric separators (`1_000`), `:has()`, `color-mix()`, CSS nesting, `inset`, `padding-inline`, `padding-block`, `box-shadow`, `text-shadow`, `backdrop-filter: blur()`, SVG `<feGaussianBlur>`, `opacity:` inside `:root.gallery-dim`, or `innerHTML`.
 
 ---
 
