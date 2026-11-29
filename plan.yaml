@@ -2440,7 +2440,7 @@ phases:
 
       - owner: software-engineer; authority: repository edits within allowed paths
       and local test execution; material effects: edits to tracked collector/test
-      files only; target: `/Users/tefx/Projects/fleet-dashboard`; rollback: git revert.
+      files only; target: `<repo-root>`; rollback: git revert.
 
       - scope.allowed_paths: `src/collectors/rex-collector.mjs`, `test/collectors-rex.test.mjs`,
       `test/cli-hub.test.mjs`
