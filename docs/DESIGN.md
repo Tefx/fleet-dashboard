@@ -1,7 +1,7 @@
 ---
 version: alpha
-name: "Fleet Dashboard — v0.4.0 The Frame Passe-Partout"
-description: "Matte gallery cotton-paper telemetry design system (with Evening Linen Art Mode and optional Apple Pro Graphite dark theme) for zero-build ES2020 web, tablet, mobile, and 4K/1080p TV wallboard surfaces."
+name: "Fleet Dashboard — v0.5.0 The Frame Passe-Partout"
+description: "Matte gallery cotton-paper telemetry design system (with Evening Linen Art Mode, optional Apple Pro Graphite dark theme, and Samsung The Frame Tizen 10-foot remote & zero-typing LAN discovery shell) for zero-build ES2020 web, tablet, mobile, and 4K/1080p TV wallboard surfaces."
 colors:
   ground: "#F4F1EA"
   surface: "#EBE7DF"
@@ -606,8 +606,8 @@ Every device class has deterministic non-overlapping CSS media rules with zero f
 
 | Viewport (`W×H`) | Outer Padding (`L+R`) | Column Gutter | Left Pane (`52%` or `100%`) | Active Row Sprite + Gap | Active Row Text Columns (`repo` + `role·Callsign` + `host_id`) | Right Pane (`48%`) | Host Sparkline + Right Gutter |
 |---|---|---|---|---|---|---|---|
-| `3840×2160` (`?mode=tv` `DPR=1`) | `64px` (`32px×2`) | `32px` | `1947px` | `120px + 20px` | `1795px` (`820px + 635px + 340px`) | `1797px` | `220×40px + 16px` |
-| `1920×1080` (`?mode=tv` `DPR=2`) | `32px` (`16px×2`) | `16px` | `973px` | `60px + 12px` | `889px` (`415px + 312px + 162px`) | `899px` | `110×22px + 8px` |
+| `3840×2160` (`?mode=tv` `DPR=1`) | `112px` (`56px×2`) | `32px` | `1922px` | `120px + 20px` | `1770px` (`808px + 626px + 336px`) | `1774px` | `220×40px + 16px` |
+| `1920×1080` (`?mode=tv` `DPR=2`) | `56px` (`28px×2`) | `16px` | `961px` | `60px + 12px` | `877px` (`409px + 308px + 160px`) | `887px` | `110×22px + 8px` |
 | `1440×850` (`?mode=tv`) | `28px` (`14px×2`) | `14px` | `727px` | `40px + 10px` | `665px` (`310px + 235px + 120px`) | `671px` | `110×22px + 8px` |
 | `1280×800` (`/`) | `28px` (`14px×2`) | `14px` | `644px` | `40px + 10px` | `582px` (`270px + 208px + 104px`) | `594px` | `110×22px + 8px` |
 | `1210×834` (`/` iPad Pro 11" L) | `24px` (`12px×2`) | `12px` | `610px` | `40px + 10px` | `548px` (`254px + 196px + 98px`) | `564px` | `110×22px + 8px` |
@@ -619,22 +619,22 @@ Every device class has deterministic non-overlapping CSS media rules with zero f
 
 Every flex/grid parent along the vertical chain MUST declare `min-height: 0` and `overflow: hidden` (with `#stage-list` and `#workbench` serving as the sole designated scroll owners in `/`, never nesting an inner scroll trap on `.pulse`):
 
-1. **`1920×1080` (`?mode=tv` Living-Room TV, `DPR=2`)**:
-   - Total height `1080px` − `24px` (`12px` top/bottom safe padding for `±2px` burn-in shift) = **`1056px`**.
-   - Single-Row Masthead: **`44px`** + `8px` margin = **`52px`** (if `backgroundUrgent > 0` while `user_pinned`, a `28px` single-line urgent banner appears, leaving `976px`; normal workspace = **`1004px`**).
-   - **Left Column (`1004px`)**:
-     - Host Telemetry Strip (up to 3 hosts): `22px` hairline header + `3 × 32px` rows = **`118px`** (`86px` for 2 hosts) + `8px` top gap.
-     - Left Stage List: `1004 − 126 =` **`878px`** (`910px` for 2 hosts). Fits `2` group headers (`48px`) + `6` Active Rows (`6 × 72px = 432px`) + `12` Idle Rows (`12 × 30px = 360px`) + `24px` page indicator = **`864px <= 878px`**—18 agents visible on Page 1 with zero overflow.
-   - **Right Column (`1004px`, `grid-template-rows: minmax(0, 64fr) minmax(200px, 36fr)`, `gap: 10px`)**:
-     - Right-Top TV Workbench: **`636px`** (`36px` focused anchor header + `46px` 4-cell vitals strip + `168px` Plan & Step DAG [header + meter + up to 4 steps] + `196px` 2-column Task Intent / Nunc Memory / Live Subagents [up to 3 rows] / Tool Trail [up to 3 rows] + `156px` `FLEET PULSE` [header + 5 live events] + `34px` internal gaps = **`636px`**; scrolls cleanly when `user_pinned`).
-     - Right-Bottom `CITO MESH`: **`358px`** (`>= 200px` invariant satisfied with `158px` margin: `24px` hairline header + `282px` SVG dual-rail column topology [up to 6 peers/rail × `40px` row pitch] + `2 × 24px = 48px` pinned signal envelopes = **`354px <= 358px`**).
+1. **`1920×1080` (`?mode=tv` Living-Room TV, `DPR=2` — Magnetic Bezel Safe Padding `24px 28px`)**:
+   - Total height `1080px` − `48px` (`24px` top/bottom bezel-safe passe-partout padding absorbing physical frame overhang + `±2px` burn-in shift) = **`1032px`**.
+   - Single-Row Masthead: **`44px`** + `8px` margin = **`52px`** (if `backgroundUrgent > 0` while `user_pinned`, a `28px` banner + `8px` margin appears, leaving `944px`; normal workspace = **`980px`**). Overlay dialogs and the bottom Exit Bar use `position: fixed` (`0px` in-flow workspace impact).
+   - **Left Column (`980px` normal / `944px` urgent)**:
+     - Host Telemetry Strip (up to 3 hosts): `1px` top border + `24px` hairline header + `3 × 32px` rows = **`121px`** (`89px` for 2 hosts).
+     - Left Stage List + Read-Only Page Caption: **`859px`** normal (`823px` urgent; `891px` for 2 hosts). Fits `2` group headers (`48px`) + `6` Active Rows (`6 × 72px = 432px`) + `11` Idle Rows (`11 × 30px = 330px`) + `24px` read-only page caption = **`834px <= 859px`** (17 agents on Page 1 with zero overflow).
+   - **Right Column (`980px` normal / `944px` urgent, `64:36` split after `10px` dock gap)**:
+     - Right-Top TV Workbench: **`620px`** normal (`597px` urgent; summarizes secondary rows cleanly before clipping in ambient mode and scrolls cleanly in `user_pinned` Zone B).
+     - Right-Bottom `CITO MESH`: **`350px`** normal (`337px` urgent — `>= 200px` invariant satisfied with `137px+` margin).
 
-2. **`3840×2160` (`?mode=tv` Native 4K `DPR=1`)**:
-   - Exact `2×` vertical budget of `1920×1080`: `2160px` − `48px` padding = `2112px`; `84px` Masthead + `16px` gap = `100px`; Workspace = **`2012px`**.
-   - Left Column: Host Strip (`44px` header + `3 × 60px = 224px` + `16px` gap) + Left Stage **`1772px`** (`140px` Active Rows with `120×120px` `6×` sprites, `56px` Idle Rows).
-   - Right Column (`20px` gap): Top Workbench **`1275px`** (with `16px` heading gap, `20px` `.vitals-strip` column-gap, and `24px` `.spotlight-columns` gap) + Bottom `CITO MESH` **`717px`** (`>= 440px` floor, with SVG `viewBox` width scaled proportionally to actual dock width up to `1800px` so rendered Cito text stays `24–26px`).
+2. **`3840×2160` (`?mode=tv` Native 4K `DPR=1` — Bezel Safe Padding `48px 56px`)**:
+   - Exact `2×` vertical budget of `1920×1080`: `2160px` − `96px` (`48px` top/bottom) padding = `2064px`; `84px` Masthead + `16px` gap = `100px`; Workspace = **`1964px`** normal (`1892px` urgent).
+   - Left Column: Host Strip (`1px` border + `44px` header + `3 × 60px = 225px`) + Left Stage **`1739px`** normal (`1667px` urgent; `140px` Active Rows with `120×120px` `6×` sprites, `56px` Idle Rows).
+   - Right Column (`20px` gap): Top Workbench **`1244px`** normal (`1197px` urgent, with `16px` heading gap, `20px` `.vitals-strip` column-gap, and `24px` `.spotlight-columns` gap) + Bottom `CITO MESH` **`700px`** normal (`675px` urgent — `>= 440px` floor with `235px+` margin, SVG `viewBox` width scaled proportionally up to `1800px` so rendered Cito text stays `24–26px`).
 
-3. **`1440×850` / `1470×849` (`?mode=tv` Laptop / Wallboard Preview)**:
+3. **`1440×850` / `1470×849` (`?mode=tv` Compact Laptop / Preview Wallboard — Keeps Tight `10px 14px` Padding)**:
    - Total height `850px` (`849px`) − `20px` (`10px×2`) padding = **`830px`** (`829px`).
    - Single-Row Masthead: **`40px`** + `6px` gap = **`46px`** -> Workspace = **`784px`** (`783px`).
    - **Left Column (`784px`)**:
@@ -718,7 +718,7 @@ All **6 human-prose surfaces**—(1) Nunc memory slots, (2) Cito signal previews
 
 - **DOM-Only Construction**: Emits `DocumentFragment` / DOM nodes via `document.createElement` and `document.createTextNode` (`<strong>`, `<code class="md-code">`, `<em>`)—never `innerHTML`.
 - **Block-Marker & List Normalization**: Strips leading/flattened Markdown block markers (`### `, `## `, `# `, `> `, list bullets `- `, `* `, `1. `, and flattened single-line ` - ` joins) and normalizes `[label](url)` → plain `label`.
-- **Nested Code & Truncation Hygiene**: Supports nested `` `code` `` inside `**bold**` runs (`<code class="md-code">` styled in `--font-mono` on `var(--code-bg)`), and strips unmatched leading/trailing truncated delimiters (`*`, `**`, `` ` ``) caused by upstream snippet clipping **without** mutating interior characters of opaque IDs, snake_case identifiers, globs, or file paths.
+- **Nested Code, CJK Punctuation, & Truncation Hygiene**: Supports nested `` `code` `` inside `**bold**` runs (`<code class="md-code">` styled in `--font-mono` on `var(--code-bg)`), admits full-width CJK punctuation (`：，。、；！？（）【】「」《》`) at emphasis open/close boundaries, and strips unmatched leading/trailing truncated delimiters (`*`, `**`, `` ` ``) caused by upstream snippet clipping **without** mutating interior characters of opaque IDs, snake_case identifiers, globs, or file paths.
 - **Nunc Slot Prefix Track**: Nunc slot IDs (`s1`, `s10`) render in a dedicated fixed-width `--font-mono` (`tabular-nums`) prefix column aligned vertically beside the projected `--font-sans` prose body.
 
 ### 3. Sleek Masthead (`40–44px` Single-Row `>= 744px` · `84px` Native 4K · Clean 2-Row `< 744px`)
@@ -727,7 +727,8 @@ All **6 human-prose surfaces**—(1) Nunc memory slots, (2) Cito signal previews
   - Primary state counters: `blocked+error+unattended` (octagonal alert SVG, `warning`/`danger` when `> 0`, `subtle` when `0`), `working` (solid bolt SVG, `accent`), `sub_wait` (concentric radar arcs SVG, `violet`), `done` (check-circle SVG, `good`), `idle` (crescent moon SVG, `muted`).
   - Ecosystem counters (after `·`, omitting zero optional counters only on `< 744px`): `subagents` (`2×2` matrix SVG), `reminders` (clock dial SVG), `cito.unread_count` (duplex arrows SVG, `violet` when `> 0`).
 - **Right Zone**:
-  - Flat matte `<select>` controls (`#group`, `#filter`, `#host-filter`) on `var(--surface-elevated)` using `-webkit-appearance: none; appearance: none;` and an inline monochrome SVG chevron (scaled proportionally at `3840×2160` 4K).
+  - **Interactive Web (`/`)**: Flat matte `<select>` controls (`#group`, `#filter` with all 9 states, `#host-filter`) on `var(--surface-elevated)` using `-webkit-appearance: none; appearance: none;` and an inline monochrome SVG chevron.
+  - **TV Wallboard (`?mode=tv`) — Inline Cycle Chips & Passive Ambient Split (`[SHARP]`)**: Replaces OS-trapping native `<select>` popups with compact `<button type="button">` inline cycle chips: `[Group]` (`Persona | Urgency | Session | Host`), `[Show]` (`All | Active | Urgent | Working`), `[Host]` (strictly bounded to `<= 14ch` ellipsis so `1440×850` dense recovery never clips counters or `#connection`), `[Setup]` (rendered only when `embed=tizen`, opening the Hub & Display sheet housing LAN Discovery, `Theme: Paper | Obsidian`, and `Screen Awake`—never adding a permanent `[Theme]` chip to the Masthead), and `[Pause]`/`[Resume]` (reusing the existing focus readout/control for state feedback without a redundant toast). In **Passive Ambient Mode** (`.tv .wall:not(.pinned)`), DOM focus is blurred and Masthead chips recede into quiet borderless tabular text (using a non-color dot cue plus `var(--accent)` whenever a filter differs from default).
   - `#connection` & Focus readout (`● Live`, `Warming up…`, `Stale`, or `Offline · reconnecting…`) + `[Pause]` / `[Resume]` button (TV pins the spotlight; interactive web pauses the live feed). On `< 744px` mobile (`390×844`), `#connection` recovery copy is wrappable within the 2-row Masthead so long offline/reconnect diagnostics never overflow or clip.
 - **Non-Stealing Urgent Banner (`#urgent`, `?mode=tv` only)**: Hidden (`display: none`) unless `focus.mode === 'user_pinned'` and `backgroundUrgent > 0`; renders as a `28px` (`56px` on 4K) border-left warning bar (`"K other panels need attention"` on `var(--urgent-surface)`).
 
@@ -765,7 +766,7 @@ Docked to the bottom of the Left Column (`border-top: 1px solid var(--line)`):
   - All host rows share identical fixed/grid `--font-mono` (`tabular-nums`) column tracks across rows plus explicit right-side gutter padding (`padding-right: 8px`, `16px` at 4K) before the central pane divider so every metric aligns **strictly vertically** across hosts:
     1. **Load Indicator + `host_id`**: `overloaded` → bullseye SVG (`var(--danger)`), `elevated` → `▲` (`var(--warning)`), `nominal` → `●` (`var(--good)`), `eco` → `◌` (`var(--muted)`), `stale` → `◌` (`var(--warning)`), `offline` → `○` (`var(--danger)`), + `host.host_id`.
     2. **Panel Counts Track**: Fixed-width tabular `blocked / working / idle` counts with monochrome vector state icons (`—` when `!reachable || !complete_inventory`).
-    3. **Numeric Telemetry Tracks**: Vertically aligned `C%` (`var(--cpu)`), `R%` (`var(--ram)`), `L` (`load1`), `sw` (`swap_gb`), and health/pressure status (`warn`, `critical`, `eco`, `STALE`, `OFFLINE`, `Warming up`).
+    3. **Numeric Telemetry Tracks**: Vertically aligned `C%` (`var(--cpu)`), `R%` (`var(--ram)`), `L` (`load1`, with explicit separation from `sw` so 2-digit loads such as `L13.1 sw3.6G` never touch while preserving full trailing `critical` / `STALE` readability), `sw` (`swap_gb`), and health/pressure status (`warn`, `critical`, `eco`, `STALE`, `OFFLINE`, `Warming up`).
     4. **Right-Aligned `<canvas>` Sparkline (`110×22px`, `220×40px` at 4K, `100×20px` at `744p`, `96×20px` mobile)**: 60-slot (`15m`) dual-line `cpu_pct` (`var(--cpu)`) + `mem_pct` (`var(--ram)`) over `1px` `var(--chart-grid)` hairlines, preserving `null` gaps cleanly.
 
 ### 6. Right Workbench (`48%` Width, Top `64%` Height) — Single Scroll Owner & Responsive Anchor (`[SHARP]`)
@@ -792,14 +793,22 @@ Docked to the bottom of the Left Column (`border-top: 1px solid var(--line)`):
   4. **Collapsed `< 620px` Touch Target**: When `100dvh < 620px` collapses `#cito` into a single interactive summary bar, its height is **`>= 44px` (`44px`)** to satisfy touch ergonomics.
 - **Pinned Signal Envelope Lines (`1–2` Docked, `<= 30` in `/` `Cito` Tab)**: `--font-mono` `from_label` / `to_label` / `age` + `web/markdown-inline.mjs` message preview.
 
-### 8. TV Interaction, Burn-In Protection, & `FocusState` Machine (`[SHARP]`)
+### 8. TV Interaction, 3-Zone Remote Navigation, Tizen `.wgt` Shell, & `FocusState` Machine (`[SHARP]`)
 
-Preserves `web/focus-controller.mjs` invariants verbatim:
-1. **`FocusState` Transitions**: `auto_carousel` (`12,000ms` dwell across non-idle panels) → `auto_preempt` (`10,000ms` dwell on `blocked | error | unattended`) → `user_pinned` (`90,000ms` inactivity lease, or `Infinity` while `[Pause]` is active, locking pre-input `S_pre` `panelKey`). `Escape`, `Backspace`, or Samsung Tizen Back (`keyCode === 10009`) exits `user_pinned` to `auto_*` (`preventDefault()` only when `handled === true`).
-2. **Spatial D-Pad Navigation**: `ArrowUp` / `ArrowDown` traverse the single-column Left Stage rows, Masthead controls, and (inside `user_pinned` Workbench) scroll `#workbench` by `72px` (`144px` on 4K) before moving focus out.
-3. **Panel Protection & Resilience**:
-   - `180,000ms` (`3m`) periodic `±2px` integer `translate3d(x, y, 0px)` pixel-orbiter shift inside outer safe padding (`>= 10px`), producing zero scrollbars.
-   - `600,000ms` (`10m`) verified full-idle `--gallery-dim` (`sseConnected && !bootstrapping && !stale && all hosts reachable && complete_inventory && working === 0 && urgent === 0 && cito.unread_count === 0`), transitioning `:root` smoothly to **Evening Linen** (`#DFDAD0`)—or Dark `--gallery-dim` (`#0C0C0B`) under `?theme=dark`—with a `240ms` color transition on entry (none with reduced motion) and immediate wake.
+Preserves `web/focus-controller.mjs` invariants while optimizing for Samsung The Frame SolarCell One Remote:
+1. **`FocusState` & Modal/Pause Precedence**: `auto_carousel` (`12,000ms` dwell across non-idle panels) → `auto_preempt` (`10,000ms` dwell on `blocked | error | unattended`) → `user_pinned` (`90,000ms` inactivity lease, frozen while `[Pause]` is active OR a Setup/Exit modal is open). Transitioning back to ambient auto mode calls `blur()` so no stale focus ring remains; active focused controls always keep a visible `3px solid var(--focus)` outline.
+2. **Total Wake & Deterministic 3-Zone Navigation (`?mode=tv`)**:
+   - **Total Destination Rule**: Waking from ambient or returning to Stage resolves strictly as `visible spotlight row -> first visible roster row -> first Masthead recovery control` (never orphaned `null` focus on empty, idle-only, or filtered-out fleets).
+   - **Zone A (Stage)**: `ArrowUp` / `ArrowDown` steps rows, live-updates Workbench, and auto-advances Roster pages at top/bottom edges (`ArrowUp` at Page 1 row 0 enters Zone C Masthead); `ArrowRight` jumps deterministically to Zone B (`Workbench`); `Enter` toggles hard Pause lock; bottom `Page k/N · +M more` is a read-only caption (no `<`/`>` TV focus stops).
+   - **Zone B (Workbench)**: `ArrowUp` / `ArrowDown` scrolls nominally (`~120px` / `~240px` at 4K) clamped hard at `[0, maxScroll]` with a subtle `↑/↓` overflow cue on the non-scrolling Workbench container edge; `ArrowLeft` returns to Zone A on `focus.panelKey`.
+   - **Zone C (Masthead)**: `ArrowLeft` / `ArrowRight` steps inline cycle chips linearly; `ArrowDown` returns to Zone A.
+   - **1-Thumb Hardware Shortcuts & 4-Rung `Back` (`10009`) Ladder**: `MediaPlayPause` (`10252` / `415` / `19`) toggles Pause/Resume globally; `ChannelDown` (`428`) advances to `Page + 1` and `ChannelUp` (`427`) returns to `Page - 1` (no wrap, focusing row `0`). `Back` (`Escape` / `Backspace` / `10009`) unwinds deterministically: (1) close Setup/Exit overlay preserving prior focus & Pause state; (2) Zone B/C → Zone A; (3) Zone A pinned/paused → release to Ambient Passive Mode; (4) Ambient root (`embed=tizen`) → `position: fixed` bottom `[Stay]` (default focused) / `[Exit to TV]` confirmation bar (`8s` auto-dismiss; physical `Exit 10182` left to OS).
+3. **Samsung The Frame Tizen `.wgt` Shell (`deploy/tizen/`)**:
+   - **Flat Matte Hub & Display Setup Dialog** (`var(--surface)`, `1px solid var(--line)`, zero blur/shadow, `>= 16px` at `1080p` / `>= 24px` at 4K, `>= 4.5:1` contrast): drives zero-typing LAN `/24` discovery (`webapis.network.getIp()` + bounded `GET /health` probes), explicitly separates **Verified Ready Hub**, **Unverified / Auth Required**, and **No Verified Hub**, houses `[Scan LAN]`, shell-owned `Theme: Paper | Obsidian` (persisting across DHCP), `Screen Awake: Smart | Always On | System Default` (`webapis.appcommon.setScreenSaver` with graceful fallback), and secondary `[Manual Entry]` disclosure.
+   - **Smart Hub Identity**: `512×512` opaque PNG launcher icon (`#F4F1EA` ground, inset `#1C537A` + `#D8D2C6` passe-partout frame, centered `12×` pixel sprite) and `1920×1080` `#F4F1EA` launch splash.
+4. **Panel Protection & Resilience**:
+   - `180,000ms` (`3m`) periodic `±2px` integer `translate3d(x, y, 0px)` pixel-orbiter shift inside bezel-safe padding (`24px 28px` at `1080p`, `48px 56px` at 4K, `10px 14px` at compact `850p`), producing zero scrollbars.
+   - `600,000ms` (`10m`) verified full-idle `--gallery-dim` (`sseConnected && !bootstrapping && !stale && all hosts reachable && complete_inventory && working === 0 && urgent === 0 && cito.unread_count === 0` and fresh Cito), transitioning `:root` smoothly to **Evening Linen** (`#DFDAD0`)—or Dark `--gallery-dim` (`#0C0C0B`) under `?theme=dark`—with a `240ms` color transition on entry (none with reduced motion) and immediate wake.
    - `35,000ms` monotonic SSE watchdog + `visibilitychange` immediate reconnect and full-snapshot resync.
 
 ---
@@ -827,7 +836,7 @@ No `web/` layout or style change may pass verification unless all automated Play
 
 ### 1. Mandatory Automated Playwright Geometry & Theme Assertions (`[SHARP]`)
 
-Execute across **all 8 target viewports** (plus `?theme=dark` and `:root.gallery-dim` theme checks):
+Execute across **all 9 concrete target viewports** (8 device classes including both portrait tablet widths `820×1180` and `744×1133`, plus `?theme=dark` and `:root.gallery-dim` theme checks):
 - `3840×2160` (`?mode=tv`, `deviceScaleFactor: 1`)
 - `1920×1080` (`?mode=tv`, `deviceScaleFactor: 2`)
 - `1440×850` (`?mode=tv`, `deviceScaleFactor: 2`)
@@ -848,7 +857,7 @@ Required hard assertions:
    - Masthead bounding height `<= 48px` on `1280×800`, `1210×834`, `1133×744`, `1440×850`, and `1920×1080` (`<= 92px` on `3840×2160`).
    - At `390×844`, the 2-row Masthead keeps `#connection` recovery copy completely within `clientWidth` (`rect.right <= window.innerWidth`, zero horizontal clipping).
 4. **Zero Sibling Collision, Anti-Crush Idle Metrics, & Vertical Host Track Alignment**:
-   - Pairwise `getBoundingClientRect()` intersection area across visible group headers, `.agent-row` buttons, `#hosts`, `#workbench`, and `#cito` equals `0`, and every child inside `.agent-row` stays within its row rect.
+   - Pairwise `getBoundingClientRect()` intersection area across visible group headers, `.agent-row` buttons, `#host-strip`, `#workbench`, and `#cito` equals `0`, and every child inside `.agent-row` stays within its row rect.
    - On every visible idle row, `.idle-metrics` has `scrollWidth <= clientWidth` (never crushed to `Idl…`).
    - Across visible Host Telemetry rows, the `x`-coordinates (`rect.left` / `rect.right`) of panel counts, `C%`, `R%`, `L`, `sw`, and `<canvas>` sparklines align vertically within `<= 1px`.
 5. **Cito Mesh Floors, 4K `24–26px` Text Cap, & Compact `>= 12px` Floor**:
