@@ -7288,3 +7288,598 @@ phases:
       web-es2020-lint, web-markdown, collectors-rex, and live-smoke with FLEET_PLAYWRIGHT_MODULE
       + FLEET_SMOKE_LIVE_HOST=1, plus 224/224 full suite on both Node 26.13.1 and
       Node 20.11.0 prior to the 1-line test wake budget update.'
+- id: v7
+  name: 'v0.5.0: Samsung The Frame Tizen .wgt Wrapper, Zero-Typing LAN Auto-Discovery
+    & 10-Foot Remote Ergonomics'
+  status: pending
+  gate: Dual-Node (>=26.x and 20.11.0) full node --test (with FLEET_PLAYWRIGHT_MODULE
+    and FLEET_SMOKE_LIVE_HOST=1), ES2020/M85 lint across web/ and deploy/tizen/, npm
+    pack --dry-run (23 runtime files, version 0.5.0, deploy/tizen/ excluded), deploy/tizen/build-wgt.sh
+    archive integrity, zero personal paths/IPs in tracked files, validated gate.report.v2
+    (v7.gate), and multimodal visual screenshot audit verifier.report.v2 (v7.uiux).
+  depends_on:
+  - v6
+  steps:
+  - id: v7.1
+    name: Dynamic DHCP Host Allowlist & RFC 7235 Auth Realm (src/server/http-server.mjs)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [v7.1-dhcp] `src/server/http-server.mjs`:`hostAllowlist` / `createHttpServer`
+      — when `bind` is `0.0.0.0` or `::`, dynamically refresh active `os.networkInterfaces()`
+      IP admission with a bounded 5s TTL cache, evicting departed interface IPs on
+      refresh while preserving `localhost`, `hostname`, `hostname.local`, configured
+      HTTPS hostnames, explicit `allowedHosts`, and DNS-rebinding `421` defense so
+      DHCP IP changes work without restarting `fleet-hub`. Non-wildcard binds keep
+      deterministic static admission.
+
+      - [v7.1-auth] `src/server/http-server.mjs`:`handle` — send RFC 7235 `WWW-Authenticate:
+      Bearer realm="fleet-hub"` on every `401` response (API, SSE, assets, and HTML
+      index) while keeping timing-safe bearer auth and zero wildcard CORS headers
+      on `/api/snapshot` or `/api/stream`.
+
+      - [v7.1-tests] `test/server-http.test.mjs` — add hermetic tests (with injectable
+      interface/clock seam so no 5s sleeps) proving DHCP IP admission after TTL, departed
+      IP eviction after TTL, preserved `allowedHosts` + DNS-rebinding `421` rejection,
+      and `WWW-Authenticate: Bearer realm="fleet-hub"` with zero wildcard CORS.
+
+
+      Implementation Notes:
+
+      - Keep `createHttpServer` options backwards-compatible (optional injectable
+      `getNetworkInterfaces` / `now` defaults to `networkInterfaces` / `performance.now`).
+
+      - Normalize IPv6 bracket notation `[addr]` consistently on every refresh so
+      IPv4 and IPv6 addresses match `hostName()`.
+
+
+      Boundary:
+
+      - scope.allowed_paths: `src/server/http-server.mjs`, `test/server-http.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+      - Rollback: standard git revert.
+
+
+      Admit:
+
+      - `node --test test/server-http.test.mjs` passes cleanly.
+
+
+      Recovery:
+
+      - Stop and report if an existing HTTP security or auth contract conflicts with
+      the 5s refresh or realm header.'
+    verification: node --test test/server-http.test.mjs
+    evidence_template: test receipt + verified DHCP TTL refresh/eviction + RFC 7235
+      401 header
+    refs:
+    - src/server/http-server.mjs
+    - test/server-http.test.mjs
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: software-engineer
+  - id: v7.2
+    name: Tizen .wgt Packaging, Classic-Script Shell, Zero-Typing LAN Discovery, Assets
+      & Sideload Guide (deploy/tizen/)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [v7.2-manifest] `deploy/tizen/config.xml` & `deploy/tizen/index.html` + `tizen-shell.css`
+      — Tizen `tv-samsung` 6.5+, `1920x1080`, landscape, `hwkey-event="enable"`, `pointing-device-support="disable"`,
+      `context-menu="disable"`, `<access origin="*" subdomains="true"/>`, privileges
+      `tv.inputdevice`, `internet`, `network.public`. Load classic non-module `<script
+      defer>` scripts ONLY (`lan-discovery.js`, `tizen-shell.js`, optional git-ignored
+      `seed.js` setting `window.FLEET_TIZEN_SEED`) + `<script src="$WEBAPIS/webapis/webapis.js">`
+      — NEVER `<script type="module">` or `fetch(''./seed.json'')` over `file://`.
+      Strict ES2020/M85 TV-safe JS/CSS, zero `innerHTML`.
+
+      - [v7.2-discovery] `deploy/tizen/lan-discovery.js` — single cancellable pipeline
+      probing saved `localStorage`, optional `window.FLEET_TIZEN_SEED`, recent 3 hubs,
+      and `/24` scan (`webapis.network.getIp()` / prior IPv4 / optional fallback prefixes)
+      with `<= 24` concurrency, `500ms` per-host `AbortController` timeout, response
+      byte cap, and immediate cancel on select/Back/hide/exit. Classify strictly into
+      Verified Ready (`200` JSON `ok===true && app===''fleet-hub''`), Unverified/Auth
+      Required (`401`), or No Verified Hub. Auto-connect ONLY after sweep settles
+      with exactly 1 verified ready hub and 0 other candidates. NEVER send saved bearer
+      tokens to newly discovered IPs, redirects, or DHCP moves; auth hubs require
+      explicit user selection/re-auth.
+
+      - [v7.2-bridge] `deploy/tizen/tizen-shell.js` — mount iframe `?mode=tv&embed=tizen&mount=<mountId>&theme=dark|light`.
+      Retain shell focus + Back/Setup until validated `fleet:ready` (`event.source
+      === iframe.contentWindow`, exact `hubOrigin`, matching `mountId`) within `6s`
+      boot timeout (reclaim on timeout/`401`/overlay/swap). Shell->iframe `postMessage`
+      uses exact `hubOrigin` (`fleet:tizen-key`, `fleet:set-theme`); accept validated
+      iframe signals (`fleet:ready`, `fleet:root-back`, `fleet:open-hub-setup`, `fleet:power-state`,
+      `fleet:hub-lost`). On `fleet:hub-lost`, probe current `/health` first (separating
+      reachable SSE `503` from address loss); only if unreachable, run at most one
+      debounced single-flight `/24` scan and hot-swap ONLY to a unique unauthenticated
+      ready hub. Leave IR `Exit` (`10182`) to OS; `[Exit to TV]` calls `tizen.application.getCurrentApplication().exit()`.
+      Own screen saver via `webapis.appcommon.setScreenSaver` (`Smart` default coupled
+      to `!dim`, `Always On`, `System Default` fallback), releasing override on `visibilitychange`
+      hide, exit, authority loss, or swap. Persist theme in `fleet.tizen.theme`.
+
+      - [v7.2-assets-build] `deploy/tizen/gen-assets.mjs` (zero-dep) generating `assets/icon.png`
+      (`512x512`) and `assets/splash.png` (`1920x1080`); `deploy/tizen/build-wgt.sh`
+      (`--check`, unsigned staging ZIP vs signed `.wgt` via `tizen package -t wgt
+      -s <profile>`, optional `--default-hub <url>` writing git-ignored `seed.js`
+      into staging only); `deploy/tizen/.gitignore`; `deploy/tizen/README.md` sideload
+      guide (generic placeholders only).
+
+      - [v7.2-tests] `test/tizen-shell.test.mjs` — hermetic tests covering discovery
+      classification, concurrency/abort/byte-cap/cancellation, zero token leak, bridge
+      validation, 6s boot reclaim, DHCP `/health`-first `503` vs swap, `setScreenSaver`
+      release, theme persistence, `config.xml`, PNG dimensions, and `build-wgt.sh
+      --check` + `--default-hub`.
+
+
+      Implementation Notes:
+
+      - Lock `δs|∂ = 0` with `v7.6`: iframe URL params (`mode=tv&embed=tizen&mount=<id>&theme=light|dark`)
+      and exact `fleet:*` message types/schemas.
+
+      - Avoid ES2020/M85 forbidden tokens across all `deploy/tizen/*.{html,css,js}`
+      files so `v7.4` lint passes cleanly post-merge.
+
+
+      Boundary:
+
+      - scope.allowed_paths: `deploy/tizen/**`, `test/tizen-shell.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+      - Rollback: standard git revert.
+
+
+      Admit:
+
+      - `node --test test/tizen-shell.test.mjs && bash deploy/tizen/build-wgt.sh --check`
+      passes cleanly.
+
+
+      Recovery:
+
+      - Stop and report if Tizen manifest privileges or classic-script constraints
+      conflict with `docs/DESIGN.md` or `AGENTS.md`.'
+    verification: node --test test/tizen-shell.test.mjs && bash deploy/tizen/build-wgt.sh
+      --check
+    evidence_template: test receipt + build-wgt.sh --check + verified PNG dims & classic-script
+      policy
+    refs:
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    agent: frontend-engineer
+  - id: v7.3
+    name: Markdown CJK Boundaries & Focus Controller Modal/Pause/Lease Updates
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [v7.3-cjk] `web/markdown-inline.mjs`:`openBoundary`, `closeBoundary`, `inlineParts`
+      — add CJK full-width punctuation (`：，。、；！？（）【】「」《》`) to `openBoundary` and `closeBoundary`,
+      fixing paired CJK emphasis and truncated opener/closer edge cases while preserving
+      filename/path globs and existing inline projection behavior.
+
+      - [v7.3-focus] `web/focus-controller.mjs`:`updateFocus` — accept optional `overlayOpen
+      = false` parameter; freeze the 90s `user_pinned` inactivity lease while `state.paused
+      || overlayOpen` (re-arming `now + PIN_MS` when `overlayOpen` closes while `!state.paused`
+      so the lease never leaks as `Infinity`), and make `action: { type: ''back''
+      }` modal-safe when `overlayOpen` is true (return `handled: false` without unpausing
+      or exiting `user_pinned`, preventing double-unpausing). Preserve all existing
+      non-TV, `Back` (`Escape`/`Backspace`/`10009`), `Pause`, burn-in shift, and 10m
+      dim contracts.
+
+      - [v7.3-tests] `test/web-markdown.test.mjs` & `test/focus-controller.test.mjs`
+      — add discriminating tests for CJK paired emphasis, truncated CJK emphasis openers/closers,
+      filename/path globs next to CJK punctuation, `overlayOpen` lease freeze + re-arm
+      on close, and modal-safe `Back` unwinding without double-unpausing.
+
+
+      Implementation Notes:
+
+      - Lock `δs|∂ = 0` with `v7.6`: `updateFocus(state, { now, snapshot, sseConnected,
+      action, overlayOpen = false })` defaults `overlayOpen` to `false` for full backwards
+      compatibility with existing callers and tests.
+
+      - Keep both modules strict ES2020/M85 compliant (zero forbidden syntax or DOM
+      sinks).
+
+
+      Boundary:
+
+      - scope.allowed_paths: `web/markdown-inline.mjs`, `web/focus-controller.mjs`,
+      `test/web-markdown.test.mjs`, `test/focus-controller.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+      - Rollback: standard git revert.
+
+
+      Admit:
+
+      - `node --test test/web-markdown.test.mjs test/focus-controller.test.mjs` passes
+      cleanly.
+
+
+      Recovery:
+
+      - Stop and report if CJK punctuation boundaries break any existing glob or prose
+      projection test.'
+    verification: node --test test/web-markdown.test.mjs test/focus-controller.test.mjs
+    evidence_template: test receipt covering CJK boundaries, globs, overlayOpen lease
+      freeze/re-arm, and modal-safe Back
+    refs:
+    - web/markdown-inline.mjs
+    - web/focus-controller.mjs
+    - test/web-markdown.test.mjs
+    - test/focus-controller.test.mjs
+    - docs/DESIGN.md
+    agent: frontend-engineer
+  - id: v7.4
+    name: TV Bezel Margins, Passive Ambient & Inline Cycle Chip CSS/HTML, Host Strip
+      L Reallocation & Tizen ES2020/M85 Lint
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [v7.4-bootstrap] `web/index.html` — add synchronous `try/catch` `localStorage.getItem(''fleet.tv.theme'')`
+      bootstrap in `<head>` (explicit `?theme=light|dark` overrides session class
+      without overwriting stored preference) and `?embed=tizen` -> `documentElement.classList.add(''embed-tizen'')`.
+      Add TV inline cycle chips container (`#tv-chips` with `#chip-group`, `#chip-filter`,
+      `#chip-host`, `#chip-setup`) while keeping native `<select>` controls (`#group`,
+      `#filter`, `#host-filter`) and all existing IDs untouched for `/` non-TV mode.
+
+      - [v7.4-css] `web/styles.css` — apply `:root.tv` bezel padding `24px 28px` at
+      `1080p` and `48px 56px` at `4K` while keeping `1440x850` compact `10px 14px`;
+      style Passive Ambient borderless masthead (`:root.tv .wall:not(.tv-active)`)
+      with focus outline strictly on focused controls; style TV inline cycle chips
+      (`#chip-host` `max-width: 14ch` ellipsis, non-color active-filter dot cue via
+      `[data-active="true"]`, `#chip-setup` shown only under `:root.tv.embed-tizen`,
+      zero `1440x850` dense recovery masthead clipping); style non-scrolling Workbench
+      `↑/↓` overflow edge cues (`[data-overflow-top="true"]` / `[data-overflow-bottom="true"]`)
+      and TV read-only `Page k/N`; reallocate `.host-row .host-readings` `L` column
+      separation so `L13.1 + sw3.6G + critical + STALE` all fit with zero clipping
+      across all 8 viewports.
+
+      - [v7.4-lint] `test/web-es2020-lint.test.mjs` — extend lint suite to enforce
+      ES2020/M85 JS/CSS/HTML rules + classic-script policy (no `<script type="module">`,
+      no ES `import`/`export`, no `fetch(''./seed.json'')`) on `deploy/tizen/*.{html,css,js}`
+      (with synthetic unit tests always executed and fail-closed directory scan whenever
+      `deploy/tizen/` exists on disk, preserving Wave-1 worktree isolation while enforcing
+      real `deploy/tizen/` assets post-merge).
+
+
+      Implementation Notes:
+
+      - Lock `δs|∂ = 0` with `v7.6`: `#tv-chips`, `#chip-group`, `#chip-filter`, `#chip-host`,
+      `#chip-setup`, `[data-active="true"]`, `.wall.tv-active`, `:root.embed-tizen`,
+      `#workbench[data-overflow-top][data-overflow-bottom]`.
+
+      - Preserve `height: 100vh; height: 100dvh;`, zero CSS shadows/nesting/logical
+      shorthands, and WCAG AA contrast in daylight/dark/gallery-dim palettes.
+
+
+      Boundary:
+
+      - scope.allowed_paths: `web/styles.css`, `web/index.html`, `test/web-es2020-lint.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+      - Rollback: standard git revert.
+
+
+      Admit:
+
+      - `node --test test/web-es2020-lint.test.mjs` passes cleanly.
+
+
+      Recovery:
+
+      - Stop and report if any CSS rule violates M85 compatibility or breaks existing
+      `1440x850`/mobile masthead constraints.'
+    verification: node --test test/web-es2020-lint.test.mjs
+    evidence_template: lint test receipt + locked DOM/CSS hook inventory for v7.6
+    refs:
+    - web/styles.css
+    - web/index.html
+    - test/web-es2020-lint.test.mjs
+    - docs/DESIGN.md
+    agent: frontend-engineer
+  - id: v7.5
+    name: Release 0.5.0 Manifest (package.json), docs/ARCHITECTURE.md & README.md
+      Sync
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [v7.5-manifest] `package.json` — bump `"version"` from `"0.4.0"` to `"0.5.0"`,
+      keeping `"dependencies": {}` and `"files": ["bin/", "extensions/", "src/", "web/",
+      "README.md"]` so `deploy/tizen/` stays excluded and the npm tarball keeps exactly
+      23 runtime files.
+
+      - [v7.5-arch] `docs/ARCHITECTURE.md` — document `0.5.0` wildcard-bind dynamic
+      DHCP `os.networkInterfaces()` 5s TTL allowlist refresh/eviction, RFC 7235 `WWW-Authenticate:
+      Bearer realm="fleet-hub"` on `401`, `deploy/tizen/` classic-script `.wgt` wrapper
+      & 3-state LAN auto-discovery security model (zero token leak on discovery/DHCP),
+      shell-iframe `postMessage` bridge (`fleet:*`), shell-owned power/theme lifecycle,
+      and 3-zone 10-foot TV remote navigation.
+
+      - [v7.5-readme] `README.md` — update release docs to `0.5.0`, covering Samsung
+      The Frame Tizen `.wgt` wrapper (`deploy/tizen/README.md`), zero-typing LAN auto-discovery,
+      TV remote keys (`MediaPlayPause`, `ChannelUp`/`ChannelDown`, 4-rung `Back`,
+      inline cycle chips), and dynamic DHCP host admission.
+
+
+      Implementation Notes:
+
+      - Keep all docs strictly in English with generic placeholders only (`alice`,
+      `workstation`, `buildbox`, `192.168.1.50`, `https://rex.example.com`).
+
+      - Preserve existing `v0.4.0` non-goals (read-only API, zero runtime npm deps,
+      optional ecosystem probes).
+
+
+      Boundary:
+
+      - scope.allowed_paths: `package.json`, `docs/ARCHITECTURE.md`, `README.md`
+
+      - scope.blocked_paths: `plan.yaml`, `bin/**`
+
+      - Rollback: standard git revert.
+
+
+      Admit:
+
+      - `npm pack --dry-run` reports `fleet-dashboard-0.5.0.tgz` with `total files:
+      23` and excludes `deploy/tizen/`.
+
+
+      Recovery:
+
+      - Stop and report if `npm pack --dry-run` file count or manifest fields diverge
+      from 23 runtime files.'
+    verification: npm pack --dry-run
+    evidence_template: npm pack --dry-run receipt (0.5.0, 23 files) + doc parity summary
+    refs:
+    - package.json
+    - docs/ARCHITECTURE.md
+    - README.md
+    - AGENTS.md
+    agent: software-engineer
+  - id: v7.6
+    name: web/app.mjs 3-Zone TV Navigation, Inline Cycle Chips, Unified Remote/Tizen
+      Bridge & 8-Viewport + Tizen Bridge Playwright Smoke
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [v7.6-dispatcher] `web/app.mjs` — implement a single semantic TV action dispatcher
+      handling native key events and forwarded `fleet:tizen-key` messages gated by
+      `embed=tizen && event.source === window.parent && event.data?.mountId === mountId`
+      with zero double-fire.
+
+      - [v7.6-nav] `web/app.mjs` — implement total wake/return focus rule (`visible
+      spotlight -> first visible row -> Masthead recovery control`), deterministic
+      3-zone TV navigation (`Stage` <-> `Workbench` <-> `Masthead`), `ArrowUp`/`ArrowDown`
+      edge page flow across roster pages, clamped `#workbench` scroll updating `data-overflow-top`/`data-overflow-bottom`
+      `↑/↓` edge cues, read-only `Page k/N` in TV mode, and Passive Ambient vs `.wall.tv-active`
+      toggle.
+
+      - [v7.6-chips-keys] `web/app.mjs` — wire TV inline cycle chips (`#chip-group`,
+      `#chip-filter`, `#chip-host <= 14ch`, `#chip-setup` in `embed=tizen`, `#pause`
+      with merged state feedback + `data-active="true"` non-color dot cue) while keeping
+      `/` native `<select>` controls untouched. Bind `MediaPlayPause` (`10252`/`415`/`19`),
+      `ChannelDown` (`428`) = `Page + 1` / `ChannelUp` (`427`) = `Page - 1` (no wrap,
+      focuses row `0`), and 4-rung `Back` (`10009`/`Escape`/`Backspace`) ladder integrated
+      with `updateFocus(..., { overlayOpen })` without double-unpausing.
+
+      - [v7.6-bridge] `web/app.mjs` — in `embed=tizen`, emit validated non-secret
+      `window.parent.postMessage(..., ''*'')` signals (`fleet:ready`, `fleet:root-back`,
+      `fleet:open-hub-setup`, `fleet:power-state` with `dim`, `fleet:hub-lost`) tagged
+      with `mountId`; honor `fleet:set-theme` and persist standalone TV theme in `localStorage(''fleet.tv.theme'')`
+      without overwriting when overridden via explicit `?theme=`.
+
+      - [v7.6-smoke] `test/live-smoke.test.mjs` — extend Playwright smoke suite across
+      all 8 target viewports + Tizen iframe bridge (`fleet:ready`, `fleet:tizen-key`
+      zero double-fire, `fleet:root-back`, `fleet:open-hub-setup`, `fleet:power-state`,
+      `fleet:hub-lost`, 3-zone nav, `ChannelUp`/`ChannelDown` no-wrap row 0, `MediaPlayPause`,
+      4-rung `Back`, TV inline cycle chips + `1440x850` dense recovery zero-clip,
+      `1080p`/`4K` bezel margins, Passive Ambient, Host Strip `L13.1 + sw3.6G + critical
+      + STALE` zero-clip, CJK Markdown, Workbench `↑/↓` cues).
+
+
+      Implementation Notes:
+
+      - Consumes exact `δs|∂ = 0` contracts from `v7.1..v7.5`; keep `web/app.mjs`
+      strict ES2020/M85 compliant.
+
+      - Keep `node --test test/web-es2020-lint.test.mjs && node --test` green including
+      all `deploy/tizen/` lint checks.
+
+
+      Boundary:
+
+      - scope.allowed_paths: `web/app.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+      - Rollback: standard git revert.
+
+
+      Admit:
+
+      - `node --test test/web-es2020-lint.test.mjs && node --test` passes cleanly
+      (including Playwright multi-viewport + Tizen bridge smoke).
+
+
+      Recovery:
+
+      - Stop and report if any `v7.1..v7.5` cross-module contract seam requires an
+      upstream edit outside `scope.allowed_paths`.'
+    verification: node --test test/web-es2020-lint.test.mjs && node --test
+    evidence_template: ES2020 lint + full node --test + 8-viewport & Tizen bridge
+      Playwright receipt
+    refs:
+    - web/app.mjs
+    - test/live-smoke.test.mjs
+    - web/index.html
+    - web/styles.css
+    - web/focus-controller.mjs
+    - web/markdown-inline.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v7.1
+    - v7.2
+    - v7.3
+    - v7.4
+    - v7.5
+    agent: frontend-engineer
+  - id: v7.gate
+    name: Phase v7 Dual-Node (26.x & 20.11.0), ES2020/M85 (web/ + deploy/tizen/),
+      npm pack, Tizen .wgt Build & Full Playwright Gate
+    status: pending
+    description: 'step_type: gate
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - [v7.gate-dual-node] Run full `node --test` with `FLEET_PLAYWRIGHT_MODULE`
+      and `FLEET_SMOKE_LIVE_HOST=1` on BOTH Node `>= 26` and Node `20.11.0`, verifying
+      zero failures and zero skipped mandatory checks.
+
+      - [v7.gate-lint-pack] Verify `test/web-es2020-lint.test.mjs` covers both `web/`
+      and `deploy/tizen/*.{html,css,js}` (classic scripts, zero ES modules, zero M85/DOM-sink
+      violations); verify `npm pack --dry-run` emits `fleet-dashboard-0.5.0.tgz` with
+      exactly 23 runtime files and excludes `deploy/tizen/`; verify `bash deploy/tizen/build-wgt.sh
+      --check` and archive integrity (unsigned staging ZIP vs signed `.wgt` separation,
+      `--default-hub` staging-only `seed.js`).
+
+      - [v7.gate-hygiene] Audit `git diff aa06494..HEAD` and tracked files for zero
+      personal paths/usernames/LAN IPs, zero wildcard CORS on `/api/snapshot` or `/api/stream`,
+      zero token leak on LAN discovery/DHCP, and `δs|∂ = 0` compliance across `v7.1..v7.6`.
+
+      - [v7.gate-report] Output a validated `gate.report.v2` verdict (`PASS` / `FAIL`)
+      citing exact command receipts and any blocking findings.
+
+
+      Implementation Notes:
+
+      - Strictly read-only gate; use temporary scratch outside the repo or cleaned
+      up immediately if invoking `build-wgt.sh` dry runs, leaving `git status` clean.
+
+
+      Boundary:
+
+      - scope.allowed_paths: none (read-only audit)
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+      - Rollback: none (read-only).
+
+
+      Admit:
+
+      - Validated `gate.report.v2` with dual-Node (`26.x` & `20.11.0`) full test,
+      ES2020/M85 lint, `npm pack`, `build-wgt.sh`, and hygiene receipts.
+
+
+      Recovery:
+
+      - Report exact failing check/symbol and route back to parent for bounded remediation
+      if any gate criterion fails.'
+    verification: node --test test/web-es2020-lint.test.mjs && npm pack --dry-run
+      && bash deploy/tizen/build-wgt.sh --check
+    evidence_template: validated gate.report.v2 with Node 26.x + 20.11.0, ES2020/M85
+      lint, npm pack (23 files, 0.5.0), build-wgt.sh, and hygiene receipts
+    refs:
+    - docs/ARCHITECTURE.md
+    - docs/DESIGN.md
+    - AGENTS.md
+    - package.json
+    depends_on:
+    - v7.6
+    agent: gate-reviewer
+  - id: v7.uiux
+    name: Phase v7 Independent Multimodal Visual Screenshot Audit Against docs/DESIGN.md
+      v0.5.0
+    status: pending
+    description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
+      - [v7.uiux-web] Capture and visually inspect real PNG screenshots across all\
+      \ target TV and Web viewports against `docs/DESIGN.md` v0.5.0:\n  - `1440x850\
+      \ ?mode=tv`: compact `10x14px` margin, dense recovery Masthead with inline cycle\
+      \ chips (`[Group]`, `[Show]`, `[Host <= 14ch]`, `[Pause]`, non-color active-filter\
+      \ dot) and zero clipping;\n  - `1920x1080 ?mode=tv` (`24x28px` bezel margin)\
+      \ and `3840x2160 ?mode=tv` (`48x56px` bezel margin): Passive Ambient borderless\
+      \ masthead vs Active Remote focus ring states, Workbench `↑/↓` overflow edge\
+      \ cues, Daylight vs `--gallery-dim` vs `?theme=dark`;\n  - Host Strip `L13.1\
+      \ + sw3.6G + critical + STALE` separation with zero overlap/clipping across\
+      \ all viewports;\n  - CJK inline Markdown paired emphasis and truncated edge\
+      \ rendering;\n  - Non-TV `/` viewports (`1280x800`, `1210x834`, `1133x744`,\
+      \ `820x1180`, `390x844`) confirming native `<select>` controls and existing\
+      \ layout invariants remain intact.\n- [v7.uiux-tizen] Capture and directly inspect\
+      \ real PNGs of `deploy/tizen/` surfaces: LAN-Scan / Hub Setup dialog, Exit Bar\
+      \ (`[Exit to TV]`), `deploy/tizen/assets/icon.png` (`512x512`), and `deploy/tizen/assets/splash.png`\
+      \ (`1920x1080`).\n- [v7.uiux-report] Output a validated `verifier.report.v2`\
+      \ referencing every inspected PNG and any visual/ergonomic defects.\n\nImplementation\
+      \ Notes:\n- Strictly read-only visual audit; write transient PNG captures only\
+      \ to system `/tmp` (never inside the repo worktree) and leave `git status` clean.\n\
+      \nBoundary:\n- scope.allowed_paths: none (read-only audit)\n- scope.blocked_paths:\
+      \ `plan.yaml`, `package.json`, `bin/**`\n- Rollback: none (read-only).\n\nAdmit:\n\
+      - Validated `verifier.report.v2` with direct multimodal inspection receipts\
+      \ for all required Web/TV viewports and `deploy/tizen/` assets/dialogs.\n\n\
+      Recovery:\n- Report concrete screenshot evidence and viewport/CSS root cause\
+      \ if any visual defect is found."
+    verification: Read-only Playwright PNG capture & multimodal visual inspection
+      against docs/DESIGN.md v0.5.0
+    evidence_template: validated verifier.report.v2 with multimodal PNG inspection
+      receipts across all TV/Web viewports and deploy/tizen/ surfaces
+    refs:
+    - docs/DESIGN.md
+    - web/styles.css
+    - web/index.html
+    - web/app.mjs
+    depends_on:
+    - v7.6
+    agent: uiux-auditor
