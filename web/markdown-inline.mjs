@@ -1,13 +1,16 @@
 // This is a prose projection, not a Markdown document renderer. Links lose their destination.
-const syntax = /^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+|`([^`\r\n]+)`|\[([^\[\]\r\n]+)\]\((?:[^()\s]|\([^()\s]*\))*\)|([\t ]+-[\t ]+|[\r\n]+)|\*+|`+/gm;
+const syntax = /^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+|`([^`\r\n]+)`|\[([^\[\]\r\n]+)\]\((?:[^()\s]|\([^()\s]*\))*\)|([\t ]+(?:(?:-|#{2,6})[\t ]+)+|[\r\n]+)|\*+|`+/gm;
 const openBoundary = /[\s([{<"'“‘—]/;
-const closeBoundary = /[\s.,!?;:)\]}>"'”’…—]/;
+const cjkOpenBoundary = /[：，。、；！？（【「《]/;
+const closeBoundary = /[\s.,!?;:)\]}>"'”’…—：，。、；！？）】」》]/;
+const cjkScript = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]`;
+const cjkJoin = new RegExp(`(?<=${cjkScript}\\p{M}*)\\*{1,2}(?=${cjkScript})`, 'uy');
 // Bracket classes and brace alternatives are opaque parts of a glob token.
-const globPart = String.raw`(?:[\w?-]|\[[^\]\s]+\]|\{[^{}\s]+\})`;
-const filenameTail = new RegExp(`(?:${globPart}|[.*])*\\.${globPart}+`, 'y');
-const pathTail = new RegExp(`(?:${globPart}|[.*\\/\\\\])*`, 'y');
-const leafExtension = new RegExp(`[^/\\\\]\\.${globPart}+$`);
-const extensionStart = new RegExp(`\\.${globPart}`);
+const globPart = String.raw`(?:[\w\p{L}\p{N}\p{M}?-]|\[[^\]\s]+\]|\{[^{}\s]+\})`;
+const filenameTail = new RegExp(`(?:${globPart}|[.*])*\\.${globPart}+`, 'uy');
+const pathTail = new RegExp(`(?:${globPart}|[.*\\/\\\\])*`, 'uy');
+const leafExtension = new RegExp(`[^/\\\\]\\.${globPart}+$`, 'u');
+const extensionStart = new RegExp(`\\.${globPart}`, 'u');
 const terminalMarker = /(\*{1,2})[.?]*$/;
 const pathSeparator = /[/\\]/;
 const pathStart = /[./\\]/;
@@ -23,8 +26,25 @@ function canClose(text, at, stop) {
     !/^\.\w/.test(text.slice(stop, stop + 2));
 }
 
-function canOpen(before, after) {
-  return after && !/\s/.test(after) && (!before || openBoundary.test(before));
+function canOpen(text, at, stop) {
+  const before = text[at - 1];
+  const after = text[stop];
+  if (!after || /\s/.test(after)) return false;
+  if (!before || openBoundary.test(before) || cjkOpenBoundary.test(before)) return true;
+  // A decomposed CJK letter still delimits emphasis without spaces.
+  cjkJoin.lastIndex = at;
+  return cjkJoin.test(text);
+}
+
+function filenameGlobEnd(text, before, marker, start) {
+  if (marker === '*') return globTailEnd(filenameTail, text, start);
+  // CJK punctuation can introduce a bare glob. Require another wildcard
+  // in the name so a clipped strong marker before a plain filename still disappears.
+  if (marker === '**' && cjkOpenBoundary.test(before)) {
+    const end = globTailEnd(filenameTail, text, start);
+    if (/[*?]|\[[^\]\s]+\]|\{[^{}\s]+\}/.test(text.slice(start, end))) return end;
+  }
+  return start;
 }
 
 function hasUnpairedCloser(text, start) {
@@ -53,8 +73,8 @@ function hasUnpairedCloser(text, start) {
     if (idx >= 0 && canClose(text, pos, pos + marker.length)) {
       if (idx === 0) return true;
       stack.splice(idx);
-    } else if (!path && !pathStart.test(text[stop]) && canOpen(before, text[stop])) {
-      const filenameEnd = raw === '*' ? globTailEnd(filenameTail, text, stop) : stop;
+    } else if (!path && !pathStart.test(text[stop]) && canOpen(text, at, stop)) {
+      const filenameEnd = filenameGlobEnd(text, before, raw, stop);
       if (filenameEnd > stop) {
         globEnd = filenameEnd;
         if (idx > 0) continue; // A literal filename glob does not replace a local opener.
@@ -118,13 +138,15 @@ function inlineParts(input) {
         const plainStem = stem.replace(/\[[^\]\s]+\]|\{[^{}\s]+\}/g, 'x');
         const trailing = cursor >= end && !(em && (before === '.' || pathSeparator.test(token) ||
           (raw === '*' && (/(?:^|[^*])\*(?!\*)/.test(plainStem) || stem !== plainStem) && extensionStart.test(plainStem))));
-        const opening = !opensPath && canOpen(before, after);
-        const clipped = leading || trailing || (truncated && opening);
-        // Only the initial star can open emphasis; stars inside the filename
+        const opening = !opensPath && canOpen(text, at, cursor);
+        // Only the initial marker can open emphasis; stars inside the filename
         // are literal. A later closing marker can still pair with the opener.
-        const filenameEnd = raw === '*' && (opening || !before) ? globTailEnd(filenameTail, text, cursor) : cursor;
+        const filenameEnd = opening || !before ? filenameGlobEnd(text, before, raw, cursor) : cursor;
         const preserveGlob = filenameEnd > cursor;
         if (preserveGlob) globEnd = filenameEnd;
+        // A plain filename can be clipped at the preview edge without an ellipsis.
+        const clipped = leading || trailing || (opening && (truncated ||
+          (!preserveGlob && raw === '**' && cjkOpenBoundary.test(before) && globTailEnd(filenameTail, text, cursor) === end)));
         const part = { text: (em || raw === '`') && clipped && !preserveGlob ? '' : raw };
         parts.push(part);
         if (em && opening) {

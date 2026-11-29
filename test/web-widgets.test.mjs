@@ -3,7 +3,8 @@ import test from 'node:test';
 import { personaArchetype } from '../src/core/persona.mjs';
 import { bakeSprites, paintHistory, paintSprite, spritePose } from '../web/canvas-widgets.mjs';
 import { hasCito, normalizePanelBindings, renderCito, updateCitoAges } from '../web/cito-graph.mjs';
-import { isUrgentState } from '../web/focus-controller.mjs';
+import * as markdown from '../web/markdown-inline.mjs';
+import { isCitoUncertain, isUrgentState } from '../web/focus-controller.mjs';
 
 class Element {
   children = [];
@@ -178,10 +179,29 @@ test('Cito visibility follows content (including signal-only models) or stale/de
   assert.equal(hasCito(null), false);
   assert.equal(hasCito(empty), false);
   for (const extension of [
-    { lifecycle: 'degraded' }, { lifecycle: 'stale' }, { db_status: 'degraded' }, { db_status: 'stale' },
+    { lifecycle: 'degraded' }, { lifecycle: 'stale' }, { lifecycle: 'offline' },
+    { db_status: 'degraded' }, { db_status: 'stale' }, { db_status: 'offline' },
     { rails: { local: [peer('Agent')] } }, { edges: [{ from: 'a', to: 'b' }] },
     { summary_lines: [{ text: 'Legacy' }] }, { signals: [{ text: 'Envelope' }] }, { unread_count: 1 },
-  ]) assert.equal(hasCito({ ...empty, ...extension }), true, JSON.stringify(extension));
+  ]) {
+    const model = { ...empty, ...extension };
+    assert.equal(hasCito(model, isCitoUncertain(model)), true, JSON.stringify(extension));
+  }
+});
+
+test('empty Cito uses the same uncertainty for admission, rendering, and gallery dim', (t) => {
+  const target = setupDom(t);
+  for (const [source, db_status, uncertain] of [
+    ['sqlite', 'ok', true], ['disabled', 'disabled', false], ['osc_only', 'disabled', false],
+  ]) {
+    const model = { ...empty, lifecycle: 'unloaded', source, db_status };
+    assert.equal(isCitoUncertain(model), uncertain, source);
+    assert.equal(hasCito(model, isCitoUncertain(model)), uncertain, source);
+    renderCito(target, model, false, false, { citoUncertain: isCitoUncertain(model) });
+    assert.equal(target.querySelector('.cito-status')?.textContent, uncertain ? 'STALE' : undefined, source);
+    assert.equal(target.querySelector('.topology'), undefined, source);
+    assert.equal(target.querySelector('.signal').textContent, 'No recent signals', source);
+  }
 });
 
 test('Cito preserves spatial order even for legacy rails with crossing routes', (t) => {
@@ -386,7 +406,8 @@ test('Cito caps the visible graph and pauses packets with dashed strokes', (t) =
     [{ db_status: 'stale' }, false, false, {}, true], [{ lifecycle: 'degraded' }, false, false, {}, true],
     [{}, true, false, {}, true],
   ]) {
-    renderCito(target, { ...model, ...data }, degraded, reduced, options);
+    const snapshot = { ...model, ...data };
+    renderCito(target, snapshot, degraded, reduced, { ...options, citoUncertain: isCitoUncertain(snapshot) });
     assert.equal(withClass(target, 'stale').length, Number(stale));
     assert.equal(withClass(target, 'packet').length, 0);
     assert.equal(target.querySelector('.cito-status')?.textContent, stale ? 'STALE' : undefined);
@@ -396,7 +417,11 @@ test('Cito caps the visible graph and pauses packets with dashed strokes', (t) =
   }
   renderCito(target, model, false, false);
   assert.equal(withClass(target, 'packet').length, 6);
-  renderCito(target, { ...empty, db_status: 'degraded' }, false, false);
+  const degradedModel = { ...empty, db_status: 'degraded' };
+  assert.equal(hasCito(degradedModel), false, 'admission does not infer uncertainty');
+  renderCito(target, degradedModel, false, false);
+  assert.equal(target.querySelector('.cito-status'), undefined, 'rendering does not infer uncertainty');
+  renderCito(target, degradedModel, false, false, { citoUncertain: isCitoUncertain(degradedModel) });
   assert.equal(withClass(target, 'cito-status')[0].textContent, 'STALE');
   assert.equal(withClass(target, 'topology').length, 0);
 
@@ -498,7 +523,7 @@ test('Cito projects envelope and legacy previews as inert inline Markdown with p
   const rich = { ...empty, now_ms: 1000, signals: [{ from_label: '*agent*', ts: 0, text: preview }] };
   const legacy = { ...empty, summary_lines: [{ direction: 'inbound', text: preview }] };
   for (const [model, prefix] of [[rich, '*agent* ╌●▶ Unattributed · Sent · 1s ago'], [legacy, 'Incoming']]) {
-    renderCito(target, model, false, false);
+    renderCito(target, model, false, false, { markdown });
     const line = target.querySelector('.signal');
     assert.equal(line.title, `${prefix} · Ready build docs <b>literal</b>`);
     assert.equal(line.textContent, line.title);
@@ -508,6 +533,11 @@ test('Cito projects envelope and legacy previews as inert inline Markdown with p
     assert.equal(strong.children.find(({ tag }) => tag === 'code').className, 'md-code');
     assert.ok(!descendants(line).some(({ tag }) => ['b', 'a', 'em'].includes(tag)));
   }
+  renderCito(target, legacy, false, false);
+  const literal = target.querySelector('.signal');
+  assert.equal(literal.textContent, `Incoming · ${preview}`);
+  assert.equal(literal.title, literal.textContent);
+  assert.ok(!descendants(literal).some(({ tag }) => ['b', 'a', 'code', 'strong'].includes(tag)));
 });
 
 test('Cito age ticks keep the SVG, animateMotion, feed focus and preview nodes intact', (t) => {
@@ -515,7 +545,7 @@ test('Cito age ticks keep the SVG, animateMotion, feed focus and preview nodes i
   renderCito(target, { ...empty, now_ms: 59000, rails: { local: [peer('Agent')], remote: [peer('Human')] },
     edges: [{ from: 'Agent', to: 'Human', recent: true }],
     signals: [{ ts: 0, text: '**Ready**' }, { ts: null, text: 'No timestamp' }],
-  }, false, false, { full: true });
+  }, false, false, { full: true, markdown });
   const svg = target.querySelector('.topology');
   const motion = target.querySelector('.packet').children[0];
   assert.equal(motion.tag, 'animateMotion');

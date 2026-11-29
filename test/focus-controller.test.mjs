@@ -12,8 +12,8 @@ const snapshot = (states, extra) => normalizeFleetSnapshot({ hosts, ...extra,
 
 function drive(initial, connected = true) {
   let state = createFocusState(0);
-  return (now, { frame = initial, sseConnected = connected, action } = {}) => {
-    const result = updateFocus(state, { now, snapshot: frame, sseConnected, action });
+  return (now, { frame = initial, sseConnected = connected, action, overlayOpen } = {}) => {
+    const result = updateFocus(state, { now, snapshot: frame, sseConnected, action, overlayOpen });
     state = result.state;
     return result;
   };
@@ -157,6 +157,69 @@ test('90s inactivity releases to the current urgent list; Pause is held until re
   assert.equal(step(690_001).state.mode, 'auto_carousel');
 });
 
+test('an overlay freezes pin expiry and closing it starts a fresh 90s lease with or without input', () => {
+  const normal = snapshot(['working', 'working']);
+  const urgent = snapshot(['working', 'blocked']);
+  for (const action of [undefined, { type: 'activity' }]) {
+    const step = drive(normal);
+    const first = step(0).state.panelKey;
+    assert.equal(step(1, { action: pin }).state.releaseAt, 90_001);
+    assert.equal(step(90_001, { overlayOpen: true }).state.releaseAt, Infinity);
+    const held = step(181_000, { frame: urgent, overlayOpen: true });
+    assert.equal(held.state.mode, 'user_pinned');
+    assert.equal(held.state.panelKey, first);
+    assert.equal(held.state.releaseAt, Infinity);
+    assert.equal(held.backgroundUrgent, 1);
+    assert.equal(held.nextAt, 360_000);
+    const closed = step(182_000, { frame: urgent, overlayOpen: false, action });
+    assert.equal(closed.state.panelKey, first);
+    assert.equal(closed.state.releaseAt, 272_000);
+    assert.equal(closed.nextAt, 272_000);
+    assert.equal(step(271_999, { frame: urgent }).state.mode, 'user_pinned');
+    const released = step(272_000, { frame: urgent });
+    assert.equal(released.state.mode, 'auto_preempt');
+    assert.equal(released.state.panelKey, urgent.panels[1].panel_key);
+  }
+});
+
+test('Back yields to an open overlay without changing the pin or Pause', () => {
+  for (const action of [pin, pause]) {
+    const step = drive(snapshot(['working']));
+    const first = step(0).state.panelKey;
+    const pinned = step(1, { action, overlayOpen: true });
+    assert.equal(pinned.state.releaseAt, Infinity);
+    const modalBack = step(120_000, { action: back, overlayOpen: true });
+    assert.equal(modalBack.handled, false);
+    assert.deepEqual(modalBack.state, pinned.state);
+    assert.equal(modalBack.state.panelKey, first);
+    assert.equal(modalBack.state.paused, action === pause);
+    const closed = step(120_001, { overlayOpen: false });
+    assert.equal(closed.state.mode, 'user_pinned');
+    assert.equal(closed.state.paused, action === pause);
+    assert.equal(closed.state.releaseAt, action === pause ? Infinity : 210_001);
+    if (action === pause) {
+      const held = step(300_000, { action: { type: 'activity' } });
+      assert.equal(held.state.paused, true);
+      assert.equal(held.state.releaseAt, Infinity);
+    }
+    const returned = step(300_001, { action: back });
+    assert.equal(returned.handled, true);
+    assert.equal(returned.state.mode, 'auto_carousel');
+    assert.equal(returned.state.paused, undefined);
+  }
+});
+
+test('resuming Pause under an overlay keeps the pin frozen until the overlay closes', () => {
+  const step = drive(snapshot(['working']));
+  step(0);
+  step(1, { action: pause });
+  const resumed = step(2, { action: pause, overlayOpen: true });
+  assert.equal(resumed.state.paused, false);
+  assert.equal(resumed.state.releaseAt, Infinity);
+  assert.equal(step(100_000, { overlayOpen: true }).state.mode, 'user_pinned');
+  assert.equal(step(100_001).state.releaseAt, 190_001);
+});
+
 test('Escape, Backspace and Tizen Back consume once while pinned, then yield at root', () => {
   for (const key of [{ key: 'Escape' }, { key: 'Backspace' }, { key: 'Unidentified', keyCode: 10009 }]) {
     const step = drive(snapshot(['blocked']));
@@ -197,14 +260,37 @@ test('10m exactly of verified full-idle dims; input wakes immediately and restar
   assert.equal(step(1_200_002, { frame: snapshot(['working']) }).dim, false);
 });
 
+for (const [source, db_status] of [['osc_only', 'disabled'], ['disabled', 'disabled'], ['disabled', 'absent']]) {
+  test(`gallery dim accepts unloaded Cito with ${source} source and ${db_status} database`, () => {
+    const step = drive(snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'unloaded', db_status, source }) }));
+    assert.equal(step(0).dim, false);
+    assert.equal(step(599_999).dim, false);
+    assert.equal(step(600_000).dim, true);
+  });
+}
+
+const { cito: _cito, ...idleWithoutCito } = snapshot(['idle']);
+for (const [name, frame] of [['null', { ...idleWithoutCito, cito: null }], ['absent', idleWithoutCito]]) {
+  test(`gallery dim starts and completes the idle dwell with ${name} Cito`, () => {
+    const step = drive(frame);
+    const started = step(0);
+    assert.equal(started.state.idleSince, 0);
+    assert.equal(started.dim, false);
+    assert.equal(step(599_999).dim, false);
+    assert.equal(step(600_000).dim, true);
+  });
+}
+
 const neverVerified = [
-  ['disconnected', snapshot([]), false], ['bootstrap', snapshot([], { bootstrapping: true })],
+  ['disconnected', snapshot([]), false],
+  ['Cito omitted by SSE', { ...idleWithoutCito, omitted_sections: ['cito'] }, false], ['bootstrap', snapshot([], { bootstrapping: true })],
   ['stale', snapshot([], { stale: true })], ['empty fleet', snapshot([], { hosts: [] })],
   ['unreachable host', snapshot([], { hosts: [...hosts, { host_id: 'buildbox', reachable: false, complete_inventory: true }] })],
   ['partial inventory', snapshot([], { hosts: [{ ...hosts[0], complete_inventory: false }] })],
   ['unread Cito', snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'running', unreadCount: 1 }) })],
-  ...['lifecycle', 'db_status'].flatMap((field) => ['stale', 'degraded'].map((status) => [
-    `${status} Cito ${field}`, snapshot(['idle'], { cito: buildCitoModel({ [field]: status }) }),
+  ['unloaded SQLite Cito', snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'unloaded', db_status: 'ok', source: 'sqlite' }) })],
+  ...['lifecycle', 'db_status'].flatMap((field) => ['stale', 'degraded', 'offline'].map((status) => [
+    `${status} Cito ${field}`, snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'running', source: 'osc_only', [field]: status }) }),
   ])),
   ...['working', 'blocked', 'error', 'unattended'].map((state) => [state, snapshot([state])]),
 ];

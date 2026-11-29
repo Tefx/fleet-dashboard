@@ -1,6 +1,6 @@
-# Fleet Dashboard — Architecture Contract (v0.4.0)
+# Fleet Dashboard — Architecture Contract (v0.5.0)
 
-This document describes the v0.4.0 release contract. See `docs/DESIGN.md` for the detailed The Frame Passe-Partout visual and interaction specification.
+This document describes the v0.5.0 release contract. See `docs/DESIGN.md` for the detailed The Frame Passe-Partout visual and interaction specification.
 
 ---
 
@@ -12,7 +12,7 @@ This document describes the v0.4.0 release contract. See `docs/DESIGN.md` for th
   - **Shared Core (`src/core/*`)**: Pure, ANSI-free and DOM-free domain substrate consumed by both the graphical web hub (`bin/fleet-hub.mjs`) and the planned Phase 2/3 terminal HUD client (`bin/fleet-tui.mjs`).
   - **Read-Only Hub & Web UI (`src/collectors/*`, `src/server/*`, `web/`, `Dockerfile`)**: Standalone HTTP/SSE server, zero-build ES2020 graphical web frontend, single `Dockerfile`, and deterministic `node --test` suite.
   - Never references external dotfiles or shares `/tmp` cache/lock files with legacy local HUDs during parallel transition.
-- **npm distribution**: The manifest and README ship with `bin/`, `extensions/`, `src/`, and `web/`. Tests, architecture and design documents, the work plan, and the Dockerfile remain in the source checkout.
+- **npm distribution**: The manifest and README ship with `bin/`, `extensions/`, `src/`, and `web/`, for 23 files total. The optional `deploy/tizen/` wrapper, tests, architecture and design documents, the work plan, and the Dockerfile remain in the source checkout.
 - **Personal dotfiles (thin consumer only)**: Keeps only local keybinding/window-orchestration config (`init.lua`) and installs or references `fleet-dashboard` as a Pi package or CLI. Existing local Rex terminal HUDs continue running independently.
 - **Optional ecosystem integrations (zero hard dependencies)**:
   - `pi-larva`, `vectl`, `pi-nunc`, and `cito` MUST NEVER be hard runtime dependencies or imported directly. Each is probed optionally and degrades cleanly when absent (`persona` -> default engineer, `subagents` -> `[]`, `vectl/plan` -> omitted, `pi/nunc` -> omitted, `cito.lifecycle` -> `"unloaded"`).
@@ -23,8 +23,8 @@ This document describes the v0.4.0 release contract. See `docs/DESIGN.md` for th
 2. **No secondary `--privacy` mode**: Rely on upstream secret redaction; do not add a duplicate redaction flag or projection state machine. Fixed minimal schema projection applies uniformly.
 3. **Zero interference with local terminal HUDs**: Existing local Rex terminal HUD sessions remain completely untouched and independent.
 
-### 1.3 Phase 1 Deferred Scope (Not Built Now; Keep Clean Seams)
-- Hub/host auto-discovery (Phase 1 uses explicit `--hosts` / `--config`).
+### 1.3 Deferred Scope
+- Rex host auto-discovery (use explicit `--hosts` / `--config`). The Tizen shell's LAN scan finds dashboard hubs, not Rex hosts, and does not change collector configuration.
 - `docker-compose` / NAS-specific packaging (Phase 1 ships native CLI + single `Dockerfile`).
 - Frontend bundler toolchain (Phase 1 ships zero-build ES2020 modules).
 - Standalone `libghostty` wrapper (future optional `/api/stream` consumer).
@@ -67,7 +67,7 @@ fleet-dashboard/
 │   ├── focus-controller.mjs     # Single FocusState machine, D-pad & Tizen key 10009 handling, 10m idle dim
 │   ├── canvas-widgets.mjs       # Offscreen 20x20 sprite cache (integer scale) + 15m CPU/RAM sparklines
 │   └── cito-graph.mjs           # SVG cubic-Bezier dual-rail topology, layered strokes, stale freeze
-├── deploy/                      # Phase 2 optional: tizen/ (.wgt wrapper) + systemd/ (cage kiosk)
+├── deploy/tizen/                # Source-only standalone Samsung TV .wgt wrapper
 └── test/                        # Zero-dependency node --test deterministic suite
 ```
 
@@ -87,8 +87,9 @@ fleet-dashboard/
 - Native non-container `EADDRINUSE` handover probes `/health` on the matching address family; only when `app === "fleet-hub"`, `version !== currentVersion`, and `pid` belongs to the current UID does it send `SIGTERM` and wait up to `3s` to rebind. Inside containers (`/.dockerenv`) or on foreign services, fail closed immediately.
 
 ### 2.3 Read-Only HTTP/SSE Wire Contract & `FleetSnapshot`
-- Accept only `GET` and `HEAD` (`405` otherwise). Same-origin serving (no wildcard CORS).
-- Strict `Host` header allowlist (`localhost`, local interface IPs, `os.hostname()`, `<hostname>.local`, configured hostnames, `--allowed-hosts`; `421` otherwise).
+- Accept only `GET` and `HEAD` (`405` otherwise). Same-origin serving; no wildcard CORS on `/api/snapshot` or `/api/stream`.
+- `hostAllowlist` preserves loopback names and addresses, `os.hostname()`, `<hostname>.local`, configured HTTPS Rex hostnames, and explicit `--allowed-hosts` entries. For wildcard binds (`0.0.0.0` or `::`), it caches active IPs from `os.networkInterfaces()` for 5 seconds. The first check after expiry rebuilds the dynamic set: new interface IPs become valid, and departed IPs are evicted unless independently allowed. Non-wildcard binds keep static admission. Unknown `Host` values still receive `421` to defend against DNS rebinding.
+- When bearer authentication is enabled, every `401` carries the RFC 7235 challenge `WWW-Authenticate: Bearer realm="fleet-hub"`, including on health, HTML, assets, and SSE.
 - Static files served from a closed constant allowlist with content-hash `ETag`.
 - Endpoints:
   1. `GET /health`: O(1) in-memory status (never wakes `idle_sleep`).
@@ -106,16 +107,25 @@ fleet-dashboard/
 - **Cito Collector**: Decodes bare v1 `pi/meta.mesh` (already stripped of `"Cito · "` prefix by the bridge). Binds panels by exact non-truncated `sid === listener.session_id` first, falling back to `pid` only when `sid` is absent and `panel.host_id === citoHostId`. Uses `?immutable=1` when no `-wal` exists, or clones `db + db-wal` (never `-shm`) into `os.tmpdir()` with pre/post `(dev, ino, size, mtimeNs, ctimeNs)` verification and `LIMIT 200` bounds. SQLite status (`db_status`) is `disabled` when reads are turned off or SQLite is unavailable, `ok` after a successful read, `stale` when a consistent read could not be obtained, and `degraded` when a read failed. Data provenance (`source`) is separate: `sqlite` for SQLite-backed data, `osc_only` for OSC fallback, or `disabled` when the database is explicitly disabled. Missing optional SQLite support does not generate a false degradation alert. On `stale` or `degraded`, the frontend freezes packet animations and renders dashed edges and a `STALE` badge.
 
 ### 2.5 Graphical UI/UX Contract (`?mode=tv` + Responsive Web)
-- **Browser & ES2020 Baseline**: Phase 1 targets Samsung The Frame (2021+ Samsung Internet M85+), RPi Chromium Kiosk (`cage -- chromium --kiosk`), Safari, and desktop browsers; Phase 2 `.wgt` targets 2022+ Tizen 6.5+ (M85+). Strict ES2020 + progressive CSS (`height: 100vh; height: 100dvh;`); forbid `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, CSS nesting, `backdrop-filter: blur()`, and SVG `<feGaussianBlur>`. Write text with `textContent`, text nodes, or Canvas `fillText` (never `innerHTML`). Build SVG icons with `web/icons.mjs` and project inline Markdown into DOM nodes with `web/markdown-inline.mjs`.
+- **Browser & ES2020 Baseline**: The browser targets Samsung The Frame (2021+ Samsung Internet M85+), Raspberry Pi Chromium kiosk (`cage -- chromium --kiosk`), Safari, and desktop browsers. The optional `.wgt` targets `tv-samsung` 6.5+. Strict ES2020 + progressive CSS (`height: 100vh; height: 100dvh;`); forbid `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, CSS nesting, `backdrop-filter: blur()`, and SVG `<feGaussianBlur>`. Write text with `textContent`, text nodes, or Canvas `fillText` (never `innerHTML`). Build SVG icons with `web/icons.mjs` and project inline Markdown into DOM nodes with `web/markdown-inline.mjs`. Full-width CJK punctuation (`：，。、；！？（）【】「」《》`) permits emphasis to open and close at those boundaries, including handling clipped delimiters without changing interior characters in identifiers, paths, or globs.
 - **The Frame Passe-Partout**: Daylight Cotton Paper (`#F4F1EA`) is the default. Gallery Obsidian is opt-in with `?theme=dark`, independently of layout. Use two system font voices: `--font-sans` for editorial structure, controls, and prose; `--font-mono` with tabular numerals for telemetry and technical identifiers. Do not download fonts.
 - **16:9 TV Wallboard (`?mode=tv`, 1920x1080 CSS reference)**:
   - Left Stage: Full-width single-column roster. Pack active rows first, then fill the remaining height with single-line idle rows. Keep integer-scaled sprites in active rows only and dock the 15-minute host sparklines below the roster.
   - Right Workbench: Combined Inspect and Plan for the focused panel, with vitals, blockers, task intent, live subagents, tool trail, and Fleet Pulse. The workbench owns vertical scrolling when pinned; it does not repeat the roster sprite.
   - Right-bottom Cito Mesh: Dual-rail SVG topology and pinned signal previews. In TV mode, hide the dock when there is neither Cito data nor a stale or degraded status to show. See `docs/DESIGN.md` for viewport budgets and the 10-foot typography floors.
 - **Single Focus State Machine (`FocusState`)**:
-  - `auto_carousel` (`12s` across active panels, auto-paging) -> `auto_preempt` (`blocked | error | unattended`, `10s` across urgent panels) -> `user_pinned` (triggered by D-pad, Enter, click, or on-screen `[Pause]` button; locks the visible `$S_{pre}$` spotlight key; background blockers show a non-stealing top amber banner; releases after `90s` idle unless paused; `Escape`/`Backspace`/Tizen `10009` returns to `auto_*` and yields to browser/app exit at root).
+  - `auto_carousel` (`12s` across active panels, auto-paging) -> `auto_preempt` (`blocked | error | unattended`, `10s` across urgent panels) -> `user_pinned` (locks the visible spotlight key; background blockers show a banner without stealing focus). Freeze the `90s` inactivity lease while paused or while Setup/Exit is open, and re-arm it when the overlay closes if playback is not paused.
+- **10-foot TV remote navigation**: Waking or returning to Stage chooses the visible spotlight, then the first visible row, then the first Masthead recovery control. In **Stage**, Up/Down traverses rows and page edges; Right enters **Workbench**, and Up from the first row of the first page enters **Masthead**. Workbench Up/Down scrolls within its bounds, and Left returns to Stage. In Masthead, Left/Right moves among inline `[Group]`, `[Show]`, and `[Host]` cycle chips (`Host` at most `14ch`), and Enter cycles the focused chip. In `embed=tizen`, `[Setup]` opens Hub & Display Setup. Down returns to Stage. The interactive layout keeps its native selectors.
+  - `MediaPlayPause` toggles Pause/Resume globally. `ChannelUp` goes to the previous page and `ChannelDown` goes to the next, without wrapping and with focus on the first row of the destination page.
+  - `Back` (`Escape`, `Backspace`, or Tizen `10009`) unwinds in order: (1) close Setup/Exit and restore prior focus without changing Pause; (2) return from Workbench or Masthead to Stage; (3) release Stage pin/Pause and return to ambient; (4) at the embedded ambient root, show the shell's Stay / Exit to TV confirmation. The OS handles the separate physical Exit key.
 - **Burn-In & Safe Gallery Dim**: `180s` periodic `+-2px` integer `translate3d` shift inside safe padding. After `10m` continuous verified full-idle (`sseConnected && !bootstrapping && all hosts reachable & complete_inventory && working===0 && blocked===0 && cito.unread_count===0`), switch to `--gallery-dim` semantic palette tokens maintaining `>= 4.5:1` text contrast and `3px` focus ring (never root `opacity: 0.55`); wake `< 150ms` on input or activity.
 - **Default Interactive Responsive Mode (`/`)**: At `>= 1024px`, show Left Stage and Right Workbench side by side with `Inspect | Plan | Cito | Hosts` tabs. Below `1024px`, show full-width single-column views with fixed bottom navigation (`Stage | Inspect | Plan | Cito | Hosts`), `>= 44x44px` touch targets, and `safe-area-inset-bottom` clearance. Preserve selection, tab, and filters across resize.
+
+### 2.6 Standalone Tizen Shell (`deploy/tizen/`)
+- **Packaging and display:** The `tv-samsung` 6.5+ wrapper uses classic scripts and loads the hosted TV dashboard in an iframe. `build-wgt.sh` stages the app or builds a signed `.wgt` with a Tizen signing profile. The build generates a `512×512` PNG icon and a `1920×1080` PNG splash. See [the sideload guide](../deploy/tizen/README.md). The shell owns `webapis.appcommon.setScreenSaver`: Smart responds to the dashboard's dim state, Always On keeps the screen awake while the shell has authority, and System Default leaves control to the OS. Release the override on hide, exit, loss of authority, or hub swap; fall back to the system default if the API is unavailable.
+- **Zero-typing LAN discovery:** A bounded IPv4 `/24` scan uses `webapis.network.getIp()` and credential-free, non-redirecting `GET /health` probes. A `200` JSON response with `ok: true` and `app: "fleet-hub"` is **Verified Ready Hub**; `401` is **Unverified / Auth Required**, not proof of identity; all other outcomes are **No Verified Hub**. Auto-connect only after the sweep settles with one verified ready hub and no other candidates. Never send saved bearer tokens on discovery probes, to redirect targets, or to a new address after a DHCP move. Authenticated hubs require explicit selection and re-authentication. On a lost-hub signal, check the current `/health` before scanning: reachable hub/SSE saturation is not address loss. Only switch automatically to a unique unauthenticated ready hub.
+- **Shell–iframe bridge:** Mount with `?mode=tv&embed=tizen&mount=<id>&theme=light|dark`. The shell retains focus until it accepts `fleet:ready` from the current iframe window, exact hub origin, and matching `mountId`; reclaim focus if readiness does not arrive within 6 seconds. The shell sends `fleet:tizen-key` and `fleet:set-theme` to the exact hub origin. The embedded dashboard checks the parent window and mount ID and uses the same dispatcher for native and forwarded keys. The dashboard sends mount-tagged, non-secret `fleet:ready`, `fleet:root-back`, `fleet:open-hub-setup`, `fleet:power-state` (including `dim`), and `fleet:hub-lost`; the shell checks source, origin, and mount ID before acting. No bridge message carries a bearer token.
+- **Theme persistence:** The shell stores Paper or Obsidian in `fleet.tizen.theme`, independent of hub IP. In standalone `?mode=tv`, press `T` to toggle Paper and Obsidian and save the preference in `fleet.tv.theme`; loading with an explicit `?theme=light|dark` override does not overwrite it.
 
 ---
 
@@ -128,13 +138,14 @@ fleet-dashboard/
   - **Phase 1 · Wave 1**: Core modules (`normalize`, `persona`, `sprites`, `ring-buffer`, `cito-model`), canonical `extensions/rex-status-bridge.ts` (sharing `src/core/{host-sys,persona}.mjs` with zero hard deps on `larva`/`vectl`/`nunc`/`cito`, compatible with existing OSC 7501 `v: 1`), collectors (`rex`, `host-sys`, `cito`), HTTP/SSE server, and unit/integration tests.
   - **Phase 1 · Wave 2**: ES2020 `web/` graphical UI, `focus-controller` tests, ES2020/CSS static lint gate, `Dockerfile`, `README.md`, and live TV/mobile smoke tests.
   - **Phase 2 · Parity Upgrade (`v3` + `v4`)**: Full telemetry, pixel-art sprite, Cito weighted-barycenter, and high-density UI/UX parity with the established terminal Fleet HUD (see Section 4).
-  - **Phase 3 (Optional / Consolidation)**: `deploy/tizen/` thin `.wgt` wrapper, `deploy/systemd/fleet-kiosk.service`, and migrating the terminal HUD into `bin/fleet-tui.mjs` (direct collection or `--hub <url>`) so personal dotfiles only keep `init.lua` + package installation.
+  - **v0.5.0 · Samsung TV**: Source-only Tizen `.wgt` wrapper, hub discovery and DHCP recovery, and three-zone TV remote controls (Sections 2.3, 2.5, and 2.6).
+  - **Deferred**: `deploy/systemd/fleet-kiosk.service` and migrating the terminal HUD into `bin/fleet-tui.mjs` (direct collection or `--hub <url>`) so personal dotfiles only keep `init.lua` + package installation.
 
 ---
 
 ## 4. Terminal HUD Visual & Telemetry Parity Baseline (Phases `v3` & `v4`)
 
-Section 2.5 and `docs/DESIGN.md` supersede this baseline where the v0.4.0 layout or visual treatment differs.
+Section 2.5 and `docs/DESIGN.md` supersede this baseline where the v0.5.0 layout or visual treatment differs.
 
 To eliminate blank-page regression against the established terminal Fleet HUD, Phases `v3` and `v4` enforce a **Dual-Ledger Parity Baseline (`Port-Then-Trim`)** while preserving every Phase 1 read-only, zero-dependency, and ES2020/M85 constraint:
 
@@ -163,7 +174,7 @@ To eliminate blank-page regression against the established terminal Fleet HUD, P
      - Row 1: `[#idx] repo(:branch)` + `personaIcon shortRole · Callsign` + `host · session` pill.
      - Row 2: State pill with elapsed age (`Work 2m`, `Sub 45s`, `Done 1m`) + graphical segmented progress bar (`[done | claimed | remaining] done/total` for plans, or color-graded `CTX [fill] pct%` meter otherwise) + inline micro-badges (`sub`, `rem`, Cito `unread`, `$cost`, low-cache `<25%` warning).
      - Row 3: Curated live activity headline (`curateHeadline`: active tool summary, subagent wait status, blocker reason, or latest assistant headline).
-     - **TV roster**: v0.4.0 replaces the old fixed grid with height-based paging in a single column; active rows render first and compact idle rows fill the remaining space.
+     - **TV roster**: Height-based paging uses a single column; active rows render first and compact idle rows fill the remaining space.
    - **Structured Spotlight & Workbench (`Inspect` & `Plan`)**:
      - Hero header (`repo:branch`, `personaIcon Callsign · persona`, `model • think`, `host · session#win`, companion badges) + compact 4-cell vitals strip (`CTX tok/win %`, `Turns & In/Cache%/Out`, `Cost`, `Git ±files +ins/-del · wt · cwd`).
      - Dedicated sections for Blocker callout, Task Intent, Live Subagents table (`persona · short_id · tool/thinking · age`), Cito bindings, and Recent Tool Trail with elapsed/completed durations (`12.4s`, `85ms`) and semantic summaries.

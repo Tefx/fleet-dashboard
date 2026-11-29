@@ -18,14 +18,20 @@ export function isBackKey({ key, keyCode }) {
   return key === 'Escape' || key === 'Backspace' || keyCode === 10009;
 }
 
+export function isCitoUncertain(cito) {
+  if (!cito) return false;
+  if (['stale', 'degraded', 'offline'].includes(cito.lifecycle) ||
+      ['stale', 'degraded', 'offline'].includes(cito.db_status)) return true;
+  return cito.lifecycle !== 'running' && cito.source !== 'osc_only' && cito.source !== 'disabled';
+}
+
 function fullyIdle(snapshot, connected) {
   const cito = snapshot?.cito;
-  const uncertainCito = [cito?.lifecycle, cito?.db_status].some((status) => status === 'stale' || status === 'degraded');
-  return !uncertainCito && connected && snapshot?.bootstrapping === false && snapshot.stale === false &&
+  return !isCitoUncertain(cito) && connected && snapshot?.bootstrapping === false && snapshot.stale === false &&
     snapshot.hosts.length > 0 && snapshot.hosts.every((host) => host.reachable === true) &&
     snapshot.summary.complete_inventory === true && snapshot.summary.working === 0 &&
     Object.entries(snapshot.summary).every(([state, count]) => !isUrgentState(state) || count === 0) &&
-    cito?.unread_count === 0;
+    (cito == null || cito.unread_count === 0);
 }
 
 function auto(state, active, urgent, now) {
@@ -43,7 +49,7 @@ function auto(state, active, urgent, now) {
 }
 
 /** Reduce one observation or input. Pin and Pause lock the previously rendered key. */
-export function updateFocus(state, { now, snapshot, sseConnected, action }) {
+export function updateFocus(state, { now, snapshot, sseConnected, action, overlayOpen = false }) {
   const panels = snapshot?.panels ?? [];
   const active = [];
   const staleUrgent = [];
@@ -62,10 +68,11 @@ export function updateFocus(state, { now, snapshot, sseConnected, action }) {
   }
   const carousel = active.length ? active : staleUrgent;
   const pinned = state.mode === 'user_pinned';
+  const handled = action?.type === 'back' && pinned && !overlayOpen;
   let selection;
   switch (action?.type) {
     case 'back':
-      if (pinned) selection = auto(state, carousel, urgent, now);
+      if (handled) selection = auto(state, carousel, urgent, now);
       break;
     case 'activity':
       if (!pinned) selection = { mode: state.mode, panelKey: state.panelKey, advanceAt: state.advanceAt };
@@ -75,22 +82,25 @@ export function updateFocus(state, { now, snapshot, sseConnected, action }) {
     case 'select': {
       const paused = action.type === 'pause' ? !state.paused : pinned && state.paused;
       selection = { mode: 'user_pinned', paused,
-        panelKey: action.type === 'select' ? action.panelKey : state.panelKey,
-        releaseAt: paused ? Infinity : now + PIN_MS };
+        panelKey: action.type === 'select' ? action.panelKey : state.panelKey };
       break;
     }
   }
-  selection = selection ?? (pinned && now < state.releaseAt ?
-    { mode: state.mode, panelKey: state.panelKey, paused: state.paused,
-      releaseAt: action ? (state.paused ? Infinity : now + PIN_MS) : state.releaseAt } :
+  selection = selection ?? (pinned && (state.paused || overlayOpen || now < state.releaseAt) ?
+    { mode: state.mode, panelKey: state.panelKey, paused: state.paused } :
     auto(state, carousel, urgent, now));
+  if (selection.mode === 'user_pinned') {
+    // The frozen lease starts fresh when the last lock is gone.
+    selection.releaseAt = selection.paused || overlayOpen ? Infinity :
+      (action || state.releaseAt === Infinity ? now + PIN_MS : state.releaseAt);
+  }
   const idleSince = fullyIdle(snapshot, sseConnected) ? (action ? now : state.idleSince ?? now) : null;
   const dim = idleSince !== null && now - idleSince >= DIM_MS;
   const shiftIndex = Math.floor((now - state.origin) / SHIFT_MS);
   const nextAt = Math.min(selection.releaseAt ?? selection.advanceAt,
     dim || idleSince === null ? Infinity : idleSince + DIM_MS, state.origin + (shiftIndex + 1) * SHIFT_MS);
   return { state: { ...selection, origin: state.origin, idleSince },
-    handled: action?.type === 'back' && pinned, dim, nextAt,
+    handled, dim, nextAt,
     shift: shifts[shiftIndex % shifts.length],
     backgroundUrgent: selection.mode === 'user_pinned' ? urgent.filter((key) => key !== selection.panelKey).length : 0 };
 }

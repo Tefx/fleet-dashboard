@@ -1,5 +1,3 @@
-import { renderMarkdownInline, stripMarkdown } from './markdown-inline.mjs';
-
 const NS = 'http://www.w3.org/2000/svg';
 const ROUTE_LIMIT = 12;
 const rails = [
@@ -14,12 +12,8 @@ function svgElement(name, attributes = {}, text) {
   return node;
 }
 
-function isStale(model) {
-  return [model.lifecycle, model.db_status].some((status) => status === 'stale' || status === 'degraded');
-}
-
-export function hasCito(model) {
-  return Boolean(model && (isStale(model) || rails.some(({ key }) => model.rails?.[key]?.length > 0) ||
+export function hasCito(model, citoUncertain = false) {
+  return Boolean(model && (citoUncertain || rails.some(({ key }) => model.rails?.[key]?.length > 0) ||
     model.edges?.length > 0 || (model.signals ?? model.summary_lines)?.length > 0 || model.unread_count > 0));
 }
 
@@ -161,11 +155,11 @@ function fitLabel(node, width) {
 }
 
 export function renderCito(container, model, degraded, reducedMotion, options = {}) {
+  const { markdown } = options;
   const compact = options.compact === true;
   // Until the app passes full explicitly, its non-TV caller is the standalone Cito tab.
   const full = options.full ?? (options.tv === false && !compact);
-  const stale = degraded || isStale(model) || [model.lifecycle, model.db_status].includes('offline') ||
-    (model.lifecycle !== 'running' && model.source !== 'osc_only');
+  const stale = degraded || options.citoUncertain === true;
   const paused = stale || reducedMotion || options.galleryDim === true;
   const live = !paused && model.lifecycle === 'running';
   const measured = Number.isFinite(options.width);
@@ -350,10 +344,11 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
       title += age.textContent;
       summary.append(age);
     }
-    const plain = stripMarkdown(preview);
+    const plain = markdown ? markdown.stripMarkdown(preview) : String(preview ?? '').trim();
     if (plain) {
       const prose = document.createElement('span');
-      prose.append(renderMarkdownInline(preview));
+      if (markdown) prose.append(markdown.renderMarkdownInline(preview));
+      else prose.textContent = plain;
       summary.append(document.createTextNode(' · '), prose);
       title += ` · ${plain}`;
     }

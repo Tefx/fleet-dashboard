@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderCito } from '../web/cito-graph.mjs';
 import { createStatusIcon, formatRoleLabel, personaMonogram } from '../web/icons.mjs';
-import { renderMarkdownInline, stripMarkdown } from '../web/markdown-inline.mjs';
+import * as markdown from '../web/markdown-inline.mjs';
+
+const { renderMarkdownInline, stripMarkdown } = markdown;
 
 const svgNs = 'http://www.w3.org/2000/svg';
 
@@ -52,6 +54,16 @@ test('leading block markers, numbered lists and flattened joins disappear in bot
     const source = `${marker} One - Two\r\n${marker} Three`;
     assert.equal(textContent(renderMarkdownInline(source)), 'One Two Three');
     assert.equal(stripMarkdown(source), 'One Two Three');
+  }
+  const literal = 'issue #123, foo # bar, C#, F#, #tag, ####### literal';
+  for (const [source, plain] of [
+    [`请看：**重要更新**，以及*次要说明*！ ### Check the **signed release** - ${literal} \`### literal\``,
+      `请看：重要更新，以及次要说明！ Check the signed release ${literal} ### literal`],
+    ['请看：**重要更新**！\n# Check', '请看：重要更新！ Check'],
+    ...[2, 3, 4, 5, 6].map((size) => [`Intro\t${'#'.repeat(size)}\tHeading`, 'Intro Heading']),
+  ]) {
+    assert.equal(textContent(renderMarkdownInline(source)), plain);
+    assert.equal(stripMarkdown(source), plain);
   }
   assert.equal(stripMarkdown('> ### **Title**'), 'Title');
   assert.equal(stripMarkdown(null), '');
@@ -172,6 +184,28 @@ const emphasisNodes = (fragment) => fragment.children.filter((node) => node.tag 
     return nested.length ? [node.tag, node.textContent, nested] : [node.tag, node.textContent];
   });
 
+test('CJK punctuation delimits paired emphasis and clipped markers', (t) => {
+  setupDom(t);
+  const cases = [
+    ['请看：**重要更新**，以及*次要说明*！', '请看：重要更新，以及次要说明！',
+      [['strong', '重要更新'], ['em', '次要说明']]],
+    ...Array.from('：，。、；！？', (mark) => [`甲${mark}**更新**${mark}乙`, `甲${mark}更新${mark}乙`, [['strong', '更新']]]),
+    ...['（）', '【】', '「」', '《》'].map(([open, close]) =>
+      [`${open}**测试**${close}`, `${open}测试${close}`, [['strong', '测试']]]),
+    ...['が', 'か\u3099'].map((letter) => [`${letter}*${letter}*！`, `${letter}${letter}！`, [['em', letter]]]),
+    ['请看：**未闭合…', '请看：未闭合…', []],
+    ['「*未闭合…', '「未闭合…', []],
+    ['…未闭合**', '…未闭合', []],
+    ['…未闭合*', '…未闭合', []],
+  ];
+  for (const [source, plain, emphasized] of cases) {
+    const rendered = renderMarkdownInline(source);
+    assert.deepEqual(emphasisNodes(rendered), emphasized, source);
+    assert.equal(textContent(rendered), plain, source);
+    assert.equal(stripMarkdown(source), plain, source);
+  }
+});
+
 test('path globs preserve interior wildcards but allow matching emphasis at the path end', (t) => {
   setupDom(t);
   for (const [marker, tag] of [['**', 'strong'], ['*', 'em']]) {
@@ -191,6 +225,27 @@ test('path globs preserve interior wildcards but allow matching emphasis at the 
   }
   for (const [source, plain, emphasized] of [
     ...globEmphasisCases,
+    ['查看 *worker.[ch] 或 src/*.mjs', '查看 *worker.[ch] 或 src/*.mjs', []],
+    ['构建：*worker.[ch]，src/*.mjs', '构建：*worker.[ch]，src/*.mjs', []],
+    ['备注：*测试*.js…', '备注：*测试*.js…', []],
+    ...['*が*.js', '*か\u3099*.js', '*café*.txt', '*cafe\u0301*.txt', 'src/*か\u3099*.js', 'src/*cafe\u0301*.txt'].map((glob) =>
+      [`备注：${glob}…`, `备注：${glob}…`, []]),
+    ['*Review src/*か\u3099*.js*。', 'Review src/*か\u3099*.js。', [['em', 'Review src/*か\u3099*.js']]],
+    ['备注：**worker?.mjs…', '备注：**worker?.mjs…', []],
+    ['备注：**测试*.js…', '备注：**测试*.js…', []],
+    ['备注：**worker[１２].mjs…', '备注：**worker[１２].mjs…', []],
+    ['备注：**worker{开发,生产}.mjs…', '备注：**worker{开发,生产}.mjs…', []],
+    ['备注：*版Ⅳ*.脚本…', '备注：*版Ⅳ*.脚本…', []],
+    ['*查看 src/*.脚本*。', '查看 src/*.脚本。', [['em', '查看 src/*.脚本']]],
+    ['构建：**release*.tar.gz*…', '构建：**release*.tar.gz*…', []],
+    ['Check **release*.tar.gz*…', 'Check release*.tar.gz*…', []],
+    ['构建：**worker.mjs…', '构建：worker.mjs…', []],
+    ['请看：**重要.js', '请看：重要.js', []],
+    ['请看：**重要.js**！', '请看：重要.js！', [['strong', '重要.js']]],
+    ['构建：**release*.tar.gz**。', '构建：release*.tar.gz。', [['strong', 'release*.tar.gz']]],
+    ['查看：*Review src/*.mjs*，以及测试*。', '查看：Review src/*.mjs*，以及测试。',
+      [['em', 'Review src/*.mjs*，以及测试']]],
+    ['查看：*Review src/*.mjs*。', '查看：Review src/*.mjs。', [['em', 'Review src/*.mjs']]],
     ['**See src/**/foo*', 'See src/**/foo*', []],
     ['**See src/*.{build*,test*}', 'See src/*.{build*,test*}', []],
     ['*Review src/*.mjs**', 'Review src/*.mjs**', []],
@@ -216,7 +271,7 @@ test('Cito rows and tooltips agree on path emphasis, literal globs, and clipped 
     const target = new Element('section');
     renderCito(target, { lifecycle: 'running', now_ms: 1000,
       signals: [{ from_label: 'Alice', to_label: 'Bob', unread: true, ts: 0, text: source }],
-    }, false, true);
+    }, false, true, { markdown });
     const [row] = target.children[0].children[1].children;
     const [fragment] = row.children[row.children.length - 1].children;
     assert.deepEqual(emphasisNodes(fragment), emphasized, source);

@@ -55,6 +55,9 @@ const gitStatus = '±3 +48/−12 wt';
 const longPeer = 'Release engineering peer with an intentionally long display name';
 const reviewPreview = `**Ready** for review. Match *worker_[ab].log. Check **worker.mjs before deploying ${'the release checklist and replication log '.repeat(4).trim()}** today.`;
 const plainReview = 'Ready for review. Match *worker_[ab].log. Check worker.mjs before deploying the release checklist and replication…';
+const literalHashes = 'issue #123, C#, F#, #tag, foo # bar';
+const flatIntent = `请看：**重要更新**，以及*次要说明*！ ### Check the **signed release** ${literalHashes} \`### literal\``;
+const flatSignal = `service blocked: ### Awaiting **release** ${literalHashes} \`### literal\``;
 const globSignals = [
   ['Upgrade to [v1.2]*…', 'Upgrade to [v1.2]…'],
   ['**worker.mjs', 'worker.mjs'],
@@ -85,7 +88,7 @@ const globSignals = [
 ];
 const sysFields = { cpu_pct: 87, mem_pct: 75, mem_used_bytes: 6 * 2 ** 30, mem_total_bytes: 8 * 2 ** 30,
   load1: 4.25, cores: 4, swap_gb: 1.5, pressure: 'critical' };
-const detail = { intent: '### Validate the **release build** against the `deployment checklist` and confirm the rollback procedure.',
+const detail = { intent: '### Validate the **release build** against the `deployment checklist` and confirm the rollback procedure. 审核：**发布 `service.mjs`**，完成。',
   in_flight: [{ id: 'build', name: 'build', summary: '**Compiling** the [release bundle](https://example.com/build)', started_at: Date.now() - 12_400 }],
   tools: [{ name: 'lint', summary: 'Check formatting', ms: 85, err: false }, { name: 'test', ms: 314, is_error: true }],
   subagents: [{ id: 'child-run.jsonl', persona: 'frontend-engineer', status: 'running', active_tool: 'build', thinking: true, age_s: 45 }],
@@ -109,12 +112,12 @@ const densePlan = { ...plan, total_steps: 8, rem_total_steps: 7, active: { ...ac
   }))] } };
 
 function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = false, legacyName = 'Legacy workspace',
-  panelCwd = rich ? denseCwd : cwd, model = 'Build model', sessionLabel = 'Build room' }) {
+  panelCwd = rich ? denseCwd : cwd, model = 'Build model', sessionLabel = 'Build room', intent = detail.intent }) {
   const record = (id, fields) => ({ app: 'pi', id, msg: JSON.stringify({ v: 1, ...fields }) });
   const row = { session_id: 'work', session_label: sessionLabel, window_id: 'service', window_index: 2,
     program_status_ok: true, process_ok: true };
   const status = (state, title) => ({ app: 'pi', state, title, updated_at: new Date(Date.now() - 125_000).toISOString() });
-  const reported = summaryOnly ? { ...detail, subagents: [] } : !rich ? detail : { ...detail,
+  const reported = summaryOnly ? { ...detail, intent, subagents: [] } : !rich ? { ...detail, intent } : { ...detail, intent,
     usage: { ...detail.usage, ctx_tok: 68400, win_tok: 200000, turns: 142, in_tok: 45200, out_tok: 12400 }, subagents: [...detail.subagents,
     { id: 'review-run.jsonl', persona: 'software-engineer', status: 'running', active_tool: 'read', age_s: 35 },
     { id: 'check-run.jsonl', persona: 'frontend-engineer', status: 'running', active_tool: 'test', age_s: 30 }] };
@@ -122,7 +125,7 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
     panel: { ...row, focused: true, foreground: { cwd: panelCwd, pid: 74 }, records: [status(rich ? 'blocked' : 'working', 'Agent work'),
       record('pi/meta', { sid: 'alice-session', larva: true, persona: 'software-engineer', branch: 'main', model,
         think: 'high', ctx: rich ? 34 : 50, cache: rich ? 88 : 20, cost: rich ? 122.71 : 1.25, sub: rich ? 3 : 1, rem: 2, mesh: 'Alice (1)',
-        ...(rich ? { blocked_kind: blocker } : {}), sys: { ...sysFields, ts: Date.now() } }),
+        ...(rich ? { blocked_kind: blocker } : {}), sys: { ...sysFields, ...(rich ? { load1: 13.1, swap_gb: 3.6 } : {}), ts: Date.now() } }),
       record('pi/detail', reported), record('vectl/plan', rich ? densePlan : plan),
       record('pi/nunc', { count: rich ? denseSlots.length : slots.length, slots: rich ? denseSlots : slots })] },
     shell: { ...row, foreground: { cwd: rich ? denseCwd : cwd, name: 'bash' }, records: [] },
@@ -156,7 +159,7 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
   return { complete_inventory: true, panels };
 }
 
-function seedCito(db, { tabletHandoffs, globPreviews }) {
+function seedCito(db, { empty, tabletHandoffs, globPreviews, flatPreview }) {
   const receipt = "'Build receipt '||i";
   const preview = globPreviews ? `CASE i
   ${globSignals.map(([source], i) => `WHEN ${i + 1} THEN '${source.replaceAll("'", "''")}'`).join('\n  ')}
@@ -166,11 +169,11 @@ function seedCito(db, { tabletHandoffs, globPreviews }) {
 CREATE TABLE local_listeners (hub, listener_id, public_id, session_id, endpoint_pid INTEGER, title, status, hub_url);
 CREATE TABLE local_signals (hub, signal_id, listener_id, from_listener_id, from_title, message, created_at,
   activity_hidden, hub_url, state, acknowledged_at_ms);
-INSERT INTO local_listeners VALUES ('work','alice','alice-public','alice-session',74,'Alice','ACTIVE',NULL),
+${empty ? '' : `INSERT INTO local_listeners VALUES ('work','alice','alice-public','alice-session',74,'Alice','ACTIVE',NULL),
   ('work','carol','carol-public','carol-session',75,'${longPeer}','ACTIVE',NULL),
   ('work','dana','dana-public','dana-session',76,'Dana','ACTIVE',NULL),
   ('work','eli','eli-public','eli-session',77,'Eli','ACTIVE',NULL);
-INSERT INTO local_signals VALUES ('work','review','alice','zoe','Zoe','${reviewPreview}',
+INSERT INTO local_signals VALUES ('work','review','alice','zoe','Zoe','${flatPreview ? flatSignal : reviewPreview}',
   strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,NULL,'RECEIVED',NULL),
   ('work','deploy','dana','fred','Fred','Deployment ready',strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 seconds'),0,NULL,'RECEIVED',NULL),
   ('work','review-notes','dana','zoe','Zoe','Review notes',strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 seconds'),0,NULL,'RECEIVED',NULL),
@@ -190,12 +193,14 @@ INSERT INTO local_signals VALUES
   ('work','remote-1','ivy','lee','Lee','Checked build',strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,NULL,'RECEIVED',1),
   ('work','remote-2','jules','mina','Mina','Checked release',strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,NULL,'RECEIVED',1);
 ` : ''}
+`}
 `], { timeout: 2_000 });
 }
 
 // The public HTTP server and real collectors share a kernel-assigned port. The
 // CLI's flag parser rejects port 0; do not release a reservation and race to bind.
-async function withHub({ rich = false, live = false, tabletHandoffs = false, globPreviews = false } = {}, run) {
+async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs = false, globPreviews = false,
+  flatPreview = false, authToken, maxClients } = {}, run) {
   const scratch = await mkdtemp(join(tmpdir(), 'fleet-live-'));
   let cito;
   let hub;
@@ -205,7 +210,8 @@ async function withHub({ rich = false, live = false, tabletHandoffs = false, glo
     const endpoints = rich ? ['buildbox', 'runner', 'archive'] : ['buildbox'];
     const updateInventory = (options) => Promise.all(endpoints.map(async (endpoint) => {
       const path = join(scratch, endpoint);
-      await writeFile(`${path}.next`, JSON.stringify(rexInventory(endpoint, { rich, ...options })));
+      const inventory = quietCitoDb ? { complete_inventory: true, panels: {} } : rexInventory(endpoint, { rich, ...options });
+      await writeFile(`${path}.next`, JSON.stringify(inventory));
       await rename(`${path}.next`, path);
     }));
     let config;
@@ -223,7 +229,7 @@ case "$4" in
   *) exit 2 ;;
 esac
 `, { mode: 0o700 });
-      if (rich) seedCito(citoDb, { tabletHandoffs, globPreviews });
+      if (rich || quietCitoDb === 'sqlite') seedCito(citoDb, { empty: Boolean(quietCitoDb), tabletHandoffs, globPreviews, flatPreview });
       cito = createServer((_req, res) => res.writeHead(rich ? 200 : 503).end(rich ? '{"ok":true}' : ''));
       await listenWithHandover(cito, { bind: loopback, port: 0 });
       const hosts = parseHostsSpec(['workstation=buildbox', ...(rich ? ['runner=runner', 'archive-node=archive'] : [])].join(','));
@@ -234,14 +240,15 @@ esac
     const citoPort = await resolveCitoPort(config);
     assert.notEqual(citoPort, 4790, 'Smoke collection must not contact the default fleet hub');
     const citoCollector = createCitoCollector({ ...config, citoPort, citoHostId: config.citoHost });
-    hub = createHttpServer({ ...config, rexCollector, citoCollector, version, heartbeatMs: 50 });
+    hub = createHttpServer({ authToken, maxClients, ...config, rexCollector, citoCollector, version, heartbeatMs: 50 });
     await listenWithHandover(hub.server, config);
     await rexCollector.start();
     const base = `http://${loopback}:${hub.server.address().port}`;
-    const request = (path, options) => fetch(base + path, { signal: AbortSignal.timeout(4_000), ...options });
+    const request = (path, options) => fetch(base + path, { signal: AbortSignal.timeout(4_000),
+      ...(authToken ? { headers: { Authorization: `Bearer ${authToken}` } } : {}), ...options });
     const health = await (await request('/health')).json();
     assert.deepEqual([health.ok, health.app, health.pid, health.version], [true, 'fleet-hub', process.pid, packageVersion]);
-    return await run({ base, health, request, updateInventory, close: hub.close });
+    return await run({ base, health, request, updateInventory, close: hub.close, server: hub.server });
   } finally {
     try { await Promise.all([hub?.close(), rexCollector?.stop()]); }
     finally {
@@ -561,7 +568,7 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
     if (tv || (surface === 'stage' && innerWidth < 744)) {
       const workstation = all('#host-strip .host-row').find((row) => row.querySelector('.host-name').title === 'workstation');
       const readings = workstation.querySelector('.host-readings');
-      const expected = tv ? [/\(6\/8G\)/] : [/sw1\.5G/, /critical/];
+      const expected = tv ? [/\(6\/8G\)/, /L13\.1/, /sw3\.6G/, /critical/] : [/L13\.1/, /sw3\.6G/, /critical/];
       for (const pattern of expected) {
         const reading = [...readings.children].find((span) => pattern.test(span.textContent));
         check(reading && onScreen(reading) && within(box(reading), box(readings)) &&
@@ -874,6 +881,7 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
       const [width, height, tv] = viewport;
       await t.test(`${width}x${height}${tv ? ' TV' : ''}`, () => withPage(browser, viewport, async (page) => {
         const screenshot = (surface) => page.screenshot({ path: join(screenshots, `${width}x${height}-${surface}.png`), scale: 'css' });
+        await page.clock.install();
         await openDashboard(page, base, tv);
         await page.locator('[data-counter="unread_count"]').filter({ hasText: /^3$/ }).waitFor();
         const snapshot = await (await request('/api/snapshot')).json();
@@ -889,6 +897,13 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           const rows = await page.locator('.agent-row').count();
           if (width === 1440 && height === 850) assert.equal(rows, 10, 'compact TV roster rows on Page 1');
           else assert.ok(rows >= 12, `${width}×${height}: ${rows} rows on Page 1`);
+          assert.deepEqual(await page.locator('#wall').evaluate((wall) => {
+            const css = getComputedStyle(wall);
+            return [css.paddingTop, css.paddingLeft, wall.classList.contains('tv-active'),
+              ...[...wall.querySelectorAll('#tv-chips button:not(#chip-setup), #pause')].map((button) =>
+                getComputedStyle(button).borderTopColor)];
+          }), [...(width === 3840 ? ['48px', '56px'] : width === 1920 ? ['24px', '28px'] : ['10px', '14px']),
+            false, ...Array(4).fill('rgba(0, 0, 0, 0)')]);
           const groups = await page.locator('#roster .group-divider').allTextContents();
           assert.equal(groups.length, 7);
           assert.equal(groups[6], 'Idle · 12');
@@ -912,6 +927,9 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         assert.equal(await page.locator('.subagents tbody tr').count(), tv && height <= 920 ? 2 : 3);
         assert.match(await page.locator('.subagents tbody').innerText(), /build · Thinking[\s\S]*read/);
         assert.match(await page.locator('#detail').innerText(), /Build notes/);
+        const cjk = page.locator('.intent-text strong').filter({ hasText: '发布' });
+        assert.equal(await cjk.textContent(), '发布 service.mjs');
+        assert.equal(await cjk.locator('code.md-code').textContent(), 'service.mjs');
         assert.match(await page.locator('.tool-time').last().innerText(), /^(?:85|314)ms$/);
         await assertVoice(page.locator('.tool-name'), true);
         if (tv || width >= 1024) await assertCito(page, false);
@@ -926,9 +944,9 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
             model.rails[rail].push(...labels.map((label) => ({ id: label, label })));
           }
           await page.evaluate(async ({ model, panelKey, compact }) => {
-            const { renderCito } = await import('/cito-graph.mjs');
+            const [{ renderCito }, markdown] = await Promise.all([import('/cito-graph.mjs'), import('/markdown-inline.mjs')]);
             const dock = document.querySelector('#cito');
-            renderCito(dock, model, false, true, { full: false, tv: false, width: dock.getBoundingClientRect().width,
+            renderCito(dock, model, false, true, { markdown, full: false, tv: false, width: dock.getBoundingClientRect().width,
               compact, selectedPanelKey: panelKey, onExpand: () => document.querySelector('#views [data-view="cito"]').click() });
           }, { model, panelKey, compact: height <= 780 });
           assert.equal(await page.locator('#cito .peer').count(), 8);
@@ -1030,9 +1048,11 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           assert.equal(await page.locator('.dag li').count(), height <= 920 ? 3 : 4);
           await assertDim(page, screenshot);
           if (width === 3840) {
+            await page.evaluate(() => localStorage.setItem('fleet.tv.theme', 'light'));
             await page.goto(`${base}/?mode=tv&theme=dark`);
             await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
             await assertTheme(page, 'rgb(18, 18, 17)', 4.94);
+            assert.equal(await page.evaluate(() => localStorage.getItem('fleet.tv.theme')), 'light');
             await screenshot('dark');
             await assertDim(page, screenshot, true);
           }
@@ -1070,34 +1090,90 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
             }
             return colors.map((_color, index) => seen.has(index));
           }), [true, true]);
+          if (width < 1024) await tab(page, 'Stage').click();
         }
+        // Keep the real stream open; its comment heartbeats cannot prevent the watchdog.
+        await page.clock.fastForward(36_000);
+        await page.locator('#connection').filter({ hasText: /^Offline · reconnecting…$/ }).waitFor();
+        const geometry = await page.locator('.masthead').evaluate((header) => {
+          const rect = (el) => el.getBoundingClientRect();
+          const inside = (el, container) => rect(el).left >= rect(container).left - 1 && rect(el).right <= rect(container).right + 1;
+          const status = header.querySelector('#connection');
+          const counts = header.querySelector('#fleet-counts');
+          const row = [...document.querySelectorAll('#host-strip .host-row')].find((row) => row.querySelector('.host-name').title === 'workstation');
+          const readings = row.querySelector('.host-readings');
+          return { status: inside(status, header) && status.scrollWidth <= status.clientWidth,
+            clipped: [...counts.children].filter((el) => !el.hidden && !inside(el, counts)).map((el) => el.title),
+            host: [...readings.children].slice(2).map((el) => [el.textContent, inside(el, readings) && inside(el, row) && el.scrollWidth <= el.clientWidth]) };
+        });
+        assert.deepEqual(geometry, { status: true, clipped: [], host: [['L13.1', true], ['sw3.6G', true], ['critical', true], ['STALE', true]] });
       }));
     }
     await t.test('TV paging, pinned non-stealing alert, and summary-only subagents', () =>
       withPage(browser, viewports[1], async (page) => {
         await openDashboard(page, base, true);
         assert.match(await page.locator('#page').innerText(), /^Page 1\/2/);
+        const key = (key) => key.startsWith('Channel') ? page.locator('body').dispatchEvent('keydown', {
+          key, keyCode: key === 'ChannelUp' ? 427 : 428, bubbles: true, cancelable: true,
+        }) : page.keyboard.press(key);
+        await key('ArrowDown');
+        await page.locator('.agent-row[data-state="blocked"]:focus').waitFor();
         const firstPage = await page.locator('.agent-row').count();
-        await page.locator('#next').click();
+        assert.equal(await page.locator('#next, #previous').evaluateAll((buttons) =>
+          buttons.every((button) => getComputedStyle(button).display === 'none')), true);
+        await key('ChannelDown');
         assert.equal(await page.locator('#page').textContent(), 'Page 2/2 · +0 more');
         assert.deepEqual(await page.locator('.group-divider').allTextContents(), ['Idle · 12']);
         assert.equal(await page.locator('.agent-row[data-idle="true"]').count(), 18 - firstPage);
         assert.equal(await page.locator('.agent-row[data-idle="false"]').count(), 0);
-        await page.locator('#previous').click();
-        for (const [group, activeDividers] of [['host', 2], ['session', 2], ['urgency', 4]]) {
-          await page.locator('#group').selectOption(group);
+        assert.equal(await page.locator('.agent-row').first().evaluate((node) => node === document.activeElement), true);
+        await key('ChannelDown');
+        assert.match(await page.locator('#page').textContent(), /^Page 2\/2/);
+        await key('ArrowUp');
+        assert.match(await page.locator('#page').textContent(), /^Page 1\/2/);
+        assert.equal(await page.locator('.agent-row').last().evaluate((node) => node === document.activeElement), true);
+        await key('ArrowDown');
+        assert.match(await page.locator('#page').textContent(), /^Page 2\/2/);
+        await key('ChannelUp');
+        await key('ChannelUp');
+        assert.match(await page.locator('#page').textContent(), /^Page 1\/2/);
+        assert.equal(await page.locator('.agent-row').first().evaluate((node) => node === document.activeElement), true);
+        await key('ArrowUp');
+        await page.locator('#chip-group:focus').waitFor();
+        for (const [group, activeDividers] of [['urgency', 4], ['session', 2], ['host', 2]]) {
+          await key('Enter');
+          assert.equal(await page.locator('#group').inputValue(), group);
+          assert.equal(await page.locator('#chip-group').getAttribute('data-active'), 'true');
           const headings = await page.locator('.group-divider').allTextContents();
           assert.equal(headings.length, activeDividers + 1, group);
           assert.equal(headings[activeDividers], 'Idle · 12', group);
         }
-        await page.locator('#group').selectOption('persona');
-        await page.locator('#host-filter').selectOption('host:runner');
+        await key('Enter');
+        assert.equal(await page.locator('#chip-group').textContent(), 'Group: Persona');
+        assert.equal(await page.locator('#chip-group').getAttribute('data-active'), 'false');
+        await key('ArrowRight');
+        await page.locator('#chip-filter:focus').waitFor();
+        for (const label of ['Active', 'Urgent', 'Working', 'All']) {
+          await key('Enter');
+          assert.equal(await page.locator('#chip-filter').textContent(), `Show: ${label}`);
+          assert.equal(await page.locator('#chip-filter').getAttribute('data-active'), String(label !== 'All'));
+        }
+        await key('ArrowRight');
+        await page.locator('#chip-host:focus').waitFor();
+        await key('Enter');
+        await key('Enter');
+        assert.equal(await page.locator('#chip-host').textContent(), 'Host: runner');
         assert.deepEqual(await page.locator('.group-divider').allTextContents().then((headings) => headings.slice(-1)), ['Idle · 4']);
         assert.equal(await page.locator('#page').textContent(), 'Page 1/1 · +0 more');
-        await page.locator('#host-filter').selectOption('all');
-        await page.keyboard.press('Escape');
+        await key('Enter');
+        await key('Enter');
+        assert.equal(await page.locator('#chip-host').textContent(), 'Host: All');
+        await key('ArrowDown');
+        await page.locator('.agent-row:focus[aria-pressed="true"]').waitFor();
+        await key('Backspace');
         assert.equal(await page.locator('#focus-mode').innerText(), 'Needs attention');
-        await page.locator('.agent-row[data-state="blocked"]').click();
+        await key('ArrowRight'); // Total wake chooses the visible spotlight, not the first persona group.
+        await page.locator('.agent-row[data-state="blocked"]:focus').waitFor();
         await updateInventory({ backgroundUrgent: true, summaryOnly: true });
         await page.locator('#urgent').getByText('1 other panel needs attention').waitFor();
         await page.locator('.subagents tbody').getByText('3 active subagent runs in flight').waitFor();
@@ -1113,14 +1189,30 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         } finally { await updateInventory({ backgroundUrgent: true, summaryOnly: true }); }
         await assertInspectPath(page, denseCwd, { pinned: true });
         await page.locator('#workbench').evaluate((node) => { node.scrollTop = 0; });
-        await page.locator('#workbench').focus();
-        await page.keyboard.press('ArrowDown');
-        assert.equal(await page.locator('#workbench').evaluate((node) => node.scrollTop), 72);
-        await page.keyboard.press('Escape');
+        await key('Enter');
+        assert.equal(await page.locator('#pause').textContent(), 'Resume');
+        await key('ArrowRight');
+        await page.locator('#workbench:focus[data-overflow-top="false"][data-overflow-bottom="true"]').waitFor();
+        assert.deepEqual(await page.locator('#workbench').evaluate((node) => [node.tabIndex, getComputedStyle(node).outlineWidth]), [-1, '3px']);
+        await key('ArrowDown');
+        await page.locator('#workbench[data-overflow-top="true"]').waitFor();
+        const port = page.locator('#workbench');
+        assert.equal(await port.evaluate((node) => node.scrollTop), 120);
+        for (let i = 0; i < 20; i++) await key('ArrowDown');
+        await page.locator('#workbench[data-overflow-top="true"][data-overflow-bottom="false"]').waitFor();
+        assert.equal(await port.evaluate((node) => node.scrollTop), await port.evaluate((node) => node.scrollHeight - node.clientHeight));
+        await key('ArrowUp');
+        await page.locator('#workbench[data-overflow-bottom="true"]').waitFor();
+        await key('ArrowLeft');
+        await page.locator('.agent-row:focus[aria-pressed="true"]').waitFor();
+        await key('ArrowRight');
+        await key('Escape');
+        assert.equal(await page.locator('#urgent').isVisible(), true);
+        assert.equal(await page.locator('#pause').getAttribute('aria-pressed'), 'true');
+        await key('Backspace');
         assert.equal(await page.locator('#urgent').isVisible(), false);
-        await page.locator('#filter').focus();
-        await page.keyboard.press('Escape');
-        assert.notEqual(await page.evaluate(() => document.activeElement.tagName), 'SELECT');
+        assert.equal(await page.locator('#pause').getAttribute('aria-pressed'), 'false');
+        assert.equal(await page.locator('.wall.tv-active, .wall :focus').count(), 0);
         await page.setViewportSize({ width: 1440, height: 850 });
         await page.waitForFunction(() => document.querySelector('.agent-row canvas')?.width === 40);
         await page.setViewportSize({ width: 1279, height: 850 });
@@ -1304,9 +1396,779 @@ test('Chromium eases into verified idle and wakes immediately', {
       const awake = await themeReadings(page);
       assert.equal(awake.ground, 'rgb(244, 241, 234)');
       assert.equal(awake.transition, '0s');
+
+      await page.setViewportSize({ width: 3840, height: 2160 });
+      const first = page.locator('#roster .agent-row').first();
+      const group = page.locator('#chip-group:focus');
+      const ambient = () => page.locator('#wall:not(.tv-active) #focus-mode').filter({ hasText: /^Auto$/ }).waitFor();
+      await page.keyboard.press('Escape'); // Pause chip -> empty Stage's recovery control.
+      await group.waitFor();
+      await page.keyboard.press('Escape');
+      await ambient();
+      await page.keyboard.press('ArrowDown');
+      await group.waitFor();
+      await page.keyboard.press('Escape');
+      await ambient();
+      for (const count of [18, 1]) {
+        const panels = Array.from({ length: count }, (_, i) => ({ panel_key: `idle-${i}`, host_id: 'workstation',
+          repo_name: `idle-${i}`, effective_state: 'idle' }));
+        publish({ ...idle, panels, summary: { ...idle.summary, idle: count } });
+        await page.waitForFunction((count) => document.querySelectorAll('#roster .agent-row[data-idle="true"]').length === count, count);
+        for (const key of ['ArrowDown', 'Enter', 'ArrowUp']) {
+          await page.keyboard.press(key);
+          await first.and(page.locator('[aria-pressed="true"]:focus')).waitFor();
+          await page.keyboard.press('Escape');
+          await ambient();
+        }
+      }
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowUp');
+      await group.waitFor();
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter'); // Active excludes the idle row.
+      await page.locator('#empty-roster').filter({ hasText: /^No matching panels$/ }).waitFor();
+      await page.keyboard.press('ArrowDown');
+      await group.waitFor();
     }));
   } finally { await hub.close(); }
 });
+
+test('Chromium shows STALE for empty SQLite Cito with a down daemon, but stays quiet without a DB', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => withChromium(async (browser) => {
+  for (const quietCitoDb of ['sqlite', 'absent']) {
+    const emptySqlite = quietCitoDb === 'sqlite';
+    await withHub({ quietCitoDb }, async ({ base, request }) => {
+      const { cito } = await (await request('/api/snapshot')).json();
+      assert.deepEqual([cito.lifecycle, cito.db_status, cito.source, cito.unread_count],
+        emptySqlite ? ['unloaded', 'ok', 'sqlite', 0] : ['unloaded', 'disabled', 'disabled', 0]);
+      assert.deepEqual([cito.rails.local, cito.rails.remote, cito.edges, cito.signals], [[], [], [], []]);
+      const checkCito = async (page, tv) => {
+        await openDashboard(page, base, tv);
+        assert.equal(await page.locator('#connection').textContent(), 'Live');
+        if (!tv) await tab(page, 'Cito').click();
+        const dock = page.locator(tv ? '#cito.cito-dock' : '#workbench.view-cito #cito');
+        const stale = dock.locator('.cito-status').getByText('STALE', { exact: true });
+        const quiet = dock.getByText('No Cito activity available', { exact: true });
+        assert.equal(await dock.count(), 1);
+        if (emptySqlite) {
+          await stale.waitFor({ state: 'visible' });
+          assert.equal(await quiet.count(), 0);
+        } else {
+          if (tv) await dock.waitFor({ state: 'hidden' });
+          else await quiet.waitFor({ state: 'visible' });
+          assert.equal(await stale.count(), 0);
+        }
+      };
+      await withPage(browser, viewports[1], (page) => checkCito(page, true));
+      await withPage(browser, viewports[3], (page) => checkCito(page, false));
+    });
+  }
+}));
+
+test('Chromium revokes gallery dim on Cito daemon loss and requires a fresh idle dwell after SSE recovery', {
+  skip: !playwrightModule, timeout: 120_000, // The real hub publishes at most one SSE frame per second.
+}, async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'fleet-cito-idle-'));
+  const citoDb = join(scratch, 'state.sqlite');
+  let daemonStatus = 200;
+  const daemon = createServer((_req, res) => res.writeHead(daemonStatus).end('{"ok":true}'));
+  let hub;
+  try {
+    seedCito(citoDb, {});
+    execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb,
+      'UPDATE local_signals SET acknowledged_at_ms = 1'], { timeout: 2_000 });
+    await listenWithHandover(daemon, { bind: loopback, port: 0 });
+    let publish;
+    let idle = { v: 1, bootstrapping: false, stale: false, hosts: [{ host_id: 'workstation', reachable: true }], panels: [],
+      summary: { working: 0, blocked: 0, idle: 0, complete_inventory: true, reminders: 0 } };
+    const citoCollector = createCitoCollector({ citoPort: daemon.address().port, citoDb });
+    hub = createHttpServer({ version: packageVersion, citoCollector, citoPollMs: 500, rexCollector: {
+      getSnapshot: () => idle, subscribe: (send) => { publish = send; return () => {}; },
+      setConnectedClients: () => {}, wake: async () => {},
+    } });
+    await listenWithHandover(hub.server, { bind: loopback, port: 0 });
+    const base = `http://${loopback}:${hub.server.address().port}`;
+    const assertCitoState = async (lifecycle, dbStatus, source) => {
+      const { cito } = await (await fetch(base + '/api/snapshot', { signal: AbortSignal.timeout(4_000) })).json();
+      assert.deepEqual([cito.lifecycle, cito.db_status, cito.source, cito.unread_count], [lifecycle, dbStatus, source, 0]);
+    };
+    await withChromium(async (browser) => {
+      const onTv = (run) => withPage(browser, viewports[1], async (page) => {
+        const time = Date.now();
+        await page.clock.install({ time });
+        await page.clock.pauseAt(time + 1000);
+        await openDashboard(page, base, true);
+        // Keep the app's 35s observation watchdog alive with real SSE frames.
+        const advance = async (minutes) => {
+          for (let i = 0; i < minutes * 2; i++) {
+            await page.clock.fastForward(30_000);
+            const reminders = 1 - idle.summary.reminders;
+            idle = { ...idle, summary: { ...idle.summary, reminders } };
+            publish(idle);
+            await page.locator(`[data-counter="reminders"][data-count="${reminders}"]`).waitFor();
+          }
+        };
+        await run({ advance, dim: page.locator('html.gallery-dim'), mesh: page.locator('#cito svg.topology'),
+          stale: page.locator('#cito .cito-status').getByText('STALE', { exact: true }) });
+        assert.equal(await page.locator('#connection').textContent(), 'Live');
+      });
+      await onTv(async ({ advance, dim, mesh, stale }) => {
+        await mesh.waitFor();
+        await assertCitoState('running', 'ok', 'sqlite');
+        await advance(10);
+        await dim.waitFor({ state: 'attached' });
+        daemonStatus = 503;
+        await stale.waitFor({ state: 'visible' });
+        assert.equal(await mesh.isVisible(), true);
+        assert.match(await mesh.getAttribute('class'), /\bstale\b/);
+        assert.equal(await dim.count(), 0, 'Cito loss must wake the TV without advancing the clock');
+        await assertCitoState('unloaded', 'ok', 'sqlite');
+      });
+      await onTv(async ({ advance, dim, mesh, stale }) => {
+        await stale.waitFor({ state: 'visible' });
+        await advance(10.5);
+        assert.equal(await dim.count(), 0, 'Unloaded SQLite Cito must block dim at startup');
+        daemonStatus = 200;
+        await stale.waitFor({ state: 'detached' });
+        assert.equal(await mesh.isVisible(), true);
+        await assertCitoState('running', 'ok', 'sqlite');
+        await advance(9);
+        assert.equal(await dim.count(), 0, 'Recovery must start a fresh idle dwell');
+        await advance(1);
+        await dim.waitFor({ state: 'attached' });
+
+        daemonStatus = 503;
+        await rm(citoDb);
+        await mesh.waitFor({ state: 'hidden' });
+        await assertCitoState('unloaded', 'disabled', 'disabled');
+      });
+      await onTv(async ({ advance, dim, mesh, stale }) => {
+        await advance(10);
+        await dim.waitFor({ state: 'attached' });
+        assert.equal(await mesh.count(), 0);
+        assert.equal(await stale.count(), 0);
+      });
+    });
+  } finally {
+    try { await hub?.close(); }
+    finally {
+      try { await new Promise((resolve) => { daemon.close(resolve); daemon.closeAllConnections(); }); }
+      finally { await rm(scratch, { recursive: true, force: true }); }
+    }
+  }
+});
+
+test('Chromium persists the standalone TV theme without saving a URL override', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => withHub({}, ({ base }) => withChromium((browser) => withPage(browser, viewports[1], async (page) => {
+  const stored = () => page.evaluate(() => localStorage.getItem('fleet.tv.theme'));
+  const ground = async () => (await themeReadings(page)).ground;
+  const chart = page.locator('#host-strip .sparkline').first();
+  const chartImage = () => chart.evaluate((canvas) => canvas.toDataURL());
+  await openDashboard(page, base, true);
+  assert.equal(await stored(), null);
+  assert.equal(await ground(), 'rgb(244, 241, 234)');
+  assert.deepEqual(await page.locator('#tv-chips button:visible').evaluateAll((nodes) => nodes.map((node) => node.id)),
+    ['chip-group', 'chip-filter', 'chip-host']);
+  const paperChart = await chartImage();
+  await page.keyboard.press('t');
+  assert.equal(await ground(), 'rgb(18, 18, 17)');
+  assert.equal(await stored(), 'dark');
+  assert.notEqual(await chartImage(), paperChart);
+  await page.reload();
+  const live = page.locator('#connection').filter({ hasText: /^Live$/ });
+  await live.waitFor();
+  assert.equal(await ground(), 'rgb(18, 18, 17)');
+  await page.goto(`${base}/?mode=tv&theme=light`);
+  await live.waitFor();
+  assert.equal(await ground(), 'rgb(244, 241, 234)');
+  assert.equal(await stored(), 'dark');
+  await openDashboard(page, base, true);
+  assert.equal(await ground(), 'rgb(18, 18, 17)');
+  await page.keyboard.press('T');
+  assert.equal(await ground(), 'rgb(244, 241, 234)');
+  assert.equal(await stored(), 'light');
+}))));
+
+async function withTizenShell(run) {
+  const shellAssets = new URL('deploy/tizen/', root);
+  const shellTypes = { 'index.html': 'text/html', 'tizen-shell.css': 'text/css',
+    'lan-discovery.js': 'text/javascript', 'tizen-shell.js': 'text/javascript' };
+  const shell = createServer(async (req, res) => {
+    const asset = req.url.slice(1);
+    if (!Object.hasOwn(shellTypes, asset)) { res.writeHead(204).end(); return; } // Seed and TV platform assets are injected.
+    try { res.writeHead(200, { 'content-type': shellTypes[asset] }).end(await readFile(new URL(asset, shellAssets))); }
+    catch { res.destroy(); }
+  });
+  try {
+    await listenWithHandover(shell, { bind: loopback, port: 0 });
+    await run(`http://${loopback}:${shell.address().port}`);
+  } finally {
+    await new Promise((resolve) => { shell.close(resolve); shell.closeAllConnections(); });
+  }
+}
+
+async function observeTizenBridge(page, base, { childTheme, recent } = {}) {
+  await page.addInitScript(({ base, childTheme, recent }) => {
+    if (window.parent !== window) {
+      if (childTheme && location.origin === base) localStorage.setItem('fleet.tv.theme', childTheme);
+      return;
+    }
+    window.FLEET_TIZEN_SEED = base;
+    if (recent) localStorage.setItem('fleet.tizen.recent', JSON.stringify(recent));
+    window.bridge = [];
+    window.addEventListener('message', (event) => {
+      if (event.source === document.querySelector('#dashboard iframe')?.contentWindow) window.bridge.push(event.data);
+    });
+    window.saver = [];
+    window.webapis = { appcommon: { AppCommonScreenSaverState: { SCREEN_SAVER_OFF: 'off', SCREEN_SAVER_ON: 'on' },
+      setScreenSaver: (state, done) => { window.saver.push(state); done(); } } };
+  }, { base, childTheme, recent });
+}
+
+// Tizen grants cross-origin network access via its packaging policy; model only that grant in Chromium.
+async function allowShellHealth(route, shellBase) {
+  const response = await route.fetch();
+  await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': shellBase } });
+}
+
+test('Chromium exercises the Tizen shell and dashboard across the iframe bridge', {
+  skip: !playwrightModule, timeout: 35_000,
+}, () => withTizenShell(async (shellBase) => {
+  const panel = { panel_key: panelKey, host_id: 'workstation', repo_name: 'service', effective_state: 'idle' };
+  const empty = { v: 1, bootstrapping: false, stale: false, hosts: [{ host_id: 'workstation', reachable: true }], panels: [],
+    summary: { working: 0, blocked: 0, idle: 0, complete_inventory: true, reminders: 0 } };
+  let current = empty;
+  let publish;
+  const update = (next) => { current = next; publish(next); };
+  const hub = createHttpServer({ version: packageVersion, heartbeatMs: 50, rexCollector: {
+    getSnapshot: () => current, subscribe: (send) => { publish = send; return () => {}; },
+    getHealthMetrics: () => ({}), setConnectedClients: () => {}, wake: async () => {},
+  } });
+  try {
+    await listenWithHandover(hub.server, { bind: loopback, port: 0 });
+    const base = `http://${loopback}:${hub.server.address().port}`;
+    await withChromium((browser) => withPage(browser, viewports[2], async (page) => {
+      await observeTizenBridge(page, base, { childTheme: 'dark' });
+      await page.route(`${base}/health`, (route) => allowShellHealth(route, shellBase));
+      const time = Date.now();
+      await page.clock.install({ time });
+      await page.clock.pauseAt(time + 1000);
+      await page.goto(shellBase + '/index.html');
+      const frame = page.frameLocator('#dashboard iframe');
+      const child = frame.locator('html');
+      const status = frame.locator('#connection');
+      const visibleStatus = (text) => status.filter({ hasText: text }).waitFor();
+      const forwarded = (key, keyCode) => page.evaluate(({ key, keyCode }) => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode, bubbles: true, cancelable: true }));
+      }, { key, keyCode });
+      const native = (key) => page.keyboard.press(key);
+      const events = () => page.evaluate(() => window.bridge);
+      await visibleStatus(/^Live$/);
+      await page.locator('#dashboard iframe[aria-hidden="false"]').waitFor();
+      const mountId = await page.locator('#dashboard iframe').evaluate((node) => new URL(node.src).searchParams.get('mount'));
+      await page.waitForFunction(() => window.bridge.length >= 2);
+      assert.deepEqual(await events(), [{ type: 'fleet:ready', mountId }, { type: 'fleet:power-state', mountId, dim: false }]);
+      assert.equal(await child.evaluate((node) => node.classList.contains('theme-dark')), false);
+
+      // A parent key and a native child key each make exactly one state transition.
+      const pause = frame.locator('#pause');
+      await forwarded('MediaPlayPause', 10252);
+      await frame.locator('#chip-group:focus').waitFor(); // empty inventory
+      await pause.filter({ hasText: /^Resume$/ }).waitFor();
+      const group = frame.locator('#chip-group');
+      await group.evaluate((node) => node.addEventListener('keydown', (event) => event.preventDefault(), { once: true }));
+      await native('Enter');
+      assert.equal(await group.textContent(), 'Group: Persona');
+      await native('Enter');
+      assert.equal(await group.textContent(), 'Group: Urgency');
+      await child.evaluate((_node, mountId) => window.postMessage({ type: 'fleet:set-theme', mountId, theme: 'dark' }, '*'), mountId);
+      await page.evaluate((origin) => {
+        const iframe = document.querySelector('#dashboard iframe');
+        iframe.contentWindow.postMessage({ type: 'fleet:set-theme', mountId: 'retired', theme: 'dark' }, origin);
+      }, base);
+      await forwarded('ArrowRight', 39);
+      await frame.locator('#chip-filter:focus').waitFor();
+      assert.equal(await child.evaluate((node) => node.classList.contains('theme-dark')), false);
+      await native('ArrowRight');
+      await native('ArrowRight');
+      await frame.locator('#chip-setup:focus').waitFor();
+      await native('Enter');
+      await page.locator('#setup').waitFor();
+      await page.locator('#theme').click();
+      await frame.locator('html.theme-dark').waitFor({ state: 'attached' });
+      assert.equal(await child.evaluate(() => localStorage.getItem('fleet.tv.theme')), 'dark');
+      await native('Escape'); // Shell consumes Back without changing Pause or falling through.
+      await page.locator('#setup').waitFor({ state: 'hidden' });
+      assert.equal(await pause.textContent(), 'Resume');
+      await frame.locator('#chip-setup:focus').waitFor();
+      await native('F2');
+      await page.locator('#setup').waitFor();
+      await page.locator('#theme').click();
+      await frame.locator('html:not(.theme-dark)').waitFor({ state: 'attached' });
+      assert.equal(await child.evaluate(() => localStorage.getItem('fleet.tv.theme')), 'dark');
+      await native('Escape');
+      await native('Backspace'); // Masthead -> recovery control (no Stage rows).
+      await frame.locator('#chip-group:focus').waitFor();
+      await native('Escape'); // Release pin and clear child focus.
+      assert.equal(await pause.textContent(), 'Pause');
+      assert.equal(await frame.locator('.wall.tv-active').count(), 0);
+      await forwarded('Back', 10009);
+      await page.locator('#exit-bar #stay:focus').waitFor();
+      await native('Escape'); // Exit overlay closes, with no second root Back.
+      await page.locator('#exit-bar').waitFor({ state: 'hidden' });
+
+      update({ ...empty, panels: [panel], summary: { ...empty.summary, idle: 1 } });
+      await frame.locator('.agent-row[data-idle="true"]').waitFor();
+      await forwarded('ArrowDown', 40);
+      await frame.locator('.agent-row[data-idle="true"][aria-pressed="true"]:focus').waitFor();
+      await native('ArrowUp'); // First Stage row -> first Masthead control.
+      await frame.locator('#chip-group:focus').waitFor();
+      await native('ArrowRight');
+      await native('Enter'); // Active excludes the only panel.
+      await frame.locator('#empty-roster').waitFor();
+      await native('ArrowDown');
+      await frame.locator('#chip-group:focus').waitFor(); // filtered-out
+      assert.equal(await pause.textContent(), 'Pause');
+      await native('F2');
+      await page.locator('#setup').waitFor();
+      const reminders = frame.locator('[data-counter="reminders"]');
+      for (let i = 1; i <= 24; i++) {
+        await page.clock.fastForward(30_000);
+        update({ ...current, summary: { ...current.summary, reminders: i % 2 } });
+        await reminders.filter({ hasText: new RegExp(`^${i % 2}$`) }).waitFor();
+        if (i === 4) {
+          // Four verified 30s observations exceed the unpaused 90s pin lease.
+          assert.equal(await frame.locator('#focus-mode').textContent(), 'Pinned');
+          await native('Escape');
+          await frame.locator('#chip-group:focus').waitFor();
+          await page.clock.fastForward(1000);
+          assert.equal(await frame.locator('#focus-mode').textContent(), 'Pinned');
+          await native('Escape');
+        }
+      }
+      await frame.locator('html.gallery-dim').waitFor({ state: 'attached' });
+      await page.waitForFunction(() => window.saver.join() === 'off,on');
+      await forwarded('ArrowDown', 40);
+      await frame.locator('html:not(.gallery-dim)').waitFor({ state: 'attached' });
+      await page.waitForFunction(() => window.saver.join() === 'off,on,off');
+      await page.clock.fastForward(36_000);
+      await visibleStatus(/^Offline · reconnecting…$/);
+      await page.locator('#dashboard iframe[aria-hidden="true"]').waitFor();
+      await page.clock.fastForward(5000);
+      await visibleStatus(/^Live$/);
+      await page.locator('#dashboard iframe[aria-hidden="false"]').waitFor();
+      assert.deepEqual(await events(), [
+        { type: 'fleet:ready', mountId }, { type: 'fleet:power-state', mountId, dim: false },
+        { type: 'fleet:open-hub-setup', mountId }, { type: 'fleet:open-hub-setup', mountId }, { type: 'fleet:root-back', mountId },
+        { type: 'fleet:open-hub-setup', mountId },
+        { type: 'fleet:power-state', mountId, dim: true }, { type: 'fleet:power-state', mountId, dim: false },
+        { type: 'fleet:hub-lost', mountId }, { type: 'fleet:ready', mountId }, { type: 'fleet:power-state', mountId, dim: false },
+      ]);
+
+      update({ ...empty, panels: [{ ...panel, effective_state: 'working' }], summary: { ...empty.summary, working: 1 } });
+      const first = frame.locator('.agent-row').first();
+      await first.waitFor();
+      const workbench = frame.locator('#workbench');
+      for (const [width, height] of [viewports[1], viewports[0]]) {
+        await page.setViewportSize({ width, height });
+        for (const key of ['Escape', 'Backspace', 10009]) {
+          const back = (inShell = false) => typeof key === 'string' ? native(key) :
+            (inShell ? page.locator('body') : frame.locator('body')).evaluate(() => {
+              document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 10009, bubbles: true, cancelable: true }));
+            });
+          await native('ArrowDown');
+          await first.and(frame.locator(':focus')).waitFor();
+          await native('ArrowRight');
+          await frame.locator('#workbench:focus').waitFor();
+          if (key === 'Escape') {
+            const png = await workbench.screenshot({ scale: 'css' });
+            const edges = await workbench.evaluate(async (node, base64) => {
+              const image = new Image();
+              image.src = `data:image/png;base64,${base64}`;
+              await image.decode();
+              const canvas = document.createElement('canvas');
+              const { width, height } = image;
+              canvas.width = width;
+              canvas.height = height;
+              const ctx = canvas.getContext('2d', { willReadFrequently: true });
+              ctx.drawImage(image, 0, 0);
+              const x = Math.floor(width / 2), y = Math.floor(height / 2);
+              const color = getComputedStyle(node).outlineColor.match(/\d+/g).map(Number);
+              return [[x, 1], [width - 2, y], [x, height - 2], [1, y]].map(([px, py]) =>
+                color.every((value, i) => ctx.getImageData(px, py, 1, 1).data[i] === value));
+            }, png.toString('base64'));
+            assert.deepEqual(edges, [true, true, true, true], `${width}×${height}: painted focus edges (top, right, bottom, left)`);
+          }
+          await native('F2');
+          await page.locator('#scan:focus').waitFor();
+          await back(true); // Setup -> previous Workbench focus.
+          await frame.locator('#workbench:focus').waitFor();
+          await back(); // Workbench -> Stage.
+          await first.and(frame.locator(':focus')).waitFor();
+          await back(); // Stage -> ambient.
+          await frame.locator('#wall:not(.tv-active) #focus-mode').filter({ hasText: /^Auto$/ }).waitFor();
+          await back(); // Ambient -> shell confirmation.
+          await page.locator('#exit-bar #stay:focus').waitFor();
+          await native('Escape');
+          await page.locator('#exit-bar').waitFor({ state: 'hidden' });
+        }
+      }
+    }));
+  } finally { await hub.close(); }
+}));
+
+test('Chromium Tizen boot waits for authorized data while SSE stalls', {
+  skip: !playwrightModule, timeout: 30_000,
+}, (t) => withTizenShell((shellBase) => withHub({}, ({ base }) => withChromium(async (browser) => {
+  for (const status of [401, 403, 200, 'health 401']) await t.test(`${status === 'health 401' ? 'anonymous recovery health HTTP 401' : `snapshot HTTP ${status}`}`, async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const release = deferred();
+    const streamStarted = deferred();
+    const failStream = deferred();
+    let healthChecks = 0;
+    try {
+      await observeTizenBridge(page, base);
+      await page.route('**/health', async (route) => {
+        healthChecks++;
+        assert.equal(route.request().url(), `${base}/health`);
+        if (status === 'health 401' && healthChecks > 1) {
+          await route.fulfill({ status: 401, headers: { 'access-control-allow-origin': shellBase } });
+        } else await allowShellHealth(route, shellBase);
+      });
+      await page.route('**/api/stream', async (route) => {
+        streamStarted.resolve();
+        if (status === 'health 401') {
+          await failStream.promise;
+          await route.fulfill({ status: 503 });
+        }
+      });
+      await page.route('**/api/snapshot', async (route) => {
+        await release.promise;
+        if (status === 200 || status === 'health 401') await route.continue();
+        else await route.fulfill({ status });
+      });
+      const appLoaded = page.waitForResponse((response) => response.url() === `${base}/app.mjs` && response.ok());
+      await page.goto(`${shellBase}/index.html`);
+      await appLoaded;
+      await streamStarted.promise;
+      const frame = page.locator('#dashboard iframe');
+      const mountId = await frame.evaluate((node) => new URL(node.src).searchParams.get('mount'));
+      await page.locator('#dashboard iframe[aria-hidden="true"]').waitFor({ state: 'attached' });
+      assert.deepEqual(await page.evaluate(() => [window.bridge, window.saver]), [[], []]);
+      release.resolve();
+      if (status === 200 || status === 'health 401') {
+        await page.locator('#dashboard iframe[aria-hidden="false"]').waitFor();
+        assert.deepEqual(await page.evaluate(() => [window.bridge[0], window.saver]), [{ type: 'fleet:ready', mountId }, ['off']]);
+        if (status === 'health 401') {
+          failStream.resolve();
+          await page.locator('#manual #hub-token:focus').waitFor();
+          await frame.waitFor({ state: 'detached' });
+          assert.equal(await page.locator('#hub-url').inputValue(), base);
+          assert.deepEqual(await page.evaluate(() => window.saver), ['off', 'on']);
+        }
+      } else {
+        await page.locator('#manual #hub-token:focus').waitFor();
+        await frame.waitFor({ state: 'detached' });
+        assert.equal(await page.locator('#hub-url').inputValue(), base);
+        // The shell never acquired the override, so it has nothing to release.
+        assert.deepEqual(await page.evaluate(() => [window.bridge, window.saver]), [
+          [{ type: 'fleet:hub-lost', mountId, authRequired: true }], [],
+        ]);
+      }
+      assert.equal(healthChecks, status === 'health 401' ? 2 : 1, 'initial probe and at most one recheck; no sweep');
+      assert.deepEqual(errors, []);
+    } finally {
+      release.resolve();
+      failStream.resolve();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await page.close();
+    }
+  });
+}))));
+
+test('Chromium boots the token-protected dashboard standalone and through Tizen Manual Entry', {
+  skip: !playwrightModule, timeout: 35_000,
+}, () => withTizenShell((shellBase) => withHub({ rich: true, flatPreview: true, authToken: 'fixture+token', maxClients: 1 },
+  ({ base, request, updateInventory, server }) => withChromium(async (browser) => {
+    const token = 'fixture+token';
+    const query = `?${new URLSearchParams({ token })}`;
+    const streamURL = `${base}/api/stream${query}`;
+    const snapshotURL = `${base}/api/snapshot${query}`;
+    const waitForHttp = (page, url, status = 200) => page.waitForResponse((res) => res.url() === url && res.status() === status);
+    assert.equal((await request('/health', { headers: {} })).status, 401);
+    await updateInventory({ intent: flatIntent });
+    await withPage(browser, viewports[3], async (page) => {
+      const allowStream = deferred();
+      await page.route(streamURL, async (route) => { await allowStream.promise; await route.continue(); });
+      try {
+        const snapshot = waitForHttp(page, snapshotURL);
+        const stream = waitForHttp(page, streamURL);
+        assert.equal((await page.goto(base + '/' + query)).status(), 200);
+        await snapshot;
+        allowStream.resolve();
+        await stream;
+        await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
+        await page.locator('.agent-row').filter({ hasText: '[#2] service:main' }).click();
+        const intent = page.locator('.intent-text').filter({ hasText: 'Check the signed release' });
+        assert.equal(await intent.innerText(), `请看：重要更新，以及次要说明！ Check the signed release ${literalHashes} ### literal`);
+        assert.deepEqual(await intent.locator('strong, em, code').allTextContents(), ['重要更新', '次要说明', 'signed release', '### literal']);
+        await tab(page, 'Cito').click();
+        const line = page.locator('#cito .signal').filter({ hasText: 'Awaiting release' });
+        await line.waitFor();
+        assert.ok((await line.innerText()).endsWith(`service blocked: Awaiting release ${literalHashes} ### literal`));
+        assert.equal(await line.locator('strong').innerText(), 'release');
+        assert.equal(await line.locator('code').innerText(), '### literal');
+      } finally {
+        allowStream.resolve();
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+      }
+    });
+
+    const holder = new AbortController();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 850 } });
+    page.setDefaultTimeout(8_000);
+    const errors = [];
+    const denials = [];
+    const probes = [];
+    let streams = 0;
+    let phase = 'boot';
+    let sse;
+    server.on('request', (req, res) => {
+      if (req.url.split('?')[0] === '/api/stream') sse = res;
+    });
+    const releaseInitial = deferred();
+    const releaseRepeated = deferred();
+    const releaseRecovery = deferred();
+    const replacement = 'http://192.0.2.51:39001';
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('response', (res) => {
+      const url = new URL(res.url());
+      if ([401, 403].includes(res.status()) && url.pathname !== '/health') denials.push([url.pathname, res.status()]);
+    });
+    try {
+      const occupied = await request('/api/stream', { signal: holder.signal });
+      assert.equal(occupied.status, 200);
+      const holderClosed = new Promise((resolve) => sse.once('close', resolve));
+      const draining = (async () => {
+        try { for await (const _chunk of occupied.body) { /* Keep the client slot occupied. */ } }
+        catch (error) { if (!holder.signal.aborted) throw error; }
+      })();
+      await observeTizenBridge(page, base);
+      await page.route('**/health', async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        probes.push([url.origin, url.search, request.headers().authorization]);
+        if (phase === 'moved') {
+          assert.ok(url.origin === base || /^http:\/\/192\.0\.2\.\d+:39001$/.test(url.origin));
+          if (url.origin !== replacement) return route.abort('connectionrefused');
+          return route.fulfill({ status: 401, headers: { 'access-control-allow-origin': shellBase } });
+        }
+        assert.equal(url.origin, base);
+        await allowShellHealth(route, shellBase);
+      });
+      await page.route(streamURL, async (route) => {
+        streams++;
+        if (phase === 'boot') await releaseInitial.promise;
+        if (phase === 'still-overloaded') await releaseRepeated.promise;
+        if (phase === 'recover') await releaseRecovery.promise;
+        if (phase !== 'invalid') await route.continue(); // Leave retries pending until the snapshot decides auth.
+      });
+      await page.route(snapshotURL, (route) => {
+        if (phase === 'still-overloaded' || phase === 'recover') return route.fulfill({ status: 503 });
+        if (phase === 'invalid') return route.continue({ url: `${base}/api/snapshot?token=retired` });
+        return route.continue();
+      });
+      const time = Date.now();
+      await page.clock.install({ time });
+      await page.clock.pauseAt(time + 1000);
+      await page.goto(`${shellBase}/index.html`);
+      await page.locator('#results button').filter({ hasText: 'Auth Required' }).waitFor();
+      await page.locator('#manual-toggle').click();
+      await page.locator('#hub-url').fill(base);
+      await page.locator('#hub-token').fill(token);
+      const initialSnapshot = waitForHttp(page, snapshotURL);
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await initialSnapshot;
+      const iframe = page.locator('#dashboard iframe');
+      const ready = page.locator('#dashboard iframe[aria-hidden="false"]');
+      const lost = page.locator('#dashboard iframe[aria-hidden="true"]');
+      const connection = page.frameLocator('#dashboard iframe').locator('#connection');
+      const bridgeCount = (type, count) => page.waitForFunction(({ type, count }) =>
+        window.bridge.filter((event) => event.type === type).length === count, { type, count });
+      await ready.waitFor();
+      assert.equal(await iframe.evaluate((frame) => new URL(frame.src).searchParams.get('token')), token);
+      assert.deepEqual(probes, [[base, '', undefined], [base, '', `Bearer ${token}`]]);
+      probes.length = 0;
+
+      const overloaded = waitForHttp(page, streamURL, 503);
+      const anonymous = waitForHttp(page, `${base}/health`, 401);
+      releaseInitial.resolve();
+      await Promise.all([overloaded, anonymous]);
+      await lost.waitFor();
+      await page.locator('#shell-setup:focus').waitFor();
+      assert.equal(await page.locator('#setup').isVisible(), false);
+      assert.deepEqual(probes, [[base, '', undefined]]);
+      assert.deepEqual(denials, [], 'no unauthorized documents, assets, or modules at boot');
+      assert.deepEqual(await page.evaluate(() => window.saver), ['off', 'on']);
+
+      // A snapshot failure and a subsequent SSE failure in the same
+      // unrecovered attempt must only notify the shell once.
+      phase = 'still-overloaded';
+      const repeatedHealth = waitForHttp(page, `${base}/health`, 401);
+      await page.clock.fastForward(5000);
+      await bridgeCount('fleet:hub-lost', 2);
+      await repeatedHealth;
+      const repeated503 = waitForHttp(page, streamURL, 503);
+      releaseRepeated.resolve();
+      await repeated503;
+      holder.abort();
+      await Promise.all([holderClosed, draining]);
+      phase = 'recover';
+      await page.clock.runFor(5100);
+      await bridgeCount('fleet:hub-lost', 3); // Snapshot 503, with this EventSource still pending.
+      const streaming = waitForHttp(page, streamURL);
+      releaseRecovery.resolve();
+      await streaming;
+      await connection.filter({ hasText: /^Live$/ }).waitFor();
+      await ready.waitFor();
+      await bridgeCount('fleet:ready', 2);
+      assert.deepEqual(await page.evaluate(() => window.saver), ['off', 'on', 'off']);
+      const recheck = waitForHttp(page, `${base}/health`, 401);
+      sse.destroy();
+      await bridgeCount('fleet:hub-lost', 4);
+      await recheck;
+      await page.locator('#shell-setup:focus').waitFor();
+      await lost.waitFor();
+      assert.equal(streams, 3, 'transport close released the shell without a new EventSource');
+      assert.deepEqual(await page.evaluate(() => window.saver), ['off', 'on', 'off', 'on']);
+
+      phase = 'invalid';
+      probes.length = 0;
+      await page.clock.fastForward(5000);
+      await page.locator('#manual #hub-token:focus').waitFor();
+      await iframe.waitFor({ state: 'detached' });
+      assert.equal(await page.locator('#hub-url').inputValue(), base);
+      assert.equal(await page.locator('#hub-token').inputValue(), '');
+      assert.deepEqual(await page.evaluate(() => window.bridge.filter((event) => event.authRequired).map((event) => event.type)), ['fleet:hub-lost']);
+      assert.deepEqual(probes, [], 'explicit auth loss does not probe or scan');
+      assert.deepEqual(denials, [['/api/snapshot', 401]]);
+
+      phase = 'ready';
+      await page.locator('#hub-token').fill(token);
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await connection.filter({ hasText: /^Live$/ }).waitFor();
+      await ready.waitFor();
+      const mounted = await iframe.getAttribute('src');
+      await page.evaluate((hub) => {
+        window.FLEET_TIZEN_SEED = { hub, port: 39001 };
+        window.webapis.network = { getIp: () => '192.0.2.20' };
+      }, base);
+      phase = 'moved';
+      probes.length = 0;
+      const unreachable = page.waitForEvent('requestfailed', { predicate: (req) => req.url() === `${base}/health` });
+      sse.destroy();
+      await unreachable;
+      await lost.waitFor();
+      await page.clock.runFor(500);
+      await page.locator('#results button').filter({ hasText: `Unverified / Auth Required — ${replacement}` }).waitFor();
+      assert.equal(await iframe.getAttribute('src'), mounted, 'an auth candidate never replaces the current frame');
+      assert.equal(await page.locator('#manual').isVisible(), false);
+      assert.equal(probes.length, 256, 'one current-origin recheck, then one sweep of the current origin and /24');
+      assert.equal(new Set(probes.map(([origin]) => origin)).size, 255);
+      assert.ok(probes.every(([, query, auth]) => !query && auth === undefined), 'recovery never replays a token');
+      assert.deepEqual(errors, []);
+    } finally {
+      holder.abort();
+      releaseInitial.resolve();
+      releaseRepeated.resolve();
+      releaseRecovery.resolve();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await page.close();
+    }
+  }))));
+
+test('Chromium Tizen retries a reachable 503 outage and hot-swaps after address loss', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => withTizenShell((shellBase) => withHub({}, ({ base, close }) => withHub({}, ({ base: replacement }) =>
+  withChromium(async (browser) => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const probes = [];
+    const saturate = deferred();
+    let phase = 'boot';
+    try {
+      await observeTizenBridge(page, base, { recent: [replacement] });
+      await page.route(`${base}/api/stream`, async (route) => {
+        if (phase === 'moved') { await route.continue(); return; }
+        await saturate.promise;
+        await route.fulfill({ status: 503 });
+      });
+      await page.route('**/health', async (route) => {
+        const origin = new URL(route.request().url()).origin;
+        probes.push([phase, origin]);
+        if ((origin === replacement && phase === 'boot') || (origin === base && phase === 'saturated')) {
+          await route.fulfill({ status: 503, headers: { 'access-control-allow-origin': shellBase } });
+        } else if (origin === base && phase === 'moved') await route.abort('connectionrefused');
+        else {
+          assert.ok(origin === base || origin === replacement, `unexpected probe: ${origin}`);
+          await allowShellHealth(route, shellBase);
+        }
+      });
+      const time = Date.now();
+      await page.clock.install({ time });
+      await page.clock.pauseAt(time + 1000);
+      await page.goto(`${shellBase}/index.html`);
+      const iframe = page.locator('#dashboard iframe');
+      const frame = page.frameLocator('#dashboard iframe');
+      await page.locator('#dashboard iframe[aria-hidden="false"]').waitFor(); // Authorized snapshot while SSE is pending.
+      const originalMount = await iframe.evaluate((node) => new URL(node.src).searchParams.get('mount'));
+      assert.deepEqual(new Set(probes.map(([, origin]) => origin)), new Set([base, replacement]));
+      probes.length = 0;
+
+      phase = 'saturated';
+      const unavailable = page.waitForResponse((response) => response.url() === `${base}/health` && response.status() === 503);
+      saturate.resolve(); // SSE and the subsequent health probe both return HTTP 503.
+      await unavailable;
+      await frame.locator('#connection').filter({ hasText: /^Offline · reconnecting…$/ }).waitFor({ state: 'attached' });
+      await page.locator('#dashboard iframe[aria-hidden="true"]').waitFor();
+      await page.clock.fastForward(4999);
+      assert.deepEqual(probes, [['saturated', base]], 'a reachable 503 does not spend the sweep');
+      assert.deepEqual(await page.evaluate(() => window.saver), ['off', 'on']);
+
+      phase = 'moved';
+      await close(); // The old address is now unreachable, with no intervening snapshot.
+      const failed = (path) => page.waitForEvent('requestfailed', { predicate: (request) => request.url() === base + path });
+      const failures = Promise.all(['/api/stream', '/api/snapshot', '/health'].map(failed));
+      await page.clock.fastForward(1);
+      await failures;
+      await page.clock.runFor(500); // Run the shell's 300ms recovery delay.
+      await page.waitForFunction((expected) => {
+        const current = document.querySelector('#dashboard iframe[aria-hidden="false"]');
+        return current && new URL(current.src).origin === expected;
+      }, replacement);
+      await frame.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
+      const newMount = await iframe.evaluate((node) => new URL(node.src).searchParams.get('mount'));
+      assert.notEqual(newMount, originalMount);
+      assert.deepEqual(probes, [['saturated', base], ['moved', base], ['moved', base], ['moved', replacement]]);
+      assert.deepEqual(await page.evaluate(() => window.bridge.filter(({ type }) => type !== 'fleet:power-state')), [
+        { type: 'fleet:ready', mountId: originalMount }, { type: 'fleet:hub-lost', mountId: originalMount },
+        { type: 'fleet:hub-lost', mountId: originalMount }, { type: 'fleet:ready', mountId: newMount },
+      ]);
+      assert.deepEqual(await page.evaluate(() => window.saver), ['off', 'on', 'off']);
+      assert.deepEqual(errors, []);
+    } finally {
+      saturate.resolve();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await page.close();
+    }
+  })))));
 
 test('Chromium advances tool elapsed across Cito-only SSE and resets for a new tool', {
   skip: !playwrightModule, timeout: 30_000,

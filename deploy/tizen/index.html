@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Fleet Dashboard</title>
+  <link rel="stylesheet" href="tizen-shell.css">
+  <script defer src="$WEBAPIS/webapis/webapis.js"></script>
+  <script defer src="seed.js"></script>
+  <script defer src="lan-discovery.js"></script>
+  <script defer src="tizen-shell.js"></script>
+</head>
+<body>
+  <div id="dashboard"></div>
+  <div id="launch" aria-hidden="true"></div>
+  <main id="shell-controls">
+    <button id="shell-setup" type="button" aria-haspopup="dialog" hidden>Setup</button>
+    <div class="scrim" id="setup" hidden>
+      <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+        <h1 id="setup-title">Hub &amp; Display</h1>
+        <p id="status" role="status">Looking for Fleet Hub.</p>
+        <div class="controls">
+          <button id="scan" type="button">Scan LAN</button>
+          <button id="theme" type="button">Theme: Paper</button>
+          <button id="awake" type="button">Screen Awake: Smart</button>
+          <button id="manual-toggle" type="button" aria-controls="manual" aria-expanded="false">Manual Entry</button>
+          <button id="close-setup" type="button" hidden>Close Setup</button>
+        </div>
+        <ul id="results" aria-label="Discovered hubs" hidden></ul>
+        <form id="manual" autocomplete="off" hidden>
+          <label>Hub URL <input id="hub-url" type="url" placeholder="https://rex.example.com" required></label>
+          <label>Access token (if required) <input id="hub-token" type="password"></label>
+          <button type="submit">Connect</button>
+          <p>Tokens are not saved. Use HTTPS for authenticated hubs whenever possible.</p>
+        </form>
+      </section>
+    </div>
+    <div id="exit-bar" role="dialog" aria-modal="true" aria-labelledby="exit-title" hidden>
+      <span id="exit-title">Leave Fleet Dashboard?</span>
+      <button id="stay" type="button">Stay</button>
+      <button id="exit" type="button">Exit to TV</button>
+    </div>
+  </main>
+</body>
+</html>

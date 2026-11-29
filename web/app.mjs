@@ -239,9 +239,11 @@ function curateHeadline(panel) {
   return tool?.summary || tool?.name || panel.meta?.tool || panel.meta?.last || panel.message || panel.detail?.intent || '';
 }
 
-function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { bakeSprites, paintSprite, paintHistory, spritePose },
+function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCitoUncertain },
+  { bakeSprites, paintSprite, paintHistory, spritePose },
   { hasCito, renderCito, normalizePanelBindings, updateCitoAges }, { personaArchetype, personaBadge },
-  { createStatusIcon, personaMonogram, formatRoleLabel }, { renderMarkdownInline, stripMarkdown }) {
+  { createStatusIcon, personaMonogram, formatRoleLabel }, markdown) {
+  const { renderMarkdownInline, stripMarkdown } = markdown;
   const prose = (tag, text, className) => {
     const node = element(tag, undefined, className);
     node.append(renderMarkdownInline(text));
@@ -253,13 +255,25 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     return node;
   };
   const root = document.documentElement;
-  const tv = root.classList.contains('tv');
+  const params = new URLSearchParams(window.location.search);
+  const tv = params.get('mode') === 'tv';
+  const embedTizen = tv && params.get('embed') === 'tizen';
+  const mountId = embedTizen ? params.get('mount') : null;
+  const embedded = Boolean(mountId && window.parent !== window);
+  const post = (type, payload) => {
+    if (embedded) window.parent.postMessage({ type, mountId, ...payload }, '*');
+  };
+  let overlayOpen = false;
+  let booted = false;
+  let hubLost = false;
+  root.classList.toggle('embed-tizen', embedTizen);
   const wall = get('wall');
   const workbench = get('workbench');
   const stage = get('stage');
   const roster = get('roster');
   const hostStrip = get('host-strip');
   const pagination = get('pagination');
+  const banner = get('urgent');
   const right = workbench.parentElement;
   const views = [...get('views').querySelectorAll('button')];
   const hostControl = get('host-filter');
@@ -273,6 +287,16 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   let landscape = wide.matches;
   const filterControl = get('filter');
   const groupControl = get('group');
+  const pause = get('pause');
+  const setup = get('chip-setup');
+  const cycles = [
+    [get('chip-group'), groupControl, 'Group'],
+    [get('chip-filter'), filterControl, 'Show', ['all', 'active', 'urgent', 'working']],
+    [get('chip-host'), hostControl, 'Host'],
+  ];
+  const mastheadControls = () => [...cycles.map(([chip]) => chip), setup, pause].filter(visible);
+  const visible = (node) => node?.getClientRects().length > 0;
+  const stageRows = () => [...roster.querySelectorAll('.agent-row')].filter(visible);
   const locked = element('button', 'Show locked');
   locked.type = 'button';
   locked.setAttribute('aria-controls', 'plan-steps');
@@ -438,14 +462,21 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     return node;
   };
 
-  function renderRoster(panels) {
+  function renderRoster(panels, followSelection) {
     const scoped = panels.filter(matchesFilter);
     const style = getComputedStyle(stage);
     const spriteSize = pixels(style, '--sprite');
     let visible = grouped(scoped);
     pagination.hidden = !tv || !visible.length;
+    if (pagination.hidden) { page = 0; pageCount = 1; }
     if (tv && visible.length) {
-      const budget = stage.clientHeight - hostStrip.offsetHeight - pagination.offsetHeight;
+      let budget = stage.clientHeight - hostStrip.offsetHeight - pagination.offsetHeight;
+      // Reserve the alert track while pinned if selecting another row could
+      // reveal it. Otherwise one key could change the page boundary it crossed.
+      if (isPinned() && banner.hidden && panels.some((panel) => !panel.stale && isUrgentState(displayState(panel)))) {
+        const alertStyle = getComputedStyle(banner);
+        budget -= pixels(alertStyle, 'min-height') + pixels(alertStyle, 'margin-bottom');
+      }
       const height = { active: pixels(style, '--row-height'), idle: pixels(style, '--idle-height'),
         group: pixels(style, '--divider-height') };
       const pages = [[]];
@@ -465,11 +496,12 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
         previous = row;
       }
       pageCount = pages.length;
-      if (!isPinned()) page = Math.max(0, pages.findIndex((rows) => rows.some(({ panel }) => panel.panel_key === focus.panelKey)));
+      if (!isPinned() || followSelection) {
+        const selectedPage = pages.findIndex((rows) => rows.some(({ panel }) => panel.panel_key === focus.panelKey));
+        if (selectedPage >= 0 || !isPinned()) page = Math.max(0, selectedPage);
+      }
       page = Math.min(page, pageCount - 1);
       visible = pages[page];
-      get('previous').setAttribute('aria-disabled', String(page === 0));
-      get('next').setAttribute('aria-disabled', String(page + 1 >= pageCount));
       const remaining = pages.slice(page + 1).reduce((sum, rows) => sum + rows.length, 0);
       setText(get('page'), `Page ${page + 1}/${pageCount} · +${remaining} more`);
     }
@@ -518,7 +550,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       for (const [key, entry] of map) if (!wanted.has(key)) { node(entry).remove(); map.delete(key); }
     }
     if (hadFocus && !roster.contains(document.activeElement)) {
-      (roster.contains(activeElement) ? activeElement : cardNodes.get(visible[0]?.panel.panel_key)?.button ?? filterControl)
+      if (tv) focusAt(stageDestination());
+      else (roster.contains(activeElement) ? activeElement : cardNodes.get(visible[0]?.panel.panel_key)?.button ?? filterControl)
         .focus({ preventScroll: true });
     }
     const empty = get('empty-roster');
@@ -961,11 +994,12 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
 
   function drawCharts() {
     const dim = root.classList.contains('gallery-dim');
+    const dark = root.classList.contains('theme-dark');
     for (const chart of charts.values()) {
       const { canvas, series, inline } = chart;
       const { width, height } = canvas.getBoundingClientRect();
       if (!width || !height) continue;
-      const key = JSON.stringify([width, height, window.devicePixelRatio, dim,
+      const key = JSON.stringify([width, height, window.devicePixelRatio, dim, dark,
         series.map((sample) => [sample?.cpu_pct, sample?.mem_pct])]);
       if (chart.paintKey === key) continue;
       paintHistory(canvas, series, { inline });
@@ -1011,7 +1045,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     const expanded = current === 'cito';
     const model = snapshot?.cito;
     const shed = wasOmitted(snapshot, 'cito');
-    const showCito = !shed && hasCito(model);
+    const citoUncertain = isCitoUncertain(model);
+    const showCito = !shed && hasCito(model, citoUncertain);
     const inventoryShed = wasOmitted(snapshot, 'inventory');
     selectionNote = inventoryShed ? 'Panel inventory omitted from this update' : panel ?
       (matchesFilter(panel) ? '' : 'Selected panel is outside the current filter') : selectedPanelKey === null ? '' :
@@ -1054,7 +1089,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       if (citoKey !== key) {
         if (showCito) {
           const fitted = renderCito(cito, model, degraded, staticGraph, { tv, compact, full: expanded,
-            collapsed, width: dockWidth, galleryDim, selectedPanelKey, onExpand: !tv && !expanded ? () => {
+            citoUncertain, collapsed, width: dockWidth, galleryDim, selectedPanelKey, markdown,
+            onExpand: !tv && !expanded ? () => {
               changeView('cito');
               viewButton('cito').focus({ preventScroll: true });
             } : undefined });
@@ -1079,7 +1115,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   function refresh(action, repaint = true) {
     const before = focus;
     const result = tv ? updateFocus(focus, { now: now(), snapshot,
-      sseConnected: streamLive() && !wasOmitted(snapshot, 'cito'), action }) : null;
+      sseConnected: streamLive() && !wasOmitted(snapshot, 'cito'), action, overlayOpen }) : null;
     if (tv) {
       clearTimeout(focusTimer);
       if (!document.hidden) focusTimer = setTimeout(() => refresh(undefined, false), Math.max(0, Math.ceil(result.nextAt - now())));
@@ -1096,19 +1132,19 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     const dim = tv && result.dim;
     const dimChanged = root.classList.contains('gallery-dim') !== dim;
     root.classList.toggle('gallery-dim', dim);
+    if (dimChanged) post('fleet:power-state', { dim });
     if (tv) {
       const [x, y] = result.shift;
       if (wall.dataset.shiftX !== String(x)) wall.dataset.shiftX = String(x);
       if (wall.dataset.shiftY !== String(y)) wall.dataset.shiftY = String(y);
       wall.classList.toggle('pinned', isPinned());
-      workbench.tabIndex = isPinned() ? 0 : -1;
-      const pause = get('pause');
+      if (before.mode === 'user_pinned' && !isPinned()) document.activeElement?.blur?.();
+      syncTvActive();
       pause.setAttribute('aria-pressed', String(focus.paused === true));
       setText(pause, focus.paused ? 'Resume' : 'Pause');
       const badge = get('focus-mode');
       setText(badge, isPinned() ? (focus.paused ? 'Paused' : 'Pinned') :
         focus.mode === 'auto_preempt' ? 'Needs attention' : 'Auto');
-      const banner = get('urgent');
       banner.hidden = result.backgroundUrgent === 0;
       setText(banner, `${result.backgroundUrgent} other ${result.backgroundUrgent === 1 ? 'panel needs' : 'panels need'} attention`);
     }
@@ -1116,14 +1152,19 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       const panels = snapshot?.panels ?? [];
       renderFleet(panels);
       renderHosts(snapshot?.hosts ?? [], panels);
-      renderRoster(panels);
+      // An urgent banner can change the page budget on selection. Keep the
+      // selected row visible if that repacks a page around it.
+      renderRoster(panels, action?.type === 'select');
       renderViews(panels);
+      if (tv) {
+        renderChips();
+        syncOverflow();
+      }
       drawCharts();
       drawActivity();
       const status = streamLive() ? (snapshot.bootstrapping ? 'Warming up…' : snapshot.stale ? 'Stale inventory' : 'Live') : connection;
       setText(connectionLabel, `${status}${snapshot?.frame_truncated ? ' · Update truncated' : ''}`);
     }
-    return result?.handled;
   }
 
   function changeView(next) {
@@ -1140,43 +1181,149 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     }
   }
 
-  function changePage(delta) {
-    page = Math.max(0, Math.min(page + delta, pageCount - 1));
-    refresh({ type: 'pin' });
+  function syncTvActive(target = document.activeElement) {
+    wall.classList.toggle('tv-active', isPinned() || Boolean(target &&
+      (stage.contains(target) || workbench.contains(target) || mastheadControls().includes(target))));
   }
 
-  function navigate(key) {
-    const axis = ['ArrowLeft', 'ArrowRight'].includes(key) ? 'x' : 'y';
-    const cross = axis === 'x' ? 'y' : 'x';
-    const direction = ['ArrowRight', 'ArrowDown'].includes(key) ? 1 : -1;
-    const focused = document.activeElement;
-    if (workbench.contains(focused) && axis === 'y' && (direction < 0 ? workbench.scrollTop > 0 :
-      workbench.scrollTop + workbench.clientHeight < workbench.scrollHeight - 1)) {
-      workbench.scrollBy(0, (window.innerWidth >= 2560 ? 144 : 72) * direction);
-      return;
+  function syncOverflow() {
+    const { scrollTop, clientHeight, scrollHeight } = workbench;
+    workbench.dataset.overflowTop = String(scrollTop > 2);
+    workbench.dataset.overflowBottom = String(scrollTop + clientHeight < scrollHeight - 2);
+  }
+
+  function focusAt(node) {
+    node.focus({ preventScroll: true });
+  }
+
+  function stageDestination() {
+    const spotlight = cardNodes.get(focus.panelKey)?.button;
+    return (visible(spotlight) ? spotlight : null) ?? stageRows()[0] ?? mastheadControls()[0];
+  }
+
+  function selectRow(row) {
+    const entry = [...cardNodes.values()].find(({ button }) => button === row);
+    if (!entry) { focusAt(stageDestination()); return; }
+    focusAt(row);
+    refresh({ type: 'select', panelKey: entry.panel.panel_key });
+  }
+
+  function wakeToStage() {
+    const target = stageDestination();
+    if (roster.contains(target)) selectRow(target);
+    else {
+      refresh({ type: 'pin' });
+      focusAt(target);
     }
-    const items = [get('pause'), groupControl, filterControl, hostControl, ...roster.children,
-      get('previous'), get('next'), workbench]
-      .filter((node) => node.getClientRects().length && node.tabIndex >= 0 && node.getAttribute('aria-disabled') !== 'true');
-    if (!items.includes(focused) && focused !== get('previous') && focused !== get('next')) {
-      (cardNodes.get(focus.panelKey)?.button ?? roster.querySelector('button') ?? get('pause')).focus();
-      return;
+  }
+
+  function changePage(delta, last = false) {
+    const destination = page + delta;
+    if (destination < 0 || destination >= pageCount) return;
+    page = destination;
+    refresh({ type: 'pin' });
+    const rows = stageRows();
+    selectRow(rows[last ? rows.length - 1 : 0]);
+  }
+
+  function renderChips() {
+    for (const [chip, control, prefix] of cycles) {
+      const option = control.options[control.selectedIndex];
+      const active = option !== control.options[0];
+      const text = option.value === 'all' ? 'All' : option.textContent;
+      const title = `${prefix}: ${text}`;
+      if (chip.title !== title) chip.title = title;
+      setText(chip, title);
+      chip.dataset.active = String(active);
     }
-    const center = (node) => {
-      const { left, top, width, height } = node.getBoundingClientRect();
-      return { x: left + width / 2, y: top + height / 2 };
-    };
-    const origin = center(focused);
-    let best;
-    let distance = Infinity;
-    for (const node of items) {
-      const point = center(node);
-      const forward = (point[axis] - origin[axis]) * direction;
-      if (forward < 1) continue;
-      const score = forward + 3 * Math.abs(point[cross] - origin[cross]);
-      if (score < distance) { best = node; distance = score; }
+  }
+
+  const keyCodes = { 13: 'Enter', 19: 'MediaPlayPause', 37: 'ArrowLeft',
+    38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown', 113: 'Setup', 415: 'MediaPlayPause',
+    427: 'ChannelUp', 428: 'ChannelDown', 10135: 'Setup', 10252: 'MediaPlayPause' };
+  const keyNames = new Map([['F2', 'Setup'], ['Tools', 'Setup'], ['MediaPlay', 'MediaPlayPause'], ['MediaPause', 'MediaPlayPause']]);
+
+  function handleTvKey({ key, keyCode }, nativeEvent) {
+    if (nativeEvent?.defaultPrevented || document.hidden) return;
+    const command = isBackKey({ key, keyCode }) || key === 'Back' ? 'Back' : keyCodes[keyCode] || keyNames.get(key) || key;
+    const active = document.activeElement;
+    const rows = stageRows();
+    const row = rows.indexOf(active);
+    const masthead = mastheadControls();
+    const chip = masthead.indexOf(active);
+    const inWorkbench = workbench.contains(active);
+    switch (command) {
+      case 'Back':
+        if (!overlayOpen) {
+          // The first recovery control stands in for Stage when it has no wake target.
+          if (inWorkbench || (chip >= 0 && active !== stageDestination())) wakeToStage();
+          else if (isPinned()) refresh({ type: 'back' });
+          else if (chip >= 0) active.blur();
+          else post('fleet:root-back');
+        }
+        break;
+      case 't': case 'T': {
+        if (embedTizen) return;
+        const dark = root.classList.toggle('theme-dark');
+        try { localStorage.setItem('fleet.tv.theme', dark ? 'dark' : 'light'); } catch (_) { /* Storage may be disabled. */ }
+        drawCharts();
+        break;
+      }
+      case 'Setup':
+        if (!embedded) return;
+        post('fleet:open-hub-setup');
+        break;
+      case 'MediaPlayPause':
+        if (row < 0 && chip < 0 && !inWorkbench) wakeToStage();
+        refresh({ type: 'pause' });
+        break;
+      case 'ChannelUp': case 'ChannelDown':
+        changePage(command === 'ChannelDown' ? 1 : -1);
+        break;
+      case 'Enter':
+        if (row >= 0) refresh({ type: 'pause' });
+        else if (chip >= 0) active.click();
+        else if (!inWorkbench) wakeToStage();
+        break;
+      case 'ArrowLeft': case 'ArrowRight': case 'ArrowUp': case 'ArrowDown': {
+        const up = command === 'ArrowUp';
+        const vertical = up || command === 'ArrowDown';
+        const delta = up || command === 'ArrowLeft' ? -1 : 1;
+        if (inWorkbench) {
+          if (command === 'ArrowLeft') wakeToStage();
+          else {
+            refresh({ type: 'pin' }, false);
+            if (vertical) {
+              const top = Math.max(0, Math.min(workbench.scrollHeight - workbench.clientHeight,
+                workbench.scrollTop + delta * (window.innerWidth >= 2560 ? 240 : 120)));
+              workbench.scrollTo({ top, behavior: motion.matches ? 'auto' : 'smooth' });
+            }
+          }
+        } else if (chip >= 0) {
+          if (command === 'ArrowDown') wakeToStage();
+          else {
+            refresh({ type: 'pin' });
+            if (!vertical && masthead[chip + delta]) focusAt(masthead[chip + delta]);
+          }
+        } else if (row >= 0) {
+          if (command === 'ArrowRight') {
+            selectRow(active);
+            focusAt(workbench);
+          } else if (vertical) {
+            if (rows[row + delta]) selectRow(rows[row + delta]);
+            else if (up && page === 0) {
+              refresh({ type: 'pin' });
+              focusAt(masthead[0]);
+            } else changePage(delta, up);
+          }
+        } else wakeToStage();
+        break;
+      }
+      default: return;
     }
-    best?.focus();
+    // The parent never observes a native key targeted inside its iframe. Cancel
+    // native defaults (including Enter's synthesized click) on the child path.
+    nativeEvent?.preventDefault();
   }
 
   groupControl.onchange = filterControl.onchange = hostControl.onchange = () => {
@@ -1186,35 +1333,48 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   };
   locked.onclick = () => { showLocked = !showLocked; refresh(); };
   for (const button of views) button.onclick = () => changeView(button.dataset.view);
-  const pause = get('pause');
   pause.hidden = false;
   if (tv) {
     get('focus-mode').hidden = false;
+    workbench.tabIndex = -1;
     pause.onclick = () => refresh({ type: 'pause' });
-    get('previous').onclick = () => changePage(-1);
-    get('next').onclick = () => changePage(1);
-    document.addEventListener('keydown', (event) => {
-      if (isBackKey(event)) {
-        const focused = document.activeElement;
-        const fromSelect = focused.tagName === 'SELECT';
-        const handled = refresh({ type: 'back' });
-        // An open native select consumes its own Escape; a dispatched Back
-        // from a closed select must leave it rather than trap D-pad focus.
-        if (handled || fromSelect) {
-          event.preventDefault();
-          if (fromSelect || workbench.contains(focused)) (cardNodes.get(focus.panelKey)?.button ?? pause).focus();
+    for (const [chip, control, , values] of cycles) chip.onclick = () => {
+      const options = values ?? [...control.options].map((option) => option.value);
+      control.value = options[(options.indexOf(control.value) + 1) % options.length];
+      control.onchange();
+    };
+    if (embedTizen) setup.onclick = () => post('fleet:open-hub-setup');
+    workbench.addEventListener('scroll', syncOverflow, { passive: true });
+    wall.addEventListener('focusin', (event) => syncTvActive(event.target));
+    wall.addEventListener('focusout', (event) => syncTvActive(event.relatedTarget));
+    document.addEventListener('keydown', (event) => handleTvKey(event, event));
+    if (embedded) {
+      // The shell owns modal keys and transfers DOM focus out of the iframe
+      // while a sheet is open. Suspend the pin lease for that handoff.
+      let returnFocus;
+      wall.addEventListener('focusin', (event) => { returnFocus = event.target; });
+      const setOverlay = (open) => {
+        if (open === overlayOpen) return;
+        overlayOpen = open;
+        refresh(undefined, false);
+        if (!open && isPinned() && !wall.contains(document.activeElement)) {
+          focusAt(visible(returnFocus) ? returnFocus : stageDestination());
         }
-      } else if (document.activeElement.tagName === 'SELECT') {
-        refresh({ type: 'activity' }, false);
-      } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
-        event.preventDefault();
-        refresh({ type: 'pin' });
-        navigate(event.key);
-      } else if (event.key === 'Enter' && document.activeElement.tagName !== 'BUTTON') {
-        event.preventDefault();
-        refresh({ type: 'pin' });
-      } else refresh({ type: 'activity' }, false);
-    });
+      };
+      window.addEventListener('blur', () => setOverlay(true));
+      window.addEventListener('focus', () => setOverlay(false));
+      window.addEventListener('message', (event) => {
+        const data = event.data;
+        if (event.source !== window.parent || data?.mountId !== mountId) return;
+        if (data.type === 'fleet:tizen-key' && typeof data.key === 'string' && Number.isInteger(data.keyCode)) {
+          setOverlay(false);
+          handleTvKey(data);
+        } else if (data.type === 'fleet:set-theme' && (data.theme === 'light' || data.theme === 'dark')) {
+          root.classList.toggle('theme-dark', data.theme === 'dark');
+          drawCharts();
+        }
+      });
+    }
     document.addEventListener('click', (event) => {
       if (!event.target.closest('button, select, label')) refresh({ type: 'pin' });
     });
@@ -1294,11 +1454,29 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     const source = new EventSource('/api/stream' + query);
     const run = { source, fallback: new AbortController(), streamLive: false, revision: -1, nextRecovery: 0 };
     feed = run;
+    let attemptNotified = false;
+    function readyFromObservation() {
+      if (booted && !hubLost) return;
+      booted = true;
+      hubLost = false;
+      attemptNotified = false;
+      announceReady();
+    }
+    function offline() {
+      run.streamLive = false;
+      connection = 'Offline · reconnecting…';
+      hubLost = true;
+      if (!attemptNotified) {
+        attemptNotified = true;
+        post('fleet:hub-lost');
+      }
+      refresh();
+    }
     function restart() {
       if (feed !== run) return;
-      disconnect();
-      connection = 'Offline · reconnecting…';
-      refresh();
+      clearTimeout(run.watchdog);
+      run.source.close();
+      offline();
       retry = setTimeout(connect, 5000);
     }
     function watchdog() {
@@ -1359,32 +1537,31 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       if (next.snapshot_rev !== undefined && next.snapshot_rev === run.revision &&
           next.frame_truncated && !snapshot?.frame_truncated) refresh();
       else commit(next);
+      // The shell parks in its lost phase until this mount reannounces readiness.
+      readyFromObservation();
       if (!wasLive) getSprites();
       recover();
     });
-    source.onerror = () => {
-      if (feed !== run) return;
-      run.streamLive = false;
-      connection = 'Offline · reconnecting…';
-      refresh();
-      // Let EventSource recover transient errors; a fatal close needs a new source.
-      if (source.readyState === EventSource.CLOSED) {
-        clearTimeout(retry);
-        retry = setTimeout(connect, 5000);
-      }
-    };
+    // Use a new attempt even for reconnectable SSE errors so the shell can
+    // recheck reachability. Let the in-flight snapshot report auth or boot data.
+    source.onerror = restart;
     fetch('/api/snapshot' + query, { signal: run.fallback.signal }).then(async (response) => {
       if (feed !== run || run.streamLive) return;
-      if (response.status === 401) {
+      if (response.status === 401 || response.status === 403) {
         disconnect();
         connection = 'Access denied. Open the authorized dashboard URL.';
         refresh();
+        post('fleet:hub-lost', { authRequired: true });
         return;
       }
-      if (!response.ok) return;
+      if (!response.ok) { offline(); return; }
       const next = await response.json();
-      if (feed === run && !run.streamLive && validSnapshot(next)) commit(next);
-    }).catch(() => { /* The stream continues independently of the fallback. */ });
+      if (feed !== run || run.streamLive || !validSnapshot(next)) return;
+      commit(next);
+      readyFromObservation();
+    }).catch(() => {
+      if (feed === run && !run.streamLive) offline();
+    });
   }
 
   function getSprites() {
@@ -1403,6 +1580,11 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
         clearTimeout(deadline);
         spriteRequest = undefined;
       });
+  }
+
+  function announceReady() {
+    post('fleet:ready');
+    post('fleet:power-state', { dim: root.classList.contains('gallery-dim') });
   }
 
   document.addEventListener('visibilitychange', connect);

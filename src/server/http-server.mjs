@@ -24,6 +24,7 @@ const FRAME_BYTES = 262_144;
 const FRAME_MS = 1_000;
 const JSON_TYPE = 'application/json; charset=utf-8';
 const NO_STORE = { 'Cache-Control': 'no-store' };
+const AUTH_CHALLENGE = { ...NO_STORE, 'WWW-Authenticate': 'Bearer realm="fleet-hub"' };
 const SSE_HEADERS = { ...NO_STORE, 'Content-Type': 'text/event-stream' };
 const DENIED_DOCUMENT = '<!doctype html><meta charset="utf-8"><title>Access denied</title><p>Access denied.</p>';
 const digest = (data) => createHash('sha256').update(data).digest();
@@ -41,14 +42,37 @@ function hostName(authority) {
     /^[a-z\d_](?:[a-z\d_-]{0,61}[a-z\d_])?$/.test(label)) ? dns : null;
 }
 
-function hostAllowlist(bind, hosts, allowedHosts) {
+function hostAllowlist(bind, hosts, allowedHosts, getNetworkInterfaces, now, hostRefreshMs) {
   const localName = hostname();
   const configured = hosts.filter(({ endpoint }) => endpoint.startsWith('https://'))
     .map(({ endpoint }) => new URL(endpoint).hostname);
-  const localIPs = Object.values(networkInterfaces()).flat().map(({ address }) => address);
-  const bindAndIPs = [bind, ...localIPs].map((name) => isIP(name) === 6 ? `[${name}]` : name);
-  return new Set(['localhost', localName, `${localName}.local`, ...bindAndIPs, ...configured, ...allowedHosts]
-    .map(hostName).filter(Boolean));
+  const ipAuthority = (ip) => isIP(ip) === 6 ? `[${ip}]` : ip;
+  const fixed = ['localhost', localName, `${localName}.local`, ipAuthority(bind), ...configured, ...allowedHosts]
+    .map(hostName).filter(Boolean);
+  function read() {
+    const allowed = new Set(fixed);
+    for (const addresses of Object.values(getNetworkInterfaces())) {
+      for (const { address } of addresses ?? []) {
+        const name = hostName(ipAuthority(address));
+        if (name) allowed.add(name);
+      }
+    }
+    return allowed;
+  }
+  if (bind !== '0.0.0.0' && bind !== '::') {
+    const allowed = read();
+    return () => allowed;
+  }
+  let cached;
+  let refreshedAt;
+  return () => {
+    const time = now();
+    if (!cached || time - refreshedAt >= hostRefreshMs) {
+      cached = read();
+      refreshedAt = time;
+    }
+    return cached;
+  };
 }
 
 function hasTag(header, tag) {
@@ -150,9 +174,10 @@ function snapshotFrame(snapshot) {
 export function createHttpServer({ rexCollector, citoCollector, version, webDir = WEB_DIR,
   bind = '127.0.0.1', hosts = [], allowedHosts = [], authToken, maxClients = 16,
   heartbeatMs = 15_000, stallMs = 15_000, citoPollMs = 5_000,
+  getNetworkInterfaces = networkInterfaces, now = () => performance.now(), hostRefreshMs = 5_000,
 } = {}) {
   if (!Number.isInteger(maxClients) || maxClients < 1 || maxClients > 64) throw new RangeError('Invalid max clients');
-  const allowed = hostAllowlist(bind, hosts, allowedHosts);
+  const allowedHostsForRequest = hostAllowlist(bind, hosts, allowedHosts, getNetworkInterfaces, now, hostRefreshMs);
   const auth = authToken === undefined ? null : digest(authToken);
   const clients = new Set();
   let snapshot = rexCollector.getSnapshot();
@@ -242,7 +267,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   async function handle(req, res) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, { ...NO_STORE, Allow: 'GET, HEAD' });
     const authorities = req.headersDistinct.host;
-    if (authorities?.length !== 1 || !allowed.has(hostName(authorities[0]))) return send(req, res, 421, NO_STORE);
+    if (authorities?.length !== 1 || !allowedHostsForRequest().has(hostName(authorities[0]))) return send(req, res, 421, NO_STORE);
     const queryAt = req.url.indexOf('?');
     const path = queryAt < 0 ? req.url : req.url.slice(0, queryAt);
     if (auth) {
@@ -251,9 +276,9 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
       const token = authorization.length === 1 ? /^Bearer (\S+)$/i.exec(authorization[0])?.[1] : tokens[0];
       if (authorization.length + tokens.length !== 1 || token == null || !timingSafeEqual(auth, digest(token))) {
         if (ASSETS.get(path) === 'index.html') {
-          return send(req, res, 401, { ...NO_STORE, 'Content-Type': 'text/html; charset=utf-8' }, DENIED_DOCUMENT);
+          return send(req, res, 401, { ...AUTH_CHALLENGE, 'Content-Type': 'text/html; charset=utf-8' }, DENIED_DOCUMENT);
         }
-        return send(req, res, 401, { ...NO_STORE, 'WWW-Authenticate': 'Bearer' });
+        return send(req, res, 401, AUTH_CHALLENGE);
       }
     }
     switch (path) {

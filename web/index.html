@@ -6,12 +6,23 @@
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
   <title>Fleet Dashboard</title>
+  <script>
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      const classes = document.documentElement.classList;
+      const tv = params.get('mode') === 'tv';
+      let theme = params.get('theme');
+      if (tv && theme === null) {
+        try { theme = localStorage.getItem('fleet.tv.theme'); } catch (_) {}
+      }
+      classes.toggle('tv', tv);
+      classes.toggle('theme-dark', theme === 'dark');
+      classes.toggle('embed-tizen', params.get('embed') === 'tizen');
+    })();
+  </script>
   <script type="module">
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('token');
+    const token = new URLSearchParams(window.location.search).get('token');
     const query = token === null ? '' : '?' + new URLSearchParams({ token });
-    if (params.get('mode') === 'tv') document.documentElement.classList.add('tv');
-    if (params.get('theme') === 'dark') document.documentElement.classList.add('theme-dark');
     const stylesheet = document.createElement('link');
     stylesheet.rel = 'stylesheet';
     stylesheet.href = '/styles.css' + query;
@@ -48,6 +59,12 @@
         <option value="idle">Idle</option>
       </select>
       <select id="host-filter" aria-label="Filter by host"><option value="all">All hosts</option></select>
+      <div id="tv-chips" role="group" aria-label="TV controls">
+        <button type="button" id="chip-group">Group: Persona</button>
+        <button type="button" id="chip-filter">Show: All</button>
+        <button type="button" id="chip-host">Host: All</button>
+        <button type="button" id="chip-setup">Setup</button>
+      </div>
       <p id="connection" role="status">Connecting…</p>
       <span id="focus-mode" hidden></span>
       <button type="button" id="pause" aria-pressed="false" hidden>Pause</button>

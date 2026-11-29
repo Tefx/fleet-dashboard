@@ -212,6 +212,26 @@ canvas, svg { max-width: 100%; }
 .fleet-counts [data-counter="sub_wait"], .fleet-counts [data-counter="unread_count"] { color: var(--violet); }
 #connection { flex: 1 1 auto; min-width: 0; color: var(--muted); text-align: right; }
 #focus-mode { color: var(--muted); }
+#tv-chips, #chip-setup,
+:root.tv .masthead select, :root.tv #pagination button { display: none; }
+:root.tv #tv-chips { display: flex; flex: none; gap: 6px; }
+:root.tv #tv-chips button, :root.tv #pause { font-variant-numeric: tabular-nums; }
+:root.tv.embed-tizen #chip-setup { display: block; }
+:root.tv #connection { min-width: min-content; }
+:root.tv .wall:not(.tv-active) #tv-chips button,
+:root.tv .wall:not(.tv-active) #pause {
+  border-color: transparent;
+  background: transparent;
+}
+:root.tv #chip-host {
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#tv-chips button { white-space: nowrap; }
+#tv-chips [data-active="true"] { color: var(--accent); }
+#tv-chips [data-active="true"]::before { content: '• '; }
 .urgent, .callout { border-left: 3px solid currentColor; padding-left: 8px; color: var(--warning); }
 .urgent { display: none; }
 .tv .urgent {
@@ -228,7 +248,7 @@ canvas, svg { max-width: 100%; }
 .roster { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .roster > *, #empty-roster, .pagination, .host-strip { flex: none; }
 .pagination { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.tv .pagination button { min-height: var(--divider-height); min-width: 28px; padding: 0 6px; }
+.tv .pagination { min-height: var(--divider-height); }
 .group-divider, .section-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .section-head { justify-content: space-between; }
 .group-divider, .host-strip .section-head, .cito-head, .workbench h4,
@@ -345,8 +365,9 @@ canvas, svg { max-width: 100%; }
   font-variant-numeric: tabular-nums;
 }
 .host-row {
+  --host-ram-track: 5ch;
   display: grid;
-  grid-template-columns: minmax(15ch, 1fr) 11ch minmax(0, 35ch) var(--spark-width);
+  grid-template-columns: minmax(0, 1fr) 11ch calc(34ch + var(--host-ram-track)) var(--spark-width);
   align-items: center;
   gap: 8px;
   height: var(--host-height);
@@ -355,7 +376,8 @@ canvas, svg { max-width: 100%; }
 .host-counts { white-space: nowrap; }
 .host-row .host-readings {
   display: grid;
-  grid-template-columns: 5ch 5ch 5ch 7ch 8ch minmax(0, 1fr);
+  /* Leave a character of breathing room between load, swap and pressure. */
+  grid-template-columns: 5ch var(--host-ram-track) 6ch 7ch 9ch minmax(0, 1fr);
   gap: 0;
   min-width: 0;
   overflow: hidden;
@@ -365,8 +387,7 @@ canvas, svg { max-width: 100%; }
 .host-row .host-readings > :not(:only-child).load-level { grid-column: 5; grid-row: 1; }
 .host-row .host-readings > .load-level + .load-level { grid-column: 6; }
 @media (min-width: 1024px) {
-  .tv .host-row { grid-template-columns: minmax(15ch, 1fr) 11ch minmax(0, 46ch) var(--spark-width); }
-  .tv .host-row .host-readings { grid-template-columns: 5ch 16ch 5ch 7ch 8ch minmax(0, 1fr); }
+  .tv .host-row { --host-ram-track: 16ch; }
 }
 .sparkline { display: block; width: var(--spark-width); height: var(--spark-height); }
 .host-list { display: grid; gap: 8px; }
@@ -391,6 +412,23 @@ canvas, svg { max-width: 100%; }
 #views button[aria-pressed="true"] { border-bottom-color: var(--accent); }
 #views button:focus { outline-offset: -3px; }
 #workbench, #cito { overflow-wrap: anywhere; }
+#workbench:focus { outline-offset: -3px; }
+/* Zero-height sticky markers sit at the scrollport edges, not in the layout. */
+.tv #workbench[data-overflow-top="true"]::before,
+.tv #workbench[data-overflow-bottom="true"]::after {
+  display: block;
+  position: sticky;
+  z-index: 1;
+  height: 0;
+  padding-right: 8px;
+  color: var(--accent);
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: right;
+  pointer-events: none;
+}
+.tv #workbench[data-overflow-top="true"]::before { content: '↑'; top: 0; }
+.tv #workbench[data-overflow-bottom="true"]::after { content: '↓'; bottom: 0; transform: translateY(-1.2em); }
 .wb-head {
   display: grid;
   grid-template-columns: fit-content(33%) fit-content(17.5%) fit-content(35%) minmax(0, 1fr);
@@ -609,8 +647,8 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
 
 @media (min-width: 1024px) {
   :root.tv {
-    --padding-x: 16px;
-    --padding-y: 12px;
+    --padding-x: 28px;
+    --padding-y: 24px;
     --column-gap: 16px;
     --header-gap: 8px;
     --dock-gap: 10px;
@@ -656,6 +694,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
     --cito-share: 38;
     --cito-min: 170px;
   }
+  .tv .host-row { column-gap: 4px; font-size: var(--label-font); }
   .tv .vitals-strip {
     font-size: 13px;
     column-gap: 5px;
@@ -664,6 +703,11 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   }
   .tv .vitals-strip dt { font-size: inherit; }
   .tv .vitals-strip dd:not(.vital-cost) { letter-spacing: -.025em; }
+}
+
+/* Keep the full tool trail visible inside the 1080p bezel budget. */
+@media (min-width: 1024px) and (min-height: 921px) and (max-width: 2559px) {
+  .tv .wall:not(.pinned) .spotlight-plan .dag li { padding: 1px 0; }
 }
 
 @media (min-width: 1280px) and (max-height: 920px) {
@@ -715,6 +759,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
     --topology-min: 220px;
     --edge-underlay: 9px;
   }
+  :root.tv { --padding-x: 56px; --padding-y: 48px; }
   .masthead, .fleet-counts, .row-identity, .row-metrics, .host-row, .wb-head { column-gap: 16px; }
   .masthead select { padding-right: 48px; background-position: right 12px center; background-size: 24px 16px; }
   .vitals-strip { column-gap: 20px; }
@@ -732,6 +777,18 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
    middle-elided path to share a line in the narrow landscape workbench. */
 @media (min-width: 1024px) and (max-width: 1240px) {
   .vitals-strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr); }
+  /* Stack identity above readings without increasing the docked row height. */
+  :root:not(.tv) .host-row {
+    grid-template-columns: minmax(0, 1fr) 11ch var(--spark-width);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    grid-template-areas: 'name counts spark' 'readings readings spark';
+    row-gap: 0;
+    line-height: 1;
+  }
+  :root:not(.tv) .host-row .host-name { grid-area: name; }
+  :root:not(.tv) .host-row .host-counts { grid-area: counts; }
+  :root:not(.tv) .host-row .sparkline { grid-area: spark; }
+  :root:not(.tv) .host-row .host-readings { grid-area: readings; }
   :root:not(.tv) .row-identity {
     grid-template-columns: minmax(0, 1fr) minmax(16.5ch, 0.45fr) minmax(13ch, 0.35fr);
     column-gap: 2px;
@@ -758,6 +815,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
     gap: 3px;
     padding-bottom: 6px;
   }
+  :root.tv .masthead { display: flex; flex-wrap: wrap; }
   .masthead .fleet-counts { gap: 4px; }
   .masthead select { width: 100%; min-width: 0; padding: 2px 15px 2px 4px; background-position: right 4px center; background-size: 9px 6px; }
   .masthead #focus-mode { display: none; }

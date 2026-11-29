@@ -7291,7 +7291,7 @@ phases:
 - id: v7
   name: 'v0.5.0: Samsung The Frame Tizen .wgt Wrapper, Zero-Typing LAN Auto-Discovery
     & 10-Foot Remote Ergonomics'
-  status: pending
+  status: done
   gate: Dual-Node (>=26.x and 20.11.0) full node --test (with FLEET_PLAYWRIGHT_MODULE
     and FLEET_SMOKE_LIVE_HOST=1), ES2020/M85 lint across web/ and deploy/tizen/, npm
     pack --dry-run (23 runtime files, version 0.5.0, deploy/tizen/ excluded), deploy/tizen/build-wgt.sh
@@ -7302,7 +7302,7 @@ phases:
   steps:
   - id: v7.1
     name: Dynamic DHCP Host Allowlist & RFC 7235 Auth Realm (src/server/http-server.mjs)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -7367,10 +7367,21 @@ phases:
     - docs/ARCHITECTURE.md
     - AGENTS.md
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T08:45:59.893922Z'
+    done_at: '2026-11-29T08:49:16.607946+00:00'
+    evidence: 'Integrated v7.1 (cb8b731 fast-forward onto main). Verified dynamic
+      5s-TTL DHCP host allowlist refresh/eviction on wildcard binds 0.0.0.0 and ::
+      (normalizing IPv6 as [addr], keeping static admission on specific binds, preserving
+      localhost/hostname/hostname.local/HTTPS hosts/allowedHosts and 421 DNS-rebinding
+      defense) and RFC 7235 WWW-Authenticate: Bearer realm="fleet-hub" on every 401
+      response (including index.html) with zero wildcard CORS headers. Executed node
+      --test test/server-http.test.mjs (17/17 pass; child verified 17/17 on both Node
+      26.13.1 and Node 20.11.0).'
   - id: v7.2
     name: Tizen .wgt Packaging, Classic-Script Shell, Zero-Typing LAN Discovery, Assets
       & Sideload Guide (deploy/tizen/)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -7465,9 +7476,23 @@ phases:
     - docs/ARCHITECTURE.md
     - AGENTS.md
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T08:45:59.893992Z'
+    done_at: '2026-11-29T09:02:18.528248+00:00'
+    evidence: 'Integrated v7.2 (4265edb fast-forward onto main). Verified standalone
+      deploy/tizen/ classic-script .wgt wrapper (config.xml tv-samsung 6.5+, tv.inputdevice
+      + internet + network.public, classic defer scripts), cancellable 3-state zero-token-leak
+      LAN discovery (lan-discovery.js: <=24 concurrency, 500ms timeout, byte cap,
+      unique unauthenticated auto-connect), origin+source+mountId validated iframe
+      bridge (tizen-shell.js: 6s boot reclaim, fleet:tizen-key/fleet:set-theme/fleet:ready/fleet:root-back/fleet:open-hub-setup/fleet:power-state/fleet:hub-lost,
+      /health-first 503 vs DHCP hot-swap, webapis.appcommon.setScreenSaver release,
+      fleet.tizen.theme persistence), gen-assets.mjs + icon.png (512x512) + splash.png
+      (1920x1080), build-wgt.sh --check + README.md. Executed node --test test/tizen-shell.test.mjs
+      test/web-es2020-lint.test.mjs (23/23 pass against real deploy/tizen/ files)
+      and bash deploy/tizen/build-wgt.sh --check.'
   - id: v7.3
     name: Markdown CJK Boundaries & Focus Controller Modal/Pause/Lease Updates
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -7537,10 +7562,20 @@ phases:
     - test/focus-controller.test.mjs
     - docs/DESIGN.md
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T08:45:59.894029Z'
+    done_at: '2026-11-29T08:50:43.084283+00:00'
+    evidence: Integrated v7.3 (5819b3f fast-forward onto main). Verified web/markdown-inline.mjs
+      CJK full-width punctuation boundaries (cjkOpenBoundary/closeBoundary/cjkScript
+      + filenameGlobEnd) across paired CJK emphasis, unspaced CJK prose, clipped markers,
+      and CJK-adjacent filename/path globs, and web/focus-controller.mjs updateFocus(...,
+      { overlayOpen = false }) lease freeze + fresh 90s re-arm on close + modal-safe
+      Back handling without double-unpausing. Executed node --test test/web-markdown.test.mjs
+      test/focus-controller.test.mjs test/web-es2020-lint.test.mjs (46/46 pass).
   - id: v7.4
     name: TV Bezel Margins, Passive Ambient & Inline Cycle Chip CSS/HTML, Host Strip
       L Reallocation & Tizen ES2020/M85 Lint
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -7613,10 +7648,22 @@ phases:
     - test/web-es2020-lint.test.mjs
     - docs/DESIGN.md
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T08:45:59.894064Z'
+    done_at: '2026-11-29T08:55:03.795344+00:00'
+    evidence: 'Integrated v7.4 (c4c4f5c fast-forward onto main). Verified web/index.html
+      synchronous fleet.tv.theme + embed=tizen bootstrap and #tv-chips (#chip-group,
+      #chip-filter, #chip-host, #chip-setup), web/styles.css 24x28px (1080p) and 48x56px
+      (4K) bezel margins, zero-shift Passive Ambient masthead (.wall:not(.tv-active)),
+      14ch #chip-host cap + [data-active="true"] dot cue, sticky zero-height #workbench
+      overflow arrows, Host Strip L 6ch track + 1024..1240px two-row stacking, and
+      test/web-es2020-lint.test.mjs Tizen ES2020/M85 + classic-script lint rules.
+      Executed node --test test/web-es2020-lint.test.mjs (9/9 pass; child verified
+      64/64 + 9-viewport Playwright geometry checks).'
   - id: v7.5
     name: Release 0.5.0 Manifest (package.json), docs/ARCHITECTURE.md & README.md
       Sync
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -7680,10 +7727,22 @@ phases:
     - README.md
     - AGENTS.md
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T08:45:59.894099Z'
+    done_at: '2026-11-29T08:50:27.349383+00:00'
+    evidence: 'Integrated v7.5 (1c8ad39 fast-forward onto main). Bumped package.json
+      to 0.5.0 keeping dependencies: {}, engines.node >=20.11.0, and 23-file runtime
+      allowlist (deploy/tizen/ excluded); synced README.md and docs/ARCHITECTURE.md
+      to 0.5.0 contracts (dynamic DHCP hostAllowlist, RFC 7235 Bearer realm="fleet-hub",
+      deploy/tizen/ classic-script .wgt + 3-state zero-token-leak LAN discovery, fleet:*
+      bridge + setScreenSaver + fleet.tizen.theme/fleet.tv.theme, 3-zone 10-foot remote
+      nav, CJK Markdown boundaries) with English-only generic placeholders. Verified
+      npm pack --dry-run --json (fleet-dashboard@0.5.0, fileCount=23) and node --test
+      test/cli-hub.test.mjs test/server-http.test.mjs (25/25 pass).'
   - id: v7.6
     name: web/app.mjs 3-Zone TV Navigation, Inline Cycle Chips, Unified Remote/Tizen
       Bridge & 8-Viewport + Tizen Bridge Playwright Smoke
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -7774,10 +7833,25 @@ phases:
     - v7.4
     - v7.5
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T09:02:29.838085Z'
+    done_at: '2026-11-29T09:24:12.520120+00:00'
+    evidence: 'Integrated v7.6 (a53eda5 fast-forward onto main). Wired web/app.mjs
+      single semantic TV key dispatcher (native + fleet:tizen-key gated by embed=tizen
+      & event.source === window.parent & mountId with zero double-fire), total wake/return
+      rule, 3-zone navigation (Stage <-> Workbench <-> Masthead) + cross-page edge
+      stepping, clamped #workbench scroll + data-overflow-top/bottom edge cues, inline
+      TV cycle chips (#chip-group, #chip-filter, #chip-host <=14ch, #chip-setup, [data-active="true"]
+      dot cue), MediaPlayPause/ChannelUp/ChannelDown (no wrap, row 0), 4-rung Back
+      ladder with updateFocus(..., { overlayOpen }), and validated fleet:ready/fleet:power-state/fleet:hub-lost/fleet:root-back/fleet:open-hub-setup/fleet:set-theme
+      bridge. Executed FLEET_PLAYWRIGHT_MODULE=... FLEET_SMOKE_LIVE_HOST=1 node --test
+      test/web-es2020-lint.test.mjs test/tizen-shell.test.mjs test/live-smoke.test.mjs
+      (50/50 pass, 0 skipped; child verified 247/247 pass on both Node 26.13.1 and
+      Node 20.11.0).'
   - id: v7.gate
     name: Phase v7 Dual-Node (26.x & 20.11.0), ES2020/M85 (web/ + deploy/tizen/),
       npm pack, Tizen .wgt Build & Full Playwright Gate
-    status: pending
+    status: done
     description: 'step_type: gate
 
       repo_change_policy: no_repo_change
@@ -7840,11 +7914,29 @@ phases:
     - package.json
     depends_on:
     - v7.6
+    - v7.9
+    - v7.10
+    - v7.11
+    - v7.12
+    - v7.13
     agent: gate-reviewer
+    claimed_by: gate-reviewer
+    claimed_at: '2026-11-29T11:24:34.804404Z'
+    done_at: '2026-11-29T11:36:53.399941+00:00'
+    evidence: 'Validated /tmp/v7.gate.report.json via review_report_validator.py --kind
+      gate --binding /tmp/v7.gate.binding.json (valid: true, binding_checked: true,
+      evidence_disposition: POSITIVE_GATE_EVIDENCE) at git:d9a039571f0f8965b88cb7caf3d29fc46c169f31.
+      Complete zero-skip node --test suite (including test/cli-hub.test.mjs, Playwright,
+      and FLEET_SMOKE_LIVE_HOST=1) passed on both Node 26.13.1 (272/272) and offline
+      Node 20.11.0 (272/272), ES2020/M85 lint passed, npm pack --dry-run --json passed
+      on both runtimes (fleet-dashboard@0.5.0, 23 runtime files, deploy/tizen/ excluded),
+      and bash deploy/tizen/build-wgt.sh --check passed. Single shared isCitoUncertain
+      freshness predicate verified with zero static imports in web/cito-graph.mjs.
+      Port 4790 untouched.'
   - id: v7.uiux
     name: Phase v7 Independent Multimodal Visual Screenshot Audit Against docs/DESIGN.md
       v0.5.0
-    status: pending
+    status: done
     description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
       - [v7.uiux-web] Capture and visually inspect real PNG screenshots across all\
       \ target TV and Web viewports against `docs/DESIGN.md` v0.5.0:\n  - `1440x850\
@@ -7882,4 +7974,735 @@ phases:
     - web/app.mjs
     depends_on:
     - v7.6
+    - v7.9
+    - v7.10
+    - v7.11
     agent: uiux-auditor
+    claimed_by: uiux-auditor
+    claimed_at: '2026-11-29T10:43:29.151550Z'
+    done_at: '2026-11-29T10:52:13.857778+00:00'
+    evidence: 'Validated /tmp/v7.uiux.report.json via review_report_validator.py --kind
+      verifier --binding /tmp/v7.uiux.binding.json (valid: true, binding_checked:
+      true, evidence_disposition: POSITIVE_EVIDENCE) at git:30b6cf4c6d116c82a730ccf3868c83c7f7e56b0a.
+      Fresh uiux-auditor inspected 12 Playwright screenshots + deploy/tizen/assets/{icon,splash}.png:
+      PROVEN across v7.uiux, v7.uiux-web, and v7.uiux-tizen with 0 Bucket 1/2 findings
+      (1 non-blocking Bucket 3 note), confirming V7-UIUX-F02 (Cito daemon 503 with
+      retained SQLite clears gallery-dim immediately and marks mesh STALE; unloaded
+      startup blocks dim; SSE recovery resets 10m dwell; absent/osc_only fallbacks
+      dim quietly), V7-UIUX-F01, CJK-GLOB-DECOMPOSED, AUTHENTICATED-BOOT-MODULE, V7-UI-01..03,
+      IDLE-WAKE, STANDALONE-THEME, 9-viewport geometry oracle, and >= 5.06:1 contrast.'
+  - id: v7.7
+    name: Tizen Shell 401 Boot Reclaim, Same-Outage 503 -> Address Loss Recovery &
+      Placeholder Contrast (V7-UI-03)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V7-UI-03] `deploy/tizen/tizen-shell.css`:`input::placeholder` — set `input::placeholder
+      { color: var(--muted); opacity: 1; }` so placeholder text achieves `>= 4.5:1`
+      contrast in both Paper and Obsidian themes without Chromium M85/ES2020 lint
+      violations.
+
+      - [BOOT-401] `deploy/tizen/tizen-shell.js`:message handler (`fleet:hub-lost`)
+      — accept `fleet:hub-lost` even while `mount.phase === ''booting''`, cancelling
+      `mount.bootTimer`, setting `mount.phase = ''lost''`, and releasing screen-saver
+      lock via `syncSaver()`. When `data?.authRequired === true`, immediately retire/park
+      the frame and open Manual Entry (`disclose(true)`, populate `hub-url`, focus
+      `hub-token`, set status `''The hub requires authentication. Re-enter its access
+      token in Manual Entry.''`) without retaining `setScreenSaver` or leaving Setup
+      hidden. (Seam `δs|∂ = 0` with `v7.9`: `web/app.mjs` posts `{ type: ''fleet:hub-lost'',
+      mountId, authRequired: true }` on auth failure before `fleet:ready`.)
+
+      - [LOSS-503-THEN-DHCP] `deploy/tizen/tizen-shell.js`:`fleet:ready` & `fleet:hub-lost`
+      — reset `mount.scanned = false` upon `fleet:ready` so same-mount recovery re-enables
+      future DHCP loss scans; preserve reachable `503` without scanning while allowing
+      a subsequent `fleet:hub-lost` after address loss in the same outage to run one
+      cancellable `/24` sweep.
+
+      - [v7.7-tests] `test/tizen-shell.test.mjs` — add hermetic tests covering `BOOT-401`
+      (`authRequired: true` and `/health` `401` during `booting`), `503 -> address
+      loss -> replacement swap` in the same outage, and `ready -> second loss` recovery.
+
+
+      Implementation Notes:
+
+      - Keep `deploy/tizen/tizen-shell.js` and `deploy/tizen/tizen-shell.css` strictly
+      ES2020/Chromium M85 compliant (classic script, no ES module imports, no disallowed
+      CSS/DOM sinks).
+
+      - Verify `syncSaver()` releases the screen-saver lock on every loss/retire/authRequired
+      path.
+
+
+      Boundary:
+
+      - scope.allowed_paths: `deploy/tizen/tizen-shell.css`, `deploy/tizen/tizen-shell.js`,
+      `test/tizen-shell.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+      - Rollback: standard git revert.
+
+
+      Admit:
+
+      - `node --test test/tizen-shell.test.mjs test/web-es2020-lint.test.mjs` passes
+      with 0 failures and 0 skips.
+
+
+      Recovery:
+
+      - Stop and report if the `fleet:hub-lost` payload or `mount.phase` contract
+      requires changes outside `scope.allowed_paths`.'
+    verification: node --test test/tizen-shell.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: tizen-shell + ES2020/M85 lint pass covering BOOT-401, LOSS-503-THEN-DHCP,
+      and V7-UI-03
+    refs:
+    - deploy/tizen/tizen-shell.css
+    - deploy/tizen/tizen-shell.js
+    - test/tizen-shell.test.mjs
+    - docs/DESIGN.md
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T09:36:59.682854Z'
+    done_at: '2026-11-29T09:40:36.498883+00:00'
+    evidence: 'Integrated v7.7 (0083230 fast-forward onto main). Verified V7-UI-03
+      (deploy/tizen/tizen-shell.css input::placeholder color: var(--muted); opacity:
+      1 -> 6.51:1 Paper / 6.86:1 Obsidian), BOOT-401 (deploy/tizen/tizen-shell.js
+      handles fleet:hub-lost during booting, cancels bootTimer/recovery, retires frame,
+      releases setScreenSaver, and opens Manual Entry on authRequired or /health 401
+      without sweeping), and LOSS-503-THEN-DHCP (reachable 503 preserves scanned=false
+      so subsequent address loss in same outage runs one cancellable /24 swap; fleet:ready
+      resets mount.scanned=false). Executed node --test test/tizen-shell.test.mjs
+      test/web-es2020-lint.test.mjs && bash deploy/tizen/build-wgt.sh --check (26/26
+      pass, 0 skips; child verified 26/26 on Node 26.13.1 & Node 20.11.0).'
+  - id: v7.8
+    name: CJK Filename Glob Preservation (CJK-GLOB) & Inset Workbench Focus Ring (V7-UI-01)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V7-UI-01] `web/styles.css`:`#workbench:focus` — add `#workbench:focus { outline-offset:
+      -3px; }` so all 4 edges of the `3px solid var(--focus)` focus ring paint inside
+      `#workbench` without parent `overflow: hidden` clipping at `1080p` and `4K`.
+      (Seam `δs|∂ = 0` verified in `v7.9` Playwright E2E.)
+
+      - [CJK-GLOB] `web/markdown-inline.mjs`:`globPart`, `filenameTail`, `pathTail`,
+      `leafExtension`, `extensionStart`, `filenameGlobEnd` — extend `globPart` with
+      `\p{L}\p{N}` using `/uy` and `/u` regex flags on `filenameTail`, `pathTail`,
+      `leafExtension`, and `extensionStart`, and update `filenameGlobEnd` for `marker
+      === ''**'' && cjkOpenBoundary.test(before)` to check `/[*?]|\[[^\]\s]+\]|\{[^{}\s]+\}/.test(text.slice(start,
+      end))`. Preserve `备注：*测试*.js…` and `备注：**worker?.mjs…` as literal globs across
+      both `renderMarkdownInline` and `stripMarkdown`, while stripping truly clipped
+      markers (`构建：**worker.mjs…`) and parsing paired CJK emphasis (`请看：**重要更新**，以及*次要说明*！`).
+
+      - [v7.8-tests] `test/web-markdown.test.mjs` — add regression tests covering
+      both `renderMarkdownInline` and `stripMarkdown` for `备注：*测试*.js…`, `备注：**worker?.mjs…`,
+      `构建：**worker.mjs…`, and `请看：**重要更新**，以及*次要说明*！`.
+
+
+      Implementation Notes:
+
+      - Keep `web/markdown-inline.mjs` and `web/styles.css` strictly ES2020/Chromium
+      M85 compliant (no `/v` regex flag; `/u` and `/uy` with `\p{L}\p{N}` are ES2018/M85
+      safe).
+
+      - Verify all sibling regexes and both `renderMarkdownInline` and `stripMarkdown`
+      paths agree on identical AST/token outputs.
+
+
+      Boundary:
+
+      - scope.allowed_paths: `web/markdown-inline.mjs`, `web/styles.css`, `test/web-markdown.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+      - Rollback: standard git revert.
+
+
+      Admit:
+
+      - `node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs` passes
+      with 0 failures and 0 skips.
+
+
+      Recovery:
+
+      - Stop and report if CJK glob disambiguation conflicts with an existing `test/web-markdown.test.mjs`
+      contract.'
+    verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: web-markdown + ES2020/M85 lint pass covering CJK-GLOB and V7-UI-01
+    refs:
+    - web/markdown-inline.mjs
+    - web/styles.css
+    - test/web-markdown.test.mjs
+    - docs/DESIGN.md
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T09:36:59.682922Z'
+    done_at: '2026-11-29T09:40:30.867272+00:00'
+    evidence: 'Integrated v7.8 (8e948c3 fast-forward onto main). Verified CJK-GLOB
+      (web/markdown-inline.mjs globPart Unicode \p{L}\p{N} + /uy & /u flags and filenameGlobEnd
+      wildcard check preserving CJK globs 备注：*测试*.js…, 备注：**worker?.mjs…, 备注：**测试*.js…
+      while stripping clipped plain filenames & paired CJK emphasis) and V7-UI-01
+      (web/styles.css #workbench:focus { outline-offset: -3px; } painting all 4 edges
+      inside #workbench at 1080p and 4K with sticky overflow cues intact). Executed
+      node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs (19/19
+      pass, 0 skips; child verified 19/19 on Node 26.13.1 & Node 20.11.0).'
+  - id: v7.9
+    name: web/app.mjs Data-Authorized fleet:ready, 503 -> Address Loss, Idle-Row Wake,
+      Standalone fleet.tv.theme Toggle, isBackKey Reuse & E2E Tests
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [BOOT-401] `web/app.mjs`:`announceReady`, snapshot/stream init — remove synchronous
+      `announceReady()` on init; track `booted = false` and call `announceReady()`
+      ONLY after the first authorized data response (`/api/snapshot` `200` `validSnapshot`
+      or `/api/stream` `snapshot` event). On `401` `/api/snapshot` (or `/api/stream`
+      auth failure), never emit `fleet:ready`, close SSE, and emit `post(''fleet:hub-lost'',
+      { authRequired: true })`. (Seam `δs|∂ = 0` with `v7.7`.)
+
+      - [LOSS-503-THEN-DHCP] `web/app.mjs`:`connect`, `offline`, snapshot fetch —
+      track loss notification per connection attempt (resetting on each `connect()`
+      retry and on valid `snapshot` receipt) and route `/api/snapshot` network errors
+      through `offline()` when `!run.streamLive` so a reachable `503` followed by
+      address loss in the same outage emits `fleet:hub-lost` on retry.
+
+      - [IDLE-WAKE / V7-UI-02] `web/app.mjs`:`stageDestination` — update `stageDestination()`
+      to `(visible(spotlight) ? spotlight : null) ?? stageRows()[0] ?? mastheadControls()[0]`,
+      removing `hasActiveRows` gating so visible idle rows receive focus on wake/return
+      and Masthead recovery is used only when 0 rows are visible.
+
+      - [STANDALONE-THEME] `web/app.mjs`:`handleTvKey` & `docs/ARCHITECTURE.md` —
+      in standalone `tv && !embedTizen`, bind `''t''` / `''T''` in `handleTvKey` to
+      toggle Paper/Obsidian (`theme-dark`), persist `localStorage.setItem(''fleet.tv.theme'',
+      ...)`, and call `drawCharts()` (no permanent Masthead `[Theme]` chip; `?theme=`
+      stays session-only without overwriting `fleet.tv.theme`). Document the standalone
+      `T` shortcut in `docs/ARCHITECTURE.md`.
+
+      - [BACK-ORPHAN] `web/app.mjs`:`handleTvKey` — import and consume `isBackKey`
+      from `web/focus-controller.mjs` directly inside `handleTvKey` as the single
+      production Back decoder (Pi_down deduplication).
+
+      - [v7.9-e2e] `test/live-smoke.test.mjs` — add E2E Playwright assertions for
+      `BOOT-401`, `LOSS-503-THEN-DHCP` single-outage `503 -> DHCP` transition, `IDLE-WAKE`
+      (18-row and 1-row idle rosters + empty Masthead fallback), `STANDALONE-THEME`
+      (`t` toggle + reload + `?theme=` non-overwrite), `V7-UI-01` 4-edge `#workbench:focus`
+      outline, and `Back` aliases (`Escape`/`Backspace`/`10009`). Run full dual-Node
+      (`26.13.1` & `20.11.0`) test suites (with `FLEET_PLAYWRIGHT_MODULE` and `FLEET_SMOKE_LIVE_HOST=1`)
+      with `0` skips.
+
+
+      Implementation Notes:
+
+      - Consumes `v7.7` (`deploy/tizen/tizen-shell.js`) and `v7.8` (`web/styles.css`,
+      `web/markdown-inline.mjs`); keep `web/app.mjs` strictly ES2020/M85 compliant.
+
+      - Verify `isBackKey` signature (`{ key, keyCode }`) matches both native `KeyboardEvent`
+      and forwarded `fleet:tizen-key` payloads without double-fire.
+
+
+      Boundary:
+
+      - scope.allowed_paths: `web/app.mjs`, `docs/ARCHITECTURE.md`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+      - Rollback: standard git revert.
+
+
+      Admit:
+
+      - Dual-Node (`26.13.1` & `20.11.0`) full `node --test` (with `FLEET_PLAYWRIGHT_MODULE`
+      and `FLEET_SMOKE_LIVE_HOST=1`) and `test/web-es2020-lint.test.mjs` pass with
+      0 failures and 0 skips.
+
+
+      Recovery:
+
+      - Stop and report if an upstream `v7.7` or `v7.8` seam defect prevents E2E assertions
+      from passing cleanly.'
+    verification: node --test test/web-es2020-lint.test.mjs && node --test
+    evidence_template: Dual-Node (26.13.1 & 20.11.0) full node --test (with FLEET_PLAYWRIGHT_MODULE
+      and FLEET_SMOKE_LIVE_HOST=1, 0 skips) + ES2020/M85 lint pass
+    refs:
+    - web/app.mjs
+    - web/focus-controller.mjs
+    - docs/ARCHITECTURE.md
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v7.7
+    - v7.8
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T09:40:41.534999Z'
+    done_at: '2026-11-29T09:54:49.077645+00:00'
+    evidence: 'Integrated v7.9 (bd70069 fast-forward onto main). Closed BOOT-401 (booted
+      flag defers announceReady() until authorized /api/snapshot 200 or /api/stream
+      snapshot; 401/403 closes SSE and emits fleet:hub-lost { authRequired: true }),
+      LOSS-503-THEN-DHCP (per-attempt attemptNotified + snapshot network error offline()
+      + SSE restart allows 503 followed by address loss in same outage to trigger
+      one /24 swap), IDLE-WAKE/V7-UI-02 (stageDestination() drops hasActiveRows gate
+      so visible idle rows focus before Masthead #chip-group recovery), STANDALONE-THEME
+      (T shortcut in standalone ?mode=tv toggles Paper/Obsidian, persists fleet.tv.theme,
+      redraws charts without adding permanent Masthead chip; ?theme= override never
+      overwrites stored preference; docs/ARCHITECTURE.md synced), and BACK-ORPHAN
+      (web/app.mjs consumes isBackKey from web/focus-controller.mjs directly). Executed
+      FLEET_PLAYWRIGHT_MODULE=... FLEET_SMOKE_LIVE_HOST=1 node --test test/web-es2020-lint.test.mjs
+      test/tizen-shell.test.mjs test/live-smoke.test.mjs (59/59 pass, 0 skipped; child
+      verified 256/256 including cli-hub.test.mjs on both Node 26.13.1 and Node 20.11.0).'
+  - id: v7.10
+    name: Authenticated Module Graph, Authenticated 503 Recovery, Same-Attempt Loss
+      Re-Arm, Decomposed NFD Globs & Flattened Heading Strip
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [AUTHENTICATED-BOOT-MODULE] `web/cito-graph.mjs`:`renderCito` & `web/app.mjs`:`start`
+      — remove the static tokenless `./markdown-inline.mjs` import in `web/cito-graph.mjs`
+      (share/inject `{ renderMarkdownInline, stripMarkdown }` from `web/app.mjs` or
+      preserve query token across callers) so `--token` boots never trigger a `401`
+      module fetch; verify real `--token` loopback Chromium boot for `/` and Tizen
+      iframe.
+
+      - [AUTHENTICATED-503-RECOVERY] `deploy/tizen/tizen-shell.js`:`connect`, `recover`
+      — store `hasToken: Boolean(token)` (never the secret) on `mount`; during `recover()`,
+      when `current.hasToken` is `true`, treat anonymous `GET /health` `401` (`health.state
+      === ''auth''`, `health.reachable === true`) as reachable without calling `requestAuth()`
+      or retiring `mount` (token expiry still flows via `fleet:hub-lost { authRequired:
+      true }`); keep `!current.hasToken` `401` reclaiming Setup without sweeping.
+
+      - [LOSS-LATCH-SAME-ATTEMPT] `web/app.mjs`:`connect` — reset `attemptNotified
+      = false` whenever a valid `/api/stream` `snapshot` or `/api/snapshot` `200`
+      clears/announces readiness (`!booted || hubLost`), so `503 -> valid SSE -> transport
+      close` in one attempt immediately emits `fleet:hub-lost` while preserving one-per-attempt
+      dedupe during unrecovered outages.
+
+      - [CJK-GLOB-DECOMPOSED] `web/markdown-inline.mjs`:`globPart` — include `\p{M}`
+      in `globPart` so NFD filenames (`备注：*が*.js…`, NFD `*café*.txt`) preserve wildcards
+      identically to NFC across DOM and plain outputs without normalizing input bytes.
+
+      - [V7-UIUX-F01] `web/markdown-inline.mjs`:`syntax` — strip flattened inline
+      headings `[\t ]+#{2,6}[\t ]+` (to `'' ''`, alongside `[\t ]+-[\t ]+` and `[\r\n]+`)
+      so flattened multiline prompts/signals never leak `###` in Task Intent, Cito,
+      or Pulse DOM while keeping literal inline hashes (`issue #123`, `C#`, `#tag`,
+      `` `### code` ``) untouched.
+
+
+      Implementation Notes:
+
+      - `web/cito-graph.mjs` is imported directly by `test/web-widgets.test.mjs`,
+      `test/web-markdown.test.mjs`, and `test/live-smoke.test.mjs`; keep `renderCito`
+      working cleanly for both `web/app.mjs` (passing markdown helpers via options
+      or propagating `import.meta.url` query) and standalone unit/smoke callers without
+      emitting any tokenless HTTP request under `--token`.
+
+      - In `web/app.mjs`:`connect`, check both the SSE `snapshot` listener and the
+      `/api/snapshot` `200` fallback branch (`if (!booted || hubLost)` vs `if (!booted)`)
+      so `attemptNotified` and `hubLost` reset consistently on same-attempt recovery,
+      releasing shell focus + screen saver on a subsequent transport close.
+
+      - In `web/markdown-inline.mjs`, verify `syntax` handles flattened multiline
+      strings (`请看：**重要更新**，以及*次要说明*！ ### Check the **signed release**`, `service
+      blocked: ### Awaiting **release**`) without stripping `` `### code` `` spans
+      or single `#` tokens (`issue #123`, `C#`, `#tag`), and verify `globPart` (`\p{M}`)
+      keeps ES2020/Chromium M85 `/u` & `/uy` compatibility (no `/v`).
+
+      - Add discriminating regressions across `test/web-markdown.test.mjs`, `test/web-widgets.test.mjs`,
+      `test/tizen-shell.test.mjs`, and `test/live-smoke.test.mjs`. Keep all modified
+      `web/` and `deploy/tizen/` assets strictly ES2020/M85 compliant.
+
+
+      Boundary:
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `web/app.mjs`, `web/markdown-inline.mjs`,
+      `deploy/tizen/tizen-shell.js`, `test/web-markdown.test.mjs`, `test/web-widgets.test.mjs`,
+      `test/tizen-shell.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+      - Rollback: standard git revert.
+
+
+      Admit:
+
+      - Zero-skip full `node --test` (including Playwright with `FLEET_PLAYWRIGHT_MODULE`,
+      `FLEET_SMOKE_LIVE_HOST=1`, and `test/cli-hub.test.mjs`) passes on BOTH Node
+      `26.13.1` and offline Node `20.11.0`, plus `bash deploy/tizen/build-wgt.sh --check`
+      and `node --test test/web-es2020-lint.test.mjs`.
+
+
+      Recovery:
+
+      - Stop and report if closing any of the 5 findings requires modifying files
+      outside `scope.allowed_paths` or changing an accepted `docs/DESIGN.md` / `docs/ARCHITECTURE.md`
+      contract.'
+    verification: node --test test/web-es2020-lint.test.mjs && bash deploy/tizen/build-wgt.sh
+      --check && node --test
+    evidence_template: Dual-Node (26.13.1 & 20.11.0) zero-skip full node --test (Playwright
+      + FLEET_SMOKE_LIVE_HOST=1 + cli-hub.test.mjs), build-wgt.sh --check, and ES2020/M85
+      lint pass covering AUTHENTICATED-BOOT-MODULE, AUTHENTICATED-503-RECOVERY, LOSS-LATCH-SAME-ATTEMPT,
+      CJK-GLOB-DECOMPOSED, and V7-UIUX-F01
+    refs:
+    - web/cito-graph.mjs
+    - web/app.mjs
+    - web/markdown-inline.mjs
+    - deploy/tizen/tizen-shell.js
+    - test/web-markdown.test.mjs
+    - test/web-widgets.test.mjs
+    - test/tizen-shell.test.mjs
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    depends_on:
+    - v7.9
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T10:06:57.483104Z'
+    done_at: '2026-11-29T10:20:00.409762+00:00'
+    evidence: 'Integrated v7.10 (4fae0e5 fast-forward onto main). Closed all 5 Wave
+      6 findings: (1) AUTHENTICATED-BOOT-MODULE (removed static tokenless ./markdown-inline.mjs
+      import from web/cito-graph.mjs, injecting markdown helpers via options.markdown
+      from web/app.mjs and callers; verified --token Chromium boot on standalone /
+      and Tizen Manual Entry with zero 401 module requests), (2) AUTHENTICATED-503-RECOVERY
+      (deploy/tizen/tizen-shell.js tracks hasToken: Boolean(token) without storing
+      secret; anonymous /health 401 keeps authenticated mount on SSE 503 while explicit
+      /api/snapshot 401/403 -> authRequired still opens Manual Entry without sweeping
+      and DHCP loss scans anonymously without token replay), (3) LOSS-LATCH-SAME-ATTEMPT
+      (web/app.mjs readyFromObservation() resets attemptNotified = false on valid
+      SSE/snapshot recovery so fail -> valid SSE -> fail re-emits fleet:hub-lost and
+      releases focus/screen saver immediately), (4) CJK-GLOB-DECOMPOSED (web/markdown-inline.mjs
+      adds \p{M} to globPart and cjkJoin so NFD decomposed Japanese/Latin globs preserve
+      wildcards identically to NFC), and (5) V7-UIUX-F01 (web/markdown-inline.mjs
+      strips flattened [\t ]+#{2,6}[\t ]+ headings alongside - joins while keeping
+      literal hashes and inline code intact). Verified 57/57 targeted tests + build-wgt.sh
+      --check on main (child verified 260/260 zero-skip full suite on Node 26.13.1
+      and offline Node 20.11.0).'
+  - id: v7.11
+    name: Unify Cito Freshness Predicate Across Gallery Dim Gate and Visible Cito
+      Mesh (V7-UIUX-F02)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V7-UIUX-F02-PREDICATE] `web/focus-controller.mjs`:`isCitoUncertain`, `fullyIdle`
+      & `web/app.mjs`:`start`, `render` & `web/cito-graph.mjs`:`renderCito` — export
+      one shared Cito freshness/uncertainty predicate `isCitoUncertain(cito)` in `web/focus-controller.mjs`
+      used by BOTH `fullyIdle()` (gallery dim gate) AND `web/app.mjs` -> `web/cito-graph.mjs:renderCito()`,
+      classifying `[''stale'', ''degraded'', ''offline'']` on `lifecycle`/`db_status`
+      OR `(lifecycle !== ''running'' && source !== ''osc_only'' && source !== ''disabled'')`
+      (notably `lifecycle: ''unloaded'', db_status: ''ok'', source: ''sqlite''` when
+      Cito daemon returns `503`/unloaded while SQLite data is retained) as uncertain/stale
+      while preserving quiet non-uncertain fallback when Cito integration is absent
+      (`cito == null` or `source === ''disabled''` with non-stale status) or `source
+      === ''osc_only''`.
+
+      - [V7-UIUX-F02-UNIT] `test/focus-controller.test.mjs` — add unit tests for `isCitoUncertain(cito)`
+      and `fullyIdle()`/`updateFocus()` covering daemon loss while dim (`200 -> 503`
+      with retained SQLite), unloaded startup with retained SQLite never dimming past
+      10m, recovery (`503 -> 200`) starting a fresh 10m idle dwell, and absent Cito
+      integration (`cito == null` and `source: ''disabled''`) plus `source: ''osc_only''`
+      allowing 10m gallery dim.
+
+      - [V7-UIUX-F02-E2E] `test/live-smoke.test.mjs` — add Playwright SSE tests verifying:
+      (1) daemon loss while dim (`200 -> 503` with retained SQLite) clears `.gallery-dim`
+      immediately and marks visible Cito mesh `STALE`, (2) unloaded startup with retained
+      SQLite never dims even past 10m, (3) recovery over SSE (`503 -> 200`) starts
+      a fresh 10m idle dwell, and (4) absent Cito integration (`source: ''disabled''`)
+      allows 10m gallery dim.
+
+
+      Implementation Notes:
+
+      - Preserve `v7.10` `AUTHENTICATED-BOOT-MODULE`: do NOT add a static tokenless
+      `./focus-controller.mjs` import inside `web/cito-graph.mjs`; pass `isCitoUncertain`
+      (or its computed flag) from `web/app.mjs` into `renderCito(..., options)` (keeping
+      standalone `renderCito` callers working cleanly when `options` omits the helper).
+
+      - Check `fullyIdle()` unread handling when `cito == null` (`(cito?.unread_count
+      ?? 0) === 0`) so absent `cito` is non-uncertain and allows gallery dim, while
+      non-zero `unread_count` still blocks dim.
+
+      - Check `web/cito-graph.mjs`:`hasCito` / `isStale` consistency so `STALE` styling
+      and pause state agree with `isCitoUncertain(model)` without resurrecting false-positive
+      stale banners when `source === ''disabled''`.
+
+      - Keep all modified `web/` files strictly ES2020/Chromium M85 compliant.
+
+
+      Boundary:
+
+      - scope.allowed_paths: `web/focus-controller.mjs`, `web/cito-graph.mjs`, `web/app.mjs`,
+      `test/focus-controller.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+      - Rollback: standard git revert.
+
+
+      Admit:
+
+      - Full zero-skip `node --test` (with `FLEET_PLAYWRIGHT_MODULE` and `FLEET_SMOKE_LIVE_HOST=1`)
+      passes on BOTH Node `26.13.1` and offline Node `20.11.0`, plus `node --test
+      test/web-es2020-lint.test.mjs`.
+
+
+      Recovery:
+
+      - Stop and report if unifying `isCitoUncertain` requires modifying backend collector/core
+      contracts outside `scope.allowed_paths`.'
+    verification: node --test test/focus-controller.test.mjs test/web-es2020-lint.test.mjs
+      && node --test
+    evidence_template: Dual-Node (26.13.1 & 20.11.0) zero-skip full node --test (Playwright
+      + FLEET_SMOKE_LIVE_HOST=1) + ES2020/M85 lint pass covering V7-UIUX-F02
+    refs:
+    - web/focus-controller.mjs
+    - web/cito-graph.mjs
+    - web/app.mjs
+    - test/focus-controller.test.mjs
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    depends_on:
+    - v7.10
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T10:29:08.260302Z'
+    done_at: '2026-11-29T10:43:21.097146+00:00'
+    evidence: 'Integrated v7.11 (9eef02a fast-forward onto main). Closed V7-UIUX-F02:
+      exported single canonical isCitoUncertain(cito) predicate in web/focus-controller.mjs
+      (classifying stale/degraded/offline or unloaded non-osc_only/non-disabled Cito
+      such as retained SQLite + daemon 503 as uncertain/stale while preserving quiet
+      fallback when absent or osc_only), shared by both fullyIdle() gallery dim gate
+      and web/app.mjs -> web/cito-graph.mjs:renderCito() without adding static imports
+      in web/cito-graph.mjs. Verified 64/64 ES2020/M85, focus-controller, and web-widgets
+      tests on main (child verified 267/267 zero-skip full suite on Node 26.13.1 and
+      offline Node 20.11.0 including real Playwright SSE 200 -> 503 -> 200 gallery
+      dim & STALE mesh tests).'
+  - id: v7.12
+    name: Allow Gallery Dim on Null/Omitted Cito and Admit Empty Retained SQLite Stale
+      Status (CITO-ABSENT-DIM & CITO-EMPTY-STALE-ADMISSION)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [CITO-ABSENT-DIM] `web/focus-controller.mjs`:`fullyIdle` — change `cito?.unread_count
+      === 0` to `(cito == null || cito.unread_count === 0)` so null/omitted Cito starts
+      and completes the 10-minute idle dwell when otherwise eligible, while preserving
+      blocking on nonzero `unread_count`, `isCitoUncertain(cito)`, and `omitted_sections:
+      [''cito'']` (`sseConnected` fence in `web/app.mjs`).
+
+      - [CITO-EMPTY-STALE-ADMISSION] `web/cito-graph.mjs`:`isStale`, `hasCito`, `renderCito`
+      & `web/app.mjs`:`render` (`showCito`) — align `hasCito(model)` / `isStale(model)`
+      (and `renderCito`''s fallback when `options.citoUncertain` is omitted) and `showCito`
+      in `web/app.mjs` with `isCitoUncertain(model)` (`[''stale'', ''degraded'', ''offline'']`
+      on `lifecycle`/`db_status` OR `(lifecycle !== ''running'' && source !== ''osc_only''
+      && source !== ''disabled'')`), so an empty intact retained SQLite database when
+      Cito daemon returns `503` (`unloaded/ok/sqlite` with 0 rows) is admitted and
+      displays `STALE` in both the TV dock and expanded Cito tab, while a genuinely
+      disabled empty integration (`source: ''disabled''`) remains quiet and omitted
+      Cito preserves the omission guard (`shed`). Keep zero static imports in `web/cito-graph.mjs`.
+
+      - [CITO-TESTS-DUAL-NODE] `test/focus-controller.test.mjs`, `test/web-widgets.test.mjs`,
+      `test/live-smoke.test.mjs` — add unit tests (`test/focus-controller.test.mjs`
+      for `cito: null`/`undefined`; `test/web-widgets.test.mjs` for empty `unloaded/ok/sqlite`
+      vs `disabled`/`osc_only`) and real Chromium SQLite/daemon-503 E2E test (`test/live-smoke.test.mjs`)
+      verifying TV dock and expanded Cito tab expose `STALE` on empty retained SQLite
+      + daemon `503` while absent DB stays quiet.
+
+
+      Implementation Notes:
+
+      - Preserve `v7.10` `AUTHENTICATED-BOOT-MODULE`: keep zero static imports in
+      `web/cito-graph.mjs` (mirror the `isCitoUncertain` predicate in `isStale(model)`
+      and pass `citoUncertain: isCitoUncertain(model)` from `web/app.mjs`).
+
+      - Keep all modified `web/` files strictly ES2020/Chromium M85 compliant and
+      DOM text updates `textContent`-only.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/` Cito/focus modules and targeted
+      web/live-smoke tests; material effects: repo files only; rollback: standard
+      git revert.
+
+      - scope.allowed_paths: `web/focus-controller.mjs`, `web/cito-graph.mjs`, `web/app.mjs`,
+      `test/focus-controller.test.mjs`, `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+
+      Admit:
+
+      - Full zero-skip `node --test` (with `FLEET_PLAYWRIGHT_MODULE` and `FLEET_SMOKE_LIVE_HOST=1`)
+      passes on BOTH Node `26.13.1` and offline Node `20.11.0`, plus `node --test
+      test/web-es2020-lint.test.mjs`.
+
+      - Consumers: `v7.gate`.
+
+
+      Recovery:
+
+      - Stop and report if closing `CITO-ABSENT-DIM` or `CITO-EMPTY-STALE-ADMISSION`
+      requires modifying backend collector/core contracts outside `scope.allowed_paths`.'
+    verification: node --test test/focus-controller.test.mjs test/web-widgets.test.mjs
+      test/web-es2020-lint.test.mjs && node --test
+    refs:
+    - web/focus-controller.mjs
+    - web/cito-graph.mjs
+    - web/app.mjs
+    - test/focus-controller.test.mjs
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    depends_on:
+    - v7.11
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T10:54:18.442156Z'
+    done_at: '2026-11-29T11:04:51.525900+00:00'
+    evidence: Integrated v7.12 (49ca877 fast-forward onto main). Closed CITO-ABSENT-DIM
+      (web/focus-controller.mjs:fullyIdle allows null/omitted cito via cito == null
+      || cito.unread_count === 0 while preserving nonzero unread, uncertain states,
+      and omitted_sections fence) and CITO-EMPTY-STALE-ADMISSION (web/cito-graph.mjs:isStale
+      unified with isCitoUncertain and web/app.mjs:renderViews showCito = !shed &&
+      (hasCito(model) || citoUncertain) so empty intact retained SQLite + daemon 503
+      displays STALE in both TV dock and expanded Cito tab while disabled empty integration
+      stays quiet and !shed omission guard holds). Verified 68/68 focus-controller,
+      ES2020/M85, and web-widgets tests on main (child verified 272/272 zero-skip
+      full suite on Node 26.13.1 and offline Node 20.11.0).
+  - id: v7.13
+    name: Eliminate Duplicate Cito Freshness Predicate in web/cito-graph.mjs
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [CITO-FRESHNESS-DEDUP-GRAPH] `web/cito-graph.mjs`:`isStale`, `hasCito`, `renderCito`
+      — delete `isStale(model)` completely so `web/focus-controller.mjs:isCitoUncertain`
+      is the single production Cito freshness/uncertainty implementation across gallery
+      dim (`fullyIdle`), mesh admission (`hasCito`), and stale rendering (`renderCito`),
+      adding zero static imports to `web/cito-graph.mjs`. Update `hasCito(model, citoUncertain
+      = false)` to admit when `Boolean(model && (citoUncertain === true || rails.some(...)
+      || model.edges?.length > 0 || (model.signals ?? model.summary_lines)?.length
+      > 0 || model.unread_count > 0))` and update `renderCito(container, model, degraded,
+      reducedMotion, options = {})` to set `const stale = degraded || options.citoUncertain
+      === true;`.
+
+      - [CITO-FRESHNESS-DEDUP-APP] `web/app.mjs`:`render` — pass `citoUncertain` (`isCitoUncertain(model)`)
+      into `hasCito(model, citoUncertain)` (`const showCito = !shed && hasCito(model,
+      citoUncertain);`) and `renderCito(cito, model, degraded, staticGraph, { ...,
+      citoUncertain, ... })`.
+
+      - [CITO-FRESHNESS-DEDUP-TESTS] `test/web-widgets.test.mjs` — pass `isCitoUncertain(...)`
+      from `../web/focus-controller.mjs` into `hasCito` and `renderCito` calls for
+      stale/uncertain cases, verifying admission, `STALE` status/paused rendering,
+      and quiet `disabled`/`osc_only` behavior.
+
+
+      Implementation Notes:
+
+      - Preserve `v7.10` `AUTHENTICATED-BOOT-MODULE`: keep zero static `import` statements
+      in `web/cito-graph.mjs` and strict ES2020/Chromium M85 compatibility (`textContent`-only
+      DOM updates).
+
+      - `hasCito(model, citoUncertain = false)` and `options.citoUncertain === true`
+      keep standalone non-stale callers (`test/web-markdown.test.mjs`, `test/live-smoke.test.mjs`)
+      working cleanly with default `false`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: `web/cito-graph.mjs`, `web/app.mjs`,
+      `test/web-widgets.test.mjs`; material effects: repo files only; rollback: standard
+      git revert.
+
+      - scope.allowed_paths: `web/cito-graph.mjs`, `web/app.mjs`, `test/web-widgets.test.mjs`
+
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `bin/**`
+
+
+      Admit:
+
+      - Full zero-skip `node --test` (with `FLEET_PLAYWRIGHT_MODULE` and `FLEET_SMOKE_LIVE_HOST=1`)
+      passes on BOTH Node `26.13.1` and offline Node `20.11.0`, plus `node --test
+      test/web-es2020-lint.test.mjs`.
+
+      - Consumers: `v7.gate`.
+
+
+      Recovery:
+
+      - Stop and report if deleting `isStale` reveals any caller outside `scope.allowed_paths`
+      requiring implicit stale inference inside `web/cito-graph.mjs`.'
+    verification: node --test test/web-widgets.test.mjs test/focus-controller.test.mjs
+      test/web-es2020-lint.test.mjs && node --test
+    evidence_template: commit SHA + diff confirming isStale deleted from web/cito-graph.mjs
+      (zero static imports) + zero-skip node --test on Node 26.13.1 and offline Node
+      20.11.0 + ES2020/M85 lint
+    refs:
+    - web/cito-graph.mjs
+    - web/app.mjs
+    - web/focus-controller.mjs
+    - test/web-widgets.test.mjs
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    depends_on:
+    - v7.12
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T11:15:29.814950Z'
+    done_at: '2026-11-29T11:24:27.573255+00:00'
+    evidence: Integrated v7.13 (efe6151 fast-forward onto main). Deleted duplicate
+      isStale(model) from web/cito-graph.mjs so web/focus-controller.mjs:isCitoUncertain
+      is the sole production Cito freshness predicate across gallery dim (fullyIdle),
+      mesh admission (hasCito(model, citoUncertain)), and stale rendering (renderCito
+      options.citoUncertain === true), with zero static imports in web/cito-graph.mjs
+      and updated test/web-widgets.test.mjs callers. Verified 68/68 ES2020/M85, focus-controller,
+      and web-widgets tests on main (child verified 272/272 zero-skip full suite on
+      Node 26.13.1 and offline Node 20.11.0).

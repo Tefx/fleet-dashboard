@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
+import { Script } from 'node:vm';
 
 const decodeJs = (value) => value.replace(/\\(?:u\{([\da-f]+)\}|u([\da-f]{4})|x([\da-f]{2}))/gi,
   (match, a, b, c) => {
@@ -71,7 +72,7 @@ function jsTokens(source) {
   return tokens;
 }
 
-function jsViolations(source) {
+function jsViolations(source, classic = false) {
   const tokens = jsTokens(source);
   const sinks = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML']);
   const modern = new Set(['at', 'toSorted', 'toReversed', 'toSpliced', 'findLast', 'findLastIndex', 'replaceAll']);
@@ -99,6 +100,22 @@ function jsViolations(source) {
       ((dot === '(' && tokens[i - 2]?.value === 'createElement') ||
        (dot === ',' && tokens[i - 4]?.value === 'createElementNS'))) violations.add('SVG feGaussianBlur');
     if (kind === 'punct' && ['??=', '||=', '&&='].includes(value)) violations.add(value);
+    if (classic && kind === 'word') {
+      const next = tokens[i + 1]?.value === '?.' ? i + 2 : i + 1;
+      if (tokens[next]?.value === '(') {
+        if (value === 'import' && !member) violations.add('dynamic import');
+        const url = tokens[next + 1];
+        if (value === 'fetch' && url?.kind === 'string' && !/^[a-z][a-z\d+.-]*:/i.test(url.value.trim())) {
+          violations.add('relative fetch URL');
+        }
+      }
+    }
+  }
+  if (classic) {
+    try { new Script(source); } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      violations.add('classic script syntax');
+    }
   }
   return [...violations];
 }
@@ -129,21 +146,39 @@ function cssViolations(source) {
   return violations;
 }
 
-function htmlViolations(source) {
+function htmlViolations(source, classic = false) {
   const violations = [];
-  const tags = /<!--[\s\S]*?-->|<(script|style)\b(?:"[^"]*"|'[^']*'|[^'">])*?>([\s\S]*?)<\/\1\s*>|<([a-z][\w:-]*)\b((?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
+  const tags = /<!--[\s\S]*?-->|<(script|style)(?=[\s/>])((?:"[^"]*"|'[^']*'|[^'">])*)>([\s\S]*?)<\/\1\s*>|<([a-z][\w:-]*)\b((?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
   const attributes = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
-  for (const [, raw, value, tag, attrs] of source.matchAll(tags)) {
-    if (raw) violations.push(...(raw.toLowerCase() === 'style' ? cssViolations(value) : jsViolations(value)));
-    if (tag?.toLowerCase() === 'fegaussianblur') violations.push('SVG feGaussianBlur');
-    for (const [, attr, double, single, bare] of (attrs ?? '').matchAll(attributes)) {
+  for (const [, raw, rawAttrs, value, tag, attrs] of source.matchAll(tags)) {
+    const element = (raw ?? tag)?.toLowerCase();
+    let type = '';
+    const parsed = [...(rawAttrs ?? attrs ?? '').matchAll(attributes)];
+    if (element === 'script') {
+      const attr = parsed.find(([, name]) => name.toLowerCase() === 'type');
+      if (attr) type = (attr[2] ?? attr[3] ?? attr[4]).trim().toLowerCase();
+      if (classic && type === 'module') violations.push('module script');
+      if (raw && (!classic || !type || /^(?:text|application)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/.test(type))) {
+        violations.push(...jsViolations(value, classic));
+      }
+    }
+    if (raw && element === 'style') violations.push(...cssViolations(value));
+    if (element === 'fegaussianblur') violations.push('SVG feGaussianBlur');
+    for (const [, attr, double, single, bare] of parsed) {
       const name = attr.toLowerCase();
       const content = double ?? single ?? bare;
       if (name === 'style') violations.push(...cssViolations(content));
-      if (name.startsWith('on')) violations.push(...jsViolations(content));
+      // Event handlers are function bodies (e.g. they can return false).
+      if (name.startsWith('on')) violations.push(...jsViolations(classic ? `function handler(event) {\n${content}\n}` : content, classic));
     }
   }
   return violations;
+}
+
+function assetViolations(name, source, classic = false) {
+  if (name.endsWith('.css')) return cssViolations(source);
+  if (name.endsWith('.html')) return htmlViolations(source, classic);
+  return jsViolations(source, classic);
 }
 
 test('every zero-build web asset passes the ES2020 / TV compatibility policy', async () => {
@@ -155,8 +190,7 @@ test('every zero-build web asset passes the ES2020 / TV compatibility policy', a
   assert.deepEqual(names.filter((name) => !canonical.has(name)), [], 'unexpected web assets');
   for (const name of names) {
     const source = await readFile(new URL(name, web), 'utf8');
-    const check = name.endsWith('.mjs') ? jsViolations : name.endsWith('.css') ? cssViolations : htmlViolations;
-    assert.deepEqual(check(source), [], name);
+    assert.deepEqual(assetViolations(name, source), [], name);
     if (name === 'styles.css') {
       for (const property of ['height', 'min-height']) {
         assert.match(source, new RegExp(`(?:^|[;{])\\s*${property}:\\s*100vh;\\s*${property}:\\s*100dvh;`));
@@ -168,6 +202,40 @@ test('every zero-build web asset passes the ES2020 / TV compatibility policy', a
   }
   const persona = '../src/core/persona.mjs'; // Served as /api/persona.mjs.
   assert.deepEqual(jsViolations(await readFile(new URL(persona, import.meta.url), 'utf8')), [], persona);
+});
+
+test('Tizen assets pass the ES2020 / TV compatibility and classic-script policy', async () => {
+  const tizen = new URL('../deploy/tizen/', import.meta.url);
+  let names;
+  try { names = await readdir(tizen); } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
+  }
+  for (const name of names.sort().filter((name) => /\.(?:html|css|js)$/.test(name))) {
+    const source = await readFile(new URL(name, tizen), 'utf8');
+    assert.deepEqual(assetViolations(name, source, true), [], `deploy/tizen/${name}`);
+  }
+});
+
+test('Tizen policy rejects modules, relative fetches and incompatible assets', () => {
+  const cases = [
+    ['index.html', '<SCRIPT src="shell.js" TYPE=module></SCRIPT>', ['module script']],
+    ['index.html', '<script>import "./shell.js";</script>', ['classic script syntax']],
+    ['shell.js', 'export const ready = true;', ['classic script syntax']],
+    ['shell.js', 'import("./shell.js");', ['dynamic import']],
+    ['shell.js', 'fetch(/* fixture */ "./seed.json");', ['relative fetch URL']],
+    ['index.html', '<script>node.innerHTML = xs.at(0);</script>', ['innerHTML', '.at()']],
+    ['index.html', '<button onclick="return fetch(\'./seed.json\')">', ['relative fetch URL']],
+    ['style.css', '.x:has(.y) { color: color-mix(in srgb, red, blue); & .y {} }',
+      [':has()', 'color-mix()', 'CSS nesting']],
+    ['index.html', '<style>.x { inset: 0; box-shadow: 0 0 8px red; }</style>', ['CSS shadow', 'inset']],
+  ];
+  for (const [name, source, expected] of cases) assert.deepEqual(assetViolations(name, source, true), expected, source);
+  assert.deepEqual(assetViolations('index.html', '<!-- <script type="module"></script> -->' +
+    '<script type="application/json">{"url":"./seed.json"}</script><script src="shell.js" defer></script>' +
+    '<button onclick="return false">Setup</button>', true), []);
+  assert.deepEqual(assetViolations('shell.js', `const operators = { import: true, export: true };
+    const example = "fetch('./seed.json')"; fetch('https://hub.example.com/api/snapshot');`, true), []);
 });
 
 test('await admits a regex literal but division and comments stay non-regex', () => {

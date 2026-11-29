@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { connect } from 'node:net';
-import { hostname, networkInterfaces, tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
@@ -63,8 +63,8 @@ async function fixture(t, source, options = {}) {
     for await (const chunk of socket) chunks.push(chunk);
     return Buffer.concat(chunks).toString();
   }
-  async function stream() {
-    const req = start('/api/stream');
+  async function stream(opts) {
+    const req = start('/api/stream', opts);
     const [res] = await once(req, 'response');
     t.after(() => req.destroy());
     return { req, res };
@@ -124,9 +124,8 @@ test('read-only routing, strict Host validation, and token auth', async (t) => {
     'Host: localhost:99999\r\n', 'Host: localhost@buildbox.example.com\r\n', 'Host: localhost/path\r\n']) {
     assert.match(await raw(`GET /health?token=example-token HTTP/1.1\r\n${authority.trimEnd()}`.trimEnd()), /^HTTP\/1.1 421 /);
   }
-  const localIPs = Object.values(networkInterfaces()).flat().map(({ address, family }) => family === 'IPv6' ? `[${address}]` : address);
-  for (const authority of ['localhost', hostname(), `${hostname()}.local`, '127.0.0.1', 'BUILDBOX.example.com:4790',
-    'rex.example.com', ...localIPs]) {
+  for (const authority of ['localhost', hostname(), `${hostname()}.local`, '127.0.0.1', 'BUILDBOX.example.com:8443',
+    'rex.example.com']) {
     assert.equal((await call('/health?token=example-token', { headers: { host: authority } })).status, 200, authority);
   }
   for (const [path, headers] of [['/health', {}], ['/health?token=wrong', {}],
@@ -136,12 +135,21 @@ test('read-only routing, strict Host validation, and token auth', async (t) => {
     ['/health?token=example-token', { authorization: 'Bearer example-token' }]]) {
     const denied = await call(path, { headers });
     assert.equal(denied.status, 401);
-    assert.equal(denied.headers['www-authenticate'], 'Bearer');
+    assert.equal(denied.headers['www-authenticate'], 'Bearer realm="fleet-hub"');
     assert.equal(denied.body, '');
   }
   for (const duplicate of ['Bearer wrong', 'Bearer example-token']) {
-    assert.match(await raw(`GET /health HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer example-token\r\nAuthorization: ${duplicate}`),
-      /^HTTP\/1\.1 401 /);
+    const denied = await raw(`GET /health HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer example-token\r\nAuthorization: ${duplicate}`);
+    assert.match(denied, /^HTTP\/1\.1 401 /);
+    assert.match(denied, /\r\nWWW-Authenticate: Bearer realm="fleet-hub"\r\n/i);
+  }
+  for (const path of ['/', '/index.html', '/health', '/styles.css', '/api/persona.mjs', '/api/sprites', '/api/snapshot', '/api/stream']) {
+    for (const method of ['GET', 'HEAD']) {
+      const denied = await call(path, { method, headers: { origin: 'https://evil.example' } });
+      assert.equal(denied.status, 401, `${method} ${path}`);
+      assert.equal(denied.headers['www-authenticate'], 'Bearer realm="fleet-hub"', `${method} ${path}`);
+      assert.equal(denied.headers['access-control-allow-origin'], undefined, `${method} ${path}`);
+    }
   }
   const document = await call('/?token=do-not-reflect');
   assert.equal(document.status, 401);
@@ -161,6 +169,49 @@ test('read-only routing, strict Host validation, and token auth', async (t) => {
   assert.equal(head.status, 200);
   assert.equal(head.body, '');
   assert.equal(head.headers['content-length'], authorized.headers['content-length']);
+});
+
+for (const [bind, bindAuthority] of [['0.0.0.0', '0.0.0.0'], ['::', '[::]']]) {
+  test(`wildcard bind ${bind} refreshes DHCP Host admission at the five-second TTL`, async (t) => {
+    let time = 100;
+    let reads = 0;
+    let addresses = [{ address: '192.0.2.10' }, { address: '2001:0db8:0:0:0:0:0:10' }];
+    const { call } = await fixture(t, source(), { bind, now: () => time,
+      getNetworkInterfaces: () => { reads++; return { lan: addresses }; },
+      allowedHosts: ['buildbox.example.com'], hosts: [{ endpoint: 'https://rex.example.com:443' }] });
+    const status = async (host) => (await call('/health', { headers: { host } })).status;
+    const fixed = ['localhost', hostname(), `${hostname()}.local`, bindAuthority, 'buildbox.example.com', 'rex.example.com'];
+    const old = ['192.0.2.10', '[2001:db8::10]:8443'];
+    const next = ['192.0.2.20', '[2001:db8::20]:8443'];
+    for (const host of [...fixed, ...old]) assert.equal(await status(host), 200, host);
+    assert.equal(reads, 1);
+
+    addresses = [{ address: '192.0.2.20' }, { address: '2001:0db8:0:0:0:0:0:20' }];
+    time = 5_099;
+    for (const host of old) assert.equal(await status(host), 200, host);
+    for (const host of next) assert.equal(await status(host), 421, host);
+    assert.equal(reads, 1);
+
+    time = 5_100;
+    for (const host of [...next, ...fixed]) assert.equal(await status(host), 200, host);
+    for (const host of [...old, 'evil.example']) assert.equal(await status(host), 421, host);
+    assert.equal(reads, 2);
+  });
+}
+
+test('specific binds keep a static Host allowlist', async (t) => {
+  let time = 0;
+  let reads = 0;
+  let address = '192.0.2.10';
+  const { call } = await fixture(t, source(), { bind: '127.0.0.1', now: () => time, hostRefreshMs: 10,
+    getNetworkInterfaces: () => { reads++; return { lan: [{ address }] }; } });
+  const status = async (host) => (await call('/health', { headers: { host } })).status;
+  assert.equal(await status(address), 200);
+  time = 10_000;
+  address = '192.0.2.20';
+  assert.equal(await status(address), 421);
+  assert.equal(await status('192.0.2.10'), 200);
+  assert.equal(reads, 1);
 });
 
 test('the package version is reported by the shipped CLI and hub health', async (t) => {
@@ -395,7 +446,10 @@ test('snapshot HEAD does not wake Rex; GET serves the state available after coll
   assert.equal(head.status, 200);
   assert.equal(head.body, '');
   assert.deepEqual(telemetry.wakes, []);
-  assert.equal(JSON.parse((await call('/api/snapshot')).body).bootstrapping, true);
+  const get = await call('/api/snapshot', { headers: { origin: 'https://evil.example' } });
+  assert.equal(get.status, 200);
+  assert.equal(get.headers['access-control-allow-origin'], undefined);
+  assert.equal(JSON.parse(get.body).bootstrapping, true);
   assert.deepEqual(telemetry.wakes, [0]);
   telemetry.publish({ collector_mode: 'active', bootstrapping: false });
   assert.equal(JSON.parse((await call('/api/snapshot')).body).bootstrapping, false);
@@ -417,7 +471,7 @@ test('SSE reserves before wake, HEAD only checks capacity, and updates coalesce 
   assert.equal((await call('/api/stream', { method: 'HEAD' })).status, 200);
   assert.deepEqual(telemetry.changes, []);
   assert.deepEqual(telemetry.wakes, []);
-  const opening = stream();
+  const opening = stream({ headers: { origin: 'https://evil.example' } });
   await until(() => telemetry.wakes.length === 1);
   assert.deepEqual(telemetry.changes, [1]);
   for (const method of ['HEAD', 'GET']) {
@@ -429,6 +483,7 @@ test('SSE reserves before wake, HEAD only checks capacity, and updates coalesce 
   const { req, res } = await opening;
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers['content-type'], 'text/event-stream');
+  assert.equal(res.headers['access-control-allow-origin'], undefined);
   const frames = readFrames(res);
   const snapshots = () => frames.filter(({ wire }) => wire.startsWith('id:'));
   await until(() => snapshots().length === 1);

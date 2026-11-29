@@ -2,11 +2,11 @@
 
 Fleet Dashboard monitors Pi coding agents in Rex terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves the same zero-build app on phones, tablets, desktops, and TV wallboards.
 
-## The Frame Passe-Partout (v0.4.0)
+## The Frame Passe-Partout (v0.5.0)
 
 Daylight Cotton Paper (`#F4F1EA`) is the default. Add `?theme=dark` to opt into Gallery Obsidian, or combine it with the wallboard layout using `?mode=tv&theme=dark`. The two-voice typography uses system sans-serif for controls, headings, and prose, and tabular monospace for telemetry and technical identifiers. No webfonts are downloaded.
 
-The zero-build ES2020 browser app uses `web/icons.mjs` for monochrome SVG instrument icons and `web/markdown-inline.mjs` for inline Markdown rendered as DOM nodes, not HTML strings. See `docs/DESIGN.md` in the source checkout for the full layout and interaction specification. Dimensions below are CSS viewports; DPR is the device pixel ratio.
+The zero-build ES2020 browser app uses `web/icons.mjs` for monochrome SVG instrument icons and `web/markdown-inline.mjs` for inline Markdown rendered as DOM nodes, not HTML strings. Full-width CJK punctuation can border emphasis without changing filenames, paths, or globs. See `docs/DESIGN.md` in the source checkout for the full layout and interaction specification. Dimensions below are CSS viewports; DPR is the device pixel ratio.
 
 | Device | Reference viewport | Layout |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ node bin/fleet-hub.mjs --hosts 'workstation=local,buildbox=https://rex.example.c
 fleet-hub --config ./fleet.json
 ```
 
-Open <http://localhost:4790/>. `--hosts` is a comma-separated `id=endpoint` string. IDs must be unique and use letters, digits, `_`, `.`, or `-`, starting with a letter, digit, or `_`. Endpoints may be `local`, an absolute `unix:///…` socket URL, an `https://` Rex endpoint without credentials, query, or fragment, or a Rex host label already reachable through Rex. Raw `ssh://`, `http://`, and bare `host:port` endpoints are not accepted. Phase 1 does not discover hosts automatically.
+Open <http://localhost:4790/>. `--hosts` is a comma-separated `id=endpoint` string. IDs must be unique and use letters, digits, `_`, `.`, or `-`, starting with a letter, digit, or `_`. Endpoints may be `local`, an absolute `unix:///…` socket URL, an `https://` Rex endpoint without credentials, query, or fragment, or a Rex host label already reachable through Rex. Raw `ssh://`, `http://`, and bare `host:port` endpoints are not accepted. The Rex host list is always explicit; the Tizen shell discovers the dashboard hub, not the Rex hosts it monitors.
 
 `--config` reads a JSON object, with optional keys shown below. CLI flags override matching keys; unset keys keep their defaults. `hosts` is a string, not an array. Ports accept integers from 1 to 65535; the JSON `allowedHosts` value can be an array of hostnames or a comma-separated string.
 
@@ -92,17 +92,30 @@ Open <http://localhost:4790/>. `--hosts` is a comma-separated `id=endpoint` stri
 
 `?mode=tv` fits as many single-column roster rows as the stage height allows, placing active agents first and filling remaining space with compact idle rows. The spotlight rotates automatically and urgent agents can preempt it unless pinned. The wallboard shifts by up to two pixels every three minutes to reduce burn-in. After 10 minutes of verified idle (live stream, fresh and complete inventory across all hosts, no working or urgent agents, and no unread Cito signals), the automatic `--gallery-dim` CSS palette preserves text contrast and the focus ring. Input or renewed activity restores the normal palette; `--gallery-dim` is not a CLI flag.
 
-- **Samsung The Frame:** In Samsung Internet, open `http://workstation.local:4790/?mode=tv` (replace the hostname with the hub's LAN address or name). The D-pad moves focus; Enter selects; Back releases a pinned spotlight. Use **Pause** to hold the current spotlight. This is the browser wallboard, not a Tizen app package.
+- **Samsung The Frame (browser):** In Samsung Internet, open `http://workstation.local:4790/?mode=tv` (replace the hostname with the hub's LAN address or name). No app sideload is required.
+- **Samsung The Frame (Tizen app):** The standalone `deploy/tizen/` wrapper targets `tv-samsung` 6.5+. It uses classic scripts and loads the dashboard in an iframe. From a source checkout, use `deploy/tizen/build-wgt.sh` to stage the app or build a signed `.wgt` with a Tizen signing profile. The build generates the PNG launcher icon and splash. See [the sideload guide](deploy/tizen/README.md); the wrapper is not part of the npm package.
 - **Raspberry Pi kiosk:** With the hub on the Pi, launch `chromium --kiosk 'http://localhost:4790/?mode=tv'` in a desktop session. For a dedicated Wayland kiosk session, run `cage -- chromium --kiosk 'http://localhost:4790/?mode=tv'`. If the hub is elsewhere, substitute its LAN address or name.
 - **Tailscale mobile and desktop:** On a hub host joined to your Tailnet, bind to the host's Tailscale IP and add the hostname you will browse with `--allowed-hosts`. From a phone, tablet, or desktop on the same Tailnet, open the hub’s MagicDNS name or Tailnet IP on port `4790`. Leave off `?mode=tv` for the interactive layout. Limit access with Tailnet grants or ACLs; this does not require a public ingress or Funnel.
 
-For LAN access, bind to the hub's LAN IP with `--bind`; the default loopback listener is not reachable from another device. Use a firewall to restrict access to trusted clients. Only use `--bind 0.0.0.0` if access on all IPv4 interfaces is intentional and appropriately restricted.
+For LAN access, bind to the hub's LAN IP with `--bind`; the default loopback listener is not reachable from another device. Use a firewall to restrict access to trusted clients. Only use a wildcard bind (`0.0.0.0` or `::`) if listening on all interfaces is intentional and appropriately restricted. `::` can also accept IPv4 connections on dual-stack systems.
+
+### Tizen setup and remote controls
+
+**Scan LAN** checks `/health` on the TV's local IPv4 `/24` without typing an address. Setup distinguishes **Verified Ready Hub** (a valid ready `fleet-hub` response), **Unverified / Auth Required** (`401`, not proof of hub identity), and **No Verified Hub**. The shell auto-connects only when the scan finishes with exactly one verified ready hub and no other candidates. Discovery never sends saved bearer tokens, follows no redirects, and never carries credentials to a new IP after DHCP changes. Authenticated hubs require explicit selection and re-authentication; manual entry remains available.
+
+- **Stage:** Up/Down selects rows and crosses page boundaries; Right opens the Workbench; Up from the first row of the first page opens the Masthead. Enter toggles Pause.
+- **Workbench:** Up/Down scrolls; Left returns to the selected Stage row.
+- **Masthead:** Left/Right moves between inline `[Group]`, `[Show]`, and `[Host]` cycle chips (`Host` at most `14ch`); Enter cycles the focused chip. In `embed=tizen`, `[Setup]` opens Hub & Display Setup. Down returns to Stage.
+- **Shortcuts:** `MediaPlayPause` toggles Pause/Resume. `ChannelUp` goes to the previous page; `ChannelDown` goes to the next. Paging does not wrap and focuses the first row of the destination page.
+- **Back ladder:** Close Setup/Exit without changing Pause or losing prior focus; return from Workbench or Masthead to Stage; release Stage pin/Pause to resume the ambient wallboard; at the Tizen root, open the Stay / Exit to TV confirmation.
+
+The shell and dashboard exchange `postMessage` events: the shell forwards `fleet:tizen-key` and `fleet:set-theme`; the dashboard reports `fleet:ready`, `fleet:root-back`, `fleet:open-hub-setup`, `fleet:power-state`, and `fleet:hub-lost`. The shell saves its theme in `fleet.tizen.theme` across hub address changes; standalone TV mode uses `fleet.tv.theme`. Setup also offers **Smart**, **Always On**, and **System Default** screen-awake settings via `webapis.appcommon.setScreenSaver`, with a system-default fallback.
 
 ## Security model
 
 - The HTTP API accepts only `GET` and `HEAD`. It cannot control Rex, inject keystrokes, or capture terminal contents. `/health` reports status; `/api/sprites`, `/api/snapshot`, and `/api/stream` serve the read-only dashboard data. `snapshot_rev` identifies the hub snapshot revision. A size-limited stream frame sets `frame_truncated: true` and identifies the dropped sections in `omitted_sections`; an omitted section is not evidence that it was empty.
-- The `Host` allowlist rejects unknown names with `421`. It includes loopback names and local interface addresses, the hub hostname and its `.local` form, configured HTTPS Rex hostnames, and `--allowed-hosts` entries. This is a DNS-rebinding defense, not an access-control substitute.
-- If you set `authToken` in a protected config file or use `--auth-token`, API clients can send `Authorization: Bearer <token>`. The browser app accepts `?token=<token>` (or `?mode=tv&token=<token>`) and carries the token to same-origin requests. URLs can still be saved in browser history or logs, so keep token URLs private. Prefer an owner-readable config file over placing a real token on the command line, and use a trusted network or a private HTTPS reverse proxy rather than public exposure.
+- The `Host` allowlist rejects unknown names with `421`. It includes loopback names, the hub hostname and its `.local` form, configured HTTPS Rex hostnames, and `--allowed-hosts` entries. On wildcard binds (`0.0.0.0` or `::`), `hostAllowlist` refreshes local IPs from `os.networkInterfaces()` after a 5-second cache TTL and removes departed IPs from the dynamic set. Specific-address binds keep a static allowlist. This is a DNS-rebinding defense, not an access-control substitute.
+- If you set `authToken` in a protected config file or use `--auth-token`, API clients can send `Authorization: Bearer <token>`. The browser app accepts `?token=<token>` (or `?mode=tv&token=<token>`) and carries the token to same-origin requests. Every `401` carries the RFC 7235 challenge `WWW-Authenticate: Bearer realm="fleet-hub"`; neither `/api/snapshot` nor `/api/stream` sends wildcard CORS headers. URLs can still be saved in browser history or logs, so keep token URLs private. Prefer an owner-readable config file over placing a real token on the command line, and use a trusted network or a private HTTPS reverse proxy rather than public exposure.
 - Secret redaction for status data happens upstream in the Pi OSC 7501 bridge. There is no second `--privacy` flag. Even redacted fleet data and optional Cito previews can contain private information; only share the dashboard with intended viewers.
 
 ## Single-container deployment on Linux
@@ -129,6 +142,6 @@ If you only use remote Rex endpoints, omit the socket mount and use an explicit 
 
 ## Deferred scope
 
-The Phase 1 native CLI, single container, and zero-build browser app remain the deployment options. Phase 2 delivers web and TV parity with the established terminal HUD; this release does not ship a terminal client. The optional Tizen package (`deploy/tizen/`), systemd kiosk service (`deploy/systemd/`), and standalone terminal HUD CLI (`bin/fleet-tui.mjs`) remain deferred to Phase 3. Host auto-discovery, Docker Compose (`docker-compose`), NAS-specific orchestration, a frontend bundler, and a `libghostty` wrapper are also out of scope.
+The native CLI, single container, and zero-build browser app remain available alongside the optional Tizen wrapper. The systemd kiosk service (`deploy/systemd/`) and standalone terminal HUD CLI (`bin/fleet-tui.mjs`) remain deferred. Rex host auto-discovery, Docker Compose (`docker-compose`), NAS-specific orchestration, a frontend bundler, and a `libghostty` wrapper are out of scope.
 
-The npm package includes the CLI, Pi extension, hub source, web assets, and this README. Tests, design documents, and the Dockerfile are available in the source checkout. Run `node --test` there to verify the project, and see `docs/ARCHITECTURE.md` for the wire contract and phased design.
+The npm tarball contains 23 files: the manifest, CLI, Pi extension, hub source, web assets, and this README. The Tizen wrapper, tests, design documents, and Dockerfile are available separately in the source checkout. Run `node --test` there to verify the project, and see `docs/ARCHITECTURE.md` for the wire contract and phased design.
