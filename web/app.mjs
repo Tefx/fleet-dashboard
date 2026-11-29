@@ -4,16 +4,16 @@ export const ready = Promise.all([
   import('./canvas-widgets.mjs' + query),
   import('./cito-graph.mjs' + query),
   import('/api/persona.mjs' + query),
+  import('./icons.mjs' + query),
+  import('./markdown-inline.mjs' + query),
 ]).then((modules) => start(...modules));
 
 const states = { idle: 'Idle', working: 'Work', sub_wait: 'Sub', rem_wait: 'Rem', done: 'Done',
   blocked: 'Blocked', error: 'Error', unattended: 'Unattended' };
-const counters = [['blocked', '🛑', 'Needs attention'], ['working', '⚡', 'Working'], ['sub_wait', '📡', 'Sub-wait'],
-  ['done', '🎉', 'Done'], ['idle', '💤', 'Idle'], ['subagents', '🤖', 'Subagents'], ['reminders', '⏰', 'Reminders'],
-  ['unread_count', '⇄', 'Cito unread']];
-const stateIcons = { blocked: '🛑', error: '❌', unattended: '⚠️', working: '⚡', sub_wait: '📡',
-  rem_wait: '⏰', done: '🎉', idle: '💤' };
-const loadIcons = { overloaded: '🔥', elevated: '▲', nominal: '●', eco: '◌', stale: '◌', offline: '○', unavailable: '○' };
+const counters = [['blocked', 'Needs attention'], ['working', 'Working'], ['sub_wait', 'Sub-wait'],
+  ['done', 'Done'], ['idle', 'Idle'], ['subagents', 'Subagents'], ['reminders', 'Reminders'], ['unread_count', 'Cito unread']];
+const loadMarks = { elevated: '▲', nominal: '●', eco: '◌', stale: '◌', offline: '○', unavailable: '○' };
+const svgNS = 'http://www.w3.org/2000/svg';
 const hostLevels = new Map([['overloaded', 'OVER'], ['elevated', 'BUSY'], ['nominal', 'OK'], ['eco', 'eco'],
   ['stale', 'STALE'], ['offline', 'OFFLINE'], ['unavailable', 'Warming up']]);
 const blockers = { blocked: 'Waiting for input', error: 'Agent run failed', unattended: 'Claimed plan steps need attention' };
@@ -21,7 +21,15 @@ const get = (id) => document.getElementById(id);
 const now = () => performance.now();
 const label = (panel) => panel.title || (panel.block_label && panel.block_label !== 'shell' ? panel.block_label : '') ||
   panel.window_label || panel.session_label || panel.block_label || 'Agent panel';
-const records = (value) => Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : [];
+const record = (value) => value != null && typeof value === 'object' && !Array.isArray(value);
+const records = (value) => Array.isArray(value) ? value.filter(record) : [];
+const string = (value) => typeof value === 'string' ? value : '';
+const wasOmitted = (snapshot, section) => Array.isArray(snapshot?.omitted_sections) && snapshot.omitted_sections.includes(section);
+const unavailable = (name) => element('p', `${name} omitted from this update`, 'muted');
+const validSnapshot = (value) => value?.v === 1 && record(value.summary) && Array.isArray(value.hosts) &&
+  value.hosts.every((host) => record(host) && typeof host.host_id === 'string') && Array.isArray(value.panels) &&
+  value.panels.every((panel) => record(panel) && typeof panel.panel_key === 'string' && typeof panel.host_id === 'string') &&
+  (value.snapshot_rev === undefined || (Number.isSafeInteger(value.snapshot_rev) && value.snapshot_rev >= 0));
 const displayState = (panel) => panel.display_state ?? panel.effective_state;
 const repo = (panel) => panel.repo_name || label(panel);
 const repoBranch = (panel) => `${repo(panel)}${panel.meta?.branch ? `:${panel.meta.branch}` : ''}`;
@@ -37,11 +45,10 @@ const age = (seconds) => !Number.isFinite(seconds) ? '' : seconds < 60 ? `${Math
 const duration = (ms) => ms < 1000 ? numeric(ms, 0, 'ms') : numeric(ms / 1000, 1, 's');
 const shortId = (id) => typeof id === 'string' ? preview(id.split('/').pop().replace(/\.jsonl$/, ''), 18) : '—';
 const omitted = (count) => element('p', `+${count} omitted`, 'muted');
-const subagents = (panel) => records(panel.detail?.subagents ?? panel.subagents);
-const bindings = (model, key) => {
-  const value = model?.panel_bindings?.[key];
-  return Array.isArray(value) ? value : value ? [value] : [];
-};
+const subagents = (panel) => records(panel?.detail?.subagents ?? panel?.subagents);
+const phaseLabel = (phase) => phase.name ? `${phase.id}: ${phase.name}` : String(phase.id ?? '—');
+const toolFailed = (tool) => tool.err === true || tool.is_error === true;
+const toolKey = ({ id, started_at, name }) => JSON.stringify([id, started_at, name]);
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -62,9 +69,7 @@ function replace(node, ...children) {
 
 function oneLine(node) {
   node.title = node.textContent;
-  node.style.whiteSpace = 'nowrap';
-  node.style.overflow = 'hidden';
-  node.style.textOverflow = 'ellipsis';
+  node.classList.add('one-line');
 }
 
 function preview(text, max) {
@@ -87,13 +92,24 @@ function meter(done, claimed, total, context = false) {
   bar.setAttribute('aria-hidden', 'true');
   const filled = Math.min(amount(done), amount(total));
   const reserved = Math.min(amount(claimed), amount(total) - filled);
-  for (const [value, tone] of [[filled, context ? (filled >= 85 ? 'high' : filled >= 65 ? 'claimed' : 'context') : 'complete'],
-    [reserved, 'claimed']]) {
-    if (value === 0) continue;
-    const segment = element('span', undefined, tone);
-    segment.setAttribute('style', `width:${(value / total) * 100}%`);
-    bar.append(segment);
+  if (!filled && !reserved) return bar;
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('width', '100%');
+  svg.setAttribute('height', '100%');
+  let x = 0;
+  for (const [value, ink] of [[filled, context ? (filled >= 85 ? 'danger' : filled >= 65 ? 'warning' : 'accent') : 'good'],
+    [reserved, 'warning']]) {
+    if (!value) continue;
+    const segment = document.createElementNS(svgNS, 'rect');
+    const percent = (value / total) * 100;
+    segment.setAttribute('x', `${x}%`);
+    segment.setAttribute('width', `${percent}%`);
+    segment.setAttribute('height', '100%');
+    segment.setAttribute('fill', `var(--${ink})`);
+    svg.append(segment);
+    x += percent;
   }
+  bar.append(svg);
   return bar;
 }
 
@@ -121,8 +137,9 @@ function planContent(plan, compact = false) {
   const pipeline = records(plan.pipeline);
   const legacy = records(plan.phases);
   const phases = new Map(legacy.map((phase) => [phase.id, phase]));
-  const rich = plan.total_phases != null || plan.active;
-  for (const phase of [...(rich || !legacy.length ? pipeline : []), plan.active].filter(Boolean)) {
+  const active = record(plan.active) ? plan.active : undefined;
+  const rich = plan.total_phases != null || active;
+  for (const phase of [...(rich || !legacy.length ? pipeline : []), ...(active ? [active] : [])]) {
     phases.set(phase.id, { ...phases.get(phase.id), ...phase });
   }
   const rows = [...phases.values()];
@@ -130,12 +147,12 @@ function planContent(plan, compact = false) {
     legacy.length + amount(plan.omitted));
   const heading = plan.project ? `Plan · ${plan.project}` : 'Plan';
   if (compact) {
-    const phase = plan.active ?? rows[0];
+    const phase = active ?? rows[0];
     const hidden = Math.max(0, totalPhases - Number(Boolean(phase)));
     const done = phase?.done ?? phase?.done_steps ?? plan.rem_done_steps;
     const total = phase?.total ?? phase?.total_steps ?? plan.rem_total_steps;
     const name = element('h4', plan.complete ? `${heading} ✓` :
-      `${heading}${phase ? ` · ${phase.id}` : ''}${Number.isFinite(total) ? ` · ${amount(done)}/${total}` : ''}`);
+      `${heading}${phase ? ` · ${phaseLabel(phase)}` : ''}${Number.isFinite(total) ? ` · ${amount(done)}/${total}` : ''}`);
     oneLine(name);
     fragment.append(previewHeading(name, hidden), meter(done, phase?.claimed ?? plan.rem_claimed_steps, total));
     return fragment;
@@ -149,7 +166,7 @@ function planContent(plan, compact = false) {
     const done = phase.done ?? phase.done_steps ?? 0;
     const total = phase.total ?? phase.total_steps ?? 0;
     const row = element('li');
-    row.append(element('span', `${phase.id} · ${cleanStatus(phase.status)} · ${done}/${total} steps${phase.name ? ` · ${phase.name}` : ''}`),
+    row.append(element('span', `${phaseLabel(phase)} · ${cleanStatus(phase.status)} · ${done}/${total} steps`),
       meter(done, phase.claimed, total));
     list.append(row);
   }
@@ -159,42 +176,48 @@ function planContent(plan, compact = false) {
   return fragment;
 }
 
-function planSteps(active, rows, showLocked, personaBadge, limit = Infinity) {
+function planSteps(active, rows, showLocked, createStatusIcon, formatRoleLabel, limit = Infinity) {
   const fragment = document.createDocumentFragment();
   const list = element('ol', undefined, 'dag');
   const eligible = rows.filter((step) => showLocked || !step.locked);
   for (const step of eligible.slice(0, limit)) {
     const row = element('li');
     const status = step.locked ? 'Locked' : cleanStatus(step.status);
-    const icon = step.locked ? '🔒' : ['done', 'completed', 'skipped'].includes(step.status) ? '✓' :
-      ['claimed', 'in_progress'].includes(step.status) ? '▶' : '○';
-    const id = element('strong', typeof step.id === 'string' ? preview(step.id, 18) : '—');
-    id.title = step.id;
-    const name = element('span', step.name || 'Unnamed step', 'step-title');
+    const kind = step.locked ? 'locked' : ['done', 'completed', 'skipped'].includes(step.status) ? 'done' : null;
+    const state = element('span');
+    state.title = status;
+    state.append(kind ? createStatusIcon(kind) : document.createTextNode(
+      ['claimed', 'in_progress'].includes(step.status) ? '▶' : '○'));
+    if (limit === Infinity) state.append(` ${status}`);
+    else state.setAttribute('aria-label', status);
+    const id = element('strong', typeof step.id === 'string' ? preview(step.id, 18) : '—', 'step-id');
+    id.title = string(step.id);
+    const name = element('span', string(step.name) || 'Unnamed step', 'step-title');
     if (limit !== Infinity) name.title = name.textContent;
-    row.append(element('span', limit === Infinity ? `${icon} ${status}` : icon), id,
-      element('span', step.agent ? personaBadge(step.agent).short : '—', 'step-agent'), name);
-    if (step.depends_on?.length) {
-      const dependencies = element('span', `← ${step.depends_on.join(', ')}`, 'muted');
-      if (limit !== Infinity) oneLine(dependencies);
+    row.append(state, id, element('span', string(step.agent) ? formatRoleLabel(step.agent) : '—', 'step-agent'), name);
+    const deps = Array.isArray(step.depends_on) ? step.depends_on.filter((dep) => typeof dep === 'string') : [];
+    if (deps.length) {
+      const dependencies = element('span', `← ${deps.join(', ')}`, 'muted dependencies');
+      dependencies.title = dependencies.textContent;
       row.append(dependencies);
     }
     list.append(row);
   }
-  if (limit === Infinity) fragment.append(element('h4', `Steps · ${active.id}${active.name ? ` · ${active.name}` : ''}`));
+  if (limit === Infinity) fragment.append(element('h4', `Steps · ${phaseLabel(active)}`));
   fragment.append(list.children.length ? list : element('p', rows.length ? 'All reported steps are locked' : 'No active steps reported', 'muted'));
   const hidden = amount(active.omitted_steps) + Math.max(0, eligible.length - limit);
   if (hidden) fragment.append(omitted(hidden));
   return fragment;
 }
 
-function memoryContent(nunc, limit = Infinity) {
+function memoryContent(nunc, prose, limit = Infinity) {
   const section = element('section');
   const list = element('ul');
   const slots = records(nunc.slots);
   section.append(element('h4', `Nunc memory${nunc.count != null ? ` · ${nunc.count}` : ''}`));
   for (const { id, head } of slots.slice(0, limit)) {
-    const row = element('li', `${id} · ${head}`);
+    const row = element('li');
+    row.append(element('span', string(id), 'slot-id'), prose('span', head));
     if (limit !== Infinity) oneLine(row);
     list.append(row);
   }
@@ -216,8 +239,19 @@ function curateHeadline(panel) {
   return tool?.summary || tool?.name || panel.meta?.tool || panel.meta?.last || panel.message || panel.detail?.intent || '';
 }
 
-function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { bakeSprites, paintSprite, paintHistory },
-  { hasCito, renderCito }, { personaArchetype, personaBadge }) {
+function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { bakeSprites, paintSprite, paintHistory, spritePose },
+  { hasCito, renderCito, normalizePanelBindings, updateCitoAges }, { personaArchetype, personaBadge },
+  { createStatusIcon, personaMonogram, formatRoleLabel }, { renderMarkdownInline, stripMarkdown }) {
+  const prose = (tag, text, className) => {
+    const node = element(tag, undefined, className);
+    node.append(renderMarkdownInline(text));
+    return node;
+  };
+  const marked = (kind, text, className) => {
+    const node = element('span', undefined, className);
+    node.append(createStatusIcon(kind), String(text));
+    return node;
+  };
   const root = document.documentElement;
   const tv = root.classList.contains('tv');
   const wall = get('wall');
@@ -242,12 +276,15 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   const locked = element('button', 'Show locked');
   locked.type = 'button';
   locked.setAttribute('aria-controls', 'plan-steps');
-  const countNodes = counters.map(([field, , title]) => {
+  const countNodes = counters.map(([field, title], index) => {
     const counter = element('li');
     counter.dataset.counter = field;
     counter.title = title;
+    const digits = document.createTextNode('');
+    if (index === 5) counter.append('· ');
+    counter.append(createStatusIcon(field), digits);
     counts.append(counter);
-    return counter;
+    return [counter, digits];
   });
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const WATCHDOG_MS = 35000;
@@ -258,6 +295,40 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   let focusTimer;
   let connection = 'Connecting…';
   let spriteCache;
+  let spriteRequest;
+  let spriteAttempts = 0;
+  let toolClockPausedAt;
+  let toolClockOffset = 0;
+  let toolObservations = new Map();
+  const toolNow = (tick = now()) => (toolClockPausedAt ?? tick) - toolClockOffset;
+
+  function observeTools() {
+    if (!snapshot || wasOmitted(snapshot, 'inventory')) return;
+    const at = toolNow();
+    const observations = new Map();
+    for (const panel of snapshot.panels) {
+      const previous = toolObservations.get(panel.panel_key);
+      if (panel.detail_omitted || (!panel.detail && wasOmitted(snapshot, 'detail'))) {
+        if (previous) observations.set(panel.panel_key, previous);
+        continue;
+      }
+      const samples = new Map();
+      for (const tool of records(panel.detail?.in_flight)) {
+        const elapsed = tool.elapsed_ms;
+        if (!Number.isFinite(elapsed)) continue;
+        const key = toolKey(tool);
+        const prior = previous?.get(key);
+        // Only a changed Rex sample can re-anchor a running tool. A Cito-only
+        // publication (or recovery of an equivalent frame) repeats the sample.
+        const keep = prior && (prior.elapsed === elapsed || toolClockPausedAt !== undefined);
+        samples.set(key, keep ? prior : { elapsed, sampledAt: at,
+          base: prior ? Math.max(elapsed, prior.base + at - prior.sampledAt) : elapsed });
+      }
+      if (samples.size) observations.set(panel.panel_key, samples);
+    }
+    toolObservations = observations;
+  }
+  let selectionNote = '';
   let focus = createFocusState(now());
   let selected = null;
   let currentPanel;
@@ -270,8 +341,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   let pageCount = 1;
   let hostOptions;
   let hostKey;
-  let inlineCharts = [];
-  let fullCharts = [];
+  let charts = new Map();
   let citoKey;
   let detailKey;
   const cardNodes = new Map();
@@ -279,18 +349,16 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   const pixels = (style, token) => parseFloat(style.getPropertyValue(token));
 
   function renderFleet(panels) {
-    // Keep Pause beside the status on portrait layouts instead of wrapping it alone.
-    counts.style.flexBasis = !wide.matches && !phone.matches ? 'calc(100% - 190px)' : '';
-    connectionLabel.style.flexBasis = wide.matches ? '' : phone.matches ? 'calc(100% - 100px)' : 'auto';
     const summary = snapshot?.summary;
-    for (const [i, [field, icon, title]] of counters.entries()) {
+    for (const [i, [field, title]] of counters.entries()) {
       const count = field === 'unread_count' ? snapshot?.cito?.unread_count : field === 'blocked' && summary ?
         amount(summary.blocked) + amount(summary.error) + amount(summary.unattended) : summary?.[field];
-      const counter = countNodes[i];
+      const [counter, digits] = countNodes[i];
       counter.hidden = i >= 5 && count === 0 && phone.matches;
-      setText(counter, `${i === 5 ? '· ' : ''}${icon}${numeric(count)}`);
-      counter.setAttribute('aria-label', `${title}: ${numeric(count)}`);
-      if (field === 'blocked') counter.style.color = count ? '' : 'var(--subtle)';
+      const reading = numeric(count);
+      setText(digits, reading);
+      counter.dataset.count = reading;
+      counter.setAttribute('aria-label', `${title}: ${reading}`);
     }
     const ids = [...new Set([...(snapshot?.hosts ?? []).map(({ host_id }) => host_id), ...panels.map(({ host_id }) => host_id),
       ...(hostControl.selectedIndex > 0 ? [hostControl.options[hostControl.selectedIndex].textContent] : [])])].sort();
@@ -311,7 +379,10 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     if (by === 'host') return [panel.host_id, panel.host_id];
     if (by === 'session') return [JSON.stringify([panel.host_id, panel.session_id ?? session(panel)]),
       [panel.host_id, session(panel) || 'Unknown session'].join(' · ')];
-    if (by === 'persona') return [panel.meta?.persona || 'agent', personaBadge(panel.meta?.persona).label];
+    if (by === 'persona') {
+      const persona = string(panel.meta?.persona);
+      return [persona || 'agent', `${personaMonogram(persona)} ${persona || 'Engineering'}`];
+    }
     const state = displayState(panel);
     if (isUrgentState(state)) return [0, 'Needs attention'];
     if (state === 'working') return [1, 'Working'];
@@ -323,13 +394,20 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   function grouped(panels) {
     const by = groupControl.value || 'urgency';
     const groups = new Map();
+    const idleGroup = { id: null, title: 'Idle', rows: [] };
     for (const panel of panels) {
+      const idle = displayState(panel) === 'idle';
+      if (tv && idle) {
+        idleGroup.rows.push({ panel, idle });
+        continue;
+      }
       const [id, title] = rosterGroup(panel, by);
-      if (!groups.has(id)) groups.set(id, { id, title, panels: [] });
-      groups.get(id).panels.push(panel);
+      if (!groups.has(id)) groups.set(id, { id, title, rows: [] });
+      groups.get(id).rows.push({ panel, idle });
     }
-    return [...groups.values()].sort((a, b) => by === 'urgency' ? a.id - b.id : a.title.localeCompare(b.title))
-      .flatMap((group) => group.panels.map((panel) => ({ group, panel })));
+    const ordered = [...groups.values()].sort((a, b) => by === 'urgency' ? a.id - b.id : a.title.localeCompare(b.title));
+    if (idleGroup.rows.length) ordered.push(idleGroup);
+    return ordered.flatMap((group) => group.rows.map((row) => ({ ...row, group })));
   }
 
   const isPinned = () => focus.mode === 'user_pinned';
@@ -337,40 +415,45 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
 
   const stateAge = (panel) => {
     const state = displayState(panel);
-    return [stateIcons[state], states[state], age(panel.age_sec)].filter(Boolean).join(' ');
+    return [states[state], age(panel.age_sec)].filter(Boolean).join(' ');
   };
   const roleLabel = (panel) => {
-    const badge = personaBadge(panel.meta?.persona, repo(panel));
-    return `${badge.short} · ${panel.callsign ?? badge.callsign}`;
+    const persona = string(panel.meta?.persona);
+    return formatRoleLabel(persona, string(panel.callsign) || personaBadge(persona, repo(panel)).callsign);
   };
   const titleLabel = (panel) => `${panel.window_index != null ? `[#${panel.window_index}] ` : ''}${repoBranch(panel)}`;
-  const hostLabel = (panel) => `${panel.host_id === 'local' ? '💻' : '🌐'}${panel.host_id}`;
+  const matchesFilter = (panel) => {
+    if (hostControl.value !== 'all' && `host:${panel.host_id}` !== hostControl.value) return false;
+    const filter = filterControl.value;
+    const state = displayState(panel);
+    return filter === 'all' || (filter === 'active' && state !== 'idle') ||
+      (filter === 'urgent' && isUrgentState(state)) || filter === state;
+  };
+  const repoCellFor = (panel, pressed = false) => {
+    const node = element('span', undefined, 'repo-col');
+    if (pressed) node.append('▶ ');
+    if (panel.window_index != null) node.append(element('span', `[#${panel.window_index}] `, 'window-index'));
+    node.append(repo(panel));
+    if (panel.meta?.branch) node.append(element('span', `:${panel.meta.branch}`, 'branch'));
+    return node;
+  };
 
   function renderRoster(panels) {
-    const filter = filterControl.value;
-    const scoped = panels.filter((panel) => {
-      if (hostControl.value !== 'all' && `host:${panel.host_id}` !== hostControl.value) return false;
-      const state = displayState(panel);
-      return filter === 'all' || (filter === 'active' && state !== 'idle') ||
-        (filter === 'urgent' && isUrgentState(state)) || filter === state;
-    });
+    const scoped = panels.filter(matchesFilter);
     const style = getComputedStyle(stage);
     const spriteSize = pixels(style, '--sprite');
-    let visible = grouped(scoped).map((row) => ({ ...row, idle: displayState(row.panel) === 'idle' }));
+    let visible = grouped(scoped);
     pagination.hidden = !tv || !visible.length;
     if (tv && visible.length) {
       const budget = stage.clientHeight - hostStrip.offsetHeight - pagination.offsetHeight;
       const height = { active: pixels(style, '--row-height'), idle: pixels(style, '--idle-height'),
         group: pixels(style, '--divider-height') };
-      // Keep active groups first. An idle continuation gets its own divider,
-      // even when it belongs to the same persona/host as an active group.
-      visible.sort((a, b) => Number(a.idle) - Number(b.idle));
       const pages = [[]];
       let used = 0;
       let previous;
       for (const row of visible) {
         const size = row.idle ? height.idle : height.active;
-        let divider = previous?.group !== row.group || previous?.idle !== row.idle;
+        let divider = previous?.group !== row.group;
         let rows = pages[pages.length - 1];
         if (rows.length && used + size + (divider ? height.group : 0) > budget) {
           pages.push(rows = []);
@@ -402,12 +485,11 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     };
     for (const row of visible) {
       const { panel, group, idle } = row;
-      if (previous?.group !== group || (tv && previous?.idle !== idle)) {
-        const id = JSON.stringify([group.id, tv && idle]);
+      if (previous?.group !== group) {
+        const id = group.id;
         if (!groupNodes.has(id)) groupNodes.set(id, element('h3', undefined, 'group-divider'));
         const heading = groupNodes.get(id);
-        const count = tv ? group.panels.filter((item) => (displayState(item) === 'idle') === idle).length : group.panels.length;
-        setText(heading, `${group.title} · ${count}`);
+        setText(heading, `${group.title} · ${group.rows.length}`);
         place(heading);
         wantedGroups.add(id);
       }
@@ -442,7 +524,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     const empty = get('empty-roster');
     empty.hidden = visible.length > 0;
     setText(empty, !snapshot || snapshot.bootstrapping ? 'Waiting for fleet data…' :
-      snapshot.summary.complete_inventory ? 'No matching panels' : 'Panel inventory is unavailable or incomplete');
+      wasOmitted(snapshot, 'inventory') ? 'Panel inventory omitted from this update' :
+        snapshot.summary.complete_inventory ? 'No matching panels' : 'Panel inventory is unavailable or incomplete');
   }
 
   function renderRow(entry, panel, idle, spriteSize) {
@@ -451,50 +534,55 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     const pressed = panel.panel_key === (tv ? focus.panelKey : selected);
     const heading = titleLabel(panel);
     const role = roleLabel(panel);
-    const host = hostLabel(panel);
+    const host = panel.host_id;
     const activity = idle ? '' : curateHeadline(panel);
     const progress = panelProgress(panel);
     const stateText = stateAge(panel);
     const meta = panel.meta ?? {};
     const sub = Math.max(amount(meta.sub), subagents(panel).length);
-    const unread = bindings(snapshot?.cito, panel.panel_key).reduce((sum, row) => sum + amount(row.unread_count), 0);
+    const unread = normalizePanelBindings(snapshot?.cito, panel.panel_key).reduce((sum, row) => sum + amount(row.unread_count), 0);
     const badges = idle ? [] : [sub > 0 && [`sub ${sub}`, 'cpu'], meta.rem > 0 && [`rem ${meta.rem}`, 'violet'],
-      unread > 0 && [`●${unread}`, 'unread'], meta.cost > 0 && Number.isFinite(meta.cost) && [cost(meta.cost), 'muted'],
+      unread > 0 && [unread, 'unread', 'unread_count'], meta.cost > 0 && Number.isFinite(meta.cost) && [cost(meta.cost), 'muted'],
       Number.isFinite(meta.cache) && meta.cache < 25 && [`cache ${numeric(meta.cache, 0, '%')}`, 'low-cache'],
       panel.stale && ['STALE', 'low-cache']].filter(Boolean);
-    button.title = [heading, role, panel.host_id, activity].filter(Boolean).join(' · ');
+    button.title = [heading, role, host, stripMarkdown(activity)].filter(Boolean).join(' · ');
     button.dataset.state = state;
     button.dataset.urgent = String(isUrgentState(state));
     button.dataset.idle = String(idle);
     button.setAttribute('aria-pressed', String(pressed));
     entry.panel = panel;
-    const stamp = JSON.stringify([idle, pressed, heading, role, host, stateText, progress, activity, badges, spriteSize]);
+    const tightIdle = idle && !tv && (phone.matches || (wide.matches && window.innerWidth <= 1240));
+    const stamp = JSON.stringify([idle, tightIdle, pressed, heading, role, host, stateText, progress, activity, badges, spriteSize]);
     if (idle) button.title += ` · ${stateText} · ${progress[3]}`;
     if (entry.stamp === stamp) return;
     entry.stamp = stamp;
     const identity = element('span', undefined, 'row-identity');
-    const repoCol = element('span', `${pressed ? '▶ ' : ''}${heading}`, 'repo-col');
+    const repoCol = repoCellFor(panel, pressed);
     const repoCell = idle ? element('span', undefined, 'idle-repo') : repoCol;
     const [done, claimed, total, text, context] = progress;
-    if (idle) repoCell.append(repoCol, element('span', `${stateText} · ${text}`, 'idle-metrics'));
+    if (idle) repoCell.append(repoCol, marked(state, ` ${tightIdle ? age(panel.age_sec) || 'Idle' : stateText} · ${text}`, 'idle-metrics'));
     identity.append(repoCell, element('span', role, 'role-col'), element('span', host, 'host-col'));
     if (idle) {
       entry.canvas = undefined;
+      entry.paintKey = undefined;
       replace(button, identity);
       return;
     }
     const canvas = entry.canvas ?? element('canvas');
-    if (canvas.width !== spriteSize) canvas.width = canvas.height = spriteSize;
+    if (canvas.width !== spriteSize) {
+      canvas.width = canvas.height = spriteSize;
+      entry.paintKey = undefined;
+    }
     canvas.setAttribute('aria-hidden', 'true');
     entry.canvas = canvas;
     const progressLabel = element('span', undefined, 'row-progress');
     progressLabel.append(meter(done, claimed, total, context), element('span', text));
     const vitals = element('span', undefined, 'row-vitals');
-    vitals.append(...badges.map(([reading, tone]) => element('span', reading, tone)));
+    vitals.append(...badges.map(([reading, tone, kind]) => kind ? marked(kind, reading, tone) : element('span', reading, tone)));
     const metrics = element('span', undefined, 'row-metrics');
-    metrics.append(element('span', stateText, 'row-state'), progressLabel, vitals);
+    metrics.append(marked(state, ` ${stateText}`, 'row-state'), progressLabel, vitals);
     const copy = element('span');
-    copy.append(identity, metrics, element('span', activity, 'row-headline'));
+    copy.append(identity, metrics, prose('span', activity, 'row-headline'));
     replace(button, canvas, copy);
   }
 
@@ -504,46 +592,45 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     const meta = panel?.meta ?? {};
     const { model, think, ctx, win, cache, cost: panelCost, blocked_kind, mesh, sub } = meta;
     const rowLimit = compactTV() ? 2 : 3;
-    const links = bindings(snapshot?.cito, panel?.panel_key);
-    const key = JSON.stringify([panel, clipped, rowLimit, wide.matches, links, snapshot?.bootstrapping, tv ? focus.panelKey : selected]);
+    const links = normalizePanelBindings(snapshot?.cito, panel?.panel_key);
+    const { usage, git, intent } = panel?.detail ?? {};
+    const children = subagents(panel);
+    const activeTools = records(panel?.detail?.in_flight);
+    const completed = records(panel?.detail?.tools);
+    const nuncOmitted = !record(panel?.nunc) && wasOmitted(snapshot, 'nunc');
+    const citoOmitted = wasOmitted(snapshot, 'cito');
+    const detailOmitted = panel?.detail_omitted || (!record(panel?.detail) && wasOmitted(snapshot, 'detail'));
+    const key = JSON.stringify(panel ? [panel.panel_key, titleLabel(panel), roleLabel(panel), panel.host_id, session(panel), panel.companions,
+      panel.stale, panel.cwd, displayState(panel), panel.message, model, think, ctx, win, cache, panelCost, blocked_kind, mesh, sub,
+      usage, git, intent, children, activeTools.map(({ name, summary }) => [name, summary]), completed, panel.nunc,
+      tv ? panel.plan : null, detailOmitted, nuncOmitted, citoOmitted, links, clipped, rowLimit] :
+      [snapshot?.bootstrapping, selectionNote]);
     if (detailKey === key) return;
     const samePanel = currentPanel?.panel_key === panel?.panel_key;
     detailKey = key;
     timedTools = [];
     const scroll = samePanel ? workbench.scrollTop : 0;
     if (!panel) {
-      replace(detail, element('p', !snapshot || snapshot.bootstrapping ? 'Waiting for fleet data…' :
-        (tv ? (isPinned() && focus.panelKey !== null ? 'Pinned panel unavailable' : 'No active panels') :
-          (selected !== null ? 'Selected panel unavailable' : 'Select a panel to inspect')), 'muted'));
+      replace(detail, element('p', selectionNote || (!snapshot || snapshot.bootstrapping ? 'Waiting for fleet data…' :
+        tv ? 'No active panels' : 'Select a panel to inspect'), 'muted'));
       return;
     }
     const state = displayState(panel);
-    const extras = [session(panel), [model, think].filter(Boolean).join(' • '), panel.stale && 'STALE',
-      ...records(panel.companions).map(({ kind, label }) => `[${label || kind}]`)].filter(Boolean);
-    const anchor = [titleLabel(panel), roleLabel(panel), hostLabel(panel), stateAge(panel)];
-    const heading = element('h3');
-    heading.style.display = 'flex';
-    heading.style.gap = '8px';
-    heading.style.alignItems = 'baseline';
-    for (const [i, text] of anchor.entries()) {
-      const part = element('span', text, ['repo-col', 'role-col', 'host-col', 'muted'][i]);
-      if (i !== 0) part.style.fontSize = 'var(--telemetry-font)';
-      if (i < 3) oneLine(part);
-      else { part.style.flexShrink = '0'; part.style.whiteSpace = 'nowrap'; }
-      heading.append(part);
-    }
-    if (wide.matches && extras.length) {
-      const tail = element('span', extras.join(' · '), 'muted');
-      tail.style.minWidth = '0';
-      tail.style.flex = '1 4 0';
-      tail.style.fontSize = 'var(--telemetry-font)';
-      oneLine(tail);
-      heading.append(tail);
-    }
-    heading.title = [...anchor, ...extras].join(' · ');
-    const { usage, git } = panel.detail ?? {};
+    const heading = element('div', undefined, 'wb-head');
+    const identity = element('div', undefined, 'repo-col');
+    const title = element('h3');
+    const repoTitle = repoCellFor(panel);
+    repoTitle.classList.remove('repo-col');
+    title.append(repoTitle);
+    oneLine(title);
+    identity.append(title);
+    heading.append(identity, element('span', roleLabel(panel), 'role-col'),
+      element('span', [panel.host_id, session(panel), panel.stale && 'STALE'].filter(Boolean).join(' · '), 'host-col'),
+      element('span', [model, think].filter(Boolean).join(' • '), 'wb-model muted'));
+    heading.title = [...Array.from(heading.children, (node) => node.textContent),
+      ...records(panel.companions).map(({ kind, label }) => `[${label || kind}]`)].filter(Boolean).join(' · ');
     const vitals = element('dl', undefined, 'vitals-strip');
-    const gitStatus = git ? `±${numeric(git.dirty)} +${numeric(git.ins)}/−${numeric(git.del)}${git.wt ? ' wt' : ''}` : '';
+    const gitStatus = git ? `±${numeric(git.dirty)} +${numeric(git.ins)}/−${numeric(git.del)}${git.wt === true ? ' wt' : ''}` : '';
     for (const [title, value] of [
       ['CTX', `${tokens(usage?.ctx_tok)} / ${Number.isFinite(usage?.win_tok) ? tokens(usage.win_tok) : win || '—'} · ${numeric(ctx, 0, '%')}`],
       ['Turns · I/C/O', `${numeric(usage?.turns)} · ${tokens(usage?.in_tok)} / ${numeric(cache, 0, '%')} / ${tokens(usage?.out_tok)}`],
@@ -567,46 +654,45 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     }
     const content = [heading, vitals];
     if (blockers[state]) {
-      const reason = [...new Set([blockers[state], blocked_kind, panel.message].filter(Boolean))].join(' · ');
-      const callout = element('p', reason, 'callout');
+      const reasons = [...new Set([blockers[state], blocked_kind, panel.message].filter(Boolean))];
+      const callout = element('p', undefined, 'callout');
+      reasons.forEach((reason, i) => {
+        if (i) callout.append(' · ');
+        callout.append(renderMarkdownInline(reason));
+      });
       if (clipped) oneLine(callout);
-      callout.title = reason;
+      callout.title = reasons.map(stripMarkdown).join(' · ');
       content.push(callout);
     }
     const primary = element('div', undefined, 'detail-stack');
     const secondary = clipped ? element('div', undefined, 'detail-stack') : primary;
-    if (panel.plan && tv) {
+    if (record(panel.plan) && tv) {
       const section = element('section');
       if (clipped) section.className = 'spotlight-plan';
       section.append(planContent(panel.plan, clipped));
       const active = panel.plan.active;
-      if (active) section.append(planSteps(active, records(active.steps), !clipped, personaBadge, clipped ? rowLimit + 1 : Infinity));
+      if (record(active)) section.append(planSteps(active, records(active.steps), !clipped, createStatusIcon, formatRoleLabel,
+        clipped ? rowLimit + 1 : Infinity));
       if (clipped) primary.append(section);
       else content.push(section);
     }
-    const intent = panel.detail?.intent;
     if (typeof intent === 'string' && intent) {
       const section = element('section');
-      const text = element('p', intent, 'intent-text');
+      const text = prose('p', intent, 'intent-text');
       if (clipped) oneLine(text);
       section.append(element('h4', 'Task intent'), text);
       primary.append(section);
     }
-    const children = subagents(panel);
     const childCount = Math.max(amount(sub), children.length);
     if (childCount) {
       const pending = Math.max(0, amount(sub) - children.length);
       const shown = clipped ? children.slice(0, rowLimit - Number(pending > 0)) : children;
-      const table = element('table', undefined, 'subagents');
+      const table = element('table', undefined, clipped ? 'subagents compact' : 'subagents');
       const header = element('tr');
-      if (clipped) table.style.tableLayout = 'fixed';
-      for (const [i, title] of ['Persona', 'Run', 'Activity', 'Age'].entries()) {
+      for (const title of ['Persona', 'Run', 'Activity', 'Age']) {
         const th = element('th', title);
         th.scope = 'col';
-        if (clipped) {
-          th.style.width = ['25%', '23%', '38%', '14%'][i];
-          oneLine(th);
-        }
+        if (clipped) oneLine(th);
         header.append(th);
       }
       const thead = element('thead');
@@ -615,7 +701,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       for (const child of shown) {
         const row = element('tr');
         const id = element('td', shortId(child.id));
-        row.append(element('td', personaBadge(child.persona)[clipped ? 'short' : 'label']), id,
+        row.append(element('td', formatRoleLabel(string(child.persona), undefined, clipped)), id,
           element('td', [child.active_tool, child.thinking && 'Thinking'].filter(Boolean).join(' · ') || cleanStatus(child.status)),
           element('td', age(child.age_s) || '—'));
         if (clipped) Array.from(row.children).forEach(oneLine);
@@ -644,20 +730,22 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       section.append(element('h4', 'Cito bindings'), list);
       secondary.append(section);
     }
-    const active = records(panel.detail?.in_flight);
-    const completed = records(panel.detail?.tools);
-    const tools = [...active.map((tool) => ({ ...tool, running: true })), ...completed];
+    if (!clipped && citoOmitted) secondary.append(unavailable('Cito bindings'));
+    const tools = [...activeTools, ...completed];
     if (tools.length) {
       const list = element('ul', undefined, 'tool-trail');
       const shown = clipped ? tools.slice(0, rowLimit) : tools;
-      for (const tool of shown) {
-        const { name, summary, ms, err, is_error, started_at, running } = tool;
+      for (const [index, tool] of shown.entries()) {
+        const { name, summary, ms } = tool;
+        const running = index < activeTools.length;
         const row = element('li');
-        const elapsed = element('span', Number.isFinite(ms) ? duration(ms) : '', 'tool-time');
-        const time = typeof started_at === 'string' ? Date.parse(started_at) : started_at;
-        if (running && Number.isFinite(time)) timedTools.push({ elapsed, time });
-        row.append(element('span', `${name || 'Tool'}${running ? ' (running)' : err || is_error ? ' (error)' : ''}`), elapsed);
-        if (summary && summary !== name) row.append(element('span', ` · ${tv ? summary : preview(summary, 200)}`, 'muted'));
+        const elapsed = element('span', !running && Number.isFinite(ms) ? duration(ms) : '', 'tool-time');
+        if (running) timedTools.push(elapsed);
+        row.append(element('span', name || 'Tool', 'tool-name'));
+        if (running) row.append(' (running)');
+        else if (toolFailed(tool)) row.append(' (error)');
+        row.append(elapsed);
+        if (typeof summary === 'string' && summary && summary !== name) row.append(' · ', prose('span', summary, 'muted'));
         if (clipped) oneLine(row);
         list.append(row);
       }
@@ -665,13 +753,14 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       trail.append(previewHeading(element('h4', 'Recent tool trail'), tools.length - shown.length), list);
       primary.append(trail);
     }
-    if (panel.nunc) secondary.append(memoryContent(panel.nunc, clipped ? rowLimit : Infinity));
+    if (record(panel.nunc)) secondary.append(memoryContent(panel.nunc, prose, clipped ? rowLimit : 8));
+    else if (nuncOmitted) secondary.append(unavailable('Nunc memory'));
     if (clipped) {
       const columns = element('div', undefined, 'spotlight-columns');
       columns.append(primary, secondary);
       content.push(columns);
     } else if (primary.children.length) content.push(primary);
-    if (panel.detail_omitted) content.push(element('p', 'Detail omitted from this update', 'muted'));
+    if (detailOmitted) content.push(unavailable('Detail'));
     replace(detail, ...content);
     workbench.scrollTop = scroll;
   }
@@ -680,8 +769,9 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   const steps = element('div');
   steps.id = 'plan-steps';
   const memory = element('div');
+  const selection = element('p', undefined, 'muted');
+  selection.setAttribute('role', 'status');
   const timeline = element('ol', undefined, 'pulse');
-  timeline.tabIndex = 0;
   timeline.setAttribute('aria-label', 'Recent fleet transitions');
   const emptyPulse = element('p', 'No transitions yet', 'muted');
   const pulse = element('section');
@@ -690,13 +780,14 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
   get('plan').append(project, locked, steps, memory);
 
   function renderPlan(panel) {
-    const plan = panel?.plan;
-    const key = JSON.stringify([panel?.panel_key, plan, panel?.nunc, showLocked, snapshot?.bootstrapping]);
+    const plan = record(panel?.plan) ? panel.plan : undefined;
+    const nuncOmitted = wasOmitted(snapshot, 'nunc') && !record(panel?.nunc);
+    const key = JSON.stringify([plan, panel?.nunc, nuncOmitted, showLocked, snapshot?.bootstrapping, selectionNote]);
     if (key === planKey) return;
     planKey = key;
     replace(project, plan ? planContent(plan) : element('p', !snapshot || snapshot.bootstrapping ?
-      'Waiting for fleet data…' : panel ? 'No plan for this panel' : 'No panel selected', 'muted'));
-    const active = plan?.active;
+      'Waiting for fleet data…' : selectionNote && !panel ? selectionNote : panel ? 'No plan for this panel' : 'No panel selected', 'muted'));
+    const active = record(plan?.active) ? plan.active : undefined;
     const rows = records(active?.steps);
     const lockedCount = rows.filter(({ locked }) => locked).length;
     const hadLockedFocus = document.activeElement === locked;
@@ -704,39 +795,41 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     locked.setAttribute('aria-expanded', String(showLocked && lockedCount > 0));
     setText(locked, `${showLocked ? 'Hide' : 'Show'} locked (${lockedCount})`);
     if (hadLockedFocus && locked.hidden) views.find((button) => button.dataset.view === 'plan')?.focus({ preventScroll: true });
-    replace(steps, ...(active ? [planSteps(active, rows, showLocked, personaBadge)] : []));
-    replace(memory, ...(panel?.nunc ? [memoryContent(panel.nunc)] : []));
+    replace(steps, ...(active ? [planSteps(active, rows, showLocked, createStatusIcon, formatRoleLabel)] : []));
+    replace(memory, ...(record(panel?.nunc) ? [memoryContent(panel.nunc, prose, 8)] : nuncOmitted ? [unavailable('Nunc memory')] : []));
   }
 
   function renderPulse(panelKey) {
-    const events = records(snapshot?.events);
     const limit = tv && !isPinned() ? (compactTV() ? 4 : 5) : Infinity;
-    const key = JSON.stringify([panelKey, events, limit]);
+    const events = records(snapshot?.events).reverse().slice(0, limit);
+    const shed = wasOmitted(snapshot, 'events');
+    const key = JSON.stringify([panelKey, events, limit, shed]);
     if (pulseKey === key) return;
     pulseKey = key;
-    const scroll = timeline.scrollTop;
-    const rows = events.reverse().slice(0, limit).map(({ ts, text, panel_key, from, to, kind }) => {
+    timeline.classList.toggle('compact', limit === 4);
+    const rows = events.map(({ ts, text, panel_key, from, to, kind }) => {
       const row = element('li');
-      if (limit === 4) row.style.padding = '1px 0';
       const date = new Date(ts);
       if (Number.isFinite(date.getTime())) {
         const time = element('time', date.toLocaleTimeString('en-GB'), 'muted');
         time.dateTime = date.toISOString();
         row.append(time);
       }
-      const icon = kind === 'subagents_spawned' ? '🤖' : kind === 'vectl_progress' ? '✅' : stateIcons[to];
+      const icon = kind === 'subagents_spawned' ? 'subagents' : kind === 'vectl_progress' ? kind : to ?? from;
       const message = text || (from === null ? 'Agent joined' : to === null ? 'Agent left' : `Agent → ${states[to] || to}`);
-      const copy = element('span', `${icon ? `${icon} ` : ''}${message}`);
-      if (limit !== Infinity) { copy.style.minWidth = '0'; oneLine(copy); }
-      row.append(copy);
+      const lead = { blocked: ' blocked: ', error: ' error: ', finished: ' finished: ' }[kind];
+      const boundary = lead && typeof message === 'string' ? message.indexOf(lead) : -1;
+      const copy = boundary < 0 ? prose('span', message) : prose('span', message.slice(0, boundary));
+      if (boundary >= 0) copy.append(lead, renderMarkdownInline(message.slice(boundary + lead.length)));
+      if (limit !== Infinity) oneLine(copy);
+      row.append(createStatusIcon(icon), copy);
       if (panel_key === panelKey) row.dataset.selected = 'true';
       return row;
     });
     replace(timeline, ...rows);
     timeline.hidden = rows.length === 0;
     emptyPulse.hidden = !timeline.hidden;
-    if (timeline.hidden && document.activeElement === timeline) views.find((button) => button.dataset.view === 'plan')?.focus();
-    timeline.scrollTop = scroll;
+    setText(emptyPulse, shed ? 'Fleet transitions omitted from this update' : 'No transitions yet');
   }
 
   function renderHosts(hosts, panels) {
@@ -747,13 +840,19 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       const counts = byHost.get(panel.host_id);
       const state = displayState(panel);
       if (isUrgentState(state)) counts.blocked++;
+      // Match the producer's fleet working counter, which includes work displayed as sub-wait.
       if (panel.effective_state === 'working') counts.working++;
       if (state === 'idle') counts.idle++;
     }
-    const key = JSON.stringify([hosts, [...byHost], cap, streamLive(), snapshot?.bootstrapping]);
+    const shed = wasOmitted(snapshot, 'inventory');
+    const key = JSON.stringify([hosts.map(({ host_id, reachable, complete_inventory, load_level, stale, eco, sys, history }) =>
+      [host_id, reachable, complete_inventory, load_level, stale, eco,
+        sys && [sys.cpu_pct, sys.mem_pct, sys.mem_used_bytes, sys.mem_total_bytes, sys.load1 ?? sys.load_avg?.[0], sys.swap_gb, sys.pressure],
+        Array.isArray(history) ? history.map((sample) => [sample?.cpu_pct, sample?.mem_pct]) : []]),
+    [...byHost], cap, streamLive(), snapshot?.bootstrapping, shed]);
     if (hostKey === key) return;
     hostKey = key;
-    hostStrip.hidden = hosts.length === 0;
+    hostStrip.hidden = hosts.length === 0 && !shed;
     const hostsView = get('hosts');
     const priority = ['overloaded', 'elevated', 'nominal', 'eco', 'stale', 'unavailable', 'offline'];
     const ranked = hosts.slice().sort((a, b) => Number(b.reachable) - Number(a.reachable) ||
@@ -773,16 +872,18 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       };
       head.append(more);
     }
-    inlineCharts = [];
-    fullCharts = [];
+    const previousCharts = charts;
+    charts = new Map();
     const list = element('div', undefined, 'host-list');
     const inlineRows = [];
     ranked.forEach((host, i) => {
-      const series = host.history ?? [];
+      const series = Array.isArray(host.history) ? host.history : [];
       const sys = host.sys ?? {};
-      const liveData = Number.isFinite(sys.cpu_pct) || Number.isFinite(sys.mem_pct);
+      const loadValue = sys.load1 ?? sys.load_avg?.[0];
+      const liveData = [sys.cpu_pct, sys.mem_pct, sys.mem_used_bytes, loadValue, sys.swap_gb].some(Number.isFinite) ||
+        ['warn', 'critical', 'normal'].includes(sys.pressure);
       let level = snapshot.bootstrapping && !host.reachable ? 'unavailable' : !host.reachable ? 'offline' :
-        !streamLive() || host.complete_inventory !== true ? 'stale' : host.load_level ??
+        !streamLive() || host.stale === true ? 'stale' : host.load_level ??
         (host.eco ? 'eco' : liveData ? 'nominal' : 'unavailable');
       if (level === 'unavailable' && series.some(Boolean)) level = 'stale';
       const state = hostLevels.get(level);
@@ -790,10 +891,12 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       const known = streamLive() && host.reachable && host.complete_inventory === true;
       const stat = (field) => known ? counts?.[field] ?? 0 : '—';
       const makeCanvas = (inline) => {
-        const canvas = element('canvas', `${host.host_id} CPU and RAM history`, inline ? 'sparkline' : undefined);
+        const key = JSON.stringify([host.host_id, inline]);
+        const previous = previousCharts.get(key);
+        const canvas = previous?.canvas ?? element('canvas', `${host.host_id} CPU and RAM history`, inline ? 'sparkline' : undefined);
         canvas.setAttribute('role', 'img');
         canvas.setAttribute('aria-label', `${host.host_id}: CPU and RAM over 15 minutes. ${state}`);
-        (inline ? inlineCharts : fullCharts).push({ canvas, series, inline });
+        charts.set(key, { canvas, series, inline, paintKey: previous?.paintKey });
         return canvas;
       };
       const load = (text) => {
@@ -805,24 +908,34 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       const cpu = numeric(sys.cpu_pct, 0, '%'), ram = numeric(sys.mem_pct, 0, '%');
       const memory = Number.isFinite(sys.mem_used_bytes) && Number.isFinite(sys.mem_total_bytes) ?
         [sys.mem_used_bytes / 2 ** 30, sys.mem_total_bytes / 2 ** 30] : null;
-      const load1 = numeric(sys.load1 ?? sys.load_avg?.[0], 1);
+      const load1 = numeric(loadValue, 1);
       if (i < cap) {
         const row = element('div', undefined, 'host-row');
         const name = element('span', undefined, 'host-name');
-        name.append(load(loadIcons[level]), element('span', ` ${host.host_id}`));
+        const health = load(loadMarks[level] ?? '');
+        if (level === 'overloaded') health.append(createStatusIcon(level));
+        name.append(health, ` ${host.host_id}`);
         name.title = host.host_id;
-        const summary = element('span', known ? `🛑${stat('blocked')} ⚡${stat('working')} 💤${stat('idle')}` : '—', 'host-counts');
+        const summary = element('span', known ? undefined : '—', 'host-counts');
+        if (known) ['blocked', 'working', 'idle'].forEach((field, index) => {
+          if (index) summary.append('/');
+          const count = marked(field, stat(field));
+          count.dataset.countState = field;
+          count.setAttribute('aria-label', `${field}: ${stat(field)}`);
+          summary.append(count);
+        });
         const readings = element('p', undefined, 'host-readings');
-        if (liveData && !['eco', 'offline'].includes(level)) {
+        if (liveData) {
           const mem = tv && memory ? ` (${memory.map((gb) => +gb.toFixed(1)).join('/')}G)` : '';
-          readings.append(element('span', `C${cpu} `, 'cpu'), element('span', `R${ram}${mem} `, 'ram'), element('span', `L${load1}`));
-          if (sys.swap_gb > 0) readings.append(element('span', ` sw${numeric(sys.swap_gb, 1, 'G')}`));
-          if (sys.pressure === 'warn' || sys.pressure === 'critical') {
-            const pressure = load(` ${sys.pressure}`);
-            pressure.dataset.level = sys.pressure === 'critical' ? 'overloaded' : 'elevated';
-            readings.append(pressure);
+          readings.append(element('span', `C${cpu}`, 'cpu'), element('span', `R${ram}${mem}`, 'ram'), element('span', `L${load1}`),
+            element('span', `sw${numeric(sys.swap_gb, 1, 'G')}`));
+          const pressure = ['warn', 'critical'].includes(sys.pressure) ? sys.pressure : '';
+          if (pressure) {
+            const flag = load(pressure);
+            flag.dataset.level = pressure === 'critical' ? 'overloaded' : 'elevated';
+            readings.append(flag);
           }
-          if (level === 'stale') readings.append(load(' STALE'));
+          if (['stale', 'offline', 'eco'].includes(level)) readings.append(load(state));
         } else readings.append(load(state));
         row.append(name, summary, readings, makeCanvas(true));
         inlineRows.push(row);
@@ -840,24 +953,47 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
         list.append(card);
       }
     });
-    replace(hostStrip, head, ...inlineRows);
+    replace(hostStrip, head, ...(shed ? [unavailable('Host inventory')] : inlineRows));
     if (hadFocus) (hostStrip.querySelector('button') ?? hostControl).focus({ preventScroll: true });
     if (!tv) replace(hostsView, ...(hosts.length ? [element('h2', 'Hosts · 15m'), list] :
-      [element('p', 'Host telemetry unavailable', 'muted')]));
+      [shed ? unavailable('Host inventory') : element('p', 'Host telemetry unavailable', 'muted')]));
   }
 
   function drawCharts() {
-    for (const { canvas, series, inline } of [...inlineCharts, ...fullCharts]) paintHistory(canvas, series, { inline });
+    const dim = root.classList.contains('gallery-dim');
+    for (const chart of charts.values()) {
+      const { canvas, series, inline } = chart;
+      const { width, height } = canvas.getBoundingClientRect();
+      if (!width || !height) continue;
+      const key = JSON.stringify([width, height, window.devicePixelRatio, dim,
+        series.map((sample) => [sample?.cpu_pct, sample?.mem_pct])]);
+      if (chart.paintKey === key) continue;
+      paintHistory(canvas, series, { inline });
+      chart.paintKey = key;
+    }
   }
 
   function drawActivity() {
-    const frame = motion.matches || root.classList.contains('gallery-dim') || !streamLive() ? 0 : Math.floor(now() / 1000) % 2;
-    if (!stage.hidden) for (const { canvas, panel } of cardNodes.values()) {
-      if (canvas) paintSprite(canvas, spriteCache, panel, frame, personaArchetype, isUrgentState);
+    const tick = now();
+    const frame = motion.matches || root.classList.contains('gallery-dim') || toolClockPausedAt !== undefined ? 0 : Math.floor(tick / 1000) % 2;
+    if (!stage.hidden && spriteCache) for (const entry of cardNodes.values()) {
+      const { canvas, panel } = entry;
+      if (!canvas) continue;
+      const kind = personaArchetype(panel.meta?.persona);
+      const pose = spritePose(panel, isUrgentState);
+      const key = `${kind}:${pose}:${frame}`;
+      if (entry.paintKey === key) continue;
+      paintSprite(canvas, spriteCache, panel, frame, personaArchetype, isUrgentState);
+      entry.paintKey = key;
     }
-    if (!get('inspect').hidden) {
-      const wallMs = Date.now();
-      for (const { elapsed, time } of timedTools) setText(elapsed, duration(Math.max(0, wallMs - time)));
+    if (!get('inspect').hidden && timedTools.length) {
+      const tools = records(currentPanel?.detail?.in_flight);
+      const samples = toolObservations.get(currentPanel?.panel_key);
+      const at = toolNow(tick);
+      timedTools.forEach((node, i) => {
+        const sample = samples?.get(toolKey(tools[i]));
+        setText(node, sample ? duration(sample.base + at - sample.sampledAt) : '—');
+      });
     }
   }
 
@@ -874,42 +1010,66 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     const current = activeView();
     const expanded = current === 'cito';
     const model = snapshot?.cito;
-    const showCito = hasCito(model);
+    const shed = wasOmitted(snapshot, 'cito');
+    const showCito = !shed && hasCito(model);
+    const inventoryShed = wasOmitted(snapshot, 'inventory');
+    selectionNote = inventoryShed ? 'Panel inventory omitted from this update' : panel ?
+      (matchesFilter(panel) ? '' : 'Selected panel is outside the current filter') : selectedPanelKey === null ? '' :
+        snapshot?.summary.complete_inventory === true ? 'Selected panel departed' : 'Selected panel unavailable';
+    const citoParent = expanded ? workbench : right;
+    if (cito.parentElement !== citoParent) citoParent.append(cito);
+    cito.classList.toggle('cito-dock', !expanded);
     stage.hidden = !tv && !wide.matches && current !== 'stage';
     inspect.hidden = !tv && current !== 'inspect';
     plan.hidden = tv || current !== 'plan';
     hosts.hidden = tv || current !== 'hosts';
-    workbench.hidden = inspect.hidden && plan.hidden && hosts.hidden;
-    cito.hidden = !expanded && (!showCito || (!tv && (!wide.matches || current === 'hosts')));
-    right.classList.toggle('view-cito', expanded);
+    workbench.hidden = !expanded && inspect.hidden && plan.hidden && hosts.hidden;
+    cito.hidden = !expanded && (!(showCito || shed) || (!tv && (!wide.matches || current === 'hosts')));
+    workbench.classList.toggle('view-cito', expanded);
     right.classList.toggle('view-hosts', current === 'hosts');
     views.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === current)));
     const destination = !inspect.hidden ? inspect : !plan.hidden ? plan : null;
     if (!inspect.hidden) { renderInspect(panel); currentPanel = panel; }
     if (!plan.hidden) renderPlan(panel);
     if (destination) {
+      if (selection.parentElement !== destination) destination.prepend(selection);
+      selection.hidden = !panel || !selectionNote;
+      setText(selection, panel ? selectionNote : '');
       if (pulse.parentElement !== destination) destination.append(pulse);
       renderPulse(selectedPanelKey);
-    } else pulse.remove();
+    } else {
+      pulse.remove();
+      selection.remove();
+    }
     const compact = window.innerHeight <= 780 && !expanded;
     const collapsed = wide.matches && window.innerHeight < 620 && !expanded;
     cito.classList.toggle('collapsed', collapsed);
     if (!cito.hidden) {
       const degraded = !streamLive() || snapshot?.stale === true;
       const galleryDim = root.classList.contains('gallery-dim');
-      const dockWidth = collapsed ? undefined : Math.round(cito.getBoundingClientRect().width);
-      const key = JSON.stringify([model, degraded, motion.matches, galleryDim, selectedPanelKey, compact, expanded,
+      const dockWidth = collapsed ? undefined : Math.floor(cito.getBoundingClientRect().width);
+      const staticGraph = motion.matches || galleryDim || toolClockPausedAt !== undefined;
+      const key = JSON.stringify([showCito ? model : null, shed, degraded, staticGraph, selectedPanelKey, compact, expanded,
         collapsed, dockWidth]);
       if (citoKey !== key) {
         if (showCito) {
-          const fitted = renderCito(cito, model, degraded, motion.matches || galleryDim, { tv, compact, full: expanded,
+          const fitted = renderCito(cito, model, degraded, staticGraph, { tv, compact, full: expanded,
             collapsed, width: dockWidth, galleryDim, selectedPanelKey, onExpand: !tv && !expanded ? () => {
               changeView('cito');
               viewButton('cito').focus({ preventScroll: true });
             } : undefined });
+          // Expanded signals scroll with their graph in the Workbench, not in a second viewport.
+          const signals = cito.querySelector('.signal-feed');
+          signals?.classList.remove('signal-feed');
+          signals?.removeAttribute('tabindex');
+          const title = cito.querySelector('.cito-head h2');
+          if (title && model.unread_count > 0) {
+            title.textContent = title.textContent.replace(/●\d+ unread$/, '');
+            title.append(marked('unread_count', ` ${model.unread_count} unread`, 'unread'));
+          }
           citoKey = collapsed || fitted ? key : undefined;
         } else {
-          replace(cito, element('p', 'No Cito activity available', 'muted'));
+          replace(cito, shed ? unavailable('Cito topology') : element('p', 'No Cito activity available', 'muted'));
           citoKey = key;
         }
       }
@@ -918,19 +1078,28 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
 
   function refresh(action, repaint = true) {
     const before = focus;
-    const result = tv ? updateFocus(focus, { now: now(), snapshot, sseConnected: streamLive(), action }) : null;
+    const result = tv ? updateFocus(focus, { now: now(), snapshot,
+      sseConnected: streamLive() && !wasOmitted(snapshot, 'cito'), action }) : null;
     if (tv) {
       clearTimeout(focusTimer);
       if (!document.hidden) focusTimer = setTimeout(() => refresh(undefined, false), Math.max(0, Math.ceil(result.nextAt - now())));
     }
     if (tv) focus = result.state;
+    const ticking = streamLive() && !focus.paused;
+    if (ticking && toolClockPausedAt !== undefined) {
+      toolClockOffset += now() - toolClockPausedAt;
+      toolClockPausedAt = undefined;
+      observeTools();
+    } else if (!ticking && toolClockPausedAt === undefined) {
+      toolClockPausedAt = now();
+    }
     const dim = tv && result.dim;
     const dimChanged = root.classList.contains('gallery-dim') !== dim;
     root.classList.toggle('gallery-dim', dim);
     if (tv) {
       const [x, y] = result.shift;
-      const transform = `translate3d(${x}px, ${y}px, 0px)`;
-      if (wall.style.transform !== transform) wall.style.transform = transform;
+      if (wall.dataset.shiftX !== String(x)) wall.dataset.shiftX = String(x);
+      if (wall.dataset.shiftY !== String(y)) wall.dataset.shiftY = String(y);
       wall.classList.toggle('pinned', isPinned());
       workbench.tabIndex = isPinned() ? 0 : -1;
       const pause = get('pause');
@@ -945,7 +1114,6 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     }
     if (repaint || dimChanged || (tv && (focus.mode !== before.mode || focus.panelKey !== before.panelKey))) {
       const panels = snapshot?.panels ?? [];
-      if (!tv && selected === null) selected = panels.find((panel) => panel.focused)?.panel_key ?? panels[0]?.panel_key ?? null;
       renderFleet(panels);
       renderHosts(snapshot?.hosts ?? [], panels);
       renderRoster(panels);
@@ -1027,9 +1195,14 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     get('next').onclick = () => changePage(1);
     document.addEventListener('keydown', (event) => {
       if (isBackKey(event)) {
-        if (refresh({ type: 'back' })) {
+        const focused = document.activeElement;
+        const fromSelect = focused.tagName === 'SELECT';
+        const handled = refresh({ type: 'back' });
+        // An open native select consumes its own Escape; a dispatched Back
+        // from a closed select must leave it rather than trap D-pad focus.
+        if (handled || fromSelect) {
           event.preventDefault();
-          if (workbench.contains(document.activeElement)) pause.focus();
+          if (fromSelect || workbench.contains(focused)) (cardNodes.get(focus.panelKey)?.button ?? pause).focus();
         }
       } else if (document.activeElement.tagName === 'SELECT') {
         refresh({ type: 'activity' }, false);
@@ -1059,8 +1232,30 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     window.addEventListener('scroll', () => {
       if (!landscape && !wide.matches) portraitScroll.set(view, window.scrollY);
     }, { passive: true });
+    let pulseSettleTimer;
     workbench.addEventListener('scroll', () => {
-      if (landscape && wide.matches && !workbench.hidden) workbenchScroll.set(activeView(), workbench.scrollTop);
+      if (!landscape || !wide.matches || workbench.hidden) return;
+      const viewAtScroll = activeView();
+      const offset = workbench.scrollTop;
+      workbenchScroll.set(viewAtScroll, offset);
+      clearTimeout(pulseSettleTimer);
+      if (window.innerWidth >= 1280 || !pulse.isConnected || timeline.hidden) return;
+      pulseSettleTimer = setTimeout(() => {
+        if (!wide.matches || window.innerWidth >= 1280 || workbench.hidden || activeView() !== viewAtScroll ||
+            workbench.scrollTop !== offset || !pulse.isConnected || timeline.hidden) return;
+        const { top, bottom } = workbench.getBoundingClientRect();
+        const remaining = bottom - timeline.getBoundingClientRect().bottom;
+        if (remaining < -1) return;
+        // The native scroll limit can land inside the first visible Pulse row.
+        // Spend the tail padding to reveal that row without hiding the last one.
+        for (const row of timeline.children) {
+          const bounds = row.getBoundingClientRect();
+          if (bounds.bottom <= top) continue;
+          const clipped = top - bounds.top;
+          if (clipped > 1 && clipped <= remaining + 1) workbench.scrollTop -= clipped;
+          break;
+        }
+      }, 120);
     }, { passive: true });
   }
   window.addEventListener('resize', () => {
@@ -1073,14 +1268,20 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     }
   });
   motion.addEventListener('change', () => refresh());
-  setInterval(() => { if (!document.hidden) drawActivity(); }, 1000);
+  setInterval(() => {
+    if (document.hidden) return;
+    drawActivity();
+    if (toolClockPausedAt === undefined && !get('cito').hidden) updateCitoAges(get('cito'));
+  }, 1000);
 
   function disconnect() {
     clearTimeout(retry);
     if (!feed) return;
     clearTimeout(feed.watchdog);
+    clearTimeout(feed.recoveryTimer);
     feed.source.close();
-    feed.abort.abort();
+    feed.fallback.abort();
+    feed.recovery?.abort();
     feed = undefined;
   }
 
@@ -1091,7 +1292,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
     refresh();
     if (document.hidden || paused) return;
     const source = new EventSource('/api/stream' + query);
-    const run = { source, abort: new AbortController(), streamLive: false };
+    const run = { source, fallback: new AbortController(), streamLive: false, revision: -1, nextRecovery: 0 };
     feed = run;
     function restart() {
       if (feed !== run) return;
@@ -1110,19 +1311,56 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       };
       run.watchdog = setTimeout(check, WATCHDOG_MS);
     }
-    // Native EventSource discards comment heartbeats. The collector publishes
-    // snapshots during quiet periods too; only a valid frame verifies liveness.
+    function commit(next) {
+      run.revision = next.snapshot_rev ?? -1;
+      snapshot = next;
+      observeTools();
+      refresh();
+    }
+
+    function recover() {
+      if (feed !== run || !run.streamLive || run.recovery || run.recoveryTimer || run.revision < 0 ||
+          run.attempted === run.revision || !Array.isArray(snapshot?.omitted_sections) || !snapshot.omitted_sections.length) return;
+      const wait = run.nextRecovery - now();
+      if (wait > 0) {
+        run.recoveryTimer = setTimeout(() => { run.recoveryTimer = undefined; recover(); }, Math.ceil(wait));
+        return;
+      }
+      const revision = run.attempted = run.revision;
+      const abort = run.recovery = new AbortController();
+      run.nextRecovery = now() + 1000;
+      const deadline = setTimeout(() => abort.abort(), 4000);
+      fetch('/api/snapshot' + query, { signal: abort.signal }).then(async (response) => {
+        if (!response.ok) return;
+        const next = await response.json();
+        if (feed === run && run.streamLive && validSnapshot(next) && !next.frame_truncated && !next.omitted_sections?.length &&
+            next.snapshot_rev >= revision && next.snapshot_rev >= run.revision) commit(next);
+      }).catch(() => { /* The truncated frame remains explicitly incomplete. */ }).finally(() => {
+        clearTimeout(deadline);
+        run.recovery = undefined;
+        recover();
+      });
+    }
+
+    // EventSource discards comment heartbeats. Only a valid observation
+    // verifies liveness, independently of the fallback and recovery requests.
     watchdog();
+    getSprites();
     source.addEventListener('snapshot', (event) => {
       if (feed !== run) return;
       let next;
       try { next = JSON.parse(event.data); } catch { return; }
-      if (next?.v !== 1) return;
+      if (!validSnapshot(next) || (next.snapshot_rev ?? -1) < run.revision) return;
+      const wasLive = run.streamLive;
       run.streamLive = true;
-      run.abort.abort();
-      snapshot = next;
+      run.fallback.abort();
       watchdog();
-      refresh();
+      // A full observation of this revision already includes every section.
+      if (next.snapshot_rev !== undefined && next.snapshot_rev === run.revision &&
+          next.frame_truncated && !snapshot?.frame_truncated) refresh();
+      else commit(next);
+      if (!wasLive) getSprites();
+      recover();
     });
     source.onerror = () => {
       if (feed !== run) return;
@@ -1130,9 +1368,12 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       connection = 'Offline · reconnecting…';
       refresh();
       // Let EventSource recover transient errors; a fatal close needs a new source.
-      if (source.readyState === EventSource.CLOSED && run.abort.signal.aborted) restart();
+      if (source.readyState === EventSource.CLOSED) {
+        clearTimeout(retry);
+        retry = setTimeout(connect, 5000);
+      }
     };
-    fetch('/api/snapshot' + query, { signal: run.abort.signal }).then(async (response) => {
+    fetch('/api/snapshot' + query, { signal: run.fallback.signal }).then(async (response) => {
       if (feed !== run || run.streamLive) return;
       if (response.status === 401) {
         disconnect();
@@ -1142,13 +1383,28 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState }, { ba
       }
       if (!response.ok) return;
       const next = await response.json();
-      if (feed === run && !run.streamLive && next?.v === 1) { snapshot = next; refresh(); }
+      if (feed === run && !run.streamLive && validSnapshot(next)) commit(next);
     }).catch(() => { /* The stream continues independently of the fallback. */ });
   }
 
+  function getSprites() {
+    if (spriteCache || spriteRequest || spriteAttempts >= 3) return;
+    spriteAttempts++;
+    const abort = new AbortController();
+    const deadline = setTimeout(() => abort.abort(), 4000);
+    spriteRequest = fetch('/api/sprites' + query, { signal: abort.signal }).then((response) => response.ok ? response.json() : null)
+      .then((payload) => {
+        if (payload?.v !== 1 || payload.width !== 20 || payload.height !== 20 || !record(payload.palette) || !record(payload.sprites)) return;
+        const baked = bakeSprites(payload);
+        if (!baked.size) return;
+        spriteCache = baked;
+        drawActivity();
+      }).catch(() => { /* A missing sprite never hides panel status. */ }).finally(() => {
+        clearTimeout(deadline);
+        spriteRequest = undefined;
+      });
+  }
+
   document.addEventListener('visibilitychange', connect);
-  fetch('/api/sprites' + query).then((response) => response.ok ? response.json() : null).then((payload) => {
-    if (payload?.v === 1) { spriteCache = bakeSprites(payload); refresh(); }
-  }).catch(() => { /* A missing sprite never hides panel status. */ });
   connect();
 }

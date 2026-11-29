@@ -19,11 +19,13 @@ export function isBackKey({ key, keyCode }) {
 }
 
 function fullyIdle(snapshot, connected) {
-  return connected && snapshot?.bootstrapping === false && snapshot.stale === false &&
+  const cito = snapshot?.cito;
+  const uncertainCito = [cito?.lifecycle, cito?.db_status].some((status) => status === 'stale' || status === 'degraded');
+  return !uncertainCito && connected && snapshot?.bootstrapping === false && snapshot.stale === false &&
     snapshot.hosts.length > 0 && snapshot.hosts.every((host) => host.reachable === true) &&
     snapshot.summary.complete_inventory === true && snapshot.summary.working === 0 &&
     Object.entries(snapshot.summary).every(([state, count]) => !isUrgentState(state) || count === 0) &&
-    snapshot.cito.unread_count === 0;
+    cito?.unread_count === 0;
 }
 
 function auto(state, active, urgent, now) {
@@ -40,20 +42,30 @@ function auto(state, active, urgent, now) {
   return { mode, panelKey: state.panelKey, advanceAt: state.advanceAt };
 }
 
-/** Reduce one observation or input. Input locks the previously rendered key, not the incoming inventory. */
+/** Reduce one observation or input. Pin and Pause lock the previously rendered key. */
 export function updateFocus(state, { now, snapshot, sseConnected, action }) {
   const panels = snapshot?.panels ?? [];
   const active = [];
+  const staleUrgent = [];
   const urgent = [];
   for (const panel of panels) {
-    if (panel.effective_state !== 'idle') active.push(panel.panel_key);
-    if (isUrgentState(panel.effective_state)) urgent.push(panel.panel_key);
+    const display = panel.display_state ?? panel.effective_state;
+    if (display === 'idle') continue;
+    if (isUrgentState(display)) {
+      if (panel.stale) {
+        staleUrgent.push(panel.panel_key);
+        continue;
+      }
+      urgent.push(panel.panel_key);
+    }
+    active.push(panel.panel_key);
   }
+  const carousel = active.length ? active : staleUrgent;
   const pinned = state.mode === 'user_pinned';
   let selection;
   switch (action?.type) {
     case 'back':
-      if (pinned) selection = auto(state, active, urgent, now);
+      if (pinned) selection = auto(state, carousel, urgent, now);
       break;
     case 'activity':
       if (!pinned) selection = { mode: state.mode, panelKey: state.panelKey, advanceAt: state.advanceAt };
@@ -63,7 +75,7 @@ export function updateFocus(state, { now, snapshot, sseConnected, action }) {
     case 'select': {
       const paused = action.type === 'pause' ? !state.paused : pinned && state.paused;
       selection = { mode: 'user_pinned', paused,
-        panelKey: action.type === 'select' && pinned ? action.panelKey : state.panelKey,
+        panelKey: action.type === 'select' ? action.panelKey : state.panelKey,
         releaseAt: paused ? Infinity : now + PIN_MS };
       break;
     }
@@ -71,7 +83,7 @@ export function updateFocus(state, { now, snapshot, sseConnected, action }) {
   selection = selection ?? (pinned && now < state.releaseAt ?
     { mode: state.mode, panelKey: state.panelKey, paused: state.paused,
       releaseAt: action ? (state.paused ? Infinity : now + PIN_MS) : state.releaseAt } :
-    auto(state, active, urgent, now));
+    auto(state, carousel, urgent, now));
   const idleSince = fullyIdle(snapshot, sseConnected) ? (action ? now : state.idleSince ?? now) : null;
   const dim = idleSince !== null && now - idleSince >= DIM_MS;
   const shiftIndex = Math.floor((now - state.origin) / SHIFT_MS);

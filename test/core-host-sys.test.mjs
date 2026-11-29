@@ -103,7 +103,28 @@ test('host load classification uses HUD thresholds, sample freshness and eco wit
     assert.equal(classifyHostLoad({ ...host, eco: true, sys: { ...sample, ...patch } }), 'elevated');
   }
   for (const patch of [{ cpu_pct: 85 }, { mem_pct: 90 }, { load1: 4.6 }, { pressure: 'critical' }]) {
-    assert.equal(classifyHostLoad({ ...host, sys: { ...sample, ...patch } }, 46_001), 'overloaded');
+    assert.equal(classifyHostLoad({ ...host, sys: { ...sample, ...patch } }, 46_000), 'overloaded');
   }
-  assert.equal(classifyHostLoad({ ...host, sys: { ...sample, cores: undefined, load1: undefined, load_avg: [8, 8, 8] } }), 'nominal');
+});
+
+test('host load ratio requires a valid core count for both current and legacy load', () => {
+  const sys = { ts: 1_000, cpu_pct: 10, mem_pct: 10 };
+  for (const load of [{ load1: 8 }, { load_avg: [8, 8, 8] }]) {
+    assert.equal(classifyHostLoad({ reachable: true, sys: { ...sys, ...load } }), 'nominal');
+    assert.equal(classifyHostLoad({ reachable: true, sys: { ...sys, ...load, cores: null } }), 'nominal');
+    assert.equal(classifyHostLoad({ reachable: true, sys: { ...sys, ...load, cores: 4 } }), 'overloaded');
+    for (const cores of [0, -1, 1.5, NaN, Infinity, '4', Number.MAX_SAFE_INTEGER + 1]) {
+      assert.equal(classifyHostLoad({ reachable: true, sys: { ...sys, ...load, cores } }), 'unavailable');
+    }
+  }
+  assert.equal(classifyHostLoad({ reachable: true, sys: { ...sys, load1: 8, cpu_pct: 85 } }), 'overloaded');
+});
+
+test('stale samples take precedence over elevated and overloaded readings', () => {
+  for (const [pressure, level] of [['warn', 'elevated'], ['critical', 'overloaded']]) {
+    const host = { reachable: true, sys: { ts: 1_000, cpu_pct: null, mem_pct: null, pressure } };
+    assert.equal(classifyHostLoad(host, 46_000), level);
+    assert.equal(classifyHostLoad(host, 46_001), 'stale');
+    assert.equal(classifyHostLoad({ ...host, telemetry_mode: 'stale' }, 46_000), 'stale');
+  }
 });

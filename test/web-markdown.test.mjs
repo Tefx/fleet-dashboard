@@ -1,0 +1,283 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { renderCito } from '../web/cito-graph.mjs';
+import { createStatusIcon, formatRoleLabel, personaMonogram } from '../web/icons.mjs';
+import { renderMarkdownInline, stripMarkdown } from '../web/markdown-inline.mjs';
+
+const svgNs = 'http://www.w3.org/2000/svg';
+
+class Element {
+  constructor(tag, ns) {
+    this.tag = tag;
+    this.ns = ns;
+    this.className = '';
+    this.attributes = {};
+    this.children = [];
+  }
+  get textContent() { return this.children.map(textContent).join(''); }
+  set textContent(text) { this.children = text ? [{ text }] : []; }
+  append(...nodes) { this.children.push(...nodes); }
+  setAttribute(name, value) { this.attributes[name] = value; }
+}
+
+function setupDom(t) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    createDocumentFragment: () => new Element('#fragment'),
+    createElement: (tag) => new Element(tag),
+    createElementNS: (ns, tag) => new Element(tag, ns),
+    createTextNode: (text) => ({ text }),
+  } });
+  t.after(() => previous ? Object.defineProperty(globalThis, 'document', previous) : delete globalThis.document);
+}
+
+const textContent = (node) => node.text ?? node.children.map(textContent).join('');
+const shape = (node) => node.text ?? [node.tag, node.className, node.children.map(shape)];
+
+test('inline Markdown builds a fragment with nested code, strong, emphasis and separate literal text', (t) => {
+  setupDom(t);
+  const source = '### **Read `src/*.mjs`** - *review* [`guide`](https://example.com/a(b)) and `x - y`';
+  const projected = renderMarkdownInline(source);
+  assert.deepEqual(shape(projected), ['#fragment', '', [
+    ['strong', '', ['Read ', ['code', 'md-code', ['src/*.mjs']]]], ' ',
+    ['em', '', ['review']], ' ', '`guide`', ' and ', ['code', 'md-code', ['x - y']],
+  ]]);
+  assert.equal(stripMarkdown(source), 'Read src/*.mjs review `guide` and x - y');
+  assert.equal(textContent(projected), stripMarkdown(source));
+});
+
+test('leading block markers, numbered lists and flattened joins disappear in both projections', (t) => {
+  setupDom(t);
+  for (const marker of ['#', '##', '###', '####', '#####', '######', '>', '-', '*', '1.', '23.']) {
+    const source = `${marker} One - Two\r\n${marker} Three`;
+    assert.equal(textContent(renderMarkdownInline(source)), 'One Two Three');
+    assert.equal(stripMarkdown(source), 'One Two Three');
+  }
+  assert.equal(stripMarkdown('> ### **Title**'), 'Title');
+  assert.equal(stripMarkdown(null), '');
+  assert.deepEqual(renderMarkdownInline('').children, []);
+});
+
+test('clipped edge markers disappear without modifying opaque interior bytes or path globs', (t) => {
+  setupDom(t);
+  const opaque = 'build_123*opaque node**id run`id foo/bar_baz src/*.mjs';
+  for (const [source, plain] of [
+    [opaque, opaque], ['**Clipped ' + opaque, 'Clipped ' + opaque], [`${opaque} tail*`, `${opaque} tail`],
+    ['*Clipped', 'Clipped'], ['Clipped**', 'Clipped'], ['`Clipped', 'Clipped'], ['Clipped`', 'Clipped'],
+    ['Clipped*…', 'Clipped…'], ['src/foo*…', 'src/foo*…'],
+    ['Please **review … and che…', 'Please review … and che…'],
+    ['Please *review … and che…', 'Please review … and che…'],
+    ['Please `src/…', 'Please src/…'],
+    ['Please `src/tools/hel…', 'Please src/tools/hel…'],
+    ['Check **worker.mjs before deploying…', 'Check worker.mjs before deploying…'],
+    ['**build.mjs…', 'build.mjs…'], ['**worker.mjs', 'worker.mjs'], ['**build.mjs', 'build.mjs'],
+    ['*review', 'review'], ['`src/', 'src/'],
+    ['Match *test.mjs then *review … and che…', 'Match *test.mjs then review … and che…'],
+    [`Please **review ${opaque}…`, `Please review ${opaque}…`],
+    ['Keep **bold** and `src/*.mjs` but *sk…', 'Keep bold and src/*.mjs but sk…'],
+    ['### **Clipped', 'Clipped'], ['*.mjs **/src README.* src/**/foo*', '*.mjs **/src README.* src/**/foo*'],
+    ['Use *this* then src/*.mjs.', 'Use this then src/*.mjs.'],
+    ['**See *this* and `a*b`**', 'See this and a*b'],
+  ]) {
+    assert.equal(stripMarkdown(source), plain, source);
+    assert.equal(textContent(renderMarkdownInline(source)), plain, source);
+  }
+});
+
+test('literal filename globs survive at the start of previews and inside prose', (t) => {
+  setupDom(t);
+  for (const glob of ['*test.mjs', '*worker_*.log', '*worker_[ab].log', '*worker_{a,b}.log', '*worker.[ch]',
+    '*worker_{build*,test*}.log', '*.mjs', 'src/**/foo*', 'foo/*.mjs']) {
+    for (const prefix of ['', 'Match ']) {
+      for (const suffix of [' before review.', ' before rev…', '…', '']) {
+        const source = `${prefix}${glob}${suffix}`;
+        const rendered = renderMarkdownInline(source);
+        assert.equal(textContent(rendered), source, source);
+        assert.ok(rendered.children.every((node) => typeof node.text === 'string'), source);
+        assert.equal(stripMarkdown(source), source, source);
+      }
+    }
+  }
+  for (const [marker, tag, filename] of [
+    ['*', 'em', 'test.mjs'], ['*', 'em', 'worker_[ab].log'], ['*', 'em', 'worker.[ch]'],
+    ['*', 'em', 'worker_{build*,test*}.log'], ['**', 'strong', 'worker.mjs'],
+  ]) {
+    const source = `${marker}${filename} and logs${marker}…`;
+    assert.deepEqual(shape(renderMarkdownInline(source)), ['#fragment', '', [
+      [tag, '', [`${filename} and logs`]], '…',
+    ]]);
+    assert.equal(stripMarkdown(source), `${filename} and logs…`);
+  }
+});
+
+const globEmphasisCases = [
+  ['Upgrade to [v1.2]*…', 'Upgrade to [v1.2]…'],
+  ['Upgrade to [v1.2]*', 'Upgrade to [v1.2]'],
+  ['Upgrade to {v1.2}*…', 'Upgrade to {v1.2}…'],
+  ['*[v1.2]*', '[v1.2]', 'em', '[v1.2]'],
+  ['**worker.mjs', 'worker.mjs'],
+  ['Artifacts: worker[12].mjs*', 'Artifacts: worker[12].mjs*'],
+  ['Artifacts: worker[12].mjs*…', 'Artifacts: worker[12].mjs*…'],
+  ['Artifacts: worker{dev,prod}.mjs*', 'Artifacts: worker{dev,prod}.mjs*'],
+  ['Artifacts: worker{dev,prod}.mjs*…', 'Artifacts: worker{dev,prod}.mjs*…'],
+  ['Artifacts: [v1.2].txt*', 'Artifacts: [v1.2].txt*'],
+  ['Artifacts: *.tar.gz*…', 'Artifacts: *.tar.gz*…'],
+  ['Artifacts: *.tar.gz*', 'Artifacts: *.tar.gz*'],
+  ['Artifacts: release*.tar.gz*…', 'Artifacts: release*.tar.gz*…'],
+  ['Artifacts: release*.tar.gz*', 'Artifacts: release*.tar.gz*'],
+  ['Artifacts: *.[ch]*…', 'Artifacts: *.[ch]*…'],
+  ['Artifacts: worker.[ch]*…', 'Artifacts: worker.[ch]*…'],
+  ['Artifacts: worker.[ch]*', 'Artifacts: worker.[ch]*'],
+  ['Artifacts: worker.{js,mjs}*…', 'Artifacts: worker.{js,mjs}*…'],
+  ['Artifacts: foo.bar[12]*…', 'Artifacts: foo.bar[12]*…'],
+  ['*worker.[ch]', '*worker.[ch]'],
+  ['*worker_{build*,test*}.log', '*worker_{build*,test*}.log'],
+  ['Artifacts: release**.tar.gz*…', 'Artifacts: release**.tar.gz…'],
+  ['test.mjs*…', 'test.mjs…'],
+  ['src/*.tar.gz*', 'src/*.tar.gz*'],
+  [String.raw`Artifacts: src\foo.tar.gz*…`, String.raw`Artifacts: src\foo.tar.gz*…`],
+  ['Clipped*…', 'Clipped…'],
+  ['Clipped*', 'Clipped'],
+  ['*test.mjs and logs*…', 'test.mjs and logs…', 'em', 'test.mjs and logs'],
+  ['*Review src/**/foo.mjs* and src/*.mjs* now', 'Review src/**/foo.mjs* and src/*.mjs now', 'em', 'Review src/**/foo.mjs* and src/*.mjs'],
+  ['*Review src/*.mjs* and *other src/*.mjs* now', 'Review src/*.mjs and other src/*.mjs now', 'em', 'Review src/*.mjs', 'other src/*.mjs'],
+  ['*Review src/**/foo.mjs* and tests* now', 'Review src/**/foo.mjs* and tests now', 'em', 'Review src/**/foo.mjs* and tests'],
+  ['*Review src/**/foo.mjs* now', 'Review src/**/foo.mjs now', 'em', 'Review src/**/foo.mjs'],
+  ['*Review src/*.mjs* and *other*', 'Review src/*.mjs and other', 'em', 'Review src/*.mjs', 'other'],
+  ['*Review src/*.mjs* and `logs*`', 'Review src/*.mjs and logs*', 'em', 'Review src/*.mjs'],
+  ['**Review src/*.mjs** now', 'Review src/*.mjs now', 'strong', 'Review src/*.mjs'],
+  ['**Review src/*.mjs**?', 'Review src/*.mjs?', 'strong', 'Review src/*.mjs'],
+  ['**Review src/*.mjs**?!', 'Review src/*.mjs?!', 'strong', 'Review src/*.mjs'],
+  ['*Review src/*.mjs*?', 'Review src/*.mjs?', 'em', 'Review src/*.mjs'],
+  ['*Review src/**/foo* and tests* now', 'Review src/**/foo* and tests now', 'em', 'Review src/**/foo* and tests'],
+  ['*Review src/**/foo*…', 'Review src/**/foo*…'],
+  ['*Check src/*.mjs and src/**/foo*…', 'Check src/*.mjs and src/**/foo*…'],
+  ['*Review src/**/.env*…', 'Review src/**/.env*…'],
+  ['*Review src/**/README.*…', 'Review src/**/README.*…'],
+  ['**Review src/**/foo**?', 'Review src/**/foo?', 'strong', 'Review src/**/foo'],
+  ['*Check *worker.mjs* now', 'Check *worker.mjs now', 'em', 'Check *worker.mjs'],
+  ['*Check *worker.mjs*?', 'Check *worker.mjs?', 'em', 'Check *worker.mjs'],
+].map(([source, plain, tag, ...texts]) => [source, plain, texts.map((text) => [tag, text])]).concat([
+  ['*Review src/*.mjs* and **scan src/*.mjs* for tests**', 'Review src/*.mjs and scan src/*.mjs* for tests',
+    [['em', 'Review src/*.mjs'], ['strong', 'scan src/*.mjs* for tests']]],
+  ['*Review src/*.mjs* and **bold** and tests* now', 'Review src/*.mjs* and bold and tests now',
+    [['em', 'Review src/*.mjs* and bold and tests', [['strong', 'bold']]]]],
+  ['*Review src/*.mjs* and **scan src/*.mjs** and src/*.mjs* now', 'Review src/*.mjs* and scan src/*.mjs and src/*.mjs now',
+    [['em', 'Review src/*.mjs* and scan src/*.mjs and src/*.mjs', [['strong', 'scan src/*.mjs']]]]],
+]);
+
+const emphasisNodes = (fragment) => fragment.children.filter((node) => node.tag === 'em' || node.tag === 'strong')
+  .map((node) => {
+    const nested = emphasisNodes(node);
+    return nested.length ? [node.tag, node.textContent, nested] : [node.tag, node.textContent];
+  });
+
+test('path globs preserve interior wildcards but allow matching emphasis at the path end', (t) => {
+  setupDom(t);
+  for (const [marker, tag] of [['**', 'strong'], ['*', 'em']]) {
+    for (const path of ['src/*.mjs', 'src/**/foo.mjs', String.raw`src\*.mjs`, 'src/*worker_{build*,test*}.log',
+      'src/*.[ch]', 'src/*worker.{build*,test*}']) {
+      for (const suffix of [' now', '', '…', '.']) {
+        const body = `Review ${path}`;
+        const source = `${marker}${body}${marker}${suffix}`;
+        const fragment = renderMarkdownInline(source);
+        const [styled, ...rest] = fragment.children;
+        assert.equal(styled.tag, tag, source);
+        assert.equal(styled.textContent, body, source);
+        assert.equal(rest.map(textContent).join(''), suffix, source);
+        assert.equal(stripMarkdown(source), body + suffix, source);
+      }
+    }
+  }
+  for (const [source, plain, emphasized] of [
+    ...globEmphasisCases,
+    ['**See src/**/foo*', 'See src/**/foo*', []],
+    ['**See src/*.{build*,test*}', 'See src/*.{build*,test*}', []],
+    ['*Review src/*.mjs**', 'Review src/*.mjs**', []],
+    ['**Review src/*.mjs***', 'Review src/*.mjs***', []],
+    ['*Review src/*.mjs*.log', 'Review src/*.mjs*.log', []],
+  ]) {
+    const rendered = renderMarkdownInline(source);
+    assert.deepEqual(emphasisNodes(rendered), emphasized, source);
+    assert.equal(textContent(rendered), plain, source);
+    assert.equal(stripMarkdown(source), plain, source);
+  }
+});
+
+test('Cito rows and tooltips agree on path emphasis, literal globs, and clipped markers', (t) => {
+  setupDom(t);
+  const globs = 'src/**/foo*, src/*.mjs, *worker_[ab].log, *worker.[ch], *worker_{build*,test*}.log';
+  for (const [source, plain, emphasized] of [
+    ...globEmphasisCases,
+    ['*Review src/*.mjs* now', 'Review src/*.mjs now', [['em', 'Review src/*.mjs']]],
+    ['**See src/**/foo*', 'See src/**/foo*', []],
+    [`Match ${globs}. Check **worker.mjs before deploying…`, `Match ${globs}. Check worker.mjs before deploying…`, []],
+  ]) {
+    const target = new Element('section');
+    renderCito(target, { lifecycle: 'running', now_ms: 1000,
+      signals: [{ from_label: 'Alice', to_label: 'Bob', unread: true, ts: 0, text: source }],
+    }, false, true);
+    const [row] = target.children[0].children[1].children;
+    const [fragment] = row.children[row.children.length - 1].children;
+    assert.deepEqual(emphasisNodes(fragment), emphasized, source);
+    assert.equal(row.title, `Alice ╌●▶ Bob · Unread · 1s ago · ${plain}`, source);
+    assert.equal(row.textContent, row.title, source);
+  }
+});
+
+test('inline projection never creates raw HTML elements or navigable links', (t) => {
+  setupDom(t);
+  const label = '<img src=x>';
+  const source = `[${label}](javascript:void(0)) **<b>Text</b>**`;
+  assert.deepEqual(shape(renderMarkdownInline(source)), ['#fragment', '', [label, ' ', ['strong', '', ['<b>Text</b>']]]]);
+  assert.equal(stripMarkdown(source), `${label} <b>Text</b>`);
+});
+
+test('all 12 status icons have distinct monochrome 16×16 geometry and consistent aliases', (t) => {
+  setupDom(t);
+  const kinds = ['blocked', 'error', 'unattended', 'working', 'sub_wait', 'rem_wait', 'done', 'idle',
+    'subagents', 'unread', 'overloaded', 'locked'];
+  const paths = new Set();
+  for (const kind of kinds) {
+    const wrapper = createStatusIcon(kind, 'meter-state');
+    assert.deepEqual([wrapper.tag, wrapper.className, wrapper.children.length], ['span', 'ico meter-state', 1]);
+    const [svg] = wrapper.children;
+    assert.deepEqual([svg.tag, svg.ns, svg.children.length], ['svg', svgNs, 1]);
+    const { viewBox, width, height, fill, stroke, focusable, 'aria-hidden': hidden } = svg.attributes;
+    assert.deepEqual([viewBox, width, height, hidden, focusable], ['0 0 16 16', '16', '16', 'true', 'false']);
+    assert.deepEqual([fill, stroke], kind === 'working' ? ['currentColor', 'none'] : ['none', 'currentColor']);
+    const [path] = svg.children;
+    assert.deepEqual([path.tag, path.ns], ['path', svgNs]);
+    assert.match(path.attributes.d, /^M\d/);
+    paths.add(path.attributes.d);
+  }
+  assert.equal(paths.size, 12);
+  for (const [alias, kind] of [['reminders', 'rem_wait'], ['vectl_progress', 'done'], ['unread_count', 'unread']]) {
+    const icon = createStatusIcon(alias);
+    assert.equal(icon.className, 'ico');
+    assert.deepEqual(icon, createStatusIcon(kind));
+  }
+  assert.deepEqual(createStatusIcon('constructor').children, []);
+});
+
+test('persona monograms cover all eight text-only families and keep one ASCII separator in each label', () => {
+  const examples = [
+    ['orchestrator', '◈', 'orch'], ['architect', '△', 'arch'], ['vectl-planner', '△', 'plan'],
+    ['uiux-auditor', '△', 'uiux'], ['advisory', '△', 'arch'],
+    ['forgemaster', '❖', 'forge'], ['senior-engineer', '❖', 'sr-eng'], ['principal-engineer', '❖', 'prin'],
+    ['executor', '⬡', 'exec'], ['rust-engineer', '⬡', 'rust'], ['gate-reviewer', '⌖', 'rev'],
+    ['verifier', '⌖', 'verif'], ['pathway-auditor', '⌖', 'audit'],
+    ['software-engineer', 'λ', 'eng'], ['python-engineer', 'λ', 'py'], ['unknown', 'λ', 'eng'],
+    ['frontend-engineer', '◇', 'fe'], ['typescript', '◇', 'fe'],
+    ['devops-engineer', '≡', 'ops'], ['infra', '≡', 'ops'], ['embedded-firmware-engineer', '≡', 'emb'],
+  ];
+  for (const [persona, glyph, role] of examples) {
+    assert.equal(personaMonogram(persona), glyph);
+    assert.doesNotMatch(glyph, /\p{Emoji_Presentation}/u);
+    assert.equal(formatRoleLabel(persona, 'Alice', true), `${glyph} ${role} · Alice`);
+    assert.equal(formatRoleLabel(persona, '', false), `${glyph} ${persona}`);
+  }
+  assert.equal(formatRoleLabel(' Orchestrator ', ' Cyrus '), '◈ orch · Cyrus');
+  assert.equal(formatRoleLabel('orchestrator'), '◈ orch');
+  assert.equal(formatRoleLabel(null, null, false), 'λ eng');
+});

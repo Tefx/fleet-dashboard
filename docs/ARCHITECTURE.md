@@ -1,6 +1,6 @@
-# Fleet Dashboard — Architecture Contract (Pre-Reviewed Baseline)
+# Fleet Dashboard — Architecture Contract (v0.4.0)
 
-Status: Pre-reviewed architecture baseline (`pathway-auditor` + `uiux-auditor` closed; Phase 1 implementation pending).
+This document describes the v0.4.0 release contract. See `docs/DESIGN.md` for the detailed The Frame Passe-Partout visual and interaction specification.
 
 ---
 
@@ -12,7 +12,8 @@ Status: Pre-reviewed architecture baseline (`pathway-auditor` + `uiux-auditor` c
   - **Shared Core (`src/core/*`)**: Pure, ANSI-free and DOM-free domain substrate consumed by both the graphical web hub (`bin/fleet-hub.mjs`) and the planned Phase 2/3 terminal HUD client (`bin/fleet-tui.mjs`).
   - **Read-Only Hub & Web UI (`src/collectors/*`, `src/server/*`, `web/`, `Dockerfile`)**: Standalone HTTP/SSE server, zero-build ES2020 graphical web frontend, single `Dockerfile`, and deterministic `node --test` suite.
   - Never references external dotfiles or shares `/tmp` cache/lock files with legacy local HUDs during parallel transition.
-- **Personal dotfiles (thin consumer only)**: Keeps only local keybinding/window-orchestration config (`init.lua`) and installs/references `fleet-dashboard` as a Pi package/CLI once ready. During Phase 1 parallel rollout, existing local Rex terminal HUDs continue running undisturbed.
+- **npm distribution**: The manifest and README ship with `bin/`, `extensions/`, `src/`, and `web/`. Tests, architecture and design documents, the work plan, and the Dockerfile remain in the source checkout.
+- **Personal dotfiles (thin consumer only)**: Keeps only local keybinding/window-orchestration config (`init.lua`) and installs or references `fleet-dashboard` as a Pi package or CLI. Existing local Rex terminal HUDs continue running independently.
 - **Optional ecosystem integrations (zero hard dependencies)**:
   - `pi-larva`, `vectl`, `pi-nunc`, and `cito` MUST NEVER be hard runtime dependencies or imported directly. Each is probed optionally and degrades cleanly when absent (`persona` -> default engineer, `subagents` -> `[]`, `vectl/plan` -> omitted, `pi/nunc` -> omitted, `cito.lifecycle` -> `"unloaded"`).
   - Never render intrusive install nag banners on main/TV views; surface quiet availability flags in `GET /health` (`integrations: { larva, vectl, nunc, cito }`) and understated muted copy only when a user explicitly opens an empty optional tab (`Plan` / `Cito`).
@@ -49,7 +50,7 @@ fleet-dashboard/
 │   ├── core/
 │   │   ├── normalize.mjs        # Composite panel_key = JSON.stringify([host_id, block_id]), effectivePanelState, deltaEvents
 │   │   ├── persona.mjs          # Persona icon/archetype taxonomy and deterministic callsign assignment
-│   │   ├── sprites.mjs          # 20x20 pixel-art matrices (6 archetypes x 5 states x 2 frames) + palette + ETag
+│   │   ├── sprites.mjs          # 20x20 pixel-art matrices (6 archetypes x 6 states x 2 frames) + palette + ETag
 │   │   ├── ring-buffer.mjs      # 60 slots x 15s = 15m monotonic HostHistoryRing with null gap semantics
 │   │   └── cito-model.mjs       # Bare v1 mesh decoder, SID-first binding, bounded dual-rail layout & previews
 │   ├── collectors/
@@ -58,9 +59,11 @@ fleet-dashboard/
 │   │   └── cito-collector.mjs   # Passive /health + WAL-copy SQLite reader + osc_only/disabled degradation
 │   └── server/http-server.mjs   # GET/HEAD router, Host DNS-rebinding allowlist, static ETag table, SSE backpressure
 ├── web/
-│   ├── index.html               # Supports ?mode=tv wallboard and default responsive interactive mode
-│   ├── styles.css               # Gallery Dark matte tokens, 1080p TV grid, >=1024px / <1024px breakpoints
-│   ├── app.mjs                  # EventSource sync, 35s heartbeat watchdog, textContent-only DOM updates
+│   ├── index.html               # Responsive interactive mode, ?mode=tv wallboard, ?theme=dark opt-in
+│   ├── styles.css               # Daylight Cotton Paper and Gallery Obsidian palettes, responsive layout
+│   ├── app.mjs                  # EventSource sync, 35s heartbeat watchdog, DOM rendering
+│   ├── icons.mjs                # Monochrome SVG instrument icons built with createElementNS
+│   ├── markdown-inline.mjs      # Inline Markdown rendered with DOM elements and text nodes
 │   ├── focus-controller.mjs     # Single FocusState machine, D-pad & Tizen key 10009 handling, 10m idle dim
 │   ├── canvas-widgets.mjs       # Offscreen 20x20 sprite cache (integer scale) + 15m CPU/RAM sparklines
 │   └── cito-graph.mjs           # SVG cubic-Bezier dual-rail topology, layered strokes, stale freeze
@@ -91,7 +94,8 @@ fleet-dashboard/
   1. `GET /health`: O(1) in-memory status (never wakes `idle_sleep`).
   2. `GET /api/sprites`: `{ v: 1, etag, width: 20, height: 20, palette, sprites }` with `If-None-Match` `304` and `Cache-Control: public, max-age=86400, must-revalidate`.
   3. `GET /api/snapshot`: Latest `FleetSnapshot` (`Cache-Control: no-store`); wakes `idle_sleep` single-flight up to `2500ms`, distinguishing cold start (`bootstrapping: true`) from expired cache (`stale: true`).
-  4. `GET /api/stream`: SSE stream (`HEAD` checks admission without occupying a slot; `GET` reserves a slot before wake wait, `503` + `Retry-After: 5` when full). Initial `event: snapshot` (`id: <seq>`), subsequent idempotent full snapshots throttled `<= 1 Hz` (`<= 256 KB` serialized cap; shed non-focused idle `detail` and set `frame_truncated: true` if exceeded). `: heartbeat <mono_ms>` every `15s`. Backpressure (`write() === false`) coalesces intermediate frames until `drain`; destroy stalled clients after `15s`.
+  4. `GET /api/stream`: SSE stream (`HEAD` checks admission without occupying a slot; `GET` reserves a slot before wake wait, `503` + `Retry-After: 5` when full). Sends an initial `event: snapshot`, then idempotent snapshot events throttled to at most `1 Hz`. The serialized snapshot payload is capped at `256 KiB`. `: heartbeat <mono_ms>` is sent every `15s`. Backpressure (`write() === false`) coalesces intermediate frames until `drain`; destroy stalled clients after `15s`.
+- Snapshot revision and omissions: `snapshot_rev` identifies the hub snapshot revision, including changes originating in Cito rather than Rex. A size-limited frame sets `frame_truncated: true` and names the sections it dropped in `omitted_sections`. Consumers must distinguish omitted data from known-empty data; omitted inventory is not complete inventory.
 - Core invariants:
   - Injective cross-host key: `panel_key = JSON.stringify([host_id, block_id])`.
   - Stateless server-side `done` window (`age_sec < 300`; no shared mutable `unreadDoneIds` across viewers).
@@ -99,26 +103,26 @@ fleet-dashboard/
 
 ### 2.4 Collectors & Cito Passive Degradation
 - **Rex Collector**: Spawns `rex --autostart=false [-S <endpoint>] --timeout 4s do --json -e <COLLECT_LUA>` with `5000ms` hard kill and stripped `REX_SESSION`/`REX_WINDOW`/`REX_BLOCK`/`REX_SERVER`/`REX_CLIENT` env vars. Reuses `session.attach`'s returned `view` (no redundant `session.view` RPC) and surfaces explicit `program_status_ok`/`process_ok` flags so partial RPC timeouts preserve the prior snapshot + `stale: true` without false transitions. Enters `idle_sleep` after `30s` with `0` connected clients (terminating `rex events`, pausing polls, resetting local CPU delta baseline).
-- **Cito Collector**: Decodes bare v1 `pi/meta.mesh` (already stripped of `"Cito · "` prefix by the bridge). Binds panels by exact non-truncated `sid === listener.session_id` first, falling back to `pid` only when `sid` is absent and `panel.host_id === citoHostId`. Uses `?immutable=1` when no `-wal` exists, or clones `db + db-wal` (never `-shm`) into `os.tmpdir()` with pre/post `(dev, ino, size, mtimeNs, ctimeNs)` verification and `LIMIT 200` bounds. When DB/`sqlite3` is absent (e.g., RPi), degrades cleanly to `db_status: "absent", source: "osc_only"` without false `degraded` alerts. On `stale` or `degraded`, frontend freezes packet animations and renders dashed edges + `STALE` badge.
+- **Cito Collector**: Decodes bare v1 `pi/meta.mesh` (already stripped of `"Cito · "` prefix by the bridge). Binds panels by exact non-truncated `sid === listener.session_id` first, falling back to `pid` only when `sid` is absent and `panel.host_id === citoHostId`. Uses `?immutable=1` when no `-wal` exists, or clones `db + db-wal` (never `-shm`) into `os.tmpdir()` with pre/post `(dev, ino, size, mtimeNs, ctimeNs)` verification and `LIMIT 200` bounds. SQLite status (`db_status`) is `disabled` when reads are turned off or SQLite is unavailable, `ok` after a successful read, `stale` when a consistent read could not be obtained, and `degraded` when a read failed. Data provenance (`source`) is separate: `sqlite` for SQLite-backed data, `osc_only` for OSC fallback, or `disabled` when the database is explicitly disabled. Missing optional SQLite support does not generate a false degradation alert. On `stale` or `degraded`, the frontend freezes packet animations and renders dashed edges and a `STALE` badge.
 
 ### 2.5 Graphical UI/UX Contract (`?mode=tv` + Responsive Web)
-- **Browser & ES2020 Baseline**: Phase 1 targets Samsung The Frame (2021+ Samsung Internet M85+), RPi Chromium Kiosk (`cage -- chromium --kiosk`), Safari, and desktop browsers; Phase 2 `.wgt` targets 2022+ Tizen 6.5+ (M85+). Strict ES2020 + progressive CSS (`height: 100vh; height: 100dvh;`); forbid `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, CSS nesting, `backdrop-filter: blur()`, and SVG `<feGaussianBlur>`. Use `textContent` / Canvas `fillText` exclusively (never `innerHTML`).
+- **Browser & ES2020 Baseline**: Phase 1 targets Samsung The Frame (2021+ Samsung Internet M85+), RPi Chromium Kiosk (`cage -- chromium --kiosk`), Safari, and desktop browsers; Phase 2 `.wgt` targets 2022+ Tizen 6.5+ (M85+). Strict ES2020 + progressive CSS (`height: 100vh; height: 100dvh;`); forbid `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, CSS nesting, `backdrop-filter: blur()`, and SVG `<feGaussianBlur>`. Write text with `textContent`, text nodes, or Canvas `fillText` (never `innerHTML`). Build SVG icons with `web/icons.mjs` and project inline Markdown into DOM nodes with `web/markdown-inline.mjs`.
+- **The Frame Passe-Partout**: Daylight Cotton Paper (`#F4F1EA`) is the default. Gallery Obsidian is opt-in with `?theme=dark`, independently of layout. Use two system font voices: `--font-sans` for editorial structure, controls, and prose; `--font-mono` with tabular numerals for telemetry and technical identifiers. Do not download fonts.
 - **16:9 TV Wallboard (`?mode=tv`, 1920x1080 CSS reference)**:
-  - Gallery Dark matte surfaces (`#0B0E14` canvas, `#131822` surface, `#1F2937` hairlines), 10-foot font floor (`Hero 28-32px`, `Card 22px`, `Body 18-20px`, `Badges/Axes >= 16px`).
-  - Left 54%: Fixed `2 x 5` roster (max 10 cards/page) + D-pad pagination bar `[< Page k/N · +M more >]` + collapsed `[Idle K]` pill.
-  - Right 46% Top 56%: Fixed-height Hero Spotlight (`120x120` 6x integer-scaled `<canvas>` pixel sprite, blocker callout, truncated intent/plan with explicit `+N omitted`, tool trail; scrollable inside Hero when `user_pinned`).
-  - Right 46% Bottom 44%: Fixed geometry split between SVG Cito dual-rail topology (`<= 6` nodes/rail, `<= 12` cubic-Bezier edges, `<= 6` animated particles, `1-2` pinned unread/latest signal summary lines) and Top-3 Host 15m `<canvas>` Sparklines (CPU cyan / RAM violet, explicit `Warming up` / `eco` / `Stale` / `Offline` states).
+  - Left Stage: Full-width single-column roster. Pack active rows first, then fill the remaining height with single-line idle rows. Keep integer-scaled sprites in active rows only and dock the 15-minute host sparklines below the roster.
+  - Right Workbench: Combined Inspect and Plan for the focused panel, with vitals, blockers, task intent, live subagents, tool trail, and Fleet Pulse. The workbench owns vertical scrolling when pinned; it does not repeat the roster sprite.
+  - Right-bottom Cito Mesh: Dual-rail SVG topology and pinned signal previews. In TV mode, hide the dock when there is neither Cito data nor a stale or degraded status to show. See `docs/DESIGN.md` for viewport budgets and the 10-foot typography floors.
 - **Single Focus State Machine (`FocusState`)**:
   - `auto_carousel` (`12s` across active panels, auto-paging) -> `auto_preempt` (`blocked | error | unattended`, `10s` across urgent panels) -> `user_pinned` (triggered by D-pad, Enter, click, or on-screen `[Pause]` button; locks the visible `$S_{pre}$` spotlight key; background blockers show a non-stealing top amber banner; releases after `90s` idle unless paused; `Escape`/`Backspace`/Tizen `10009` returns to `auto_*` and yields to browser/app exit at root).
 - **Burn-In & Safe Gallery Dim**: `180s` periodic `+-2px` integer `translate3d` shift inside safe padding. After `10m` continuous verified full-idle (`sseConnected && !bootstrapping && all hosts reachable & complete_inventory && working===0 && blocked===0 && cito.unread_count===0`), switch to `--gallery-dim` semantic palette tokens maintaining `>= 4.5:1` text contrast and `3px` focus ring (never root `opacity: 0.55`); wake `< 150ms` on input or activity.
-- **Default Interactive Responsive Mode (`/`)**: Zero breakpoint holes — `>= 1024px` two-column desktop/tablet landscape (`46% / 54%` with `Inspect | Plan | Cito | Hosts` tabs); `< 1024px` single column (`744-1023px` 2-col cards, `< 744px` 1-col cards) + fixed bottom navigation (`>= 44x44px` touch targets, `safe-area-inset-bottom` clearance), preserving selection/tab/filter across resize.
+- **Default Interactive Responsive Mode (`/`)**: At `>= 1024px`, show Left Stage and Right Workbench side by side with `Inspect | Plan | Cito | Hosts` tabs. Below `1024px`, show full-width single-column views with fixed bottom navigation (`Stage | Inspect | Plan | Cito | Hosts`), `>= 44x44px` touch targets, and `safe-area-inset-bottom` clearance. Preserve selection, tab, and filters across resize.
 
 ---
 
 ## 3. Implementation Notes & Delivery Waves (`ADVISORY`)
 
 - **Single-container RPi launch**: `Dockerfile` based on `node:22-bookworm-slim` (`sqlite3`, `ca-certificates`, non-root); mount host `rex` binary and read-only Rex config dirs with `--network host -e HOME=/tmp` so WAL staging writes to `os.tmpdir()`.
-- **Canvas sharpness**: Bake 60 frames into offscreen `20x20` canvases at boot; draw with `imageSmoothingEnabled = false` at integer scale (`4x`/`6x`); cap Sparkline DPR at `2`.
+- **Canvas sharpness**: Bake 72 frames into offscreen `20x20` canvases at boot; draw with `imageSmoothingEnabled = false` at integer scale (`2x`, `3x`, or `6x`); cap sparkline DPR at `2`.
 - **SSE watchdog**: `35s` monotonic heartbeat watchdog + `visibilitychange` reconnect triggers immediate EventSource rebuild and full-snapshot resync.
 - **Wave Plan**:
   - **Phase 1 · Wave 1**: Core modules (`normalize`, `persona`, `sprites`, `ring-buffer`, `cito-model`), canonical `extensions/rex-status-bridge.ts` (sharing `src/core/{host-sys,persona}.mjs` with zero hard deps on `larva`/`vectl`/`nunc`/`cito`, compatible with existing OSC 7501 `v: 1`), collectors (`rex`, `host-sys`, `cito`), HTTP/SSE server, and unit/integration tests.
@@ -128,7 +132,9 @@ fleet-dashboard/
 
 ---
 
-## 4. Terminal HUD Visual & Telemetry Parity Contract (`MUST` — Phases `v3` & `v4`)
+## 4. Terminal HUD Visual & Telemetry Parity Baseline (Phases `v3` & `v4`)
+
+Section 2.5 and `docs/DESIGN.md` supersede this baseline where the v0.4.0 layout or visual treatment differs.
 
 To eliminate blank-page regression against the established terminal Fleet HUD, Phases `v3` and `v4` enforce a **Dual-Ledger Parity Baseline (`Port-Then-Trim`)** while preserving every Phase 1 read-only, zero-dependency, and ES2020/M85 constraint:
 
@@ -157,7 +163,7 @@ To eliminate blank-page regression against the established terminal Fleet HUD, P
      - Row 1: `[#idx] repo(:branch)` + `personaIcon shortRole · Callsign` + `host · session` pill.
      - Row 2: State pill with elapsed age (`Work 2m`, `Sub 45s`, `Done 1m`) + graphical segmented progress bar (`[done | claimed | remaining] done/total` for plans, or color-graded `CTX [fill] pct%` meter otherwise) + inline micro-badges (`sub`, `rem`, Cito `unread`, `$cost`, low-cache `<25%` warning).
      - Row 3: Curated live activity headline (`curateHeadline`: active tool summary, subagent wait status, blocker reason, or latest assistant headline).
-     - **Zero-Waste `?mode=tv` Roster**: Active panels render full sprite cards first; when active panels `< 10` on page 1, remaining slots in the `2 x 5` grid automatically fill with compact 2-line `Idle Lounge` cards (`repo`, `Callsign`, `Plan ✓` or `CTX%`, `host`) rather than leaving empty screen real estate, while keeping `[Idle K]` toggle for full idle browsing.
+     - **TV roster**: v0.4.0 replaces the old fixed grid with height-based paging in a single column; active rows render first and compact idle rows fill the remaining space.
    - **Structured Spotlight & Workbench (`Inspect` & `Plan`)**:
      - Hero header (`repo:branch`, `personaIcon Callsign · persona`, `model • think`, `host · session#win`, companion badges) + compact 4-cell vitals strip (`CTX tok/win %`, `Turns & In/Cache%/Out`, `Cost`, `Git ±files +ins/-del · wt · cwd`).
      - Dedicated sections for Blocker callout, Task Intent, Live Subagents table (`persona · short_id · tool/thinking · age`), Cito bindings, and Recent Tool Trail with elapsed/completed durations (`12.4s`, `85ms`) and semantic summaries.

@@ -38,10 +38,6 @@ export function bindCitoListeners(panel, listeners, citoHostId) {
   return listeners.filter((row) => row.endpoint_pid === panel.pid);
 }
 
-export function bindCitoListener(panel, listeners, citoHostId) {
-  return bindCitoListeners(panel, listeners, citoHostId)[0] ?? null;
-}
-
 function previewLine(preview) {
   if (typeof preview !== 'string') return '';
   const line = preview.replace(/(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)/g, '')
@@ -98,10 +94,6 @@ function summaryLines(signals) {
     .map(({ id, from, to, direction, source, text }) => ({ ...(id !== null ? { id } : {}), from, to, direction, source, text }));
 }
 
-export function reconcileCitoSignals(sqliteSignals, txHints) {
-  return summaryLines(signalEnvelopes(sqliteSignals, txHints, new Map()));
-}
-
 function rankEdges(edges, signals, nodes, now) {
   const pairs = new Map();
   const priority = (id) => nodes.get(id).priority;
@@ -137,10 +129,11 @@ function layout(nodes, rankedEdges) {
   const fallback = [...nodes.keys()].sort((a, b) => nodes.get(b).priority - nodes.get(a).priority);
   for (const id of fallback) if (nodes.get(id).priority === FOCUSED) admit(id);
   for (const { from, to } of rankedEdges) {
-    const a = nodes.get(from).rail, b = nodes.get(to).rail;
-    if ((!retained.has(from) && rails[a].length === NODE_LIMIT) || (!retained.has(to) && rails[b].length === NODE_LIMIT)) continue;
-    admit(from);
-    admit(to);
+    const missing = [...new Set([from, to])].filter((id) => !retained.has(id));
+    const needed = { local: 0, remote: 0 };
+    for (const id of missing) needed[nodes.get(id).rail]++;
+    if (rails.local.length + needed.local > NODE_LIMIT || rails.remote.length + needed.remote > NODE_LIMIT) continue;
+    for (const id of missing) admit(id);
   }
   for (const id of fallback) admit(id);
   const edges = rankedEdges.filter(({ from, to }) => retained.has(from) && retained.has(to)).slice(0, EDGE_LIMIT);

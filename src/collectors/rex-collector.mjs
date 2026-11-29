@@ -74,7 +74,7 @@ local function process_fields(proc)
 end
 local inventory = observe("session.list", {})
 if not inventory or type(inventory.sessions) ~= "table" then error("session inventory unavailable") end
-local out = { complete_inventory = true, panels = {}, excluded_sessions = {}, excluded_blocks = {} }
+local out = { enumeration_complete = true, panels = {}, excluded_sessions = {}, excluded_blocks = {} }
 for _, session in ipairs(inventory.sessions) do
   local label = session.label or ""
   if label == "🐾 Fleet" or string.sub(label, 1, #mobile) == mobile then
@@ -84,11 +84,13 @@ for _, session in ipairs(inventory.sessions) do
   else
     local att = observe("session.attach", { session_id = session.session_id })
     local view = att and att.view
-    if type(view) ~= "table" then
-      out.complete_inventory = false
+    if type(view) ~= "table" or type(view.windows) ~= "table" then
+      out.enumeration_complete = false
     else
-      for window_index, window in ipairs(list(view.windows)) do
+      for window_index, window in ipairs(view.windows) do
+        if type(window.layers) ~= "table" then out.enumeration_complete = false end
         for _, layer in ipairs(list(window.layers)) do
+          if type(layer.blocks) ~= "table" then out.enumeration_complete = false end
           for _, block in ipairs(list(layer.blocks)) do
             if block.creator_name == terminal and string.sub(block.label or "", 1, #"rex-pi-hud") == "rex-pi-hud" then
               if type(block.block_id) == "string" and block.block_id ~= "" then
@@ -120,16 +122,18 @@ for _, session in ipairs(inventory.sessions) do
                 end
               end
               -- A companion can advertise vectl top by title instead of script.
-              local title
-              if observed and process and not has_agent_record and (not foreground or foreground.script_name ~= "vectl") then
+              local title, title_ok = nil, true
+              if observed and process and not has_agent_record and not pi_ancestor and
+                  (not foreground or (foreground.script_name ~= "vectl" and foreground.script_name ~= "pi" and foreground.argv0 ~= "pi")) then
                 local observation = observe(terminal .. ".title", args)
+                title_ok = observation ~= nil
                 title = observation and observation.title
               end
               out.panels[block.block_id] = {
                 session_id = session.session_id, session_label = label,
                 window_id = window.window_id, window_label = window.label, window_index = window_index, block_label = block.label,
                 focused = window.window_id == view.active_window_id and window.focused_block_id == block.block_id,
-                program_status_ok = observed, process_ok = process ~= nil,
+                program_status_ok = observed, process_ok = process ~= nil, title_ok = title_ok,
                 records = pi, foreground = foreground, pi_ancestor = pi_ancestor, title = title
               }
             end
@@ -150,6 +154,73 @@ function metadata(record) {
   } catch { return null; }
 }
 
+const optional = (value, valid) => value == null || valid(value);
+const listOf = (valid) => (value) => Array.isArray(value) && value.every(valid);
+const text = (value) => typeof value === 'string';
+const bool = (value) => typeof value === 'boolean';
+const ISO_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+function startedAt(value) {
+  if (!text(value)) return value;
+  const match = ISO_TIME.exec(value);
+  if (!match) return NaN;
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
+  // Date.UTC maps years 0..99 to 1900..1999. Use an equivalent Gregorian cycle.
+  const calendarYear = year < 100 ? year + 400 : year;
+  const date = new Date(Date.UTC(calendarYear, month - 1, day, hour, minute, second));
+  if (date.getUTCFullYear() !== calendarYear || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day ||
+      date.getUTCHours() !== hour || date.getUTCMinutes() !== minute || date.getUTCSeconds() !== second) return NaN;
+  return Date.parse(value);
+}
+const textFields = (record, ...keys) => keys.every((key) => optional(record[key], text));
+const numericFields = (record, ...keys) => keys.every((key) => optional(record[key], Number.isFinite));
+
+const validTime = (value) => Number.isFinite(startedAt(value));
+const validTool = (tool) => object(tool) && textFields(tool, 'id', 'name', 'summary') && numericFields(tool, 'ms') &&
+  optional(tool.err, bool) && optional(tool.is_error, bool);
+const validInFlight = (tool) => validTool(tool) && optional(tool.started_at, validTime);
+const validSubagent = (run) => object(run) && textFields(run, 'id', 'persona', 'status', 'active_tool') &&
+  numericFields(run, 'age_s') && optional(run.thinking, bool);
+const validCitoHint = (hint) => object(hint) && textFields(hint, 'to', 'sig', 'id', 'hub', 'preview') &&
+  optional(hint.ts, validTime);
+const validGit = (git) => object(git) && numericFields(git, 'dirty', 'ins', 'del') &&
+  textFields(git, 'branch') && optional(git.wt, bool);
+const validUsage = (usage) => object(usage) && numericFields(usage, 'turns', 'ctx_tok', 'win_tok', 'in_tok', 'out_tok', 'cache_tok',
+  'input', 'output', 'cacheRead', 'cacheWrite', 'ctx', 'win', 'cache', 'cost');
+
+function detailAt(detail, wallMs) {
+  if (!detail || !textFields(detail, 'intent')) return null;
+  for (const [key, valid] of [['git', validGit], ['usage', validUsage]]) {
+    if (!optional(detail[key], valid)) delete detail[key];
+  }
+  for (const [key, valid] of [['tools', validTool], ['subagents', validSubagent], ['in_flight', validInFlight], ['cito_tx', validCitoHint]]) {
+    const value = detail[key];
+    if (Array.isArray(value)) detail[key] = value.filter(valid);
+    // Older Cito producers emitted a single hint instead of an array.
+    else if (value != null && (key !== 'cito_tx' || !valid(value))) delete detail[key];
+  }
+  for (const tool of detail.in_flight ?? []) {
+    tool.elapsed_ms = tool.started_at == null ? null : Math.max(0, wallMs - startedAt(tool.started_at));
+  }
+  return detail;
+}
+
+const validPhase = (phase) => object(phase) && textFields(phase, 'id', 'name', 'status') &&
+  numericFields(phase, 'done', 'claimed', 'total', 'done_steps', 'total_steps', 'omitted_steps');
+const validStep = (step) => object(step) && textFields(step, 'id', 'name', 'status', 'agent') &&
+  optional(step.locked, bool) && (step.depends_on === undefined || listOf(text)(step.depends_on));
+
+function validPlan(plan) {
+  return plan && textFields(plan, 'project') && optional(plan.complete, bool) &&
+    numericFields(plan, 'done_steps', 'total_steps', 'done_phases', 'total_phases', 'more_phases', 'omitted',
+      'rem_done_steps', 'rem_total_steps', 'rem_claimed_steps') &&
+    optional(plan.phases, listOf(validPhase)) && optional(plan.pipeline, listOf(validPhase)) &&
+    optional(plan.active, (active) => validPhase(active) && optional(active.steps, listOf(validStep)));
+}
+
+const validNunc = (nunc) => nunc && numericFields(nunc, 'count', 'omitted') &&
+  optional(nunc.slots, listOf((slot) => object(slot) && textFields(slot, 'id', 'head')));
+
 const repoName = (cwd, windowLabel) => posix.basename(cwd) || (identifier(windowLabel) ? windowLabel : '');
 
 function panelFrom(hostId, blockId, row, pi, wallMs) {
@@ -159,6 +230,7 @@ function panelFrom(hostId, blockId, row, pi, wallMs) {
   if (!root && !meta) return null;
   const updated = Date.parse(root?.updated_at);
   const plan = metadata(records.find((r) => r.id === 'vectl/plan'));
+  const nunc = metadata(records.find((r) => r.id === 'pi/nunc'));
   const { session_id, session_label, window_id, window_label, window_index, block_label, focused } = row;
   const cwd = identifier(pi?.cwd) ? pi.cwd : identifier(row.foreground?.cwd) ? row.foreground.cwd : '';
   return { host_id: hostId, block_id: blockId, session_id, session_label, window_id, window_label, block_label,
@@ -168,10 +240,10 @@ function panelFrom(hostId, blockId, row, pi, wallMs) {
       .find((value) => Number.isSafeInteger(value) && value > 0) ?? null,
     state: root?.state ?? 'idle', age_sec: Number.isFinite(updated) ? Math.max(0, (wallMs - updated) / 1_000) : null,
     title: root?.title, message: root?.msg, kind: root?.kind, progress: root?.progress, meta,
-    detail: metadata(records.find((r) => r.id === 'pi/detail')),
-    nunc: metadata(records.find((r) => r.id === 'pi/nunc')),
-    plan: plan && { ...plan, complete: plan.complete ?? (Number.isSafeInteger(plan.rem_total_steps) &&
-      plan.rem_done_steps === plan.rem_total_steps) },
+    detail: detailAt(metadata(records.find((r) => r.id === 'pi/detail')), wallMs),
+    nunc: validNunc(nunc) ? nunc : null,
+    plan: validPlan(plan) ? { ...plan, complete: plan.complete ?? (Number.isSafeInteger(plan.rem_total_steps) &&
+      plan.rem_done_steps === plan.rem_total_steps) } : null,
     program_status_ok: true, process_ok: true, stale: false };
 }
 
@@ -194,7 +266,11 @@ function exclusionIds(value) {
 // Enumeration supplies layout even when RPC payloads fail. Only confirmed
 // payloads can change a block's role or agent state.
 function reconcile(host, result, wallMs) {
-  if (!object(result) || !object(result.panels) || typeof result.complete_inventory !== 'boolean') return null;
+  if (!object(result)) return null;
+  // Accept the old enumeration field from wrappers around Rex as well.
+  const enumerationComplete = result.enumeration_complete === undefined ? result.complete_inventory : result.enumeration_complete;
+  if (typeof enumerationComplete !== 'boolean' ||
+      !(object(result.panels) || (Array.isArray(result.panels) && result.panels.length === 0))) return null;
   const excludedSessions = exclusionIds(result.excluded_sessions);
   const excludedBlocks = exclusionIds(result.excluded_blocks);
   if (!excludedSessions || !excludedBlocks) return null;
@@ -202,6 +278,7 @@ function reconcile(host, result, wallMs) {
   // Resolve session-wide exclusions before processing any rows, regardless of order.
   for (const [id, row] of rows) {
     if (!identifier(id) || !object(row) || typeof row.program_status_ok !== 'boolean' || typeof row.process_ok !== 'boolean' ||
+        (row.title_ok !== undefined && typeof row.title_ok !== 'boolean') ||
         (row.program_status_ok && !Array.isArray(row.records) && !(object(row.records) && !Object.keys(row.records).length))) return null;
     if (hudSession(row.session_label)) {
       excludedBlocks.add(id);
@@ -216,7 +293,7 @@ function reconcile(host, result, wallMs) {
     return windows.get(key);
   }
   const enumeratedWindows = new Map();
-  const failedWindows = new Set();
+  let complete = enumerationComplete;
   const observedBlocks = new Set();
   for (const [id, row] of rows) {
     if (excludedBlocks.has(id) || excludedSessions.has(row.session_id)) {
@@ -225,9 +302,8 @@ function reconcile(host, result, wallMs) {
     }
     const rowWin = windowKey(row);
     enumeratedWindows.set(id, rowWin);
-    if (!row.program_status_ok || !row.process_ok) {
-      // Even a row without a usable window identity makes the poll partial.
-      failedWindows.add(rowWin);
+    if (!row.program_status_ok || !row.process_ok || row.title_ok === false) {
+      complete = false;
       const previous = host.panels.get(id);
       if (!previous) continue;
       const panel = { ...previous, companions: [], program_status_ok: row.program_status_ok,
@@ -263,10 +339,12 @@ function reconcile(host, result, wallMs) {
       }
     }
   }
-  const complete = result.complete_inventory && failedWindows.size === 0;
-  if (!complete) {
+  // Failed reads leave enumeration intact; only an incomplete attach can hide a destination.
+  const confirmedAbsent = (id, sessionId) => !enumeratedWindows.has(id) &&
+    (enumerationComplete || excludedBlocks.has(id) || excludedSessions.has(sessionId));
+  if (!enumerationComplete) {
     for (const [id, panel] of host.panels) {
-      if (!panels.has(id) && !observedBlocks.has(id) && !excludedBlocks.has(id) && !excludedSessions.has(panel.session_id)) {
+      if (!panels.has(id) && !observedBlocks.has(id) && !confirmedAbsent(id, panel.session_id)) {
         panels.set(id, { ...panel, companions: [], stale: true });
       }
     }
@@ -293,18 +371,15 @@ function reconcile(host, result, wallMs) {
       const prevPanel = host.panels.get(panel.block_id);
       const curWin = windowKey(panel);
       if (curWin === null || !prevPanel || windowKey(prevPanel) !== curWin) continue;
-      const windowUncertain = !result.complete_inventory || failedWindows.has(curWin) || failedWindows.has(null);
-      // An unattached HUD session cannot identify destination blocks. An omitted
-      // companion from another session is unknown unless its block was excluded.
       for (const companion of prevPanel.companions) {
         const id = companion.block_id;
-        if (observedBlocks.has(id) || excludedBlocks.has(id)) continue;
+        if (observedBlocks.has(id) || confirmedAbsent(id, prevPanel.session_id)) continue;
         const compWin = enumeratedWindows.get(id);
-        if (compWin != null ? compWin === curWin : windowUncertain) panel.companions.push({ ...companion, stale: true });
+        if (compWin == null || compWin === curWin) panel.companions.push({ ...companion, stale: true });
       }
     }
   }
-  return { panels, complete, observedBlocks, excludedBlocks, excludedSessions };
+  return { panels, complete, observedBlocks, confirmedAbsent };
 }
 
 function eventDelay(event, focusMs, statusMs) {
@@ -348,32 +423,63 @@ function remoteSample(sys) {
 }
 
 function launch(bin, args, env, { signal, termMs, killMs, onData }) {
-  const child = spawn(bin, args, { env, stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = spawn(bin, args, { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let error = null;
-  const terminate = () => child.kill('SIGTERM');
-  const kill = () => child.kill('SIGKILL');
-  const deadline = termMs === undefined ? Infinity : performance.now() + killMs;
-  const softTimer = termMs === undefined ? null : setTimeout(terminate, termMs);
-  let hardTimer = termMs === undefined ? null : setTimeout(kill, killMs);
   let stopping = false;
-  const stop = () => {
-    if (stopping) return;
-    stopping = true;
-    clearTimeout(softTimer);
-    clearTimeout(hardTimer);
-    terminate();
-    hardTimer = setTimeout(kill, Math.max(0, Math.min(250, killMs, deadline - performance.now())));
-  };
-  child.stdout.on('data', (chunk) => { if (!stopping) onData(chunk, stop); });
-  child.on('error', (cause) => { error = cause; });
-  signal.addEventListener('abort', stop, { once: true });
-  if (signal.aborted) stop();
-  return new Promise((resolve) => child.once('close', (code) => {
-    clearTimeout(softTimer);
-    clearTimeout(hardTimer);
-    signal.removeEventListener('abort', stop);
-    resolve({ code, error });
-  }));
+  let hardTimer;
+  const deadline = termMs === undefined ? Infinity : performance.now() + killMs;
+  return new Promise((resolve) => {
+    let closed = false;
+    let exitCode = null;
+    function signalGroup(sig) {
+      if (!child.pid) return false; // Spawn failed; never signal the caller's group.
+      try { process.kill(-child.pid, sig); return true; }
+      catch (cause) {
+        if (cause?.code !== 'ESRCH') error ??= cause;
+        return false;
+      }
+    }
+    function finish() {
+      clearTimeout(softTimer);
+      clearTimeout(hardTimer);
+      signal.removeEventListener('abort', stop);
+      resolve({ code: stopping ? null : exitCode, error });
+    }
+    function reapGroup(grace) {
+      if (!signalGroup('SIGTERM') && closed) { finish(); return; }
+      hardTimer = setTimeout(() => {
+        hardTimer = undefined;
+        signalGroup('SIGKILL');
+        // Settle both pipe handles, even if an inherited descriptor outlives the group.
+        child.stdout.destroy();
+        child.stderr.destroy();
+        if (closed) finish();
+      }, Math.max(0, Math.min(grace, deadline - performance.now())));
+    }
+    const stopGrace = Math.min(250, killMs / 2);
+    function terminate(grace) {
+      if (stopping) return;
+      stopping = true;
+      clearTimeout(softTimer);
+      if (!hardTimer) reapGroup(grace);
+    }
+    function stop() { terminate(stopGrace); }
+    const softTimer = termMs === undefined ? null : setTimeout(() => terminate(killMs - termMs), termMs);
+    child.stdout.on('data', (chunk) => { if (!stopping) onData(chunk, stop); });
+    child.stderr.resume();
+    child.on('error', (cause) => { error = cause; });
+    child.once('close', (code) => {
+      closed = true;
+      exitCode = code;
+      clearTimeout(softTimer);
+      // Even a clean close can leave a group alive when descendants redirect
+      // both pipes. Keep the launch tracked until that group has been handled.
+      if (!hardTimer && !stopping) reapGroup(stopGrace);
+      else if (!hardTimer || !signalGroup(0)) finish();
+    });
+    signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) stop();
+  });
 }
 
 /** Data-only Rex collector. Snapshots are read-only by convention; stop waits for child reaping. */
@@ -387,7 +493,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
   for (const key of ['REX_SESSION', 'REX_WINDOW', 'REX_BLOCK', 'REX_SERVER', 'REX_CLIENT']) delete childEnv[key];
   const entries = validateHosts(hosts).map(({ host_id, endpoint }) => ({
     host_id, endpoint, panels: new Map(), history: new HostHistoryRing(), reachable: false, complete: false,
-    sys: null, eco: false, lastRemoteSample: null,
+    sys: null, eco: false, remoteObservations: new Map(),
     sampler: endpoint === 'local' ? hostSysSampler ?? createHostSysSampler({ clock }) : null, samplingLocal: false,
     cliAvailable: null, args: ['--autostart=false', ...(endpoint === 'local' ? [] : ['-S', endpoint])],
     poll: null, stream: null, timers: new Map(), queued: false,
@@ -433,20 +539,19 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       const wall = Math.abs(wallAge) < Math.abs(monoAge);
       const age = wall ? wallAge : monoAge;
       if (age < (wall ? -15_000 : -5_000) || age > 45_000 || (newest && age >= newest.age)) continue;
-      newest = { sample, age, wall };
+      newest = { id: panel.block_id, sample, age, wall };
     }
     if (!newest) return null;
-    const { sample, age, wall } = newest;
-    const previous = host.lastRemoteSample;
-    let ts = wall ? Math.max(1, now - Math.max(0, age)) : sample.ts;
-    // Re-polling the same OSC record must not create a second history point.
+    const { id, sample, age, wall } = newest;
+    const previous = host.remoteObservations.get(id);
+    // A projection belongs to a producer and its raw sample timestamp, not to the host.
     if (sample.ts === previous?.rawTs) return { ...sample, ts: previous.ts };
-    if (previous && ts <= previous.ts) {
-      if (sample.ts < previous.rawTs || now <= previous.ts) return { ...sample, ts: previous.ts };
-      // Sleep or clock correction can move a newer raw sample's projection back.
+    let ts = wall ? Math.max(1, now - Math.max(0, age)) : sample.ts;
+    // A wall-clock correction can project a newer sample from the same producer backwards.
+    if (previous && sample.ts > previous.rawTs && ts <= previous.ts && now > previous.ts) {
       ts = Math.min(now, previous.ts + 1);
     }
-    host.lastRemoteSample = { rawTs: sample.ts, ts };
+    host.remoteObservations.set(id, { rawTs: sample.ts, ts });
     return { ...sample, ts };
   }
 
@@ -456,7 +561,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     const { sampler } = host;
     if (host.reachable) {
       const sys = explicitEco ? null : sampler ? localSys : remoteSys(host, producers, now, wallMs);
-      host.eco = explicitEco || (!sampler && !sys && producers.length > 0 && producers.every((p) => {
+      host.eco = explicitEco || (host.complete && !sampler && !sys && producers.length > 0 && producers.every((p) => {
         const state = effectivePanelState(p);
         return (state === 'idle' || state === 'done') && !(p.meta?.sub > 0);
       }));
@@ -477,7 +582,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     let bytes = 0;
     const chunks = [];
     host.poll = launch(rexBin, [...host.args, '--timeout', '4s', 'do', '--json', '-e', COLLECT_LUA], childEnv, {
-      signal, termMs: Math.max(0, hardKillMs - 500), killMs: hardKillMs,
+      signal, termMs: hardKillMs - Math.min(500, hardKillMs / 2), killMs: hardKillMs,
       onData(chunk, stop) {
         if (bytes > MAX_OUTPUT_BYTES) return;
         bytes += chunk.length;
@@ -494,7 +599,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       }
       const now = clock();
       const producers = next ? [...next.panels.values()].filter((p) => !p.stale) : [];
-      const explicitEco = producers.length > 0 && producers.every((p) => p.meta?.sys?.eco === true);
+      const explicitEco = next?.complete === true && producers.length > 0 && producers.every((p) => p.meta?.sys?.eco === true);
       let localSys = null;
       const { sampler } = host;
       if (next && sampler && !explicitEco) {
@@ -509,14 +614,22 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       host.reachable = next !== null;
       host.complete = next?.complete === true;
       if (next) {
-        const before = [...host.panels.values()].filter((p) => {
-          const current = next.panels.get(p.block_id);
-          // A failed observation can still report a move out of an excluded session.
-          return next.complete || next.observedBlocks.has(p.block_id) || current?.stale === false ||
-            (!current && (next.excludedBlocks.has(p.block_id) || next.excludedSessions.has(p.session_id)));
-        });
-        events = deltaEvents(before, producers, events, now);
+        const before = [...host.panels.values()].filter((p) => next.observedBlocks.has(p.block_id) ||
+          next.confirmedAbsent(p.block_id, p.session_id));
+        // Companion ownership can change without a terminal leaving the fleet.
+        const departedCompanions = new Map();
+        for (const panel of host.panels.values()) {
+          for (const companion of panel.companions) {
+            if (next.confirmedAbsent(companion.block_id, panel.session_id)) {
+              departedCompanions.set(companion.block_id, { ...companion, host_id: host.host_id, title: companion.label });
+            }
+          }
+        }
+        events = deltaEvents([...before, ...departedCompanions.values()], producers, events, now);
         host.panels = next.panels;
+        for (const id of host.remoteObservations.keys()) {
+          if (!host.panels.has(id)) host.remoteObservations.delete(id);
+        }
       } else {
         host.panels = new Map([...host.panels].map(([id, p]) => [id, { ...p, stale: true }]));
       }
@@ -565,6 +678,8 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     generation?.abort();
     generation = null;
     activation = null;
+    const pendingWake = wakeWait;
+    wakeWait = null;
     drain = Promise.all([drain, ...entries.flatMap((host) => {
       for (const timer of host.timers.values()) clearTimeout(timer);
       host.timers.clear();
@@ -574,6 +689,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     })]).then(() => {});
     for (const sampler of new Set(entries.map((host) => host.sampler).filter(Boolean))) sampler.resetBaseline();
     publish();
+    pendingWake?.finish();
     return drain;
   }
 
@@ -602,40 +718,49 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       periodic = setInterval(tick, pollMs);
       await Promise.all(first);
     });
+    const finishWake = () => {
+      if (signal.aborted) return;
+      activation = null;
+      wakeWait?.finish();
+    };
+    activation.then(finishWake, finishWake);
     armIdle();
     return activation;
   }
 
   function start() {
-    if (mode === 'stopped') wakeWait = null;
-    return mode === 'active' ? activation : activate();
+    return mode === 'active' ? activation ?? Promise.resolve() : activate();
   }
 
   function stop() {
     return mode === 'stopped' ? drain : deactivate('stopped');
   }
 
-  /** Wait at most wakeMs, without aborting the refresh or creating a second poll. */
-  function wake() {
+  /** Concurrent callers share the first caller's deadline; timing out does not abort collection. */
+  function wake(timeoutMs = wakeMs) {
     if (mode === 'stopped') return Promise.resolve(snapshot);
-    if (mode === 'idle_sleep') { wakeWait = null; activate(); }
-    armIdle();
-    if (wakeWait) return wakeWait;
-    let timer;
-    const wait = Promise.race([activation, new Promise((resolve) => { timer = setTimeout(resolve, wakeMs); })])
-      .then(() => snapshot).finally(() => {
-        clearTimeout(timer);
-        if (wakeWait === wait) wakeWait = null;
-      });
-    wakeWait = wait;
-    return wait;
+    if (mode === 'idle_sleep') activate();
+    else armIdle();
+    if (!activation) return Promise.resolve(snapshot);
+    if (wakeWait) return wakeWait.promise;
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    const flight = { promise, finish };
+    const timer = setTimeout(finish, timeoutMs);
+    function finish() {
+      clearTimeout(timer);
+      if (wakeWait === flight) wakeWait = null;
+      resolve(snapshot);
+    }
+    wakeWait = flight;
+    return promise;
   }
 
   function setConnectedClients(count) {
     if (!Number.isSafeInteger(count) || count < 0) throw new TypeError('Invalid connected client count');
     if (count === clients) return;
     clients = count;
-    if (count > 0 && mode === 'idle_sleep') void wake();
+    if (count > 0 && mode === 'idle_sleep') activate();
     else armIdle();
   }
 

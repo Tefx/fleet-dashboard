@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { projectCitoForPanels } from '../src/collectors/cito-collector.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
 import { createRexCollector, parseHostsSpec, validateHostSpec } from '../src/collectors/rex-collector.mjs';
 
@@ -12,12 +15,18 @@ const status = (state, sys) => [{ app: 'pi', state, updated_at: '2026-01-01T00:0
   { id: 'pi/meta', app: 'pi', msg: JSON.stringify({ v: 1, persona: 'engineer', sys }) }];
 const row = (state, extra = {}) => ({ session_label: 'work', block_label: 'shell',
   program_status_ok: true, process_ok: true, records: status(state), ...extra });
-const frame = (panels, complete_inventory = true) => ({ complete_inventory, panels });
+const frame = (panels, enumeration_complete = true) => ({ enumeration_complete, panels });
+const run = promisify(execFile);
+async function exited(pid) {
+  // Orphans can be zombies until their adopter reaps them. They hold no descriptors.
+  try { return /^Z/.test((await run('ps', ['-o', 'stat=', '-p', String(pid)])).stdout.trim()); }
+  catch (error) { if (error.code === 1 && !error.stdout.trim()) return true; throw error; }
+}
 const focus = { type: 'session_event', payload: { event: { type: 'active_window_changed' } } };
 const processChange = { type: 'session_event', payload: { event: { type: 'block_event', payload: {
   creator_name: 'com.superlogical.terminal', name: 'process_changed' } } } };
 
-async function mockRex(t) {
+async function mockRex(t, { wrapper = null, inheritPipes = true, orphan = wrapper === 'poll' } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'fleet-rex-test-'));
   const exe = join(root, 'rex');
   const ledger = join(root, 'ledger');
@@ -35,7 +44,25 @@ const kind = args.includes('events') ? 'events' : 'poll';
 function log(tag, rest={}) {
   fs.appendFileSync(process.env.LEDGER, JSON.stringify({kind, tag, pid:process.pid, ...rest})+'\\n');
 }
-if (kind === 'events') {
+if (kind === ${JSON.stringify(wrapper)}) {
+  const { spawn } = require('node:child_process');
+  const descendant = spawn(process.execPath, ['-e', \`
+    const fs = require('node:fs');
+    function log(tag) {
+      fs.appendFileSync(process.env.LEDGER, JSON.stringify({kind: \${JSON.stringify(kind)}, tag, pid: process.pid})+'\\\\n');
+    }
+    process.on('SIGTERM', () => log('descendant-term'));
+    setInterval(() => {}, 1_000);
+    log('descendant');
+    process.send('ready');
+  \`], { stdio: ['ignore', 'ignore', ${JSON.stringify(inheritPipes ? 'inherit' : 'ignore')}, 'ipc'] });
+  descendant.once('message', () => {
+    descendant.disconnect();
+    descendant.unref();
+    if (kind === 'poll') fs.writeSync(1, fs.readFileSync(process.env.FIXTURE));
+    if (!${orphan}) setInterval(() => {}, 1_000);
+  });
+} else if (kind === 'events') {
   fs.watchFile(process.env.FEED, { interval: 10 }, () => {
     let events;
     try { events = JSON.parse(fs.readFileSync(process.env.FEED, 'utf8')); } catch { return; }
@@ -45,10 +72,7 @@ if (kind === 'events') {
   process.on('SIGTERM', () => { log('term'); process.exit(0); });
 } else {
   const data = JSON.parse(fs.readFileSync(process.env.FIXTURE, 'utf8'));
-  if (data.hang) {
-    process.on('SIGTERM', () => log('term'));
-    setInterval(() => {}, 1_000);
-  } else if (data.oneLocalSucceeds) {
+  if (data.oneLocalSucceeds) {
     // Local aliases have identical CLI args. Whichever poll claims the fixture
     // succeeds; its sibling waits until the test has observed a pending sample.
     try {
@@ -78,6 +102,13 @@ log('start', { args: args.slice(0, evalAt === -1 ? args.length : evalAt + 1),
   const collectors = [];
   t.after(async () => {
     try {
+      // If the assertion failed under a teardown regression, first release any inherited pipe.
+      for (const { pid, tag } of await read()) {
+        if (tag === 'descendant' && !(await exited(pid))) {
+          try { process.kill(pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+          await until(() => exited(pid));
+        }
+      }
       await Promise.all(collectors.map((c) => c.stop()));
       for (const { pid, tag } of await read()) {
         if (tag === 'start') assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
@@ -212,20 +243,19 @@ test('Rex process transport strips scope; HUD exclusion and partial polls preser
     const partial = await nextSnapshot(collector, (s) => s.seq > seq);
     assert.equal(partial.stale, true);
     assert.equal(partial.summary.complete_inventory, false);
-    assert.deepEqual(partial.panels.map((p) => [p.block_id, p.state, p.stale]),
-      [['shell', 'working', true], ['second', 'idle', true]]);
+    assert.deepEqual(partial.panels.map((p) => [p.block_id, p.state, p.stale]), [['shell', 'working', true]]);
     const [retained] = partial.panels;
     assert.deepEqual([retained.program_status_ok, retained.process_ok], [program_status_ok, process_ok]);
-    assert.deepEqual([retained.cwd, retained.repo_name, retained.window_index, retained.companions],
-      [cwd, 'service', 4, [{ block_id: 'companion', kind: 'shell', label: 'bash', cwd, stale: true }]]);
-    assert.deepEqual(partial.events, first.events);
+    assert.deepEqual([retained.cwd, retained.repo_name, retained.window_index, retained.companions], [cwd, 'service', 4, []]);
+    assert.deepEqual(partial.events.slice(first.events.length).map(({ kind, panel_key, from, to }) =>
+      [kind, JSON.parse(panel_key)[1], from, to]), [['left', 'second', 'idle', null], ['left', 'companion', 'idle', null]]);
   }
   const seq = collector.getSnapshot().seq;
   await mock.set(frame({ shell: row('blocked') }));
   await mock.feed([processChange]);
   const recovered = await nextSnapshot(collector, (s) => s.seq > seq);
   assert.equal(recovered.stale, false);
-  assert.deepEqual(recovered.events.slice(-2).map(({ from, to }) => [from, to]), [['working', 'blocked'], ['idle', null]]);
+  assert.deepEqual(recovered.events.slice(first.events.length).map(({ kind }) => kind), ['left', 'left', 'blocked']);
 });
 
 test('Rex retains unconfirmed companions without marking clean owners or unrelated windows stale', async (t) => {
@@ -245,7 +275,7 @@ test('Rex retains unconfirmed companions without marking clean owners or unrelat
   await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
 
   const poll = (data) => refresh(mock, collector, data);
-  for (const input of ['program_status_ok', 'process_ok']) {
+  for (const input of ['program_status_ok', 'process_ok', 'title_ok']) {
     const failedCompanion = { ...companion, [input]: false };
     const partial = await poll(frame({ ...owners, companion: failedCompanion }));
     const [agent, peer] = partial.panels;
@@ -266,7 +296,8 @@ test('Rex retains unconfirmed companions without marking clean owners or unrelat
   const unknown = await poll(frame({ ...owners, companion, unknown: row('idle', { process_ok: false }) }));
   assert.equal(unknown.summary.complete_inventory, false);
   assert.deepEqual(unknown.panels[0].companions, [expected]);
-  assert.deepEqual(unknown.panels[1].companions, [{ ...expected, block_id: 'stable', stale: true }]);
+  assert.deepEqual(unknown.panels[1].companions, []);
+  await poll(full);
 
   const gap = await poll(frame({ agent: owners.agent }, false));
   assert.equal(gap.summary.complete_inventory, false);
@@ -351,7 +382,8 @@ test('partial Rex polls emit confirmed agent exits and do not replay HUD rows', 
     [['owner', 'work', false], ['moved', 'new-work', true]]);
   assert.deepEqual(partial.panels[0].companions, [{ block_id: 'exits', cwd: layout.foreground.cwd, kind: 'shell', label: 'shell' }]);
   assert.deepEqual(partial.events.slice(first.events.length).map(({ kind, panel_key, from, to }) => [kind, panel_key, from, to]),
-    first.panels.slice(1, 4).map(({ panel_key, state }) => ['left', panel_key, state, null]));
+    [...first.panels.slice(1, 4).map(({ panel_key, state }) => ['left', panel_key, state, null]),
+      ['left', JSON.stringify(['local', 'hudCompanion']), 'idle', null]]);
 });
 
 test('Lua HUD exclusions settle omitted blocks and sessions without treating unknown inventory as empty', async (t) => {
@@ -395,7 +427,8 @@ test('Lua HUD exclusions settle omitted blocks and sessions without treating unk
       ['unknownOwner', true, [{ block_id: 'unknownCompanion', cwd, kind: 'shell', label: 'shell', stale: true }]],
     ]);
     assert.deepEqual(partial.events.slice(before.events.length).map(({ kind, panel_key, from, to }) => [kind, panel_key, from, to]),
-      ['sessionOwner', 'blockOwner'].map((id) => ['left', first.panels.find((p) => p.block_id === id).panel_key, 'working', null]));
+      ['sessionOwner', 'blockOwner', ...(before.panels[0].companions.length ? ['hudCompanion'] : [])].map((id) =>
+        ['left', JSON.stringify(['local', id]), id === 'hudCompanion' ? 'idle' : 'working', null]));
     await refresh(mock, collector, original);
   }
 
@@ -461,22 +494,71 @@ test('a pending event debounce cannot suppress the periodic inventory refresh', 
   await nextSnapshot(collector, (s) => s.panels[0]?.state === 'blocked');
 });
 
-test('default hard deadline kills a SIGTERM-resistant poll and preserves a valid offline gap', { timeout: 8_000 }, async (t) => {
-  const mock = await mockRex(t);
-  await mock.set({ hang: true });
-  const collector = mock.make();
-  const start = performance.now();
-  await collector.start();
-  const elapsed = performance.now() - start;
-  assert.ok(elapsed >= 4_850 && elapsed < 6_500, `hard deadline ${elapsed}ms`);
-  const log = await mock.read();
-  const poll = log.find(({ kind, tag }) => kind === 'poll' && tag === 'start');
-  assert.ok(log.some(({ pid, tag }) => pid === poll.pid && tag === 'term'));
-  assert.throws(() => process.kill(poll.pid, 0), { code: 'ESRCH' });
-  assert.deepEqual(collector.getHealthMetrics(), { collector_mode: 'active', bootstrapping: false, connected_clients: 0,
-    hosts_reachable: 0, hosts_total: 1, rex_available: true });
-  assert.equal(collector.getSnapshot().hosts[0].history.at(-1), null);
-});
+for (const inheritPipes of [true, false]) {
+  test(`poll reaps the exited wrapper group with ${inheritPipes ? 'inherited stderr at deadline' : 'redirected pipes after clean close'}`,
+    { timeout: 3_000 }, async (t) => {
+      const mock = await mockRex(t, { wrapper: 'poll', inheritPipes });
+      const collector = mock.make({ hardKillMs: 1_200 });
+      await collector.start();
+      const descendant = (await mock.read()).find(({ tag }) => tag === 'descendant');
+      await until(() => exited(descendant.pid));
+      const log = await mock.read();
+      const poll = log.find(({ kind, tag }) => kind === 'poll' && tag === 'start');
+      assert.ok(log.some(({ pid, tag }) => pid === descendant.pid && tag === 'descendant-term'));
+      assert.throws(() => process.kill(poll.pid, 0), { code: 'ESRCH' });
+      assert.equal(collector.getHealthMetrics().hosts_reachable, inheritPipes ? 0 : 1);
+      assert.equal(collector.getSnapshot().panels[0]?.state, inheritPipes ? undefined : 'working');
+      const watcher = log.find(({ kind, tag }) => kind === 'events' && tag === 'start');
+      assert.ok(watcher && !await exited(watcher.pid), 'Reaping a poll must not kill the independent event group');
+    });
+}
+
+for (const mode of ['stopped', 'idle_sleep']) {
+  test(`${mode} reaps a resistant event wrapper and descendant`, { timeout: 2_500 }, async (t) => {
+    const mock = await mockRex(t, { wrapper: 'events' });
+    const collector = mock.make({ hardKillMs: 300, idleMs: 10 });
+    collector.setConnectedClients(1);
+    await collector.start();
+    const descendant = await until(async () => (await mock.read()).find(({ tag }) => tag === 'descendant'));
+    if (mode === 'stopped') await collector.stop();
+    else {
+      collector.setConnectedClients(0);
+      await nextSnapshot(collector, (snapshot) => snapshot.collector_mode === mode);
+    }
+    const leader = (await mock.read()).find(({ kind, tag }) => kind === 'events' && tag === 'start');
+    await until(async () => await exited(leader.pid) && await exited(descendant.pid));
+    assert.ok((await mock.read()).some(({ tag, pid }) => tag === 'descendant-term' && pid === descendant.pid));
+  });
+}
+
+for (const mode of ['stopped', 'idle_sleep']) for (const inheritPipes of [true, false]) {
+  test(`${mode} drains a reparented event descendant with ${inheritPipes ? 'inherited stderr' : 'redirected pipes'}`,
+    { timeout: 3_000 }, async (t) => {
+      const mock = await mockRex(t, { wrapper: 'events', orphan: true, inheritPipes });
+      const collector = mock.make({ hardKillMs: 800, idleMs: 10 });
+      collector.setConnectedClients(1);
+      await collector.start();
+      const { leader, descendant } = await until(async () => {
+        const log = await mock.read();
+        const leader = log.find(({ kind, tag }) => kind === 'events' && tag === 'start');
+        const descendant = log.find(({ tag }) => tag === 'descendant');
+        if (!leader || !descendant || !await exited(leader.pid)) return null;
+        return { leader, descendant };
+      });
+      const { stdout } = await run('ps', ['-o', 'ppid=', '-o', 'pgid=', '-o', 'stat=', '-p', String(descendant.pid)]);
+      const [parent, group, state] = stdout.trim().split(/\s+/);
+      assert.notEqual(Number(parent), leader.pid);
+      assert.equal(Number(group), leader.pid);
+      assert.match(state, /^S/);
+      if (mode === 'stopped') await collector.stop();
+      else {
+        collector.setConnectedClients(0);
+        await nextSnapshot(collector, (snapshot) => snapshot.collector_mode === mode);
+      }
+      await until(() => exited(descendant.pid));
+      assert.ok((await mock.read()).some(({ tag, pid }) => tag === 'descendant-term' && pid === descendant.pid));
+    });
+}
 
 test('idle sleep reaps the event stream, records a gap, resets CPU, and wakes single-flight past the wait budget', async (t) => {
   const mock = await mockRex(t);
@@ -498,14 +580,35 @@ test('idle sleep reaps the event stream, records a gap, resets CPU, and wakes si
   await until(async () => (await mock.read()).some(({ tag, pid }) => tag === 'term' && pid === stream.pid));
   await mock.set({ ...frame({ shell: row('done') }), delay: 95 });
   now = 30_000;
-  const waking = collector.wake();
-  assert.strictEqual(collector.wake(), waking);
+  const waking = collector.wake(15);
+  assert.strictEqual(collector.wake(500), waking);
   collector.setConnectedClients(1);
   assert.equal((await waking).collector_mode, 'idle_sleep');
   const refreshed = await nextSnapshot(collector, (s) => s.collector_mode === 'active' && s.seq > sleep.seq);
   assert.equal(refreshed.hosts[0].history.at(-2), null);
   assert.deepEqual(refreshed.hosts[0].history.at(-1), { cpu_pct: null, mem_pct: 50, ts: 30_000 });
   assert.equal((await mock.read()).filter(({ kind, tag }) => kind === 'poll' && tag === 'start').length, 2);
+});
+
+test('stopping settles a pending wake without waiting for its deadline or reusing it after restart', async (t) => {
+  const mock = await mockRex(t);
+  const collector = mock.make({ idleMs: 20 });
+  await collector.start();
+  await nextSnapshot(collector, ({ collector_mode }) => collector_mode === 'idle_sleep');
+  await mock.set({ ...frame({ shell: row('done') }), delay: 90 });
+  const pending = collector.wake(1_000);
+  assert.strictEqual(pending, collector.wake(1));
+  const stopped = collector.stop();
+  assert.equal((await pending).collector_mode, 'stopped');
+  await stopped;
+  collector.setConnectedClients(1);
+  const start = collector.start();
+  const current = collector.wake(5_000);
+  assert.notStrictEqual(current, pending);
+  assert.strictEqual(current, collector.wake(1));
+  assert.equal((await current).collector_mode, 'active');
+  assert.equal((await current).panels[0].state, 'done');
+  await start;
 });
 
 test('Rex awaits asynchronous local telemetry and keeps collecting when sampling fails', async (t) => {
@@ -666,6 +769,181 @@ test('Rex histories isolate configured hosts, use remote OSC telemetry, and mark
   const after = await nextSnapshot(collector, (s) => s.seq >= before.seq + 2);
   assert.deepEqual(after.hosts.map((host) => host.history.at(-1)), [null, null]);
   assert.deepEqual(after.hosts.map((host) => host.eco), [true, true]);
+});
+
+test('incomplete Rex inventory cannot turn a fresh idle subset into a host-wide eco gap', async (t) => {
+  const mock = await mockRex(t);
+  const now = 15_010;
+  const sys = { ts: now, cpu_pct: 60, mem_pct: 45 };
+  const active = row('working', { records: status('working', sys) });
+  const explicit = row('idle', { records: status('idle', { eco: true }) });
+  const collector = mock.make({ hosts: parseHostsSpec('build=buildbox'), clock: () => now, statusMs: 10 });
+  await mock.set(frame({ active, idle: explicit }));
+  await collector.start();
+  const baseline = collector.getSnapshot().hosts[0].history;
+  assert.deepEqual(baseline.at(-1), sys);
+  await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
+  const failed = { ...active, process_ok: false };
+  for (const fixture of [frame({ idle: explicit, active: failed }), frame({ idle: row('idle'), active: failed }),
+    frame({ idle: explicit }, false)]) {
+    const { hosts: [host], panels } = await refresh(mock, collector, fixture);
+    assert.equal(host.complete_inventory, false);
+    assert.equal(host.eco, false);
+    assert.deepEqual(host.history, baseline);
+    assert.equal(panels.find(({ block_id }) => block_id === 'active').stale, true);
+  }
+  const { hosts: [host] } = await refresh(mock, collector, frame({ idle: explicit }));
+  assert.equal(host.complete_inventory, true);
+  assert.equal(host.eco, true);
+  assert.equal(host.history.at(-1), null);
+});
+
+test('optional OSC records are admitted independently and in-flight times use the collector wall clock', async (t) => {
+  const mock = await mockRex(t);
+  let wallMs = 1_800_000_010_000;
+  const plan = { active: { id: 'phase', steps: [{ id: 'step', depends_on: ['earlier'] }] } };
+  const detail = { in_flight: [{ name: 'tool', started_at: new Date(wallMs - 750).toISOString(), elapsed_ms: 999 },
+    { name: 'later', started_at: wallMs + 500 }, { name: 'legacy' }] };
+  const nunc = { slots: [{ id: 'slot', head: 'note' }] };
+  const osc = (payloads = [detail, nunc, plan]) => row('working', { records: [...status('working'),
+    ...['pi/detail', 'pi/nunc', 'vectl/plan'].map((id, i) => ({ id, msg: JSON.stringify(
+      Array.isArray(payloads[i]) ? payloads[i] : { v: 1, ...payloads[i] }) }))] });
+  await mock.set(frame({ shell: osc() }));
+  const collector = mock.make({ clock: () => 5_000, wallClock: () => wallMs, statusMs: 10 });
+  await collector.start();
+  const [fresh] = collector.getSnapshot().panels;
+  assert.deepEqual(fresh.detail.in_flight.map(({ elapsed_ms }) => elapsed_ms), [750, 0, null]);
+  assert.deepEqual(fresh.plan.active, plan.active);
+  assert.deepEqual(fresh.nunc.slots, nunc.slots);
+  await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
+  wallMs += 10_000;
+  const { panels: [retained] } = await refresh(mock, collector, frame({ shell: { ...osc(), process_ok: false } }));
+  assert.deepEqual(retained.detail, fresh.detail);
+  const cases = [
+    ['plan', [detail, nunc, { active: { steps: [{ depends_on: 'not-an-array' }] } }]],
+    ['plan', [detail, nunc, { active: { steps: [{ depends_on: ['earlier', 42] }] } }]],
+    ['plan', [detail, nunc, { active: { steps: [{ depends_on: null }] } }]],
+    ['plan', [detail, nunc, { active: [] }]],
+    ['detail', [{ intent: [] }, nunc, plan]],
+    ['nunc', [detail, { slots: [{ head: {} }] }, plan]],
+    ['detail', [[], nunc, plan]],
+  ];
+  for (const [invalid, payloads] of cases) {
+    const { panels: [panel], summary } = await refresh(mock, collector, frame({ shell: osc(payloads) }));
+    assert.equal(summary.complete_inventory, true);
+    assert.equal(panel.state, 'working');
+    for (const key of ['detail', 'nunc', 'plan']) assert.equal(panel[key] === null, key === invalid, key);
+    if (panel.detail) assert.equal(panel.detail.in_flight[0].elapsed_ms, 10_750);
+  }
+});
+
+test('pi/detail filters invalid nested fields without dropping valid records and sibling entries', async (t) => {
+  const mock = await mockRex(t);
+  const git = { dirty: 2, ins: 3, del: 1, wt: false, branch: 'work' };
+  const usage = { turns: 1, ctx_tok: 12, win_tok: 100, in_tok: 7, out_tok: 5, cache_tok: 3,
+    input: 7, cacheRead: 3, cacheWrite: 2, output: 5, ctx: 12, win: 100, cost: 0.01 };
+  const tool = { name: 'read', err: true, is_error: false };
+  const hints = [{ to: 'buildbox', ts: 1_800_000_000_000 }, { to: 'workstation', ts: '2026-01-01T00:00:00Z' }];
+  const plan = { v: 1, project: 'Build', complete: false };
+  const records = (detail) => [...status('working'), { id: 'vectl/plan', msg: JSON.stringify(plan) },
+    { id: 'pi/detail', msg: JSON.stringify(detail) }];
+  const detail = { v: 1, intent: 'Build fixtures', git, usage, tools: [tool], cito_tx: hints };
+  const offsetTime = '2024-02-29T02:30:00.125+02:30';
+  const offsetMs = Date.UTC(2024, 1, 29, 0, 0, 0, 125);
+  const wallMs = hints[0].ts + 500;
+  const started = [{ name: 'read' }, { name: 'numeric', started_at: hints[0].ts }, { name: 'iso', started_at: offsetTime }];
+  const in_flight = started.map((tool, i) => ({ ...tool, elapsed_ms: [null, 500, wallMs - offsetMs][i] }));
+  const invalidTimes = ['January 1, 2026', '2026-02-30T00:00:00Z', '2026-01-01T24:00:00Z'];
+  const mixedHints = [...hints, { to: 'leap-day', ts: offsetTime }];
+  const subagents = [{ id: 'agent', active_tool: 'read' }];
+  const collector = mock.make({ wallClock: () => wallMs });
+  await mock.set(frame({ valid: row('working', { records: records(detail) }),
+    mixed: row('working', { records: records({ ...detail, git: { ...git, wt: 'false' },
+      tools: [{ name: 'bad-err', err: 'true' }, tool, { name: 'bad-alias', is_error: 'true' }],
+      in_flight: [null, ...started, { name: 'bad-time', started_at: [] },
+        ...invalidTimes.map((started_at, i) => ({ name: `bad-time-${i}`, started_at }))],
+      subagents: [{ active_tool: {} }, ...subagents],
+      cito_tx: [{ to: 'bad-array', ts: ['2026-01-01'] }, ...mixedHints, { to: 'bad-date', ts: 'invalid' },
+        ...invalidTimes.map((ts, i) => ({ to: `bad-date-${i}`, ts }))] }) }),
+    invalidUsage: row('working', { records: records({ ...detail, usage: { ...usage, win_tok: '100' },
+      cito_tx: { to: 'legacy-invalid', ts: [1] } }) }),
+    legacy: row('working', { records: records({ ...detail, cito_tx: hints[0] }) }),
+  }));
+  await collector.start();
+  const { summary, panels } = collector.getSnapshot();
+  assert.equal(summary.complete_inventory, true);
+  const { git: _git, ...withoutGit } = detail;
+  const { usage: _usage, cito_tx: _hints, ...withoutUsageOrHints } = detail;
+  assert.deepEqual(panels.map(({ state, detail, plan }) => ({ state, detail, plan })), [
+    detail, { ...withoutGit, in_flight, subagents, cito_tx: mixedHints }, withoutUsageOrHints, { ...detail, cito_tx: hints[0] },
+  ].map((detail) => ({ state: 'working', detail, plan })));
+  const mixed = panels.find(({ block_id }) => block_id === 'mixed');
+  const { signals } = projectCitoForPanels({ nowMs: wallMs }, [mixed]);
+  assert.deepEqual(signals.map(({ to_label, ts, source }) => [to_label, ts, source]), [
+    ['buildbox', hints[0].ts, 'osc'], ['workstation', Date.UTC(2026, 0, 1), 'osc'], ['leap-day', offsetMs, 'osc'],
+  ]);
+});
+
+test('Rex admits fractional ISO times in in-flight tools and Cito hints without losing sibling data', async (t) => {
+  const mock = await mockRex(t);
+  const baseMs = Date.UTC(2026, 0, 1);
+  const wallMs = baseMs + 1_000;
+  const cases = [
+    ['nano', '2026-01-01T00:00:00.987654321Z', 987],
+    ['micro', '2025-12-31T00:01:00.456789-23:59', 456],
+    ['centi', '2026-01-01T23:59:00.23+23:59', 230],
+    ['deci', '2026-01-01T00:00:00.1Z', 100],
+  ];
+  const invalidTimes = ['January 1, 2026', '2026-02-30T00:00:00.1Z', '2026-01-01T00:00:00.Z',
+    '2026-01-01T24:00:00.1Z', '2026-01-01T00:60:00.1Z', '2026-01-01T00:00:60.1Z',
+    '2026-01-01T00:00:00.1+24:00', '2026-01-01T00:00:00.1-00:60'];
+  const tools = cases.map(([name, started_at]) => ({ name, started_at }));
+  const hints = cases.map(([to, ts]) => ({ to, ts }));
+  const legacy = { to: 'legacy', ts: '2026-01-01T00:00:00Z' };
+  const plan = { v: 1, project: 'Service', complete: false };
+  const records = (detail) => [...status('working'), { id: 'vectl/plan', msg: JSON.stringify(plan) },
+    { id: 'pi/detail', msg: JSON.stringify({ v: 1, ...detail }) }];
+  await mock.set(frame({ mixed: row('working', { records: records({
+    in_flight: [...invalidTimes.map((started_at) => ({ name: 'invalid', started_at })), ...tools],
+    cito_tx: [...invalidTimes.map((ts) => ({ to: 'invalid', ts })), ...hints],
+  }) }), sibling: row('working', { records: records({ cito_tx: legacy }) }) }));
+  const collector = mock.make({ wallClock: () => wallMs });
+  await collector.start();
+
+  const { summary, panels } = collector.getSnapshot();
+  assert.equal(summary.complete_inventory, true);
+  assert.deepEqual(panels.map(({ block_id, plan }) => [block_id, plan]), [['mixed', plan], ['sibling', plan]]);
+  assert.deepEqual(panels[0].detail.in_flight, tools.map((tool, i) => ({ ...tool, elapsed_ms: 1_000 - cases[i][2] })));
+  assert.deepEqual(panels[0].detail.cito_tx, hints);
+  assert.deepEqual(panels[1].detail.cito_tx, legacy);
+  const { signals } = projectCitoForPanels({ nowMs: wallMs }, panels);
+  assert.deepEqual(signals.map(({ to_label, ts, source }) => [to_label, ts, source]), [
+    ...cases.map(([to, , ms]) => [to, baseMs + ms, 'osc']), ['legacy', baseMs, 'osc'],
+  ]);
+});
+
+test('remote telemetry falls back to the surviving observation rather than the vanished producer clock', async (t) => {
+  const mock = await mockRex(t);
+  let now = 100_000;
+  let wallMs = 200_000;
+  const older = { ts: 195_000, cpu_pct: 35, mem_pct: 40 };
+  const newer = { ts: 198_000, cpu_pct: 85, mem_pct: 42 };
+  const withSys = (sys) => row('working', { records: status('working', sys) });
+  const survivor = withSys(older);
+  await mock.set(frame({ survivor }));
+  const collector = mock.make({ hosts: parseHostsSpec('build=buildbox'), clock: () => now, wallClock: () => wallMs,
+    statusMs: 10 });
+  await collector.start();
+  const original = { ...older, ts: 95_000 };
+  assert.deepEqual(collector.getSnapshot().hosts[0].sys, original);
+  await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
+  const host = async (panels) => (await refresh(mock, collector, frame(panels))).hosts[0];
+  assert.deepEqual((await host({ survivor, vanished: withSys(newer) })).sys, { ...newer, ts: 98_000 });
+  now += 1_000;
+  wallMs += 2_000;
+  assert.deepEqual((await host({ survivor })).sys, original);
+  const sameRawTime = { ...older, cpu_pct: 50 };
+  assert.deepEqual((await host({ replacement: withSys(sameRawTime) })).sys, { ...sameRawTime, ts: 94_000 });
 });
 
 test('Rex maps remote wall-clock samples across sleep and skew without duplicating history', async (t) => {

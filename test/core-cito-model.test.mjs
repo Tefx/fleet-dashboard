@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindCitoListener, buildCitoModel, decodeMesh, reconcileCitoSignals } from '../src/core/cito-model.mjs';
+import { bindCitoListeners, buildCitoModel, decodeMesh } from '../src/core/cito-model.mjs';
 
 test('v1 Cito badges decode bare and legacy prefixes without becoming identities', () => {
   const expected = { v: 1, label: 'review-desk', unread_count: 4 };
@@ -16,20 +16,23 @@ test('Cito prefers exact SID across hosts, never falls back on mismatched or tru
   const listeners = [
     { session_id: 'alice-local', endpoint_pid: 42 },
     { session_id: 'alice-remote', endpoint_pid: 99 },
+    { session_id: 'alice-remote', endpoint_pid: 42 },
   ];
   const local = { host_id: 'workstation', pid: 42 };
   const remote = { host_id: 'buildbox', pid: 42 };
-  const bind = (panel) => bindCitoListener(panel, listeners, 'workstation');
-  assert.equal(bind({ ...local, meta: { sid: 'alice-remote' } }), listeners[1]);
-  assert.equal(bind({ ...remote, meta: { sid: 'alice-remote' } }), listeners[1]);
+  const bind = (panel) => bindCitoListeners(panel, listeners, 'workstation');
+  for (const panel of [local, remote, { ...remote, stale: true }]) {
+    assert.deepEqual(bind({ ...panel, meta: { sid: 'alice-remote' } }), [listeners[1], listeners[2]]);
+  }
   for (const meta of [{ sid: 'alice' }, { sid: 'alice-local ' }, { sid: '' },
     { sid: 'alice-local', sid_truncated: true }, { sid_truncated: true }]) {
-    assert.equal(bind({ ...local, meta }), null);
+    assert.deepEqual(bind({ ...local, meta }), []);
   }
-  assert.equal(bind(local), listeners[0]);
-  assert.equal(bind({ ...local, meta: { sid: null } }), listeners[0]);
-  assert.equal(bind({ ...local, pid: '42' }), null);
-  assert.equal(bind(remote), null);
+  assert.deepEqual(bind(local), [listeners[0], listeners[2]]);
+  assert.deepEqual(bind({ ...local, meta: { sid: null } }), [listeners[0], listeners[2]]);
+  assert.deepEqual(bind({ ...local, pid: '42' }), []);
+  assert.deepEqual(bind({ ...local, stale: true }), []);
+  assert.deepEqual(bind(remote), []);
 });
 
 test('SQLite inbound origin wins a conflicting cito_tx hint, while valid hints remain outbound', () => {
@@ -40,17 +43,17 @@ test('SQLite inbound origin wins a conflicting cito_tx hint, while valid hints r
     { id: 'message-2', from: 'workstation', to: 'buildbox', direction: 'inbound', preview: 'Reply' },
     { id: 'message-3', from: 'workstation', to: 'buildbox', preview: 'Third line' },
   ];
-  assert.deepEqual(reconcileCitoSignals(sqlite, hints), [
+  const model = buildCitoModel({ sqliteSignals: sqlite, txHints: hints });
+  assert.deepEqual(model.summary_lines, [
     { id: 'message-1', from: 'buildbox', to: 'workstation', direction: 'inbound', source: 'sqlite', text: 'Review ready' },
     { id: 'message-2', from: 'workstation', to: 'buildbox', direction: 'outbound', source: 'osc', text: 'Reply' },
   ]);
-  assert.equal(reconcileCitoSignals([], [])[0], undefined);
-  const preview = 'word '.repeat(50);
-  const [line] = reconcileCitoSignals([], [{ from: 'workstation', to: 'buildbox', preview }]);
-  assert.equal(line.text.length, 120);
-  assert.ok(line.text.endsWith('…'));
-  assert.deepEqual(reconcileCitoSignals([], [{ from: 'workstation', to: 'buildbox', preview: 'a'.repeat(120) }])[0].text,
-    'a'.repeat(120));
+  assert.deepEqual(model.signals.map(({ id }) => id), ['message-1', 'message-2', 'message-3']);
+  const summarize = (preview) => buildCitoModel({ txHints: [{ from: 'workstation', to: 'buildbox', preview }] }).summary_lines[0].text;
+  const truncated = summarize('word '.repeat(50));
+  assert.equal(truncated.length, 120);
+  assert.ok(truncated.endsWith('…'));
+  assert.equal(summarize('a'.repeat(120)), 'a'.repeat(120));
 });
 
 test('default Cito model preserves the empty wire shape and adds empty bindings and signals', () => {
@@ -78,6 +81,25 @@ test('weighted admission keeps focused, bound and unread routes ahead of quiet e
   assert.ok(model.edges.every(({ from, to }) => retained.has(from) && retained.has(to)));
   assert.equal(model.summary_lines.length, 2);
   assert.equal(model.unread_count, 80);
+});
+
+test('edge admission reserves space for distinct missing endpoints before changing either rail', () => {
+  for (const [rail, peer] of [['local', 'remote'], ['remote', 'local']]) {
+    const focused = Array.from({ length: 5 }, (_, i) => `focus-${i}`);
+    const nodes = [...focused, 'first', 'second', 'loop'].map((id) => ({ id, rail }));
+    nodes.push({ id: 'blocked-peer', rail: peer }, { id: 'admitted-peer', rail: peer });
+    const loop = { from: 'loop', to: 'loop' };
+    const later = { from: 'loop', to: 'admitted-peer' };
+    const model = buildCitoModel({ nodes, focusedNodes: new Set(focused), edges: [
+      { from: 'first', to: 'second', unread: true }, // Two distinct endpoints cannot fit one slot.
+      loop, // One endpoint fits, even though it appears twice.
+      { from: 'blocked-peer', to: 'first' }, // A full rail must not admit its peer first.
+      later, // An already retained endpoint needs no space on the full rail.
+    ] });
+    assert.deepEqual(model.rails[rail].map(({ id }) => id), [...focused, 'loop']);
+    assert.deepEqual(model.rails[peer].map(({ id }) => id), ['admitted-peer', 'blocked-peer']);
+    assert.deepEqual(model.edges.map(({ from, to }) => ({ from, to })), [loop, later]);
+  }
 });
 
 test('alternating rail barycenters remove a fan-out crossing left by strongest-pair admission', () => {

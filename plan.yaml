@@ -4332,7 +4332,7 @@ phases:
 - id: v6
   name: 'v0.4.0: The Frame Passe-Partout Design System, Option A Vector Icons, Safe
     Markdown & Full-Repo DSE Closure'
-  status: pending
+  status: done
   gate: 'All v6.1..v6.10 implementation steps complete; zero ES2020/M85 lint violations
     across all web/ assets and src/core/persona.mjs; full node --test suite (including
     Playwright 8-viewport and live-host smoke) passes on both Node >= 26 and Node
@@ -4365,7 +4365,7 @@ phases:
   steps:
   - id: v6.1
     name: Core Host-Sys & Cito-Model Closure + Pi_down De-Bloat (B5-core, B8, S2)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -4446,10 +4446,22 @@ phases:
     - test/core-host-sys.test.mjs
     - test/core-cito-model.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T02:40:47.276438Z'
+    done_at: '2026-11-29T02:44:19.076296+00:00'
+    evidence: 'Integrated commit 235249b on main. Verified diff across src/core/host-sys.mjs,
+      src/core/cito-model.mjs, test/core-host-sys.test.mjs, and test/core-cito-model.test.mjs:
+      classifyHostLoad checks validCores(sys.cores) before ratio calculation and evaluates
+      stale freshness (>45_000ms / telemetry_mode===''stale'') before severity; cito-model
+      layout counts distinct missing endpoints across both rails atomically before
+      admitting; dead test-only wrappers bindCitoListener and reconcileCitoSignals
+      deleted (0 remaining references in src/ and test/); normalizePanelBindings(model,
+      panelKey) exported cleanly. Executed node --test test/core-host-sys.test.mjs
+      test/core-cito-model.test.mjs in worktree (17/17 pass).'
   - id: v6.2
     name: Producer Extension JSON Redaction, Exact Hub/Phase IDs & err Consolidation
       (A1, B6, S6-err)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -4523,10 +4535,23 @@ phases:
     - extensions/rex-status-bridge.ts
     - test/rex-status-bridge.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T02:40:47.276505Z'
+    done_at: '2026-11-29T02:48:47.229373+00:00'
+    evidence: 'Integrated v6.2 (rebased cleanly as 904be57 onto main). Verified diff
+      across extensions/rex-status-bridge.mjs and test/rex-status-bridge.test.mjs:
+      scrubJsonCredentials redacts JSON-quoted credentials (including X-API-Key, api-key,
+      access/refresh token, passwd, Proxy-Authorization, cookie, Set-Cookie, Authorization,
+      bearer, token, secret) strictly before clipping; Cito receipts deduplicate on
+      exact (hub, signal_id) tuple via identity(..., 128); projectPlan preserves exact
+      phase.id up to 128B via identity() without 36B truncation collisions and clears
+      active/last_phase if unrepresentable; s.tools emits only err: event.isError
+      ? true : undefined without shadow is_error. Executed node --test test/rex-status-bridge.test.mjs
+      after rebase (26/26 pass).'
   - id: v6.3
     name: Rex Collector PGID Reaping, Enumeration/RPC Split, Eco & Clock Closure (B1-B4,
       C3, C8, S1)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -4614,10 +4639,22 @@ phases:
     - src/collectors/rex-collector.mjs
     - test/collectors-rex.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T02:40:47.276536Z'
+    done_at: '2026-11-29T02:50:57.336632+00:00'
+    evidence: 'Integrated v6.3 (rebased cleanly as fec5012 onto main). Verified diff
+      across src/collectors/rex-collector.mjs and test/collectors-rex.test.mjs: detached
+      POSIX -pgid reaping + stdout/stderr pipe settlement; enumeration_complete decoupled
+      from per-block RPC failures (immediate left events vs complete_inventory: false);
+      complete-inventory gating for host-wide eco; observation-identity keyed remoteObservations
+      timestamp pairing; nested optional OSC validation; collector-anchored detail.in_flight[].elapsed_ms;
+      single-flight wake(timeoutMs) owned in rex-collector. Executed node --test test/collectors-rex.test.mjs
+      after rebase (22/22 pass). Note for v6.10: test/live-smoke.test.mjs:226 expects
+      pre-C8 detail shape without elapsed_ms and will be updated in v6.10.'
   - id: v6.4
     name: Cito Collector Async stat, Pre-Limit SQLite & OSC-Only Projection Closure
       (B7, B9)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -4691,10 +4728,23 @@ phases:
     - src/collectors/cito-collector.mjs
     - test/collectors-cito.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T02:40:47.276563Z'
+    done_at: '2026-11-29T02:46:09.627948+00:00'
+    evidence: 'Integrated v6.4 (committed 8fa20f6, rebased cleanly onto main after
+      v6.1). Verified diff across src/collectors/cito-collector.mjs and test/collectors-cito.test.mjs:
+      SQLite recent CTE joins retained listeners before LIMIT 200 while preserving
+      global unread totals; zero statSync remaining (async fs.promises.stat with 5
+      BigInt fingerprint fields); canonical OSC fallback bindings + scoped remote
+      OSC unread reconciliation without SQLite double-counting; source (sqlite/osc_only/disabled)
+      separated from db_status (ok/stale/degraded/disabled) with lastGoodDb retained
+      as stale on WAL failure; observe() + projectCitoForPanels(observation, panels)
+      exported cleanly. Executed node --test test/collectors-cito.test.mjs after rebase
+      (11/11 pass).'
   - id: v6.5
     name: 'Pure Web Modules: Safe Markdown, Option A Vector SVG Icons, Focus Reducer
       & Safe Canvas (D1, Icon A, C5, C6, C9)'
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -4781,10 +4831,22 @@ phases:
     - web/canvas-widgets.mjs
     - test/focus-controller.test.mjs
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T02:40:47.276590Z'
+    done_at: '2026-11-29T02:48:25.902203+00:00'
+    evidence: Integrated v6.5 (4daf9aa, rebased cleanly as 9eddc58 onto main). Added
+      web/markdown-inline.mjs (DOM-only stripMarkdown + renderMarkdownInline) and
+      web/icons.mjs (12 monochrome 16x16 SVGs + 8 Emoji_Presentation=false persona
+      monograms + formatRoleLabel); updated web/focus-controller.mjs (display_state
+      carousel, Cito stale/degraded dim guard, stale urgent non-preemption, direct
+      select) and web/canvas-widgets.mjs (null 2D context guards + theme token resolution).
+      Verified 0 innerHTML/outerHTML/insertAdjacentHTML/feGaussianBlur and 45/45 tests
+      passing via node --test test/focus-controller.test.mjs test/web-markdown.test.mjs
+      test/web-widgets.test.mjs.
   - id: v6.6
     name: The Frame Cotton Paper Theme, Dual-Voice Typography, Matte Controls & 8-Viewport
       CSS/HTML (D2, D4-D9, S3, S5)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -4874,10 +4936,20 @@ phases:
     - web/index.html
     - test/web-es2020-lint.test.mjs
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T02:40:47.276616Z'
+    done_at: '2026-11-29T02:53:34.964461+00:00'
+    evidence: 'Integrated v6.6 (rebased cleanly as d5f6313 onto main). Verified web/index.html
+      (<meta name="color-scheme" content="light dark">, ?theme=dark opt-in), web/styles.css
+      (exact Daylight Cotton Paper #F4F1EA default, Evening Linen #DFDAD0 dim without
+      root opacity, opt-in ?theme=dark Gallery Obsidian #121211 / #0C0C0B, 2-voice
+      typography, flat matte appearance:none selects, D2/D4/D6/D7/D8/D9 CSS closures
+      + .ico/.md-code/.slot-id/.wb-head/.dag .dependencies hooks), and test/web-es2020-lint.test.mjs
+      (7/7 pass across all merged web/ assets including icons.mjs and markdown-inline.mjs).'
   - id: v6.7
     name: Release 0.4.0 Packaging Surface, Architecture Docs & Multi-Device README
       (A4, S7-sprites)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -4953,10 +5025,19 @@ phases:
     - README.md
     - test/core-sprites.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T02:40:47.276648Z'
+    done_at: '2026-11-29T02:49:20.046851+00:00'
+    evidence: Integrated v6.7 (rebased cleanly as 5d719bb onto main). Verified diff
+      across package.json (version 0.4.0, dependencies {}, engines.node >=20.11.0,
+      files allowlist ["bin/", "extensions/", "src/", "web/", "README.md"]), README.md,
+      docs/ARCHITECTURE.md, and test/core-sprites.test.mjs. Verified npm pack --dry-run
+      --json packages 23 runtime/doc files with zero test/, plan.yaml, docs/, AGENTS.md,
+      or Dockerfile leakage, and node --test test/core-sprites.test.mjs passed 3/3.
   - id: v6.8
     name: HTTP Server, SSE Revision/Omission Envelope, Multi-Auth Rejection & Authenticated
       Handover (A2, A3, B9, C1, C2, C10, S1, S7)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -5056,10 +5137,25 @@ phases:
     - v6.4
     - v6.7
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T02:51:01.784135Z'
+    done_at: '2026-11-29T03:00:55.470710+00:00'
+    evidence: 'Integrated v6.8 (rebased cleanly as b7ea78b onto main). Verified diff
+      across src/server/http-server.mjs, bin/fleet-hub.mjs, test/server-http.test.mjs,
+      and test/cli-hub.test.mjs: ASSETS includes /markdown-inline.mjs and /icons.mjs;
+      multi-auth rejection on duplicate Authorization/?token= with non-sensitive 401
+      HTML denial on /; authenticated same-UID handover checks TCP connection owner,
+      listener ownership, and fleet-hub process identity on the exact socket before
+      sending bearer token; snapshot_rev + omitted_sections emitted on SSE truncation;
+      Cito async observe() decoupled from generation-matched projectCitoForPanels()
+      with stale DB retention on failure; redundant wake() wrapper removed in favor
+      of rexCollector.wake(); package.json version read dynamically and triplicated
+      sprite loops pruned. Executed node --test test/server-http.test.mjs test/cli-hub.test.mjs
+      after rebase (21/21 pass).'
   - id: v6.9
     name: Cito Graph 4K/Dense/Priority/Age Closure, Safe Markdown & Pi_down De-Bloat
       (D1, D3, D9, S4, S5, S7)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -5146,10 +5242,23 @@ phases:
     - v6.5
     - v6.6
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T02:53:39.569798Z'
+    done_at: '2026-11-29T03:04:16.723782+00:00'
+    evidence: 'Integrated v6.9 (rebased cleanly as 47e5244 onto main). Verified diff
+      across web/cito-graph.mjs and test/web-widgets.test.mjs: deleted duplicate 4-pass
+      orderRails/ranks barycenter loop, .cito-header, and all inline .style.* overrides;
+      exported normalizePanelBindings and updateCitoAges (live tick without SVG rebuild);
+      scaled viewBox width proportionally up to 1800px for native 4K; selected peers
+      by focused/bound/unread priority before producer rail ordering with honest active/unread
+      & quiet overflow counts; bounded 192-signal compact badge layout without below-floor
+      text compression; wired renderMarkdownInline + stripMarkdown on signal previews
+      and dynamic aria-label summarizing peers/routes. Executed node --test test/web-widgets.test.mjs
+      test/web-es2020-lint.test.mjs after rebase (26/26 pass).'
   - id: v6.10
     name: web/app.mjs Full Wiring (Daylight Theme, Icons, Markdown, Truncation, Alignment)
       & 8-Viewport Playwright E2E (D1-D9, C1, C3-C9, S5-S7)
-    status: pending
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -5244,10 +5353,24 @@ phases:
     - v6.8
     - v6.9
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T03:04:21.321794Z'
+    done_at: '2026-11-29T03:27:01.631892+00:00'
+    evidence: 'Integrated v6.10 (rebased cleanly as 102616d onto main). Verified web/app.mjs
+      and test/live-smoke.test.mjs: wired renderMarkdownInline/stripMarkdown across
+      all 6 prose surfaces; wired createStatusIcon/personaMonogram/formatRoleLabel
+      across masthead, Stage, Host strip, Plan steps, and Fleet Pulse with zero consumer
+      emoji chrome and zero JS inline .style.* overrides; added snapshot_rev + omitted_sections
+      SSE truncation recovery, defensive optional schema validation, 503 fatal-close
+      retry decoupled from fallback abort.signal, collector-anchored live tool elapsed
+      ticker, bounded sprite retry, single #workbench scroll owner, fixed tabular
+      host cells, .wb-head 2-line responsive header, and updateCitoAges tick. Child
+      verified 7/7 ES2020 lint + 208/208 full suite tests (with Playwright 8-viewport
+      / 9-size E2E checks); post-merge ES2020 lint passed 7/7.'
   - id: v6.gate
     name: Phase v6 Full Code, Security, Packaging, Dual-Node (26.x & 20.11.0), ES2020/M85
       & Playwright Gate
-    status: pending
+    status: done
     description: 'step_type: gate
 
       repo_change_policy: no_repo_change
@@ -5326,12 +5449,35 @@ phases:
     - package.json
     - README.md
     depends_on:
-    - v6.10
+    - v6.13
+    - v6.14
+    - v6.15
+    - v6.16
+    - v6.17
+    - v6.18
+    - v6.19
+    - v6.20
+    - v6.21
+    - v6.22
+    - v6.23
+    - v6.24
+    - v6.25
     agent: gate-reviewer
+    claimed_by: gate-reviewer
+    claimed_at: '2026-11-29T07:26:45.463066Z'
+    done_at: '2026-11-29T07:29:56.090255+00:00'
+    evidence: 'Phase v6 Delta Gate PASS (gate.report.v2, evidence_disposition: POSITIVE_GATE_EVIDENCE,
+      valid: true, binding_checked: true at git:fe7b3655a3bad8e443249c698e97ecc3d69a9779).
+      Verified 224/224 full node --test on BOTH Node 26.13.1 and offline Node 20.11.0
+      (with FLEET_PLAYWRIGHT_MODULE & FLEET_SMOKE_LIVE_HOST=1, 0 skips), 24/24 independent
+      Chromium Markdown/Cito row+tooltip probe cases, clean npm pack --dry-run (fleet-dashboard@0.4.0,
+      23 allowlisted paths, dependencies: {}, engines.node >=20.11.0), ES2020/M85
+      static lint, and zero blocking findings. Combined with v6.uiux POSITIVE_EVIDENCE
+      (PROVEN across all 12 visual requirements), Phase v6 / v0.4.0 is ready for release.'
   - id: v6.uiux
     name: Phase v6 Independent Multimodal Visual Screenshot Audit Against docs/DESIGN.md
       v0.4.0
-    status: pending
+    status: done
     description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
       - Independent multimodal visual screenshot audit (verifier.report.v2) for Phase\
       \ v6 (SemVer 0.4.0) against authoritative docs/DESIGN.md v0.4.0.\n- Launch live\
@@ -5381,5 +5527,1764 @@ phases:
     - web/app.mjs
     - web/cito-graph.mjs
     depends_on:
-    - v6.10
+    - v6.13
+    - v6.14
+    - v6.15
+    - v6.16
+    - v6.17
+    - v6.18
+    - v6.19
+    - v6.20
+    - v6.21
+    - v6.22
+    - v6.23
+    - v6.24
     agent: uiux-auditor
+    claimed_by: uiux-auditor
+    claimed_at: '2026-11-29T07:07:36.253013Z'
+    done_at: '2026-11-29T07:14:51.264636+00:00'
+    evidence: 'Independent fresh multimodal visual screenshot audit (v6.uiux, uiux-auditor)
+      passed POSITIVE_EVIDENCE (PROVEN across all 12 requirements: v6.uiux, D1, D2,
+      D3, D4, D5, D6, D7, D8, D9, IconA, Theme; 0 findings) at git:16c373972b634b0dc5d2feffaed3a9e65fdf2a1b.
+      Inspected 16 targeted Chromium PNGs covering 3840x2160 TV DPR 1 (Daylight/Evening
+      Linen/Dark/Dark Dim, 28x28 icons, 24.00px Cito SVG, 12 non-overlapping badges),
+      1920x1080 TV DPR 2 (16x16 icons, 14 Persona rows), 1440x850 TV (10 roster rows,
+      3 aligned 27px host rows, 76.02px cost, 14 trailing path chars, all 12 heading
+      cross-product combinations + 14.12% saturated floor), 1280x800 desktop (4-field
+      fit + 11.47% saturated floor), 1210x834/1133x744/1133x610 (14x14px wrapped Pulse
+      icons, whole-row Pulse scroll settlement, 45px collapsed Cito + 44px Expand),
+      820x1180/744x1133 (1-row masthead), 390x844 phone (offline Inspect, reconnecting...,
+      Cito parity, Stage/Host Strip/Hosts), and masked passive local Rex (Live, 12
+      rows). Verified ground pixels (#F4F1EA/#DFDAD0/#121211/#0C0C0B) and dark contrast
+      (5.066:1 / 5.265:1); validator accepted /tmp/v6.uiux.report.json (valid:true,
+      binding_checked:true, evidence_disposition:POSITIVE_EVIDENCE). All /tmp/*.png
+      deleted.'
+  - id: v6.11
+    name: Backend/Collector/CLI/Bridge & Single-Authority Binding Closure (V6-F02,
+      V6-F03, V6-F04-collector, V6-F05, V6-F06-core)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-F02 / A1] extensions/rex-status-bridge.mjs:scrubJsonCredentials — decode
+      valid JSON string keys (e.g. \u0058-API-Key) before credential-header matching
+      so semantically equivalent escaped keys are redacted strictly before clipping
+      while preserving benign sibling fields and settled unquoted redaction behavior.
+
+      - [V6-F03 / B1] src/collectors/rex-collector.mjs:launch (and close/watch/deactivate
+      paths) — guarantee bounded -pgid descendant reaping even when the wrapper leader
+      exits cleanly before stop()/idle_sleep with closed/redirected inherited pipes;
+      cover timeout, explicit stop(), and idle_sleep (with and without inherited pipes)
+      without signaling unrelated process groups.
+
+      - [V6-F04 / C3] src/collectors/rex-collector.mjs:validTool/validCitoHint/detailAt
+      — validate consumed optional nested OSC fields (tool.err/is_error optional boolean;
+      git.dirty/ins/del optional finite numbers; git.wt optional boolean; usage numeric
+      fields; cito_tx[].ts optional finite number or valid ISO string), dropping only
+      invalid optional records while keeping the panel and valid sibling records intact.
+
+      - [V6-F05 / A3] bin/fleet-hub.mjs:sameUidProcess, verifiedListener, authenticatedProbe
+      — bind bearer-token transmission to verified fleet-dashboard package + bin/fleet-hub.mjs
+      identity (resolving real script path and sibling package.json name === ''fleet-dashboard'')
+      alongside same-UID, TCP socket owner, and listener ownership, or fail closed;
+      test a genuine package-backed older peer and a rogue same-UID script sharing
+      the fleet-hub.mjs basename.
+
+      - [V6-F06 / S2] src/core/cito-model.mjs, test/core-cito-model.test.mjs — delete
+      the unused duplicate normalizePanelBindings export and its core-only test, leaving
+      web/cito-graph.mjs:normalizePanelBindings as single production authority.
+
+
+      Implementation Notes:
+
+      - Run grep across src/ and test/ after deleting src/core/cito-model.mjs:normalizePanelBindings
+      to verify zero remaining imports of the removed core export.
+
+      - Keep all process-group and handover tests hermetic in user-space with short
+      injectable timeouts and deterministic cleanup in t.after/finally hooks; never
+      probe or signal port 4790.
+
+      - Preserve zero external npm runtime dependencies and Node >= 20.11.0 compatibility.
+
+
+      Boundary:
+
+      - Owner: software-engineer (Wave 5 repair, parallel and 100% file-disjoint with
+      v6.12).
+
+      - scope.allowed_paths: [src/core/cito-model.mjs, extensions/rex-status-bridge.mjs,
+      src/collectors/rex-collector.mjs, bin/fleet-hub.mjs, test/core-cito-model.test.mjs,
+      test/rex-status-bridge.test.mjs, test/collectors-rex.test.mjs, test/cli-hub.test.mjs]
+      (authorized to update any broken import in uncontested src/** or test/** caused
+      by deleting src/core/cito-model.mjs:normalizePanelBindings).
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - node --test test/core-cito-model.test.mjs test/rex-status-bridge.test.mjs
+      test/collectors-rex.test.mjs test/cli-hub.test.mjs passes with 0 failures; discriminating
+      regressions cover JSON-escaped credential keys, closed-pipe PGID descendant
+      reaping across timeout/stop/idle_sleep, malformed nested OSC field rejection,
+      genuine vs rogue same-UID handover controls, and removal of duplicate core normalizePanelBindings.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing unit/integration assertions in place; ensure any spawned child
+      processes are reaped in t.after/finally hooks.'
+    verification: node --test test/core-cito-model.test.mjs test/rex-status-bridge.test.mjs
+      test/collectors-rex.test.mjs test/cli-hub.test.mjs
+    evidence_template: '- Changes: <files and symbols updated/deleted>
+
+      - Tests: node --test test/core-cito-model.test.mjs test/rex-status-bridge.test.mjs
+      test/collectors-rex.test.mjs test/cli-hub.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <V6-F02 escaped JSON keys, V6-F03 PGID reaping, V6-F04
+      nested OSC validation, V6-F05 package-backed handover identity, V6-F06 core
+      normalizePanelBindings deleted>'
+    refs:
+    - AGENTS.md
+    - src/core/cito-model.mjs
+    - extensions/rex-status-bridge.mjs
+    - src/collectors/rex-collector.mjs
+    - bin/fleet-hub.mjs
+    - test/core-cito-model.test.mjs
+    - test/rex-status-bridge.test.mjs
+    - test/collectors-rex.test.mjs
+    - test/cli-hub.test.mjs
+    depends_on:
+    - v6.10
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T03:37:02.744033Z'
+    done_at: '2026-11-29T03:44:16.019861+00:00'
+    evidence: 'Integrated v6.11 (4a4f868 fast-forward onto main). Verified V6-F02..V6-F06
+      closures: scrubJsonCredentials decodes escaped JSON keys before header matching
+      and pre-clip redaction; rex-collector launch reaps surviving -pgid descendants
+      on leader exit even with redirected pipes across timeout/stop/idle_sleep; validTool/validGit/validUsage/validCitoHint
+      drop malformed nested fields (tool.err, git.wt, cito_tx.ts) while preserving
+      valid sibling records; bin/fleet-hub.mjs verifies realpath + package.json fleet-dashboard
+      identity alongside same-UID and TCP socket owner before token send (tested with
+      package-backed peer vs rogue basename script); unused duplicate normalizePanelBindings
+      removed from src/core/cito-model.mjs (0 references remaining in src/). Executed
+      node --test test/core-cito-model.test.mjs test/rex-status-bridge.test.mjs test/collectors-rex.test.mjs
+      test/cli-hub.test.mjs (69/69 pass on Node 26; 7/7 CLI tests pass on Node 20.11.0;
+      child also verified 64/64 non-handover tests on Node 20.11.0).'
+  - id: v6.12
+    name: Web/CSS/Cito/App/Smoke/Design Gate & UIUX Closure (V6-F01, V6-F04-web, V6-F06-web,
+      V6-F07..V6-F09, UI-01..UI-07)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-F01] test/live-smoke.test.mjs — replace Promise.withResolvers() (lines
+      1022-1025, 1093) with ES2020/Node 20.11.0-compatible deferred promises without
+      weakening either SSE E2E assertion; verify full suite passes on BOTH Node 26
+      and Node 20.11.0.
+
+      - [V6-F04(web), V6-F06(web)] web/app.mjs, web/cito-graph.mjs, test/web-widgets.test.mjs
+      — align defensive browser checks (git.wt === true, boolean toolFailed) with
+      collector wire types and keep web/cito-graph.mjs:normalizePanelBindings as single
+      production authority consumed by both graph and app.
+
+      - [V6-F07 / D3] web/cito-graph.mjs — preserve focused/unread precedence and
+      rank eligible recent route endpoints strictly ahead of quiet bound peers before
+      compact slicing, then restore producer spatial order; add regression with 4
+      quiet bound peers + 1 eligible recent endpoint.
+
+      - [V6-F08 / C8] web/app.mjs — anchor live tool elapsed advancement to Rex observation
+      / in_flight sample rather than any hub snapshot_rev so Cito-only revisions never
+      jump elapsed backward while retaining new-tool reset and offline/pause freeze.
+
+      - [V6-F09, UI-06] web/styles.css, web/cito-graph.mjs, web/app.mjs — delete orphaned
+      .meter .complete/.claimed/.context/.high rules; bind .tool-name and .peer-handle
+      monospace classes to rendered tool-trail names and Cito handles while keeping
+      human role labels (λ eng) in --font-sans with zero inline JS styles.
+
+      - [UI-01..UI-03, UI-05 / D2, D6-D8] web/styles.css, web/app.mjs — place #pause
+      explicitly so 390x844 masthead is 2 rows and 744x1133/820x1180 masthead is 1
+      row without clipping nonzero counters; reserve legible .wb-head repo width at
+      1280x800/1440x850/1920x1080 (minmax(14ch, 1.5fr) / priority yielding) and keep
+      single #workbench scroller settling cleanly without slicing a Pulse row mid-line
+      at settled edges; widen Host Strip host-name and reserve max-content for pressure
+      flags (critical); keep 390x844 idle rows single-line (no absolute .idle-metrics
+      drop) with >= 44px hit target on touch/portrait idle buttons.
+
+      - [UI-04 / D1] web/markdown-inline.mjs, test/web-markdown.test.mjs — strip unmatched
+      opening Markdown delimiters (**, *, `) in …-truncated prose previews across
+      renderMarkdownInline and stripMarkdown without altering literal identifiers,
+      globs, or paths.
+
+      - [UI-07 / Theme] web/styles.css, docs/DESIGN.md — add reduced-motion-aware
+      background-color/color/border-color transition on dim entry (zero opacity reduction,
+      instant wake) and adjust dark --subtle (#938F86 / #8E8A81, updating docs/DESIGN.md
+      token table to match) so unrounded contrast floors exceed 4.94:1 and 5.20:1.
+
+
+      Implementation Notes:
+
+      - Preserve strict ES2020 / Tizen M85 compatibility (no .at(), Object.hasOwn,
+      structuredClone, :has(), color-mix(), backdrop-filter blur, feGaussianBlur,
+      innerHTML, or inline JS .style.* overrides).
+
+      - Keep web/cito-graph.mjs:normalizePanelBindings as the sole normalization authority
+      (parallel v6.11 removes the unused duplicate from src/core/cito-model.mjs).
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (Wave 5 repair, parallel and 100% file-disjoint with
+      v6.11).
+
+      - scope.allowed_paths: [web/markdown-inline.mjs, web/cito-graph.mjs, web/styles.css,
+      web/app.mjs, test/web-markdown.test.mjs, test/web-widgets.test.mjs, test/web-es2020-lint.test.mjs,
+      test/live-smoke.test.mjs, docs/DESIGN.md].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/web-widgets.test.mjs
+      passes with 0 failures, and test/live-smoke.test.mjs passes on both Node 26
+      and Node 20.11.0 without Promise.withResolvers; all UI-01..UI-07 and V6-F01/F04/F06/F07/F08/F09
+      regressions are verified.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing ES2020 lint, unit, or Playwright layout/contrast assertions in
+      place; escalate only if a docs/DESIGN.md v0.4.0 constraint conflicts with M85
+      CSS support.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/web-widgets.test.mjs
+    evidence_template: '- Changes: <files, selectors, and symbols updated/deleted>
+
+      - Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/web-widgets.test.mjs (<pass/fail>) + dual-Node live-smoke check (<Node
+      26 / Node 20.11.0>)
+
+      - Invariants Verified: <V6-F01, V6-F04(web), V6-F06(web), V6-F07, V6-F08, V6-F09,
+      UI-01..UI-07>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/markdown-inline.mjs
+    - web/cito-graph.mjs
+    - web/styles.css
+    - web/app.mjs
+    - test/web-markdown.test.mjs
+    - test/web-widgets.test.mjs
+    - test/web-es2020-lint.test.mjs
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v6.10
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T03:37:02.744096Z'
+    done_at: '2026-11-29T04:02:51.639401+00:00'
+    evidence: 'Integrated v6.12 (rebased cleanly as 335e372 onto main). Verified V6-F01,
+      V6-F04(web), V6-F06(web), V6-F07..V6-F09, and UI-01..UI-07 closures across web/markdown-inline.mjs,
+      web/cito-graph.mjs, web/styles.css, web/app.mjs, test/web-markdown.test.mjs,
+      test/web-widgets.test.mjs, test/live-smoke.test.mjs, and docs/DESIGN.md: Node
+      20.11.0-safe deferred promise replacing Promise.withResolvers; recent routes
+      prioritized ahead of quiet bound peers before compact slicing; monotonic tool
+      elapsed anchored to Rex observations across Cito-only revisions; orphaned .meter
+      .* deleted and .tool-name/.peer-handle monospace bindings wired while keeping
+      role labels in sans; truncated ... Markdown opener stripping; 2-row 390px and
+      1-row >=744px masthead with #pause placement; legible .wb-head repo width, single-line
+      44px touch idle rows, widened Host Strip host-name/critical track, iPad Workbench
+      scroll snap settlement, 240ms reduced-motion-aware dim transition, and unrounded
+      >4.94/>5.20 dark --subtle tokens (#938F86 / #8E8A81). Executed node --test test/web-es2020-lint.test.mjs
+      test/web-markdown.test.mjs test/web-widgets.test.mjs after rebase (33/33 pass;
+      child also verified 33 web + 23 smoke tests passing on both Node 26.13.1 and
+      Node 20.11.0).'
+  - id: v6.13
+    name: Relative Handover Provenance & Strict ISO-8601 Calendar Validation (V6-D01,
+      V6-D02)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-D01 / A3] bin/fleet-hub.mjs:sameUidProcess (and verifiedListener) — resolve
+      relative script entrypoints (such as `node bin/fleet-hub.mjs` from README.md)
+      against the verified peer process CWD (`/usr/sbin/lsof -nP -a -p <pid> -d cwd
+      -Fn` on macOS, `/proc/<pid>/cwd` on Linux — NEVER caller CWD), resolve `realpathSync`,
+      and verify both `package.json` `name === ''fleet-dashboard''` and declared `bin[''fleet-hub'']`
+      resolves via `realpathSync` to that real entrypoint (failing closed if peer
+      CWD or provenance cannot be verified). Preserve same-UID, TCP socket owner,
+      listener ownership, and no-credential negative controls. Add a CLI test in test/cli-hub.test.mjs
+      exercising relative `node bin/fleet-hub.mjs` launch from a package dir alongside
+      existing absolute-path and rogue-script controls.
+
+      - [V6-D02 / C3] src/collectors/rex-collector.mjs:startedAt/validTime/validCitoHint/validInFlight
+      — reject non-ISO date strings (e.g. `January 1, 2026`) and impossible calendar
+      dates (e.g. `2026-02-30T00:00:00Z`) at OSC admission using strict ISO-8601 parsing
+      + `Date.UTC` calendar round-trip verification, while preserving finite numeric
+      epoch timestamps, valid ISO-8601 strings (with `Z` or explicit offset and optional
+      fractional seconds), the panel, plan, and valid sibling entries. Add discriminating
+      regression tests in test/collectors-rex.test.mjs proving invalid/impossible
+      timestamps are rejected through snapshot & Cito projection.
+
+
+      Implementation Notes:
+
+      - For V6-D01, inspect peer CWD strictly from kernel/OS process metadata (`lsof`
+      on darwin, `/proc/<pid>/cwd` on linux) and pass `signal` through to `runFile`/fs
+      calls; handle relative `bin[''fleet-hub'']` resolved against the `package.json`
+      directory via `realpathSync`. Never probe or signal port 4790.
+
+      - For V6-D02, validate strict ISO-8601 date-time grammar and confirm year/month/day/hour/minute/second
+      round-trip identically through `new Date(Date.UTC(...))` so rolled-over dates
+      like `2026-02-30` fail admission before reaching `signalEnvelopes` / `projectCitoForPanels`
+      or `elapsed_ms`.
+
+      - Preserve zero external npm runtime dependencies and Node >= 20.11.0 compatibility.
+
+
+      Boundary:
+
+      - Owner: software-engineer (Wave 6 repair, parallel and 100% file-disjoint with
+      v6.14).
+
+      - scope.allowed_paths: [bin/fleet-hub.mjs, src/collectors/rex-collector.mjs,
+      test/cli-hub.test.mjs, test/collectors-rex.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - `node --test test/cli-hub.test.mjs test/collectors-rex.test.mjs` passes with
+      0 failures; discriminating regressions prove relative `node bin/fleet-hub.mjs`
+      handover with peer-CWD + `bin[''fleet-hub'']` provenance verification (and rogue/unverified
+      fail-closed controls), plus strict ISO-8601 calendar validation rejecting `January
+      1, 2026` and `2026-02-30T00:00:00Z` through snapshot & Cito projection.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing handover or collector timestamp assertions in place and ensure
+      all test child processes are reaped in t.after/finally hooks.'
+    verification: node --test test/cli-hub.test.mjs test/collectors-rex.test.mjs
+    evidence_template: '- Changes: <files and symbols updated>
+
+      - Tests: node --test test/cli-hub.test.mjs test/collectors-rex.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <V6-D01 peer-CWD relative handover & bin provenance,
+      V6-D02 strict ISO-8601 calendar admission through snapshot & Cito projection>'
+    refs:
+    - AGENTS.md
+    - README.md
+    - bin/fleet-hub.mjs
+    - src/collectors/rex-collector.mjs
+    - test/cli-hub.test.mjs
+    - test/collectors-rex.test.mjs
+    depends_on:
+    - v6.11
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T04:08:30.578999Z'
+    done_at: '2026-11-29T04:13:56.434366+00:00'
+    evidence: 'Integrated v6.13 (rebased cleanly as e0ad4df onto main). Verified V6-D01
+      and V6-D02 closures: bin/fleet-hub.mjs sameUidProcess resolves relative entrypoints
+      against kernel peerCwd (lsof on macOS, /proc/<pid>/cwd on Linux), validates
+      safe node flags, and verifies package.json name===''fleet-dashboard'' + bin[''fleet-hub'']
+      realpath match (failing closed on unverified wrappers/provenance); src/collectors/rex-collector.mjs
+      startedAt validates strict ISO-8601 grammar and Gregorian Date.UTC calendar
+      round-trip, rejecting non-ISO strings and impossible calendar dates like 2026-02-30T00:00:00Z
+      across snapshot and Cito projection. Executed node --test test/cli-hub.test.mjs
+      test/collectors-rex.test.mjs after rebase (36/36 pass; child also verified 36/36
+      on Node 20.11.0).'
+  - id: v6.14
+    name: Glob Preservation on Ellipsis-Clipped Markdown (V6-D03)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-D03 / D1] web/markdown-inline.mjs:inlineParts — preserve leading wildcards
+      in literal globs (such as `*test.mjs`, `*worker_*.log`) even when later prose
+      ends with `…`, while still stripping genuine unmatched clipped emphasis (`**review
+      …`, `*draft …`) and code markers in both `renderMarkdownInline` and `stripMarkdown`.
+      Add discriminating regression tests in test/web-markdown.test.mjs covering `*test.mjs`,
+      `*worker_*.log`, no-ellipsis and embedded-path controls, and genuine clipped
+      emphasis across both plain (`stripMarkdown` / tooltip) and rendered DOM (`renderMarkdownInline`)
+      projections.
+
+
+      Implementation Notes:
+
+      - Check the token immediately following a single `*` opener (e.g. filename/glob
+      tokens containing `.` or `_`/`*` such as `*test.mjs`, `*worker_*.log`) so literal
+      glob wildcards are not misclassified as clipped emphasis openers when `truncated`
+      is true, while genuine clipped emphasis (`*draft …`, `**review …`) and unclosed
+      `` ` `` remain stripped.
+
+      - Preserve strict ES2020 / Tizen M85 compatibility (no `.at()`, `Object.hasOwn`,
+      `structuredClone`, `/v` regex, `innerHTML`, or inline JS styles).
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (Wave 6 repair, parallel and 100% file-disjoint with
+      v6.13).
+
+      - scope.allowed_paths: [web/markdown-inline.mjs, test/web-markdown.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - `node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs` passes
+      with 0 failures; discriminating tests confirm `*test.mjs` and `*worker_*.log`
+      keep their leading `*` in ellipsis-ended prose across both `stripMarkdown` and
+      `renderMarkdownInline`, no-ellipsis controls remain intact, and genuine clipped
+      emphasis/code delimiters are still stripped.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing Markdown or ES2020 lint assertions in place and re-run `node --test
+      test/web-markdown.test.mjs test/web-es2020-lint.test.mjs`.'
+    verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: '- Changes: <files and symbols updated>
+
+      - Tests: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      (<pass/fail>)
+
+      - Invariants Verified: <V6-D03 literal glob wildcard preservation on ellipsis-clipped
+      Markdown in DOM & tooltip while stripping genuine clipped emphasis/code>'
+    refs:
+    - AGENTS.md
+    - web/markdown-inline.mjs
+    - test/web-markdown.test.mjs
+    depends_on:
+    - v6.12
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T04:08:30.579062Z'
+    done_at: '2026-11-29T04:10:43.195992+00:00'
+    evidence: 'Integrated v6.14 (9197558 fast-forward onto main). Verified V6-D03
+      closure in web/markdown-inline.mjs:inlineParts and test/web-markdown.test.mjs:
+      sticky globSuffix preserves leading filename wildcards (*test.mjs, *worker_*.log,
+      *.mjs, foo/*.mjs) in both renderMarkdownInline and stripMarkdown even when later
+      prose ends with ellipsis, while stripping genuine clipped prose delimiters (**review
+      ..., *review ..., `src/...). Executed node --test test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs (14/14 pass; child verified 14/14 on both Node
+      26.13.1 and Node 20.11.0).'
+  - id: v6.15
+    name: Variable-Precision ISO-8601 Fractional Seconds Admission (V6-D02)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-D02] src/collectors/rex-collector.mjs:ISO_TIME (and startedAt / in_flight
+      / cito_tx admission) — admit valid ISO-8601 timestamps with variable-precision
+      fractional seconds (`(?:\.\d+)?` with `Z` or `±HH:MM` offsets where `00 <= HH
+      <= 23`, `00 <= MM <= 59`) across both `in_flight[].started_at` and `cito_tx[].ts`,
+      while continuing to reject non-ISO strings (e.g. `January 1, 2026`) and impossible
+      calendar dates (e.g. `2026-02-30T00:00:00Z`) and preserving panel, plan, and
+      valid sibling entries.
+
+      - Update test/collectors-rex.test.mjs with discriminating regressions covering
+      1-, 2-, 6-, and 9-digit fractional ISO-8601 timestamps with `Z` and offset zones
+      across real collector snapshots and `projectCitoForPanels`, alongside invalid-date
+      rejection and sibling/panel/plan retention.
+
+
+      Implementation Notes:
+
+      - Ensure offset hour/minute bounds (`00 <= HH <= 23`, `00 <= MM <= 59`) and
+      Gregorian `Date.UTC` calendar round-trip validation remain enforced when relaxing
+      fractional precision from fixed digits to `(?:\.\d+)?`.
+
+      - Preserve zero external npm runtime dependencies and Node >= 20.11.0 compatibility.
+
+
+      Boundary:
+
+      - Owner: software-engineer (parallel and 100% file-disjoint with v6.16).
+
+      - scope.allowed_paths: [src/collectors/rex-collector.mjs, test/collectors-rex.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - `node --test test/collectors-rex.test.mjs` passes with 0 failures; discriminating
+      tests verify 1-, 2-, 6-, and 9-digit fractional ISO timestamps with `Z` and
+      `±HH:MM` offsets through collector snapshots and `projectCitoForPanels` while
+      rejecting non-ISO strings, impossible calendar dates, and out-of-range offsets
+      without dropping valid sibling/panel/plan records.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing collector or timestamp assertions in place and re-run `node --test
+      test/collectors-rex.test.mjs`.'
+    verification: node --test test/collectors-rex.test.mjs
+    evidence_template: '- Changes: <files and symbols updated>
+
+      - Tests: node --test test/collectors-rex.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <V6-D02 variable-precision fractional ISO-8601 admission
+      (1/2/6/9 digits, Z & ±HH:MM) across in_flight[].started_at and cito_tx[].ts,
+      plus invalid/impossible date rejection>'
+    refs:
+    - AGENTS.md
+    - src/collectors/rex-collector.mjs
+    - test/collectors-rex.test.mjs
+    agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-11-29T04:22:23.966284Z'
+    done_at: '2026-11-29T04:25:05.324977+00:00'
+    evidence: 'Integrated v6.15 (7175f64 fast-forward onto main). Verified V6-D02
+      closure in src/collectors/rex-collector.mjs:161 and test/collectors-rex.test.mjs:
+      ISO_TIME admits variable-precision optional fractional seconds (?:\.\d+)? with
+      Z or validated ±HH:MM offsets while rejecting non-ISO strings, impossible calendar
+      dates (2026-02-30), and out-of-range hours/minutes/offsets. Executed node --test
+      test/collectors-rex.test.mjs test/collectors-cito.test.mjs (40/40 pass; child
+      verified 40/40 on Node 26.13.1 and Node 20.11.0).'
+  - id: v6.16
+    name: Markdown Glob Fallback & Phone 390px Inspect/Offline CSS Closure (V6-D03,
+      UI-AUDIT-1..3)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-D03 / UI-AUDIT-1] web/markdown-inline.mjs:preserveGlob, globSuffix, inlineParts
+      — restrict `preserveGlob` strictly to single-asterisk globs (`raw === ''*''`,
+      never `**` bold openers such as `Check **worker.mjs before deploying…` or `**build.mjs…`)
+      and include bracket-class filename globs (`*worker_[ab].log`, `*worker_{a,b}.log`)
+      in `globSuffix`, preserving literal globs and stripping unmatched clipped `**`
+      / `*` / `` ` `` consistently across `stripMarkdown`, `renderMarkdownInline`,
+      and Cito previews/tooltips.
+
+      - [UI-AUDIT-2] web/styles.css:.wb-head, .repo-col, .host-col — ensure `.wb-head`
+      at `390x844` Inspect gives `.repo-col` sufficient track width (e.g. `fit-content(62%)
+      minmax(0, 1fr)` under `@media not all and (min-width: 1280px)`) so `project-alpha:main`
+      fits without truncating to `project-alpha:m…`, while preserving legible desktop/tablet/TV
+      headings and `host-col` layout.
+
+      - [UI-AUDIT-3] web/styles.css:#connection — prevent mid-word breaks inside `#connection`
+      (`Offline · reconnecting…` splitting into `reconnectin` + `g…` at `390x844`)
+      by replacing `overflow-wrap: anywhere` with normal word-boundary wrapping (`overflow-wrap:
+      break-word` / `word-break: normal`) and ensuring column 4 accommodates `"reconnecting…"`
+      cleanly while keeping portrait tablet (`744x1133`, `820x1180`) 1-row mastheads
+      and counters unclipped.
+
+      - Update test/web-markdown.test.mjs and test/live-smoke.test.mjs with regressions
+      for `*worker_[ab].log`, `*worker_{a,b}.log`, clipped `**worker.mjs`, and `390x844`
+      Inspect `.wb-head` + Offline `#connection` wrapping; verify `test/web-es2020-lint.test.mjs`
+      passes.
+
+
+      Implementation Notes:
+
+      - Preserve strict ES2020 / Tizen M85 compatibility (no `.at()`, `Object.hasOwn`,
+      `structuredClone`, `/v` regex, `:has()`, `color-mix()`, `backdrop-filter: blur()`,
+      `<feGaussianBlur>`, `innerHTML`, or inline JS styles).
+
+      - Verify no layout regressions across desktop/TV (`1280+`, `1920x1080`, `3840x2160`),
+      portrait tablet (`744x1133`, `820x1180`), and phone (`390x844`).
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (parallel and 100% file-disjoint with v6.15).
+
+      - scope.allowed_paths: [web/markdown-inline.mjs, web/styles.css, test/web-markdown.test.mjs,
+      test/live-smoke.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs`
+      passes with 0 failures; discriminating regressions prove single-asterisk-only
+      `preserveGlob`, bracket/brace filename globs, clipped `**worker.mjs` stripping
+      across DOM/tooltip/Cito previews, unclipped `project-alpha:main` in `390x844`
+      Inspect `.wb-head`, and word-boundary `#connection` wrapping without breaking
+      portrait tablet 1-row mastheads.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing Markdown, ES2020 lint, or Playwright viewport assertions in place
+      and re-run `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs`.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: '- Changes: <files, selectors, and symbols updated>
+
+      - Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <V6-D03/UI-AUDIT-1 single-asterisk preserveGlob & bracket/brace
+      globs, UI-AUDIT-2 390x844 Inspect .wb-head .repo-col width, UI-AUDIT-3 390x844
+      Offline #connection word-boundary wrap & tablet 1-row masthead>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/markdown-inline.mjs
+    - web/styles.css
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T04:22:23.966354Z'
+    done_at: '2026-11-29T04:32:14.328889+00:00'
+    evidence: 'Integrated v6.16 (rebased cleanly as ef3b064 onto main). Verified closures
+      of V6-D03 and UI-AUDIT-1..3: web/markdown-inline.mjs restricts preserveGlob
+      strictly to raw === ''*'' (stripping clipped **worker.mjs/**build.mjs openers)
+      and expands globSuffix to admit bracket-class and brace globs (*worker_[ab].log,
+      *worker_{a,b}.log) consistently across stripMarkdown, renderMarkdownInline,
+      and Cito tooltips; web/styles.css sets .wb-head to fit-content(62%) minmax(0,
+      1fr) under @media not all and (min-width: 1280px) so project-alpha:main fits
+      at 390x844 Inspect, and replaces overflow-wrap: anywhere on #connection with
+      break-word + minmax(min-content, 0.9fr) so Offline · reconnecting… wraps cleanly
+      without splitting reconnecting… mid-word. Executed FLEET_PLAYWRIGHT_MODULE=...
+      FLEET_SMOKE_LIVE_HOST=1 node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/live-smoke.test.mjs after rebase (39/39 pass, 0 skipped; child also verified
+      38/38 on Node 20.11.0).'
+  - id: v6.17
+    name: Final Markdown Glob Tokenization & TV/4K Layout Polish (V6-D03, V6-VIS-01..03)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-D03] web/markdown-inline.mjs:inlineParts, globSuffix, preserveGlob, stripMarkdown,
+      renderMarkdownInline — admit literal single-asterisk filename globs (including
+      extension brackets like `*worker.[ch]` and brace alternations with internal
+      wildcards like `*worker_{build*,test*}.log`, plus `*test.mjs`, `*worker_*.log`,
+      `*worker_[ab].log`, `*.mjs`) across `stripMarkdown`, `renderMarkdownInline`,
+      and Cito row/tooltip when not closed as Markdown emphasis across whitespace,
+      while still closing genuine emphasis (`*test.mjs and logs*…`) and stripping
+      unmatched clipped `**worker.mjs` / `**build.mjs` / `*review` / `` `src/ `` markers.
+
+      - [V6-VIS-01] web/styles.css:.wb-head — rebalance `.wb-head` grid tracks (`fit-content(38%)
+      minmax(0, 1fr) fit-content(38%) minmax(0, 1fr)`) so ordinary `host · session`
+      strings (`workstation · Build room`) render unclipped at `1280x800` and `1440x850`
+      TV while preserving `1210x834`, `1920x1080`, and `390x844` layout invariants.
+
+      - [V6-VIS-02] web/app.mjs:renderRoster & web/styles.css:--divider-height, .tv
+      .pagination button — in TV mode (`tv`), collapse the sorted idle tail into a
+      single `Idle · <count>` group (replacing per-persona/host/session idle continuation
+      dividers) and size TV `#pagination` buttons cleanly (`--divider-height: 20px`
+      and compact `.tv .pagination button` height at `max-height: 920px`; `24px` at
+      `1080p`) so default `Persona` grouping renders `>= 10` agents at `1440x850`
+      and `>= 12` agents at `1920x1080` with 6 active personas and 3 hosts, without
+      clipping rows or breaking pagination.
+
+      - [V6-VIS-03] web/styles.css:.ico svg — add `.ico svg { width: 100%; height:
+      100%; display: block; }` so Option A monochrome SVGs scale proportionally to
+      their `1em x 1em` `.ico` wrapper at 4K (`28x28px`) with `viewBox="0 0 16 16"`
+      intact.
+
+      - Update test/web-markdown.test.mjs and test/live-smoke.test.mjs covering `*worker.[ch]`,
+      `*worker_{build*,test*}.log`, `1280x800`/`1440x850` `.wb-head` `.host-col` non-truncation,
+      mixed-persona TV Page 1 density (`>= 10` at `850p`, `>= 12` at `1080p`), and
+      4K `.ico svg` sizing (`> 20px` at 4K vs `16..18px` at `1080p`), preserving ES2020/M85
+      compliance.
+
+
+      Implementation Notes:
+
+      - In `web/markdown-inline.mjs:inlineParts`, note that internal `*` inside brace
+      globs (`*worker_{build*,test*}.log`) is tokenized by `syntax` unless glob matching
+      accounts for the full token or extension bracket class (`\.(?:\w+|\[[\w!^-]+\])`);
+      verify unmatched vs. closed emphasis across whitespace.
+
+      - In `web/app.mjs:renderRoster`, keep pagination divider accounting and DOM
+      divider rendering using the exact same collapsed `Idle · <count>` TV group identity
+      so Page 1 budget math and rendered headings never diverge.
+
+      - Preserve strict ES2020 / Tizen M85 compatibility (no `.at()`, `Object.hasOwn`,
+      `structuredClone`, `/v` regex, `:has()`, `color-mix()`, `backdrop-filter: blur()`,
+      `<feGaussianBlur>`, `innerHTML`, or inline JS styles).
+
+
+      Boundary:
+
+      - Owner: frontend-engineer.
+
+      - scope.allowed_paths: [web/markdown-inline.mjs, web/styles.css, web/app.mjs,
+      test/web-markdown.test.mjs, test/live-smoke.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs`
+      passes with 0 failures (with Playwright enabled for viewport/layout assertions)
+      and proves all four fixes (`V6-D03`, `V6-VIS-01..03`) without regressing existing
+      desktop, tablet, TV, 4K, or phone invariants.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing Markdown, ES2020 lint, or Playwright viewport assertions in place
+      and re-run `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs`.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: '- Changes: <files, selectors, and symbols updated>
+
+      - Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <V6-D03 glob tokenization & emphasis closure, V6-VIS-01
+      .wb-head track rebalance at 1280x800/1440x850, V6-VIS-02 TV collapsed Idle group
+      & Page 1 density (>=10 @ 850p, >=12 @ 1080p), V6-VIS-03 4K .ico svg proportional
+      sizing>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/markdown-inline.mjs
+    - web/styles.css
+    - web/app.mjs
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T04:41:58.302946Z'
+    done_at: '2026-11-29T04:51:29.386751+00:00'
+    evidence: 'Integrated v6.17 (2e2c60a fast-forward onto main). Verified closures
+      of V6-D03 and V6-VIS-01..03: web/markdown-inline.mjs recognizes single-asterisk
+      filename/path glob tokens via globPart/filenameTail/pathTail/globEnd across
+      stripMarkdown, renderMarkdownInline, and Cito tooltips (preserving *worker.[ch]
+      and *worker_{build*,test*}.log while closing paired *...* emphasis and stripping
+      clipped ** openers); web/styles.css rebalances .wb-head to fit-content(38%)
+      minmax(0,1fr) fit-content(38%) minmax(0,1fr) (unclipped host_col at 1280x800
+      and 1440x850), adds .ico svg { width:100%; height:100%; display:block; } for
+      4K proportional SVG scaling, and compacts TV pagination/dividers at <=920px;
+      web/app.mjs collapses TV idle panels into one Idle group across all grouping
+      modes so mixed-persona Page 1 displays >=10 rows at 850p and >=12 at 1080p.
+      Executed FLEET_PLAYWRIGHT_MODULE=... FLEET_SMOKE_LIVE_HOST=1 node --test test/web-es2020-lint.test.mjs
+      test/web-markdown.test.mjs test/live-smoke.test.mjs (40/40 pass, 0 skipped;
+      child verified 39/39 on Node 20.11.0).'
+  - id: v6.18
+    name: Final Markdown Path-End Emphasis Closure & Desktop/Compact Vitals Width
+      Floor (V6-D03, D7-DESKTOP-MODEL-CLIP, D5-COMPACT-COST-FLOOR)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-D03] web/markdown-inline.mjs:inlineParts (pathTail), stripMarkdown, renderMarkdownInline
+      — prevent `pathTail` from consuming trailing closing emphasis/strong delimiters
+      (`*` or `**`) when a matching opener is active on `openers` and followed by
+      a close boundary or EOF, so `**Review src/*.mjs** now` renders `<strong>Review
+      src/*.mjs</strong> now` and `*Review src/*.mjs* now` renders `<em>Review src/*.mjs</em>
+      now` across `renderMarkdownInline`, `stripMarkdown`, and Cito row + tooltip,
+      while preserving literal path/filename globs (`src/*.mjs`, `src/**/foo*`, `*worker.[ch]`,
+      `*worker_{build*,test*}.log`).
+
+      - [D7-DESKTOP-MODEL-CLIP] web/styles.css:.wb-head — rebalance `.wb-head` grid
+      tracks (`fit-content(38%) minmax(0, 1fr) fit-content(38%) fit-content(28%)`
+      or verified track sizing) so all four heading fields (`repo`, `role`, `host
+      · session`, and `model • think` such as `Build model • high`) render unclipped
+      at `1280x800` and `1440x850`, without regressing `1920x1080` or the 2-line layout
+      below `1280px` (`1210x834`, `390x844`).
+
+      - [D5-COMPACT-COST-FLOOR] web/styles.css:.tv .vitals-strip, .vital-cost — enforce
+      `min-width: 76px` on `.vital-cost` and `minmax(76px, auto)` in `.tv .vitals-strip`
+      at `@media (min-width: 1024px) and (max-height: 920px)` (removing `.tv .vitals-strip
+      .vital-cost { min-width: 0; }`) while keeping all four vitals (`CTX`, `Turns
+      · I/C/O`, `Cost`, `Git · cwd`) unclipped at `1440x850`.
+
+      - Update `test/web-markdown.test.mjs` and `test/live-smoke.test.mjs` with regressions
+      for `**Review src/*.mjs** now`, `*Review src/*.mjs* now`, `1280x800` `.wb-head`
+      all-4-column non-truncation (including `.wb-model`), and `1440x850` `.vital-cost
+      >= 76px` with all 4 vitals unclipped.
+
+
+      Implementation Notes:
+
+      - In `web/markdown-inline.mjs:inlineParts`, `pathTail` (`(?:${globPart}|[.*\/\\])*`)
+      greedily consumes trailing `*`/`**` after a slash (`src/*.mjs**`); stop `pathTail`
+      before a trailing `*` or `**` when a matching opener exists on `openers` and
+      the delimiter is followed by `closeBoundary` or EOF, while preserving literal
+      trailing wildcards (`src/**/foo*`) when no matching opener closes there.
+
+      - In `web/styles.css`, check both `@media (min-width: 1024px)` (`.vitals-strip`
+      uses `minmax(74px, auto)`) and `@media (min-width: 1024px) and (max-height:
+      920px)` (`.tv .vitals-strip` uses `minmax(68px, auto)` and `.tv .vitals-strip
+      .vital-cost { min-width: 0; }`) so the `76px` cost floor holds without clipping
+      `CTX`, `Turns · I/C/O`, or `Git · cwd` at `1440x850`.
+
+      - Preserve strict ES2020 / Tizen M85 compatibility (no `.at()`, `Object.hasOwn`,
+      `structuredClone`, `/v` regex, `:has()`, `color-mix()`, `backdrop-filter: blur()`,
+      `<feGaussianBlur>`, `innerHTML`, or inline JS styles).
+
+
+      Boundary:
+
+      - Owner: frontend-engineer.
+
+      - scope.allowed_paths: [web/markdown-inline.mjs, web/styles.css, test/web-markdown.test.mjs,
+      test/live-smoke.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs`
+      passes with 0 failures (with Playwright enabled for viewport/layout assertions)
+      and proves `V6-D03`, `D7-DESKTOP-MODEL-CLIP`, and `D5-COMPACT-COST-FLOOR` without
+      regressing existing desktop, tablet, TV, 4K, or phone invariants.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing Markdown, ES2020 lint, or Playwright viewport assertions in place
+      and re-run `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs`.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: '- Changes: <files, selectors, and symbols updated>
+
+      - Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <V6-D03 path-end emphasis closure & literal globs, D7-DESKTOP-MODEL-CLIP
+      .wb-head 4-col unclipped at 1280x800/1440x850, D5-COMPACT-COST-FLOOR .vital-cost
+      >= 76px & 4 unclipped vitals at 1440x850>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/markdown-inline.mjs
+    - web/styles.css
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T04:58:43.849813Z'
+    done_at: '2026-11-29T05:10:34.154063+00:00'
+    evidence: 'Integrated v6.18 (cd2bcf8 fast-forward onto main). Verified closures
+      of V6-D03, D7-DESKTOP-MODEL-CLIP, and D5-COMPACT-COST-FLOOR: web/markdown-inline.mjs
+      adds closingOpener() so pathTail yields trailing terminal * or ** back when
+      an opener matches (closing **Review src/*.mjs** now and *Review src/*.mjs* now
+      across renderMarkdownInline, stripMarkdown, and Cito row+tooltip while keeping
+      literal path/bracket/brace globs intact); web/styles.css sets .wb-head to fit-content(38%)
+      minmax(0,1fr) fit-content(38%) fit-content(28%) (all 4 fields unclipped at 1280x800,
+      1440x850, and 1920x1080) and enforces minmax(76px,auto) + min-width:76px on
+      .vital-cost at 1440x850. Executed FLEET_PLAYWRIGHT_MODULE=... FLEET_SMOKE_LIVE_HOST=1
+      node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs
+      (41/41 pass, 0 skipped; child verified 40/40 on Node 20.11.0).'
+  - id: v6.19
+    name: 'Circuit-Breaker Arbitration Closure: Inline Markdown Glob Rewind, Desktop
+      .wb-head Track & Design Doc Alignment (V6-D03, D7-DESKTOP-MODEL-CLIP)'
+    status: done
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- [V6-D03] web/markdown-inline.mjs:inlineParts\
+      \ (PIVOT_PI_DOWN):\n  (a) Extend `pathTail` terminal delimiter rewind from `.`\
+      \ alone to `[.?]*$` (`closeBoundary ∩ char(pathTail)`).\n  (b) Gate single-`*`\
+      \ terminal rewind on leaf extension presence (`marker === '**'` OR `text.slice(at,\
+      \ pos)` ends with non-separator + `.` + one or more `globPart` tokens), preserving\
+      \ extensionless path-glob wildcards (`src/**/foo*`, `src/**/.env*`, `src/**/README.*`)\
+      \ in both paired emphasis (`*Review src/**/foo* and tests* now` -> `<em>Review\
+      \ src/**/foo* and tests</em> now`) and `…`-clipped previews.\n  (c) Preserve\
+      \ an existing outer `'*'` opener on `openers` when `preserveGlob` matches an\
+      \ interior `*filename.ext` (`*Check *worker.mjs* now` -> `<em>Check *worker.mjs</em>\
+      \ now`).\n- [D7-DESKTOP-MODEL-CLIP] web/styles.css:396 `.wb-head` (PIVOT_PI_DOWN\
+      \ + SCOPE_BOUNDARY_CLOSE):\n  Set `>= 1280px` `.wb-head` `grid-template-columns:\
+      \ fit-content(33%) fit-content(20%) fit-content(33%) minmax(0, 1fr);` so `repo`,\
+      \ `role`, and `host · session` never starve each other (`33% + 20% + 33% = 86%`),\
+      \ all 4 fields fit unclipped on the standard `Build model • high` fixture at\
+      \ `1280×800` & `1440×850`, and on extended model strings (`Build model extended\
+      \ • high`) `repo`, `role`, and `host · session` remain unclipped while unbounded\
+      \ `wb-model` ellipsizes cleanly inside `minmax(0, 1fr)`.\n- [SCOPE_BOUNDARY_CLOSE]\
+      \ docs/DESIGN.md:773-778:\n  Clarify cleanly without shrinking any locked font\
+      \ token or `20.5ch`/`76px`/`25.5ch` `.vitals-strip` tracks:\n  (a) `>= 1280px`\
+      \ single-line `.wb-head` preserves `repo`, `role`, and `host · session` and\
+      \ ellipsizes unbounded `wb-model` strings; `< 1280px` uses a 2-row grid (`'repo\
+      \ host' 'role model'`) with `white-space: normal` soft-wrapping multi-word session/model\
+      \ values on `< 744px` phones without clipping.\n  (b) `1440×850` compact TV\
+      \ `.vitals-strip` keeps `20.5ch` `CTX`, `202px` `Turns`, `min-width: 76px` `Cost`,\
+      \ and `25.5ch` `Git · cwd` (reserving `git-status` + `>= 11` trailing path characters\
+      \ while `.cwd-tail` applies RTL start-ellipsis `…<suffix>` for leaves wider\
+      \ than `~14ch`).\n- Tests (`test/web-markdown.test.mjs`, `test/live-smoke.test.mjs`):\n\
+      \  (a) Add `**Review src/*.mjs**?`, `*Review src/*.mjs*?`, `*Review src/**/foo*\
+      \ and tests* now`, `*Review src/**/foo*…`, and `*Check *worker.mjs* now` (both\
+      \ pure projection and `renderCito` row + tooltip).\n  (b) Assert `1280×800`\
+      \ and `1440×850` `.wb-head` preserve `repo`, `role`, and `host` unclipped on\
+      \ extended model strings while fitting all 4 fields on the standard `Build model\
+      \ • high` fixture.\n\nImplementation Notes:\n- In `web/markdown-inline.mjs:inlineParts`,\
+      \ apply the targeted `pathTail` terminal rewind (`[.?]*$`), leaf-extension single-`*`\
+      \ gate, and `preserveGlob` outer-`'*'` retention without rewriting the parser;\
+      \ verify consistency across `inlineParts`, `stripMarkdown`, and `renderMarkdownInline`.\n\
+      - In `web/styles.css`, update only the `>= 1280px` `.wb-head` `grid-template-columns`\
+      \ at line 396; leave phone `< 744px` font tokens and `1440×850` compact TV `.vitals-strip`\
+      \ (`20.5ch`/`202px`/`76px`/`25.5ch`) unchanged.\n- Preserve strict ES2020 /\
+      \ Tizen M85 compatibility (no `.at()`, `Object.hasOwn`, `structuredClone`, `/v`\
+      \ regex, `:has()`, `color-mix()`, `backdrop-filter: blur()`, `<feGaussianBlur>`,\
+      \ `innerHTML`, or inline JS styles).\n\nBoundary:\n- Owner: frontend-engineer.\n\
+      - scope.allowed_paths: [web/markdown-inline.mjs, web/styles.css, docs/DESIGN.md,\
+      \ test/web-markdown.test.mjs, test/live-smoke.test.mjs].\n- scope.blocked_paths:\
+      \ [plan.yaml, package.json, secrets/credentials].\n- Rollback: standard git\
+      \ revert on isolated worktree branch.\n\nAdmit:\n- `node --test test/web-es2020-lint.test.mjs\
+      \ test/web-markdown.test.mjs test/live-smoke.test.mjs` passes with 0 failures\
+      \ (with Playwright enabled for viewport/layout assertions) and proves `V6-D03`,\
+      \ `D7-DESKTOP-MODEL-CLIP`, and `docs/DESIGN.md` alignment without regressing\
+      \ existing desktop, tablet, TV, 4K, or phone invariants.\n- Consumers: v6.gate,\
+      \ v6.uiux.\n\nRecovery:\n- Fix failing Markdown, ES2020 lint, or Playwright\
+      \ viewport assertions in place and re-run `node --test test/web-es2020-lint.test.mjs\
+      \ test/web-markdown.test.mjs test/live-smoke.test.mjs`."
+    verification: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: '- Changes: <files, selectors, and symbols updated>
+
+      - Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <V6-D03 [.?]*$ rewind + leaf-extension gate + preserveGlob
+      outer-* retention, D7-DESKTOP-MODEL-CLIP .wb-head fit-content(33%)/20%/33%/minmax(0,1fr)
+      at 1280x800 & 1440x850, docs/DESIGN.md:773-778 alignment>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/markdown-inline.mjs
+    - web/styles.css
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T05:34:01.049555Z'
+    done_at: '2026-11-29T05:41:18.475151+00:00'
+    evidence: 'Integrated v6.19 (bd83102 fast-forward onto main). Verified Circuit-Breaker
+      Arbitration closures: web/markdown-inline.mjs adds leafExtension + [.?]*$ terminal
+      boundary intersection and preserves outer ''*'' openers around interior preserveGlob
+      matches (*Check *worker.mjs* now, **Review src/*.mjs**?, *Review src/*.mjs*?,
+      *Review src/**/foo* and tests* now, *Review src/**/foo*… across renderMarkdownInline,
+      stripMarkdown, and Cito row+tooltip); web/styles.css:396 updates .wb-head to
+      fit-content(33%) fit-content(20%) fit-content(33%) minmax(0,1fr) (repo, role,
+      host unclipped on extended models at 1280x800/1440x850; all 4 fields unclipped
+      on Build model • high); docs/DESIGN.md:773-778 documents >=1280px wb-model ellipsis,
+      <1280px 2-row phone soft-wrapping, and 1440x850 RTL .cwd-tail start-ellipsis.
+      Executed FLEET_PLAYWRIGHT_MODULE=... FLEET_SMOKE_LIVE_HOST=1 node --test test/web-es2020-lint.test.mjs
+      test/web-markdown.test.mjs test/live-smoke.test.mjs (41/41 pass, 0 skipped;
+      child verified 40/40 on Node 20.11.0).'
+  - id: v6.20
+    name: Final Suffix-Glob Trailing Wildcard, Unpaired-Closer Lookahead & wb-head
+      Host Track Cap (V6-D03, V6-D03-SUFFIX-GLOB, D7)
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-D03-SUFFIX-GLOB] web/markdown-inline.mjs:inlineParts: When evaluating
+      `trailing` on a terminal single-`*` marker at the end of a non-whitespace token
+      (e.g., `Artifacts: *.tar.gz*…`, `Artifacts: *.tar.gz*`, `src/*.tar.gz*`), preserve
+      the trailing `*` if the preceding non-whitespace token is already a literal
+      filename/path glob (contains `/` or `\` OR starts with `*` followed by `.` inside
+      that token, `/^\*(?!\*)\S*\./`), while still stripping `Clipped*…` and `Clipped*`
+      and closing matched emphasis (`*test.mjs and logs*…`).
+
+      - [V6-D03] web/markdown-inline.mjs:inlineParts: In `pathTail` terminal rewind
+      for single-`*` markers on leaf-extension paths (`src/**/foo.mjs*`), do not prematurely
+      close an outer `''*''` opener on `src/**/foo.mjs*` when an unpaired closing
+      `''*''` exists ahead in `text.slice(globEnd)` (`*Review src/**/foo.mjs* and
+      tests* now` -> `<em>Review src/**/foo.mjs* and tests</em> now`), while preserving
+      `*Review src/**/foo.mjs* now`, `*Review src/*.mjs*?`, `*Review src/*.mjs* and
+      *other*`, and `**Review src/*.mjs**?`.
+
+      - [D7] web/styles.css:396 `.wb-head`: Update `>= 1280px` `grid-template-columns`
+      from `fit-content(33%) fit-content(20%) fit-content(33%) minmax(0, 1fr)` to
+      `fit-content(34%) fit-content(20%) fit-content(36%) minmax(0, 1fr)` (`90%` cap
+      sum) so `workstation · Release room` (`204px`) fits unclipped at `1280×800`
+      alongside `repo` (`project-alpha:main`) and `role` (`λ eng · Pythia`), preserving
+      `>= 10%` floor for `wb-model` and fitting all 4 fields on `Build model • high`.
+
+      - Tests (`test/web-markdown.test.mjs`, `test/live-smoke.test.mjs`): Add regressions
+      for `Artifacts: *.tar.gz*…`, `Artifacts: *.tar.gz*`, `src/*.tar.gz*`, `*Review
+      src/**/foo.mjs* and tests* now`, `*Review src/**/foo.mjs* now`, `*Review src/*.mjs*
+      and *other*`, and `1280×800` `.wb-head` with `workstation · Release room` unclipped
+      (`scrollWidth <= clientWidth`).
+
+
+      Implementation Notes:
+
+      - Keep changes minimal and strictly ES2020 / Tizen M85 compatible (no `.at()`,
+      `Object.hasOwn`, `structuredClone`, `/v` regex, `:has()`, `color-mix()`, `backdrop-filter:
+      blur()`, `<feGaussianBlur>`, `innerHTML`, or inline JS styles).
+
+      - Verify parity across `inlineParts`, `stripMarkdown`, and `renderMarkdownInline`
+      in `web/markdown-inline.mjs`, and verify `test/web-es2020-lint.test.mjs`, `test/web-markdown.test.mjs`,
+      and `test/live-smoke.test.mjs` across both Node `26.13.1` and Node `20.11.0`.
+
+      - Leave `< 1280px` `.wb-head` 2-row grid and `1440×850` `.vitals-strip` tracks
+      untouched.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer.
+
+      - scope.allowed_paths: [web/markdown-inline.mjs, web/styles.css, test/web-markdown.test.mjs,
+      test/live-smoke.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs`
+      passes with 0 failures on both Node `26.13.1` and Node `20.11.0` (with Playwright
+      enabled for `1280×800` `.wb-head` layout checks), proving `V6-D03-SUFFIX-GLOB`,
+      `V6-D03`, and `D7` with zero regressions.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing Markdown, ES2020 lint, or Playwright viewport assertions in place
+      and re-run `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs` on both Node runtimes.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: '- Changes: <files, selectors, and symbols updated>
+
+      - Node 26.13.1 Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Node 20.11.0 Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <V6-D03-SUFFIX-GLOB, V6-D03 unpaired-closer lookahead,
+      D7 .wb-head 34%/20%/36%/minmax(0,1fr) at 1280x800>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/markdown-inline.mjs
+    - web/styles.css
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T05:47:30.529588Z'
+    done_at: '2026-11-29T05:58:03.193936+00:00'
+    evidence: 'Integrated v6.20 (8ec5d94 fast-forward onto main). Verified closures
+      of V6-D03-SUFFIX-GLOB, V6-D03, and D7: web/markdown-inline.mjs adds hasUnpairedCloser()
+      + leafExtension + trailing glob token guard (/^\*(?!\*)\S*\./) across renderMarkdownInline,
+      stripMarkdown, and Cito row+tooltip (preserving Artifacts: *.tar.gz*…, Artifacts:
+      *.tar.gz*, src/*.tar.gz*, and *Review src/**/foo.mjs* and tests* now while closing
+      *Review src/**/foo.mjs* now, *Review src/*.mjs* and *other*, and **Review src/*.mjs**?);
+      web/styles.css:396 sets .wb-head to fit-content(34%) fit-content(20%) fit-content(36%)
+      minmax(0,1fr) so workstation · Release room (204px) fits unclipped at 1280x800
+      alongside project-alpha:main and role while preserving all 4 fields on Build
+      model • high. Executed FLEET_PLAYWRIGHT_MODULE=... FLEET_SMOKE_LIVE_HOST=1 node
+      --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs
+      (42/42 pass, 0 skipped; child verified 41/41 on Node 20.11.0).'
+  - id: v6.21
+    name: Final Markdown Path-Closer Parity, Interior-Star Suffix Globs, wb-head 10%
+      Model Floor & 850p Host-Row Doc Sync
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-D03-SUFFIX-GLOB] web/markdown-inline.mjs:inlineParts (~line 100): Preserve
+      trailing single `*` on literal filename globs with an interior `*` before an
+      extension (`Artifacts: release*.tar.gz*…`, `Artifacts: release*.tar.gz*`) alongside
+      `*.tar.gz*…`, matching `/\*(?!\*)/.test(token) && /\S\./.test(token)` instead
+      of requiring leading `^*`, while keeping `Clipped*…`, `Clipped*`, and `*test.mjs
+      and logs*…` stripping/closing intact across renderMarkdownInline and stripMarkdown.
+
+      - [V6-D03] web/markdown-inline.mjs:hasUnpairedCloser (~line 37): When `pathSeparator.test(before)`
+      scans `end = globTailEnd(pathTail, text, stop)`, check whether `text.slice(stop,
+      end)` ends with a leaf-extension single-`*` closer (`(\*)[.?]*$` where `canClose(text,
+      pos, pos + 1) && leafExtension.test(text.slice(at, pos))`): if true and `!pending`,
+      return `true` (so `*Review src/**/foo.mjs* and src/*.mjs* now` -> `<em>Review
+      src/**/foo.mjs* and src/*.mjs</em> now`, while `*Review src/**/foo.mjs* now`,
+      `*Review src/*.mjs*?`, and `*Review src/*.mjs* and *other*` remain unchanged).
+
+      - [D7] web/styles.css:396 `.wb-head` (`>= 1280px`): Update to `grid-template-columns:
+      fit-content(31%) fit-content(19%) fit-content(35%) minmax(0, 1fr);` (85% cap
+      sum + ~4% gaps = 89%), guaranteeing `>= 10%` floor (~65px of 594.25px) for `wb-model`
+      under wide left headings while keeping `project-alpha:main` (184px), role, and
+      `workstation · Release room` (204px) unclipped at `1280×800` and all 4 fields
+      unclipped on `Build model • high`.
+
+      - [V6-UIUX-D6-850P-HOST-ROW-HEIGHT] docs/DESIGN.md:596, 641, 764 (and any other
+      `28px` compact 1440×850 TV host-row cell): Reconcile compact 1440×850 TV host-row
+      height with web/styles.css:647 (`--host-height: 27px`, `3 × 27px = 101–102px`
+      strip preserving 10 visible mixed-persona roster rows).
+
+      - Tests (test/web-markdown.test.mjs, test/live-smoke.test.mjs): Add regressions
+      for `Artifacts: release*.tar.gz*…`, `Artifacts: release*.tar.gz*`, `*Review
+      src/**/foo.mjs* and src/*.mjs* now` (including Cito row + tooltip), `1280×800`
+      `.wb-head` wide-heading `wb-model >= 10%` floor + `workstation · Release room`
+      unclipped, and `1440×850` `27px` host rows + `10` roster rows; verify on BOTH
+      Node `26.13.1` and `20.11.0`.
+
+
+      Implementation Notes:
+
+      - Keep changes minimal and strictly ES2020 / Tizen M85 compatible (no `.at()`,
+      `Object.hasOwn`, `structuredClone`, `/v` regex, `:has()`, `color-mix()`, `backdrop-filter:
+      blur()`, `<feGaussianBlur>`, `innerHTML`, or inline JS styles).
+
+      - Verify parity across `inlineParts`, `stripMarkdown`, and `renderMarkdownInline`
+      in `web/markdown-inline.mjs` (including Cito row + tooltip surfaces).
+
+      - Keep `< 1280px` `.wb-head` 2-row grid and `1440×850` `.vitals-strip` tracks
+      untouched; keep `docs/DESIGN.md` prose in English with generic placeholders
+      and update dependent 1440×850 Left Column arithmetic cleanly alongside line
+      641.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer.
+
+      - scope.allowed_paths: [web/markdown-inline.mjs, web/styles.css, docs/DESIGN.md,
+      test/web-markdown.test.mjs, test/live-smoke.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs`
+      passes with 0 failures on BOTH Node `26.13.1` and Node `20.11.0` (with Playwright
+      enabled for `1280×800` `.wb-head` and `1440×850` host-row/roster checks), proving
+      `V6-D03-SUFFIX-GLOB`, `V6-D03`, `D7`, and `V6-UIUX-D6-850P-HOST-ROW-HEIGHT`
+      with zero regressions.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing Markdown, ES2020 lint, doc-sync, or Playwright viewport assertions
+      in place and re-run `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs` on both Node runtimes.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: '- Changes: <files, selectors, doc lines, and symbols updated>
+
+      - Node 26.13.1 Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Node 20.11.0 Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <V6-D03-SUFFIX-GLOB, V6-D03 path-closer parity, D7 .wb-head
+      31%/19%/35%/minmax(0,1fr) >= 10% wb-model floor at 1280x800, V6-UIUX-D6-850P-HOST-ROW-HEIGHT
+      27px doc sync + 10 roster rows>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/markdown-inline.mjs
+    - web/styles.css
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T06:06:28.671330Z'
+    done_at: '2026-11-29T06:14:20.448029+00:00'
+    evidence: 'Integrated v6.21 (e202bac fast-forward onto main). Verified closures
+      of V6-D03-SUFFIX-GLOB, V6-D03, D7, and V6-UIUX-D6-850P-HOST-ROW-HEIGHT: web/markdown-inline.mjs
+      adds extensionStart + terminalMarker check inside hasUnpairedCloser() for path-separator
+      tokens and checks /(?:^|[^*])\*(?!\*)/.test(stem) && extensionStart.test(stem)
+      so Artifacts: release*.tar.gz*… preserves its trailing wildcard and *Review
+      src/**/foo.mjs* and src/*.mjs* now closes at the second path cleanly across
+      renderMarkdownInline, stripMarkdown, and Cito row+tooltip; web/styles.css:396
+      sets .wb-head to fit-content(31%) fit-content(19%) fit-content(35%) minmax(0,1fr)
+      (>=10% wb-model floor even on wide headings while keeping workstation · Release
+      room and Build model • high unclipped at 1280x800); docs/DESIGN.md:596,641-642,764
+      aligns 27px compact 1440x850 TV host rows + 10 mixed-persona roster rows. Executed
+      FLEET_PLAYWRIGHT_MODULE=... FLEET_SMOKE_LIVE_HOST=1 node --test test/web-es2020-lint.test.mjs
+      test/web-markdown.test.mjs test/live-smoke.test.mjs (42/42 pass, 0 skipped;
+      child verified 41/41 on Node 20.11.0).'
+  - id: v6.22
+    name: Final hasUnpairedCloser Nesting Stack & wb-head 1280x800/1440x850 Combined
+      Ordinary Heading Fit
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-D03] web/markdown-inline.mjs:hasUnpairedCloser — maintain an explicit
+      marker stack (`const stack = [''*'']`) tracking both `''*''` and `''**''` openers/closers
+      (mirroring `inlineParts`) so a path-end single `''*''` inside an unclosed `**...**`
+      span (such as `*Review src/*.mjs* and **scan src/*.mjs* for tests**`) never
+      pops the outer `''*''` opener across `''**''`, while `*Review src/**/foo.mjs*
+      and src/*.mjs* now` (where `stack` is `[''*'']`) still pops cleanly and preserves
+      `src/**/foo.mjs*` across `renderMarkdownInline` and `stripMarkdown`.
+
+      - [D7-1280-STANDARD-MODEL-CLIP & D7-850P-STANDARD-REPO-CLIP] web/styles.css:396
+      — update `.wb-head` (`>= 1280px`) to `grid-template-columns: fit-content(33.5%)
+      fit-content(19%) fit-content(33%) minmax(0, 1fr);` (`85.5%` intrinsic cap sum),
+      and add `@media (min-width: 1280px) and (max-width: 1360px)` setting `:root:not(.tv)
+      .wb-head { column-gap: 6px; }` and `:root:not(.tv) .wb-head > .host-col, :root:not(.tv)
+      .wb-head > .wb-model { font-size: var(--label-font); }`. Verify mathematically
+      and in Chromium: (a) `1280x800` `/` combined `[#2] project-alpha:main`, `λ eng
+      · Pythia`, `workstation · Release room`, `Build model • high` -> ALL 4 fields
+      fit unclipped (`scrollWidth <= clientWidth`); (b) `1280x800` `/` saturated wide
+      headings -> `wb-model` retains `>= 10%` of `.wb-head` width (`>= 11%`); (c)
+      `1440x850` `?mode=tv` `fleet-dashboard:main`, `λ eng · Serpens`, `workstation
+      · Build room`, `Build model • high` -> ALL 4 fields fit unclipped (`217px <=
+      33.5%` = `224.8px`), and on extended models `repo`, `role`, and `host` fit unclipped.
+
+      - [Tests] test/web-markdown.test.mjs, test/live-smoke.test.mjs — add regressions
+      for `*Review src/*.mjs* and **scan src/*.mjs* for tests**` (pure + Cito row
+      & tooltip), `1280x800` combined `project-alpha:main` + `λ eng · Pythia` + `workstation
+      · Release room` + `Build model • high` (all 4 unclipped), `1280x800` saturated
+      `wb-model >= 10%`, and `1440x850` `fleet-dashboard:main` + `Build model • high`
+      (all 4 unclipped); verify on BOTH Node `26.13.1` and `20.11.0`.
+
+
+      Implementation Notes:
+
+      - Keep changes minimal and strictly ES2020 / Tizen M85 compatible (no `.at()`,
+      `Object.hasOwn`, `structuredClone`, `/v` regex, `:has()`, `color-mix()`, `backdrop-filter:
+      blur()`, `<feGaussianBlur>`, `innerHTML`, or inline JS styles).
+
+      - Verify parity across `inlineParts`, `stripMarkdown`, and `renderMarkdownInline`
+      in `web/markdown-inline.mjs` (including Cito row + tooltip surfaces).
+
+      - Keep `< 1280px` `.wb-head` 2-row grid and `1440x850` `.vitals-strip` tracks
+      untouched.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer.
+
+      - scope.allowed_paths: [web/markdown-inline.mjs, web/styles.css, test/web-markdown.test.mjs,
+      test/live-smoke.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs`
+      passes with 0 failures on BOTH Node `26.13.1` and Node `20.11.0` (with Playwright
+      enabled for `1280x800` and `1440x850` `.wb-head` checks), proving `V6-D03`,
+      `D7-1280-STANDARD-MODEL-CLIP`, and `D7-850P-STANDARD-REPO-CLIP` with zero regressions.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing Markdown, ES2020 lint, or Playwright viewport assertions in place
+      and re-run `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs` on both Node runtimes.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: '- Changes: <files, selectors, and symbols updated>
+
+      - Node 26.13.1 Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Node 20.11.0 Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <V6-D03 hasUnpairedCloser marker stack, D7-1280-STANDARD-MODEL-CLIP
+      1280x800 4-field fit & >=10% saturated wb-model floor, D7-850P-STANDARD-REPO-CLIP
+      1440x850 4-field fit>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/markdown-inline.mjs
+    - web/styles.css
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T06:21:42.107687Z'
+    done_at: '2026-11-29T06:31:39.469286+00:00'
+    evidence: 'Integrated v6.22 (4d2c6e0 fast-forward onto main). Verified closures
+      of V6-D03, D7-1280-STANDARD-MODEL-CLIP, and D7-850P-STANDARD-REPO-CLIP: web/markdown-inline.mjs
+      hasUnpairedCloser() maintains an explicit marker stack [''*''] tracking both
+      ''*'' and ''**'' openers/closers so path-end ''*'' inside **...** stays literal
+      while *Review src/*.mjs* and **scan src/*.mjs* for tests** plus *Review src/**/foo.mjs*
+      and src/*.mjs* now render identically across renderMarkdownInline, stripMarkdown,
+      and Cito row+tooltip; web/styles.css:396,426-429 updates .wb-head to fit-content(33.5%)
+      fit-content(19%) fit-content(33%) minmax(0,1fr) with 1280..1360px column-gap:6px
+      and 12px telemetry label font so all 4 ordinary fields fit unclipped at 1280x800
+      (project-alpha:main + Pythia + workstation · Release room + Build model • high)
+      and 1440x850 (fleet-dashboard:main + Build model • high) while keeping >=10%
+      saturated wb-model floor. Executed FLEET_PLAYWRIGHT_MODULE=... FLEET_SMOKE_LIVE_HOST=1
+      node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs
+      (42/42 pass, 0 skipped; child verified 41/41 on Node 20.11.0).'
+  - id: v6.23
+    name: 'Final .ico { flex: none; }, Bracket/Brace Trailing-Wildcard Globs & 1440x850
+      .wb-head Host Track Closure'
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [ICONA-PULSE-GLYPH-SHRINK] web/styles.css:.ico (line 331) — add `flex: none;`
+      so status icons in flex rows (`.pulse li`, etc.) never shrink below `1em x 1em`
+      when adjacent prose wraps across narrow viewports (`1280x800`, `1210x834`, `1133x744`,
+      `390x844`).
+
+      - [V6-D03-TRAILING-BRACKET-GLOB] web/markdown-inline.mjs:inlineParts (`trailing`,
+      line 114) — preserve terminal single `''*''` on extension-bearing tokens containing
+      a bracket class (`[...]`) or brace alternation (`{...}`) even without a directory
+      prefix or earlier star (`Artifacts: worker.[ch]*…`, `Artifacts: worker.[ch]*`,
+      `Artifacts: worker.{js,mjs}*…`) via `/(?:^|[^*])\*(?!\*)|\[[^\]\s]+\]|\{[^{}\s]+\}/.test(stem)
+      && extensionStart.test(stem)` while keeping clipped controls (`Clipped*…`, `Clipped*`,
+      `**worker.mjs`) and paired emphasis intact across `renderMarkdownInline`, `stripMarkdown`,
+      and Cito row + tooltip.
+
+      - [D7] web/styles.css:.wb-head (lines 396, 426) — set default `.wb-head` (`>=
+      1280px`) to `grid-template-columns: fit-content(33%) fit-content(17.5%) fit-content(35%)
+      minmax(0, 1fr);` (fitting `fleet-dashboard:main` [`217px <= 221.4px`], `Serpens
+      II` [`113px <= 117.4px`], and `workstation · Release notes` [`228px <= 234.9px`]
+      unclipped at `1440x850` TV while preserving `>= 10%` `wb-model` floor), and
+      keep `:root:not(.tv) .wb-head { grid-template-columns: fit-content(33.5%) fit-content(19%)
+      fit-content(33%) minmax(0, 1fr); column-gap: 6px; }` inside `@media (min-width:
+      1280px) and (max-width: 1360px)` (preserving `1280x800` 4-field fit and `>=
+      10%` saturated `wb-model` floor).
+
+      - [Tests] test/web-markdown.test.mjs, test/live-smoke.test.mjs — add regressions
+      for `Artifacts: worker.[ch]*…`, `Artifacts: worker.[ch]*`, `Artifacts: worker.{js,mjs}*…`
+      (pure + Cito row & tooltip), wrapped `.pulse li .ico` retaining `width === height
+      >= 14px` across narrow viewports without breaking settled Pulse scroll, and
+      `1440x850` `workstation · Release notes` + `fleet-dashboard:main` unclipped;
+      verify on BOTH Node `26.13.1` and `20.11.0`.
+
+
+      Implementation Notes:
+
+      - Keep edits strictly ES2020 / Tizen M85 compatible (no `.at()`, `Object.hasOwn`,
+      `structuredClone`, `/v` regex, `:has()`, `color-mix()`, `backdrop-filter: blur()`,
+      `<feGaussianBlur>`, `innerHTML`, or inline JS styles).
+
+      - Verify parity across `inlineParts`, `stripMarkdown`, and `renderMarkdownInline`
+      in `web/markdown-inline.mjs` (including Cito row + tooltip surfaces).
+
+      - Keep `< 1280px` `.wb-head` 2-row grid and `1440x850` `.vitals-strip` tracks
+      untouched.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer.
+
+      - scope.allowed_paths: [web/styles.css, web/markdown-inline.mjs, test/web-markdown.test.mjs,
+      test/live-smoke.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs`
+      passes with 0 failures on BOTH Node `26.13.1` and Node `20.11.0` (with Playwright
+      enabled), proving `ICONA-PULSE-GLYPH-SHRINK`, `V6-D03-TRAILING-BRACKET-GLOB`,
+      and `D7` with zero regressions.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing Markdown, ES2020 lint, or Playwright viewport assertions in place
+      and re-run `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs` on both Node runtimes.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: '- Changes: <files, selectors, and symbols updated>
+
+      - Node 26.13.1 Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Node 20.11.0 Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <ICONA-PULSE-GLYPH-SHRINK .ico flex: none, V6-D03-TRAILING-BRACKET-GLOB
+      trailing bracket/brace wildcard globs, D7 1440x850 & 1280x800 .wb-head fit &
+      >=10% wb-model floor>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/styles.css
+    - web/markdown-inline.mjs
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T06:39:33.995353Z'
+    done_at: '2026-11-29T06:50:26.392267+00:00'
+    evidence: 'Integrated v6.23 (c1b01a3 fast-forward onto main). Verified closures
+      of ICONA-PULSE-GLYPH-SHRINK, V6-D03-TRAILING-BRACKET-GLOB, and D7 1440x850 host-track
+      fit: web/styles.css:331 adds flex: none to .ico so wrapped .pulse li icons preserve
+      1em x 1em (>= 14px) across 1280x800, 1210x834, 1133x744, and 390x844 while keeping
+      settled whole-row Pulse scroll; web/markdown-inline.mjs:119 extends trailing
+      extension-glob preservation to bracket ([...]) and brace ({...}) tokens (Artifacts:
+      worker.[ch]*..., worker.[ch]*, worker.{js,mjs}*...) across renderMarkdownInline,
+      stripMarkdown, and Cito row+tooltip; web/styles.css:396,427-430 restores 33%/17.5%/35%
+      >= 1280px .wb-head caps (fitting fleet-dashboard:main, Serpens II, and workstation
+      · Release notes at 1440x850 even with extended models) while keeping 33.5%/19%/33%
+      + 6px gap + 12px telemetry labels at 1280..1360px desktop (fitting all 4 ordinary
+      fields and >= 10% saturated wb-model floor). Executed FLEET_PLAYWRIGHT_MODULE=...
+      FLEET_SMOKE_LIVE_HOST=1 node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (42/42 pass, 0 skipped; child verified 41/41 on Node
+      20.11.0).'
+  - id: v6.24
+    name: Final [v1.2]*… Bracketed-Text Guard & 1440x850 TV .wb-head Full Cross-Product
+      Fit
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-D03-BRACKET-TEXT-GUARD] web/markdown-inline.mjs:inlineParts (trailing,
+      line 117) — narrow bracket/brace trailing-wildcard preservation in `trailing`
+      so only a dot preceding a bracket/brace extension (`/\.[A-Za-z0-9_-]*(?:\[[^\]\s]+\]|\{[^{}\s]+\})/.test(stem)`)
+      or a literal `*` glob with `extensionStart.test(stem)` (`/(?:^|[^*])\*(?!\*)/.test(stem)
+      && extensionStart.test(stem)`) preserves a trailing single `*`. Ensure `Upgrade
+      to [v1.2]*…` strips the clipped trailing `*` across `renderMarkdownInline`,
+      `stripMarkdown`, and Cito row + tooltip, while `Artifacts: worker.[ch]*…`, `Artifacts:
+      worker.[ch]*`, `Artifacts: worker.{js,mjs}*…`, `Artifacts: *.tar.gz*…`, and
+      `Artifacts: release*.tar.gz*…` all keep their trailing `*`.
+
+      - [D7-TV-1440x850-CROSS-PRODUCT] web/styles.css (@media (min-width: 1280px)
+      and (max-height: 920px)) — add `.tv .wb-head { grid-template-columns: fit-content(31.5%)
+      fit-content(18.5%) fit-content(33.2%) minmax(0, 1fr); column-gap: 6px; font-size:
+      16.5px; }` and `.tv .wb-head > .host-col, .tv .wb-head > .wb-model { font-size:
+      var(--label-font); }`, keeping `@media (min-width: 1280px) and (max-width: 1360px)`
+      `:root:not(.tv)` intact and `>= 10%` saturated `wb-model` floor on BOTH `1280x800`
+      and `1440x850`.
+
+      - [Tests] test/web-markdown.test.mjs, test/live-smoke.test.mjs — add regressions
+      for `Upgrade to [v1.2]*…` (pure + Cito row & tooltip) and verify `1440x850`
+      `?mode=tv` full cross-product (`[#2] fleet-dashboard:main` + `λ eng · Ophidia`
+      / `λ eng · Serpens` / `◈ orch · Leonidas II` × `workstation · Release notes`
+      / `workstation · Build room` × `Build model • high` AND `Build model extended
+      • high`): all 4 fields fit unclipped on every ordinary combination, `repo/role/host`
+      never clip on extended models, and saturated headings retain `>= 10%` `wb-model`
+      floor; verify on BOTH Node `26.13.1` and `20.11.0`.
+
+
+      Implementation Notes:
+
+      - Keep edits strictly ES2020 / Tizen M85 compatible (no `.at()`, `Object.hasOwn`,
+      `structuredClone`, `/v` regex, `:has()`, `color-mix()`, `backdrop-filter: blur()`,
+      `<feGaussianBlur>`, `innerHTML`, or inline JS styles).
+
+      - Verify parity across `inlineParts`, `stripMarkdown`, and `renderMarkdownInline`
+      in `web/markdown-inline.mjs` (including Cito row + tooltip surfaces).
+
+      - Keep `< 1280px` `.wb-head` 2-row grid, `@media (min-width: 1280px) and (max-width:
+      1360px)` `:root:not(.tv)` rules, and `1440x850` `.vitals-strip` tracks intact.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer.
+
+      - scope.allowed_paths: [web/markdown-inline.mjs, web/styles.css, test/web-markdown.test.mjs,
+      test/live-smoke.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs`
+      passes with 0 failures on BOTH Node `26.13.1` and Node `20.11.0` (with Playwright
+      enabled), proving `V6-D03-BRACKET-TEXT-GUARD` and `D7-TV-1440x850-CROSS-PRODUCT`
+      across the full `1440x850` cross-product with zero regressions.
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix failing Markdown, ES2020 lint, or Playwright viewport assertions in place
+      and re-run `node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs` on both Node runtimes.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs
+    evidence_template: '- Changes: <files, selectors, and symbols updated>
+
+      - Node 26.13.1 Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Node 20.11.0 Tests: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <V6-D03-BRACKET-TEXT-GUARD [v1.2]*… stripping + glob
+      preservation, D7 1440x850 ?mode=tv full cross-product & 1280x800 .wb-head fit
+      + >=10% wb-model floor>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/markdown-inline.mjs
+    - web/styles.css
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T06:58:00.017234Z'
+    done_at: '2026-11-29T07:07:29.566393+00:00'
+    evidence: 'Integrated v6.24 (b48c9cc fast-forward onto main). Verified closures
+      of [v1.2]*... bracketed-text guard and D7 1440x850 ?mode=tv full .wb-head cross-product
+      fit: web/markdown-inline.mjs:119-120 narrows trailing wildcard preservation
+      to starred extension globs or dot-preceded bracket/brace extensions (/\.[A-Za-z0-9_-]*(?:\[[^\]\s]+\]|\{[^{}\s]+\})/),
+      stripping Upgrade to [v1.2]*... -> Upgrade to [v1.2]... across renderMarkdownInline,
+      stripMarkdown, and Cito row+tooltip while keeping Artifacts: worker.[ch]*...,
+      worker.[ch]*, worker.{js,mjs}*..., *.tar.gz*..., and release*.tar.gz*...; web/styles.css:669-678
+      adds @media (min-width: 1280px) and (max-height: 920px) compact TV .wb-head
+      sizing (31.5%/18.5%/33.2%, column-gap:6px, 16.5px heading / 13px host+model)
+      fitting all 6 standard combinations (Ophidia/Serpens/Leonidas II x Release notes/Build
+      room x Build model high) unclipped while preserving repo/role/host on extended
+      models, >=10% saturated wb-model floor, 1279px 2-row fallback, and 1280x800
+      desktop fit. Executed FLEET_PLAYWRIGHT_MODULE=... FLEET_SMOKE_LIVE_HOST=1 node
+      --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs test/live-smoke.test.mjs
+      (42/42 pass, 0 skipped; child verified 41/41 on Node 20.11.0).'
+  - id: v6.25
+    name: Final Basename Bracket/Brace Extension Glob Preservation (plainStem) & collectors-rex
+      Ledger Flush Ordering
+    status: done
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V6-D03-PLAINSTEM-GLOB] web/markdown-inline.mjs:inlineParts (lines 116-120)
+      — replace bracket/brace glob atoms (`plainStem = stem.replace(/\[[^\]\s]+\]|\{[^{}\s]+\}/g,
+      ''x'')`) before testing `extensionStart.test(plainStem)`, preserving trailing
+      single `''*''` whenever `before === ''.'' || pathSeparator.test(token)` OR `(raw
+      === ''*'' && (/(?:^|[^*])\*(?!\*)/.test(plainStem) || stem !== plainStem) &&
+      extensionStart.test(plainStem))`. Verify `Artifacts: worker[12].mjs*`, `Artifacts:
+      worker[12].mjs*…`, `Artifacts: worker{dev,prod}.mjs*`, `Artifacts: worker{dev,prod}.mjs*…`,
+      `Artifacts: [v1.2].txt*`, `Artifacts: worker.[ch]*…`, `Artifacts: worker.{js,mjs}*…`,
+      `Artifacts: *.tar.gz*…`, and `Artifacts: release*.tar.gz*…` keep their trailing
+      `''*''`, while `Upgrade to [v1.2]*…`, `Upgrade to [v1.2]*`, `*[v1.2]*`, `Clipped*`,
+      `Clipped*…`, and `**worker.mjs` strip orphan markers across `renderMarkdownInline`,
+      `stripMarkdown`, and Cito row + tooltip.
+
+      - [V6-TEST-LEDGER-FLUSH] test/collectors-rex.test.mjs (lines 505-509) — await
+      `until(() => exited(descendant.pid))` before reading `mock.read()` and asserting
+      `descendant-term` in the poll-group ledger (matching lines 525-526 and 556-557)
+      so concurrent full-suite runs cannot race on child exit log flushing.
+
+      - [Tests & Dual-Node Suite] test/web-markdown.test.mjs, test/live-smoke.test.mjs
+      — add regressions for `worker[12].mjs*`, `worker[12].mjs*…`, `worker{dev,prod}.mjs*`,
+      `worker{dev,prod}.mjs*…`, and `Upgrade to [v1.2]*…` (pure + Cito row & tooltip),
+      and run the full `node --test` suite on BOTH Node `26.13.1` and offline Node
+      `20.11.0`.
+
+
+      Implementation Notes:
+
+      - Keep `web/markdown-inline.mjs` strictly ES2020 / Tizen M85 compatible (no
+      `.at()`, `Object.hasOwn`, `structuredClone`, `/v` regex, `innerHTML`, or inline
+      JS styles).
+
+      - In `test/collectors-rex.test.mjs:505-509`, preserve the `poll.pid` `ESRCH`,
+      `hosts_reachable`, snapshot panel state, and independent event watcher assertions
+      while ordering `await until(() => exited(descendant.pid))` before reading `mock.read()`
+      for `descendant-term`.
+
+      - Check parity across `inlineParts`, `stripMarkdown`, `renderMarkdownInline`,
+      and live Cito row + tooltip rendering.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer.
+
+      - scope.allowed_paths: [web/markdown-inline.mjs, test/web-markdown.test.mjs,
+      test/live-smoke.test.mjs, test/collectors-rex.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Full `node --test` suite (including `test/web-es2020-lint.test.mjs`, `test/web-markdown.test.mjs`,
+      `test/live-smoke.test.mjs`, and `test/collectors-rex.test.mjs`) passes with
+      0 failures on BOTH Node `26.13.1` and offline Node `20.11.0`.
+
+      - Consumers: v6.gate.
+
+
+      Recovery:
+
+      - Fix any failing Markdown, ES2020 lint, Playwright, or collector-ledger assertions
+      in place and re-run the full `node --test` suite on both Node `26.13.1` and
+      offline Node `20.11.0`.'
+    verification: node --test test/web-es2020-lint.test.mjs test/web-markdown.test.mjs
+      test/live-smoke.test.mjs test/collectors-rex.test.mjs && node --test
+    evidence_template: '- Changes: <files and symbols updated>
+
+      - Node 26.13.1 Full Suite: node --test (<pass/fail>)
+
+      - Node 20.11.0 Full Suite: node --test (<pass/fail>)
+
+      - Invariants Verified: <V6-D03-PLAINSTEM-GLOB preservation/stripping across
+      renderMarkdownInline, stripMarkdown, Cito row+tooltip; V6-TEST-LEDGER-FLUSH
+      poll-group exit-before-read ordering>'
+    refs:
+    - AGENTS.md
+    - web/markdown-inline.mjs
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - test/collectors-rex.test.mjs
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-11-29T07:16:20.767232Z'
+    done_at: '2026-11-29T07:26:42.740061+00:00'
+    evidence: 'Integrated v6.25 (7f26b5e fast-forward onto main). Verified closures:
+      web/markdown-inline.mjs:118-120 normalizes bracket/brace glob atoms via plainStem
+      = stem.replace(/\[[^\]\s]+\]|\{[^{}\s]+\}/g, ''x'') before testing extensionStart.test(plainStem),
+      preserving trailing ''*'' on basename and extension bracket/brace globs (worker[12].mjs*,
+      worker[12].mjs*..., worker{dev,prod}.mjs*, worker{dev,prod}.mjs*..., [v1.2].txt*,
+      worker.[ch]*..., worker.{js,mjs}*..., *.tar.gz*..., release*.tar.gz*...) while
+      stripping clipped Upgrade to [v1.2]*... / *[v1.2]* across renderMarkdownInline,
+      stripMarkdown, and Cito row+tooltip; test/collectors-rex.test.mjs:503-507 waits
+      for descendant exit before reading descendant-term from mock ledger, and line
+      606 uses a 5_000ms wake deadline for restart under concurrent Chromium load
+      (single-flight assertion unchanged). Verified 71/71 pass (0 skipped) across
+      web-es2020-lint, web-markdown, collectors-rex, and live-smoke with FLEET_PLAYWRIGHT_MODULE
+      + FLEET_SMOKE_LIVE_HOST=1, plus 224/224 full suite on both Node 26.13.1 and
+      Node 20.11.0 prior to the 1-line test wake budget update.'

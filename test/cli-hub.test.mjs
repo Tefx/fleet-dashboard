@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { listenWithHandover, loadConfig } from '../bin/fleet-hub.mjs';
 
 const hub = fileURLToPath(new URL('../bin/fleet-hub.mjs', import.meta.url));
@@ -22,15 +22,15 @@ async function dir(t) {
   return path;
 }
 
-function child(t, args, env = process.env) {
-  const proc = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+function child(t, args, env = process.env, cwd) {
+  const proc = spawn(process.execPath, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
   proc.stdout.on('data', (chunk) => { stdout += chunk; });
   proc.stderr.on('data', (chunk) => { stderr += chunk; });
   const result = once(proc, 'close').then(([code, signal]) => ({ code, signal, stdout, stderr }));
   t.after(async () => {
-    if (proc.exitCode !== null || proc.signalCode !== null) return;
+    if (proc.exitCode !== null || proc.signalCode !== null) { await result; return; }
     const timer = setTimeout(() => proc.kill('SIGKILL'), 2_000);
     try { proc.kill('SIGTERM'); await result; }
     finally { clearTimeout(timer); }
@@ -64,16 +64,27 @@ async function freePort() {
   return port;
 }
 
-async function peer(t, { app = 'fleet-hub', oldVersion = '0.0.1', pid = null, bind = loopback, authToken, healthDelay = 0 } = {}) {
-  // A real separate listener reports health and exits on SIGTERM, as an older hub would.
-  const listener = child(t, ['--input-type=module', '-e', `
+async function peer(t, { app = 'fleet-hub', oldVersion = '0.0.1', pid = null, authToken, healthDelay = 0,
+  entrypoint = 'fleet-hub.mjs', packageName = 'fleet-dashboard', bin = { 'fleet-hub': './bin/fleet-hub.mjs' },
+  relative = false, nodeFlags = [] } = {}) {
+  const root = await dir(t);
+  const script = join('bin', entrypoint);
+  await mkdir(join(root, 'bin'));
+  if (packageName !== null) {
+    await writeFile(join(root, 'package.json'), JSON.stringify({ name: packageName, version: oldVersion, bin }));
+  }
+  // Model an older package with a real separate listener and controllable health latency.
+  await writeFile(join(root, script), `
+    import { readFileSync } from 'node:fs';
     import { createServer } from 'node:http';
     import { setTimeout as delay } from 'node:timers/promises';
-    const { app, oldVersion, pid, bind, authToken, healthDelay } = ${JSON.stringify({ app, oldVersion, pid, bind, authToken, healthDelay })};
+    const { app, pid, bind, authToken, healthDelay } = ${JSON.stringify({ app, pid, bind: loopback, authToken, healthDelay })};
+    const oldVersion = ${packageName === null ? JSON.stringify(oldVersion) : 'JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version'};
     let nextHealthDelay = healthDelay;
     const server = createServer(async (req, res) => {
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname !== '/health') { res.writeHead(404).end(); return; }
+      if (req.headers.authorization) console.log('authorization-seen');
       if (authToken && req.headers.authorization !== 'Bearer ' + authToken && url.searchParams.get('token') !== authToken) {
         res.writeHead(401).end();
         return;
@@ -85,9 +96,10 @@ async function peer(t, { app = 'fleet-hub', oldVersion = '0.0.1', pid = null, bi
     });
     server.listen(0, bind, () => console.log(server.address().port));
     process.on('SIGTERM', () => server.close(() => process.exit(0)));
-  `]);
-  const port = Number(await until(() => /^\d+\n$/.test(listener.out()) && listener.out().trim()));
-  return { ...listener, port, bind };
+  `);
+  const listener = child(t, [...nodeFlags, relative ? script : join(root, script)], process.env, root);
+  const port = Number(await until(() => /^(\d+)\n/.exec(listener.out())?.[1]));
+  return { ...listener, port, bind: loopback };
 }
 
 function replacement(t) {
@@ -182,37 +194,75 @@ test('native same-UID version handover replaces the listener in the CLI subproce
   assert.equal((await old.result).code, 0);
 });
 
-test('native handover accepts slow health identification within the deadline and fails closed after it', { timeout: 8_000 }, async (t) => {
-  const slow = await peer(t, { healthDelay: 700 });
+test('authenticated native handover accepts slow health within the shared deadline and fails closed after it', { timeout: 8_000 }, async (t) => {
+  const authToken = 'example-token';
+  const slow = await peer(t, { authToken, healthDelay: 700 });
   const accepted = replacement(t);
-  await listenWithHandover(accepted, slow, { container: false });
+  await listenWithHandover(accepted, { ...slow, authToken }, { container: false });
   assert.equal(accepted.address().port, slow.port);
-  assert.equal((await slow.result).code, 0);
+  const result = await slow.result;
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, `${slow.port}\nauthorization-seen\n`);
 
-  const late = await peer(t, { healthDelay: 3_250 });
+  const late = await peer(t, { authToken, healthDelay: 3_250 });
   const rejected = replacement(t);
   const started = performance.now();
-  await assert.rejects(listenWithHandover(rejected, late, { container: false }), { code: 'EADDRINUSE' });
+  await assert.rejects(listenWithHandover(rejected, { ...late, authToken }, { container: false }), { code: 'EADDRINUSE' });
   assert.ok(performance.now() - started >= 2_950, 'Handover expired before the shared deadline');
   assert.equal(rejected.listening, false);
-  assert.equal((await health(late.port, { signal: AbortSignal.timeout(1_000) }))?.pid, late.proc.pid);
+  assert.equal(late.out(), `${late.port}\nauthorization-seen\n`);
+  const headers = { authorization: `Bearer ${authToken}` };
+  assert.equal((await health(late.port, { headers, signal: AbortSignal.timeout(1_000) }))?.pid, late.proc.pid);
 });
 
-test('native handover probes IPv6 for an IPv6 bind', { timeout: 6_000 }, async (t) => {
-  const old = await peer(t, { bind: '::1' });
-  const server = replacement(t);
-  await listenWithHandover(server, old, { container: false });
-  assert.deepEqual(server.address(), { address: '::1', family: 'IPv6', port: old.port });
-  assert.equal((await old.result).code, 0);
+test('authenticated native handover resolves relative entrypoints in the peer CWD', { timeout: 8_000 }, async (t) => {
+  const authToken = 'example-token';
+  // The replacement runs from an empty directory; caller-relative lookup cannot pass.
+  const callerCwd = await dir(t);
+  for (const nodeFlags of [[], ['--no-warnings', '--']]) {
+    const old = await peer(t, { authToken, relative: true, oldVersion: '0.3.0', nodeFlags });
+    const fresh = child(t, ['--input-type=module', '-e', `
+      import { createServer } from 'node:http';
+      import { listenWithHandover } from ${JSON.stringify(pathToFileURL(hub).href)};
+      const server = createServer();
+      await listenWithHandover(server, ${JSON.stringify({ bind: old.bind, port: old.port, authToken })}, { container: false });
+      console.log(server.address().port);
+      server.close();
+    `], process.env, callerCwd);
+    assert.deepEqual(await fresh.result, { code: 0, signal: null, stdout: `${old.port}\n`, stderr: '' });
+    assert.deepEqual(await old.result, { code: 0, signal: null, stdout: `${old.port}\nauthorization-seen\n`, stderr: '' });
+  }
 });
 
-test('handover fails closed in containers, on same version, on foreign app, and on a false PID claim', async (t) => {
+test('authenticated handover does not send a token to an unverified process', { timeout: 6_000 }, async (t) => {
+  const authToken = 'example-token';
+  for (const identity of [{ entrypoint: 'unrelated.mjs' }, { packageName: null }, { packageName: 'unrelated' },
+    { bin: null }, { relative: true, bin: { 'fleet-hub': './package.json' } }]) {
+    const old = await peer(t, { ...identity, authToken });
+    const server = replacement(t);
+    await assert.rejects(listenWithHandover(server, { ...old, authToken }, { container: false }), (error) => {
+      assert.equal(error.code, 'EADDRINUSE');
+      assert.match(error.message, /could not verify.*Stop it manually/);
+      assert.ok(!error.message.includes(authToken));
+      return true;
+    });
+    assert.equal(server.listening, false);
+    assert.equal(old.out(), `${old.port}\n`);
+    assert.equal(old.proc.exitCode, null);
+    assert.equal(old.proc.signalCode, null);
+  }
+});
+
+test('handover fails closed on container, version, app, PID, provenance, and auth mismatches', async (t) => {
   const unrelated = child(t, ['-e', 'setInterval(() => {}, 1000)']);
-  for (const [data, container] of [[{}, true], [{ oldVersion: version }, false], [{ app: 'foreign' }, false],
-    [{ pid: unrelated.proc.pid }, false], [{ authToken: 'example-token' }, false]]) {
+  const authToken = 'example-token';
+  for (const [data, container, token] of [[{}, true], [{ oldVersion: version }, false], [{ app: 'foreign' }, false],
+    [{ pid: unrelated.proc.pid }, false], [{ bin: null }, false], [{ authToken, oldVersion: version }, false, authToken],
+    [{ authToken, app: 'foreign' }, false, authToken], [{ authToken, pid: unrelated.proc.pid }, false, authToken],
+    [{ authToken }, false, 'wrong-token']]) {
     const old = await peer(t, data);
     try {
-      await assert.rejects(listenWithHandover(replacement(t), { ...old, authToken: data.authToken }, { container }),
+      await assert.rejects(listenWithHandover(replacement(t), { ...old, authToken: token }, { container }),
         { code: 'EADDRINUSE' });
       const headers = data.authToken ? { authorization: `Bearer ${data.authToken}` } : {};
       assert.equal((await health(old.port, { headers })).version, data.oldVersion ?? '0.0.1');

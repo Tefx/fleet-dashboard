@@ -376,8 +376,8 @@ test('projects full meta/detail telemetry, preserving semantic tool durations an
   h.emit('tool_execution_end', { toolCallId: 'missing', toolName: 'grep', isError: true, durationMs: 42.6,
     result: { content: [{ type: 'text', text: 'Unstructured failure details' }] } });
   assert.deepEqual(detail().tools, [
-    { name: 'grep', summary: '🔎 Searching files', ms: 43, err: true, is_error: true },
-    { name: 'bash', summary: '🧪 Running tests', ms: 23, is_error: false },
+    { name: 'grep', summary: '🔎 Searching files', ms: 43, err: true },
+    { name: 'bash', summary: '🧪 Running tests', ms: 23 },
   ]);
   assert.doesNotMatch(JSON.stringify(h.records), /opaque|Never project|Unstructured failure/);
   entries.push({ type: 'message', message: { role: 'assistant', usage: { input: 90, cacheRead: 10, output: 5 } } });
@@ -526,6 +526,44 @@ test('real Git and worktree plan/claim paths agree with the emitted record', { t
     agent: 'auditor', locked: false, depends_on: ['v1.2', 'v1.1'] });
 });
 
+test('keeps phase IDs alongside display names when two phases share the same name', async (t) => {
+  const plan = `project: Build\nphases:\n- id: v6.2\n  name: Verify\n  status: pending\n- id: v6.10\n  name: Verify\n  status: pending\n`;
+  const h = await harness(t, { plan });
+  const names = (rows) => rows.map(({ id, name }) => `${id}: ${name}`);
+  const snapshot = () => h.payload('vectl/plan');
+  assert.deepEqual(names(snapshot().pipeline), ['v6.2: Verify', 'v6.10: Verify']);
+  assert.deepEqual(names([snapshot().active, snapshot().last_phase]), ['v6.2: Verify', 'v6.10: Verify']);
+  await writeFile(h.planPath, plan.replace('status: pending', 'status: done'));
+  await h.pulse();
+  assert.deepEqual(names([snapshot().active]), ['v6.10: Verify']);
+  assert.deepEqual(snapshot().phases.map(({ id, status }) => [id, status]), [['v6.2', 'done'], ['v6.10', 'pending']]);
+});
+
+test('keeps long phase IDs distinct and counts unrepresentable phase rows as omitted', async (t) => {
+  const prefix = 'v'.repeat(36);
+  const ids = [`${prefix}.one`, `${prefix}.two`];
+  const invalid = 'v'.repeat(129);
+  const phase = (id, status) => `- id: ${id}\n  name: Verify\n  status: ${status}\n`;
+  const plan = `project: Build\nphases:\n${phase(ids[0], 'in_progress')}${phase(ids[1], 'pending')}`;
+  const h = await harness(t, { plan });
+  const snapshot = () => h.payload('vectl/plan');
+  const phaseIds = (rows) => rows.map(({ id }) => id);
+  assert.deepEqual(phaseIds(snapshot().pipeline), ids);
+  assert.deepEqual(phaseIds(snapshot().phases), ids);
+  assert.equal(snapshot().active.id, ids[0]);
+  assert.equal(snapshot().last_phase.id, ids[1]);
+
+  await writeFile(h.planPath, plan.replace('in_progress', 'pending') + phase(invalid, 'in_progress'));
+  await h.pulse();
+  assert.deepEqual(phaseIds(snapshot().pipeline), ids);
+  assert.deepEqual(phaseIds(snapshot().phases), ids);
+  assert.equal(snapshot().total_phases, 3);
+  assert.equal(snapshot().more_phases, 1);
+  assert.equal(snapshot().omitted, 1);
+  assert.equal(snapshot().active, null);
+  assert.equal(snapshot().last_phase, null);
+});
+
 test('retains plan aggregates and exact omission counts when extended telemetry exceeds the wire cap', async (t) => {
   const label = '船'.repeat(40);
   const plan = `project: ${label}\nphases:\n` + Array.from({ length: 10 }, (_, phase) =>
@@ -628,6 +666,28 @@ test('redacts unquoted credential headers through EOF or the physical line break
   h.emit('before_agent_start', { prompt });
   h.emit('agent_start');
   assert.equal(h.payload('pi/detail').intent, 'curl [redacted] Accept:application/json');
+});
+
+test('redacts JSON string credentials before clipping and preserves neighboring fields', async (t) => {
+  const h = await harness(t);
+  const intent = (prompt) => {
+    h.emit('before_agent_start', { prompt });
+    h.emit('agent_start');
+    return h.payload('pi/detail').intent;
+  };
+  const value = JSON.stringify('synthetic "quoted" value\\with escapes; and spaces');
+  for (const key of ['Token', 'SECRET', 'password', 'API_KEY', 'apiKey', 'api key', 'API-KEY', 'Authorization', 'bearer',
+    'X-API-Key', 'access_token', 'AccessToken', 'refresh-token', 'refresh token', 'passwd', 'Proxy-Authorization', 'cookie', 'Set-Cookie',
+    String.raw`\u0058-API-Key`, String.raw`x\u002dapi\u002dkey`, String.raw`\u0041uthorization`]) {
+    assert.equal(intent(`{"${key}"\t:\n ${value}, "label": "ready"}`), '{[redacted], "label": "ready"}', key);
+  }
+  assert.equal(intent('{"Authorization":"Bearer synthetic-token", "cookie":"sid=synthetic; theme=dark"}'), '{[redacted], [redacted]}');
+  assert.equal(intent('{"token_count": "ready", "label": "token"}'), '{"token_count": "ready", "label": "token"}');
+  const prefix = '船'.repeat(120);
+  assert.equal(intent(String.raw`${prefix} {"\u0058-API-Key":"${'x'.repeat(500)}", "ok":true}`), `${prefix} {[redacted], "ok":true}`);
+  const invalid = String.raw`{"\uZZZZ":"ready", "\u006cabel":"ready"}`;
+  assert.equal(intent(invalid), invalid);
+  assert.doesNotMatch(JSON.stringify(h.records), /synthetic|x{10}/);
 });
 
 test('bounds other credential scrubbers at physical line breaks', async (t) => {
@@ -736,10 +796,31 @@ test('redacts physical lines in newly projected labels and limits Cito to receip
   assert.deepEqual(h.payload('pi/detail').cito_tx, []);
   cito({ structuredContent: { structuredContent: { ok: true, signal_id: 'sent-1', to: 'buildbox', hub: 'workstation',
     text: 'opaque-receipt-body' } } });
-  cito({ details: { ok: true, signal_id: 'sent-1', to: 'duplicate' } });
+  cito({ details: { ok: true, signal_id: 'sent-1', to: 'duplicate', hub: 'workstation' } });
   cito({ details: { ok: true, signal_id: 'token=opaque-receipt-id', to: 'invalid' } });
   assert.deepEqual(h.payload('pi/detail').cito_tx, [{ sig: 'sent-1', to: 'buildbox', hub: 'workstation', ts: EPOCH }]);
   assert.doesNotMatch(JSON.stringify(h.records), /opaque-|duplicate/);
+});
+
+test('deduplicates Cito receipts only when both exact hub and signal ID match', async (t) => {
+  const h = await harness(t);
+  const work = 'w'.repeat(48);
+  const send = (to, signal_id, hub) => h.emit('tool_execution_end', { toolCallId: 'tx', toolName: 'cito_send',
+    result: { details: { to, signal_id, hub } } });
+  send('alice', 'same-id', `${work}-one`);
+  send('bob', 'same-id', `${work}-two`);
+  send('ignored', 'same-id', `${work}-one`);
+  send('carol', 'another-id', `${work}-one`);
+  send('invalid', 'same-id', ' token=synthetic-hub');
+  send('dave', 'same-id');
+  send('eve', 'same-id');
+  assert.deepEqual(h.payload('pi/detail').cito_tx, [
+    { to: 'eve', sig: 'same-id', ts: EPOCH },
+    { to: 'dave', sig: 'same-id', ts: EPOCH },
+    { to: 'carol', sig: 'another-id', hub: `${work}-one`, ts: EPOCH },
+    { to: 'bob', sig: 'same-id', hub: `${work}-two`, ts: EPOCH },
+    { to: 'alice', sig: 'same-id', hub: `${work}-one`, ts: EPOCH },
+  ]);
 });
 
 test('clips sanitized UTF-8, sheds whole JSON rows, and never projects shell args or results', async (t) => {

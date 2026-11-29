@@ -2,9 +2,11 @@
 
 Fleet Dashboard monitors Pi coding agents in Rex terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves the same zero-build app on phones, tablets, desktops, and TV wallboards.
 
-## Precision Instrument Wallboard (0.3.0)
+## The Frame Passe-Partout (v0.4.0)
 
-See [`docs/DESIGN.md`](docs/DESIGN.md) for the full layout and interaction specification. Dimensions below are CSS viewports; DPR is the device pixel ratio.
+Daylight Cotton Paper (`#F4F1EA`) is the default. Add `?theme=dark` to opt into Gallery Obsidian, or combine it with the wallboard layout using `?mode=tv&theme=dark`. The two-voice typography uses system sans-serif for controls, headings, and prose, and tabular monospace for telemetry and technical identifiers. No webfonts are downloaded.
+
+The zero-build ES2020 browser app uses `web/icons.mjs` for monochrome SVG instrument icons and `web/markdown-inline.mjs` for inline Markdown rendered as DOM nodes, not HTML strings. See `docs/DESIGN.md` in the source checkout for the full layout and interaction specification. Dimensions below are CSS viewports; DPR is the device pixel ratio.
 
 | Device | Reference viewport | Layout |
 | --- | --- | --- |
@@ -38,6 +40,8 @@ These integrations are not imported or required by the hub. Features appear auto
 | `vectl` | Plan progress for the selected panel | No plan details |
 | `pi-nunc` | Working-memory slot summaries | No memory section |
 | `cito` | Peer topology and signal previews from OSC and, when available, local SQLite state | OSC-only if those records are present; otherwise no topology |
+
+In snapshots, `cito.db_status` describes SQLite availability: `disabled` (not used or unavailable), `ok` (read succeeded), `stale` (a consistent read could not be obtained), or `degraded` (read failed). `cito.source` describes the data source separately: `sqlite`, `osc_only`, or `disabled`. `/health` reports the SQLite status as `cito_db_status`.
 
 The main dashboard and TV view do not prompt you to install anything. The empty Plan and Cito tabs show muted status text when opened. `GET /health` reports quiet capability flags under `integrations: { larva, vectl, nunc, cito }`. They describe what the hub has observed, not which packages are installed. For optional local Cito database reads on a native hub, install the `sqlite3` CLI; the image includes it.
 
@@ -96,7 +100,7 @@ For LAN access, bind to the hub's LAN IP with `--bind`; the default loopback lis
 
 ## Security model
 
-- The HTTP API accepts only `GET` and `HEAD`. It cannot control Rex, inject keystrokes, or capture terminal contents. `/health` reports status; `/api/sprites`, `/api/snapshot`, and `/api/stream` serve the read-only dashboard data.
+- The HTTP API accepts only `GET` and `HEAD`. It cannot control Rex, inject keystrokes, or capture terminal contents. `/health` reports status; `/api/sprites`, `/api/snapshot`, and `/api/stream` serve the read-only dashboard data. `snapshot_rev` identifies the hub snapshot revision. A size-limited stream frame sets `frame_truncated: true` and identifies the dropped sections in `omitted_sections`; an omitted section is not evidence that it was empty.
 - The `Host` allowlist rejects unknown names with `421`. It includes loopback names and local interface addresses, the hub hostname and its `.local` form, configured HTTPS Rex hostnames, and `--allowed-hosts` entries. This is a DNS-rebinding defense, not an access-control substitute.
 - If you set `authToken` in a protected config file or use `--auth-token`, API clients can send `Authorization: Bearer <token>`. The browser app accepts `?token=<token>` (or `?mode=tv&token=<token>`) and carries the token to same-origin requests. URLs can still be saved in browser history or logs, so keep token URLs private. Prefer an owner-readable config file over placing a real token on the command line, and use a trusted network or a private HTTPS reverse proxy rather than public exposure.
 - Secret redaction for status data happens upstream in the Pi OSC 7501 bridge. There is no second `--privacy` flag. Even redacted fleet data and optional Cito previews can contain private information; only share the dashboard with intended viewers.
@@ -127,4 +131,4 @@ If you only use remote Rex endpoints, omit the socket mount and use an explicit 
 
 The Phase 1 native CLI, single container, and zero-build browser app remain the deployment options. Phase 2 delivers web and TV parity with the established terminal HUD; this release does not ship a terminal client. The optional Tizen package (`deploy/tizen/`), systemd kiosk service (`deploy/systemd/`), and standalone terminal HUD CLI (`bin/fleet-tui.mjs`) remain deferred to Phase 3. Host auto-discovery, Docker Compose (`docker-compose`), NAS-specific orchestration, a frontend bundler, and a `libghostty` wrapper are also out of scope.
 
-Run `node --test` from the checkout to verify the project. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the wire contract and phased design.
+The npm package includes the CLI, Pi extension, hub source, web assets, and this README. Tests, design documents, and the Dockerfile are available in the source checkout. Run `node --test` there to verify the project, and see `docs/ARCHITECTURE.md` for the wire contract and phased design.

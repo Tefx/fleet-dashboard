@@ -24,10 +24,10 @@ test('each of the 72 sprite frames is distinct and renderable', () => {
       const pose = sprites[archetype][state];
       assert.equal(pose.length, 2);
       for (const frame of pose) {
-        assert.equal(frame.length, 20);
+        assert.equal(frame.length, height);
         for (const row of frame) {
-          assert.equal(row.length, 20);
-          assert.ok([...row].every((key) => Object.keys(palette).includes(key)));
+          assert.equal(row.length, width);
+          assert.ok([...row].every((key) => Object.hasOwn(palette, key)));
         }
         assert.ok(frame.join('').includes('O'), `${archetype} ${state} outline`);
         frames.add(frame.join('\n'));
@@ -54,8 +54,10 @@ test('preserves the 60 HUD matrices verbatim and changes only idle bubbles for s
 
 test('sprite payload has a stable SHA-256 over exactly the versioned render content', () => {
   const payload = getSpritePayload();
-  assert.deepEqual(payload, { v, etag, width, height, palette, sprites });
-  assert.equal(etag, createHash('sha256').update(JSON.stringify({ v, width, height, palette, sprites })).digest('hex'));
+  const { etag: payloadTag, ...content } = payload;
+  assert.deepEqual(content, { v, width, height, palette, sprites });
+  assert.equal(payloadTag, etag);
+  assert.equal(payloadTag, createHash('sha256').update(JSON.stringify(content)).digest('hex'));
   assert.strictEqual(getSpritePayload(), payload);
   assert.ok(Object.isFrozen(payload));
   assert.ok(Object.isFrozen(palette));

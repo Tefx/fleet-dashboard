@@ -7,6 +7,7 @@ import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { projectCitoForPanels } from '../collectors/cito-collector.mjs';
 import { buildCitoModel } from '../core/cito-model.mjs';
 import { getSpritePayload } from '../core/sprites.mjs';
 
@@ -16,6 +17,7 @@ const ASSETS = new Map([
   ['/', 'index.html'], ['/index.html', 'index.html'], ['/styles.css', 'styles.css'],
   ['/app.mjs', 'app.mjs'], ['/focus-controller.mjs', 'focus-controller.mjs'],
   ['/canvas-widgets.mjs', 'canvas-widgets.mjs'], ['/cito-graph.mjs', 'cito-graph.mjs'],
+  ['/markdown-inline.mjs', 'markdown-inline.mjs'], ['/icons.mjs', 'icons.mjs'],
 ]);
 const MIME = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 const FRAME_BYTES = 262_144;
@@ -23,6 +25,7 @@ const FRAME_MS = 1_000;
 const JSON_TYPE = 'application/json; charset=utf-8';
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const SSE_HEADERS = { ...NO_STORE, 'Content-Type': 'text/event-stream' };
+const DENIED_DOCUMENT = '<!doctype html><meta charset="utf-8"><title>Access denied</title><p>Access denied.</p>';
 const digest = (data) => createHash('sha256').update(data).digest();
 const sprites = getSpritePayload();
 const spriteBody = JSON.stringify(sprites);
@@ -102,29 +105,42 @@ function observedIntegrations(panels) {
 function snapshotFrame(snapshot) {
   let json = JSON.stringify(snapshot);
   if (Buffer.byteLength(json) > FRAME_BYTES) {
-    const frame = { ...snapshot, frame_truncated: true };
-    frame.panels = snapshot.panels.map((panel) => {
+    const omitted = new Set();
+    const encode = (frame) => JSON.stringify({ ...frame, frame_truncated: true, omitted_sections: [...omitted] });
+    const frame = { ...snapshot, panels: snapshot.panels.map((panel) => {
       if (panel.focused || panel.effective_state !== 'idle' || panel.detail == null) return panel;
       const { detail, ...lean } = panel;
+      omitted.add('detail');
       return { ...lean, detail_omitted: true };
-    });
-    json = JSON.stringify(frame);
+    }) };
+    json = encode(frame);
     if (Buffer.byteLength(json) > FRAME_BYTES) {
+      if (frame.events.length) omitted.add('events');
       frame.events = [];
       frame.panels = frame.panels.map((panel) => {
         if (panel.focused) return panel;
         const { detail, nunc, ...lean } = panel;
-        return detail == null ? lean : { ...lean, detail_omitted: true };
+        if (nunc != null) omitted.add('nunc');
+        if (detail == null) return lean;
+        omitted.add('detail');
+        return { ...lean, detail_omitted: true };
       });
-      json = JSON.stringify(frame);
+      json = encode(frame);
     }
     if (Buffer.byteLength(json) > FRAME_BYTES) {
-      // Even the base inventory can exceed the transport cap. Keep the status
-      // envelope without representing the omitted inventory as complete.
-      const { lifecycle, db_status, source, unread_count } = frame.cito;
-      json = JSON.stringify({ ...frame, hosts: [], panels: [], events: [],
-        summary: { ...frame.summary, complete_inventory: false },
-        cito: buildCitoModel({ lifecycle, db_status, source, unreadCount: unread_count }) });
+      // Keep the status envelope without presenting the inventory as complete.
+      for (const panel of frame.panels) {
+        if (panel.detail != null) omitted.add('detail');
+        if (panel.nunc != null) omitted.add('nunc');
+      }
+      if (frame.hosts.length || frame.panels.length) omitted.add('inventory');
+      const { lifecycle, db_status, source, unread_count, citoAvailable, rails, edges, summary_lines,
+        panel_bindings, signals } = frame.cito;
+      if (rails.local.length || rails.remote.length || edges.length || summary_lines.length || signals.length ||
+          Object.keys(panel_bindings).length) omitted.add('cito');
+      json = encode({ ...frame, hosts: [], panels: [], events: [],
+        summary: omitted.has('inventory') ? { ...frame.summary, complete_inventory: false } : frame.summary,
+        cito: { ...buildCitoModel({ lifecycle, db_status, source, unreadCount: unread_count }), citoAvailable } });
     }
   }
   return `id: ${snapshot.seq}\nevent: snapshot\ndata: ${json}\n\n`;
@@ -133,7 +149,7 @@ function snapshotFrame(snapshot) {
 /** The caller owns Rex startup/shutdown; close() settles HTTP, SSE and Cito work. */
 export function createHttpServer({ rexCollector, citoCollector, version, webDir = WEB_DIR,
   bind = '127.0.0.1', hosts = [], allowedHosts = [], authToken, maxClients = 16,
-  heartbeatMs = 15_000, stallMs = 15_000, wakeMs = 2_500, citoPollMs = 5_000,
+  heartbeatMs = 15_000, stallMs = 15_000, citoPollMs = 5_000,
 } = {}) {
   if (!Number.isInteger(maxClients) || maxClients < 1 || maxClients > 64) throw new RangeError('Invalid max clients');
   const allowed = hostAllowlist(bind, hosts, allowedHosts);
@@ -141,34 +157,17 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   const clients = new Set();
   let snapshot = rexCollector.getSnapshot();
   let integrations = observedIntegrations(snapshot.panels);
-  let cito = snapshot.cito;
+  let observation;
+  let cito = projectCitoForPanels(observation, snapshot.panels);
+  let snapshotRev = 0;
   let frame;
   let citoWork;
   let citoTimer;
   let heartbeatTimer;
   let unsubscribe;
-  let wakeWork;
-  let finishWake;
   let closeWork;
 
-  function wake() {
-    if (closeWork) return;
-    if (!wakeWork) {
-      wakeWork = new Promise((resolve) => { finishWake = resolve; });
-      const timer = setTimeout(finishWake, wakeMs);
-      wakeWork = wakeWork.finally(() => {
-        clearTimeout(timer);
-        finishWake = undefined;
-        wakeWork = undefined;
-      });
-      // The collector owns its single-flight activation (including when the
-      // first SSE reservation activated it through setConnectedClients).
-      Promise.resolve().then(() => rexCollector.wake()).then(finishWake, finishWake);
-    }
-    return wakeWork;
-  }
-
-  const current = () => ({ ...snapshot, cito });
+  const current = () => ({ ...snapshot, cito, snapshot_rev: snapshotRev });
 
   function write(client, data) {
     if (client.res.write(data)) return;
@@ -192,6 +191,8 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   }
 
   function publish() {
+    cito = projectCitoForPanels(observation, snapshot.panels);
+    snapshotRev++;
     frame = undefined;
     for (const client of clients) {
       client.pending = true;
@@ -201,15 +202,16 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
 
   function refreshCito() {
     if (!citoCollector || citoWork || closeWork) return;
-    citoWork = Promise.resolve().then(() => citoCollector.collect(snapshot.panels)).then((model) => {
-      if (closeWork) return;
-      cito = model;
-      publish();
-    }).catch(() => {
-      if (closeWork) return;
-      cito = { ...cito, lifecycle: 'degraded', db_status: 'degraded' };
-      publish();
-    }).finally(() => { citoWork = undefined; });
+    citoWork = Promise.resolve().then(() => citoCollector.observe())
+      .catch(() => ({ ...observation, db_status: 'degraded' }))
+      .then((next) => {
+        if (closeWork) return;
+        if (observation?.db && (next.db_status === 'degraded' || next.db_status === 'stale')) {
+          next = { ...next, db: next.db ?? observation.db, db_status: 'stale' };
+        }
+        observation = next;
+        publish();
+      }).finally(() => { citoWork = undefined; });
   }
 
   function release(client) {
@@ -230,7 +232,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
       if (clients.has(client)) flush(client);
     });
     rexCollector.setConnectedClients(clients.size);
-    await wake();
+    await rexCollector.wake();
     if (res.destroyed || closeWork) return;
     res.writeHead(200, SSE_HEADERS);
     client.ready = true;
@@ -244,10 +246,13 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
     const queryAt = req.url.indexOf('?');
     const path = queryAt < 0 ? req.url : req.url.slice(0, queryAt);
     if (auth) {
-      const authorization = req.headers.authorization;
-      const token = authorization === undefined ? new URLSearchParams(req.url.slice(queryAt < 0 ? req.url.length : queryAt + 1)).get('token') :
-        /^Bearer (\S+)$/i.exec(authorization)?.[1];
-      if (token == null || !timingSafeEqual(auth, digest(token))) {
+      const authorization = req.headersDistinct?.authorization ?? [];
+      const tokens = queryAt < 0 ? [] : new URLSearchParams(req.url.slice(queryAt + 1)).getAll('token');
+      const token = authorization.length === 1 ? /^Bearer (\S+)$/i.exec(authorization[0])?.[1] : tokens[0];
+      if (authorization.length + tokens.length !== 1 || token == null || !timingSafeEqual(auth, digest(token))) {
+        if (ASSETS.get(path) === 'index.html') {
+          return send(req, res, 401, { ...NO_STORE, 'Content-Type': 'text/html; charset=utf-8' }, DENIED_DOCUMENT);
+        }
         return send(req, res, 401, { ...NO_STORE, 'WWW-Authenticate': 'Bearer' });
       }
     }
@@ -264,7 +269,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
       case '/api/sprites':
         return cached(req, res, spriteBody, `"${sprites.etag}"`, 'public, max-age=86400, must-revalidate', JSON_TYPE);
       case '/api/snapshot': {
-        if (req.method === 'GET') await wake();
+        if (req.method === 'GET') await rexCollector.wake();
         if (!res.destroyed) send(req, res, 200, { ...NO_STORE, 'Content-Type': JSON_TYPE }, JSON.stringify(current()));
         return;
       }
@@ -295,7 +300,6 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
       snapshot = next;
       integrations = observedIntegrations(next.panels);
       publish();
-      refreshCito();
     });
     refreshCito();
     if (citoCollector) citoTimer = setInterval(refreshCito, citoPollMs);
@@ -314,7 +318,6 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
       unsubscribe?.();
       const closed = new Promise((resolve) => server.close(() => resolve()));
       server.closeAllConnections();
-      finishWake?.();
       for (const client of clients) release(client);
       await Promise.all([closed, citoWork]);
     });

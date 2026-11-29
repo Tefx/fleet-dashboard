@@ -12,7 +12,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createCitoCollector } from '../src/collectors/cito-collector.mjs';
-import { buildCitoModel } from '../src/core/cito-model.mjs';
 import { normalizeFleetSnapshot } from '../src/core/normalize.mjs';
 import { getSpritePayload } from '../src/core/sprites.mjs';
 import { createHttpServer } from '../src/server/http-server.mjs';
@@ -130,9 +129,30 @@ test('read-only routing, strict Host validation, and token auth', async (t) => {
     'rex.example.com', ...localIPs]) {
     assert.equal((await call('/health?token=example-token', { headers: { host: authority } })).status, 200, authority);
   }
-  for (const [path, headers] of [['/health', {}], ['/health?token=wrong', {}], ['/health', { authorization: 'Bearer wrong' }]]) {
-    assert.equal((await call(path, { headers })).status, 401);
+  for (const [path, headers] of [['/health', {}], ['/health?token=wrong', {}],
+    ['/health', { authorization: 'Bearer wrong' }], ['/health?token=example-token&token=wrong', {}],
+    ['/health?token=example-token&%74oken=example-token', {}],
+    ['/health?token=wrong', { authorization: 'Bearer example-token' }],
+    ['/health?token=example-token', { authorization: 'Bearer example-token' }]]) {
+    const denied = await call(path, { headers });
+    assert.equal(denied.status, 401);
+    assert.equal(denied.headers['www-authenticate'], 'Bearer');
+    assert.equal(denied.body, '');
   }
+  for (const duplicate of ['Bearer wrong', 'Bearer example-token']) {
+    assert.match(await raw(`GET /health HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer example-token\r\nAuthorization: ${duplicate}`),
+      /^HTTP\/1\.1 401 /);
+  }
+  const document = await call('/?token=do-not-reflect');
+  assert.equal(document.status, 401);
+  assert.equal(document.headers['cache-control'], 'no-store');
+  assert.match(document.headers['content-type'], /^text\/html\b/);
+  assert.match(document.body, /Access denied/);
+  assert.doesNotMatch(document.body, /do-not-reflect|example-token|<script/i);
+  const deniedHead = await call('/', { method: 'HEAD' });
+  assert.equal(deniedHead.status, 401);
+  assert.equal(deniedHead.headers['content-length'], document.headers['content-length']);
+  assert.equal(deniedHead.body, '');
   const headers = { authorization: 'Bearer example-token', origin: 'https://rex.example.com' };
   const authorized = await call('/health', { headers });
   assert.equal(authorized.status, 200);
@@ -143,12 +163,12 @@ test('read-only routing, strict Host validation, and token auth', async (t) => {
   assert.equal(head.headers['content-length'], authorized.headers['content-length']);
 });
 
-test('the 0.3.0 release version is reported by the shipped CLI and hub health', async (t) => {
+test('the package version is reported by the shipped CLI and hub health', async (t) => {
   const { call } = await fixture(t, source());
   const hub = fileURLToPath(new URL('../bin/fleet-hub.mjs', import.meta.url));
   const { stdout, stderr } = await promisify(execFile)(process.execPath, [hub, '--version'], { timeout: 4_000 });
   assert.equal(stderr, '');
-  assert.equal(stdout, '0.3.0\n');
+  assert.equal(stdout, `${version}\n`);
   const reply = await call('/health');
   assert.equal(reply.status, 200);
   assert.equal(JSON.parse(reply.body).version, stdout.trim());
@@ -158,16 +178,22 @@ test('closed static routes and content ETags; sprites enforce their own cache po
   const webDir = await mkdtemp(join(tmpdir(), 'fleet-web-'));
   t.after(() => rm(webDir, { recursive: true, force: true }));
   const { call } = await fixture(t, source(), { webDir });
-  for (const file of ['index.html', 'styles.css', 'app.mjs', 'focus-controller.mjs', 'canvas-widgets.mjs',
-    'cito-graph.mjs', 'private.txt']) await writeFile(join(webDir, file), 'fleet');
+  const assets = ['index.html', 'styles.css', 'app.mjs', 'focus-controller.mjs', 'canvas-widgets.mjs',
+    'cito-graph.mjs', 'markdown-inline.mjs', 'icons.mjs'];
+  for (const file of [...assets, 'private.txt']) await writeFile(join(webDir, file), file === 'index.html' ? 'fleet' : file);
   const first = await call('/');
   assert.equal(first.status, 200);
   assert.equal(first.body, 'fleet');
   assert.match(first.headers.etag, /^"[a-f\d]{64}"$/);
-  for (const route of ['/index.html', '/styles.css', '/app.mjs', '/focus-controller.mjs', '/canvas-widgets.mjs', '/cito-graph.mjs']) {
-    const reply = await call(route, { headers: { 'if-none-match': `"other", W/${first.headers.etag}` } });
+  for (const file of assets) {
+    const route = `/${file}`;
+    const asset = await call(route);
+    assert.equal(asset.status, 200, route);
+    assert.equal(asset.body, file === 'index.html' ? 'fleet' : file);
+    if (file.endsWith('.mjs')) assert.equal(asset.headers['content-type'], 'text/javascript; charset=utf-8');
+    const reply = await call(route, { headers: { 'if-none-match': `"other", W/${asset.headers.etag}` } });
     assert.equal(reply.status, 304, route);
-    assert.equal(reply.headers.etag, first.headers.etag);
+    assert.equal(reply.headers.etag, asset.headers.etag);
     assert.equal(reply.body, '');
   }
   await writeFile(join(webDir, 'index.html'), 'different');
@@ -184,20 +210,6 @@ test('closed static routes and content ETags; sprites enforce their own cache po
   assert.equal(sprites.status, 200);
   const payload = JSON.parse(sprites.body);
   assert.deepEqual(payload, getSpritePayload());
-  assert.deepEqual([payload.v, payload.width, payload.height], [1, 20, 20]);
-  assert.equal(payload.palette['.'], null);
-  assert.equal(Object.keys(payload.palette).length - 1, 28);
-  const archetypes = Object.keys(payload.sprites).sort();
-  assert.deepEqual(archetypes, ['architect', 'commander', 'crab', 'detective', 'engineer', 'forgemaster']);
-  let frameCount = 0;
-  for (const poses of Object.values(payload.sprites)) {
-    assert.deepEqual(Object.keys(poses).sort(), ['blocked', 'done', 'idle', 'sleep', 'sub_wait', 'working']);
-    for (const frames of Object.values(poses)) {
-      assert.equal(frames.length, 2);
-      frameCount += frames.length;
-    }
-  }
-  assert.equal(frameCount, 72);
   assert.equal(sprites.headers.etag, `"${payload.etag}"`);
   assert.equal(sprites.headers['cache-control'], 'public, max-age=86400, must-revalidate');
   const unchanged = await call('/api/sprites', { headers: { 'if-none-match': sprites.headers.etag } });
@@ -260,7 +272,7 @@ test('health distinguishes ordinary bridge metadata from actual optional integra
   assert.deepEqual(telemetry.wakes, []);
 });
 
-test('health reads cached observations without waking idle; snapshot merges latest Cito and shares wake', async (t) => {
+test('health reads cached observations without waking idle; snapshots delegate wake and project OSC immediately', async (t) => {
   const gate = deferred();
   const now = 1_700_000_000_000;
   const sys = { ts: now, cpu_pct: 31, mem_pct: 75, mem_used_bytes: 12 * 1024 ** 3,
@@ -295,18 +307,19 @@ test('health reads cached observations without waking idle; snapshot merges late
   await until(async () => (await health()).cito_lifecycle === 'running');
   assert.deepEqual(await health(), { ok: true, app: 'fleet-hub', pid: process.pid, version,
     collector_mode: 'idle_sleep', bootstrapping: true, connected_clients: 0, max_clients: 16, hosts_reachable: 1,
-    hosts_total: 1, rex_available: true, cito_lifecycle: 'running', cito_db_status: 'off',
+    hosts_total: 1, rex_available: true, cito_lifecycle: 'running', cito_db_status: 'disabled',
     integrations: { larva: false, vectl: false, nunc: false, cito: true } });
   assert.equal(telemetry.wakes.length, 0);
   assert.equal(collectCount, 1);
   const one = call('/api/snapshot');
   const two = call('/api/snapshot?fresh');
-  // Observe the pending wake over the wire before allowing activation to finish.
-  await until(() => telemetry.wakes.length === 1);
+  // Both HTTP requests must reach the collector before its activation completes.
+  await until(() => telemetry.wakes.length === 2);
   assert.equal((await health()).bootstrapping, true);
   gate.resolve();
   const replies = await Promise.all([one, two]);
-  assert.equal(telemetry.wakes.length, 1);
+  assert.deepEqual(telemetry.wakes, [0, 0]);
+  assert.equal(collectCount, 1);
   for (const reply of replies) {
     const snapshot = JSON.parse(reply.body);
     assert.equal(reply.status, 200);
@@ -323,41 +336,78 @@ test('health reads cached observations without waking idle; snapshot merges late
   }
   assert.deepEqual((await health()).integrations, { larva: true, vectl: true, nunc: true, cito: true });
 
-  // Observe the independent Cito refresh once it incorporates the new OSC receipts.
-  const cito = await until(async () => {
-    const { cito } = JSON.parse((await call('/api/snapshot')).body);
-    return cito.signals.length === 1 && cito;
-  });
+  const { cito } = JSON.parse(replies[0].body);
   const from = '["osc","workstation","alice"]';
   const to = '["osc-peer","workstation","buildbox"]';
   assert.deepEqual(cito, {
-    lifecycle: 'running', db_status: 'off', source: 'disabled', citoAvailable: true, unread_count: 2,
+    lifecycle: 'running', db_status: 'disabled', source: 'osc_only', citoAvailable: true, unread_count: 2,
     rails: { local: [{ id: from, label: 'alice', rail: 'local' }], remote: [{ id: to, label: 'buildbox', rail: 'remote' }] },
     edges: [{ from, to, unread: false, unread_count: 0, bidirectional: false, recent: true }],
     summary_lines: [{ id: 'signal-1', from, to, direction: 'outbound', source: 'osc', text: '' }],
-    panel_bindings: {},
+    panel_bindings: { '["workstation","alice"]': [{ hub: null, listener_id: from, public_id: null, unread_count: 2 }] },
     signals: [{ id: 'signal-1', hub: null, from, to, from_label: 'alice', to_label: 'buildbox',
       direction: 'outbound', ts: now, unread: false, acknowledged: false, source: 'osc', text: '' }],
   });
 });
 
-test('a timed out wake preserves cold-start state and does not abort collection', async (t) => {
-  const gate = deferred();
-  const telemetry = source({ collector_mode: 'idle_sleep', bootstrapping: true, stale: false }, async (publish) => {
-    await gate.promise;
-    publish({ collector_mode: 'active', bootstrapping: false, stale: false });
-  });
-  const { call } = await fixture(t, telemetry, { wakeMs: 30 });
-  const startup = JSON.parse((await call('/api/snapshot')).body);
-  assert.equal(startup.collector_mode, 'idle_sleep');
-  assert.equal(startup.bootstrapping, true);
-  assert.equal(startup.stale, false);
-  assert.equal(telemetry.wakes.length, 1);
-  gate.resolve();
-  await until(async () => !JSON.parse((await call('/health')).body).bootstrapping);
-  const ready = JSON.parse((await call('/api/snapshot', { method: 'GET' })).body);
-  assert.equal(ready.collector_mode, 'active');
-  assert.equal(ready.bootstrapping, false);
+test('Cito refresh retains last-good DB topology on failure and rebinds it to each Rex generation', async (t) => {
+  const listener = { hub: 'local', listener_id: 'alice', public_id: 'alice', session_id: 'session-alice', unread_count: 2 };
+  const good = { daemon: true, db_status: 'ok', hostId: host.host_id, db: { listeners: [listener], unread: 2 } };
+  const reread = deferred();
+  t.after(() => reread.resolve());
+  let reads = 0;
+  const citoCollector = { async observe() {
+    if (++reads === 1) return good;
+    await reread.promise;
+    throw new Error('Cito observation failed');
+  } };
+  const boundPanel = (id) => panel(id, { meta: { sid: listener.session_id } });
+  const telemetry = source({ panels: [boundPanel('old')] });
+  const { call, stream } = await fixture(t, telemetry, { citoCollector, citoPollMs: 25 });
+  const health = async () => JSON.parse((await call('/health')).body);
+  await until(async () => (await health()).cito_db_status === 'ok' && reads >= 2);
+  const initial = JSON.parse((await call('/api/snapshot')).body);
+  assert.deepEqual(Object.keys(initial.cito.panel_bindings), ['["workstation","old"]']);
+
+  // A Rex generation changes while the DB read is in flight. Even the first
+  // published frame of the new generation must not bind the removed panel.
+  telemetry.publish({ panels: [boundPanel('new')] });
+  const frames = readFrames((await stream()).res);
+  const before = snapshotMessage((await until(() => frames.length && frames))[0]);
+  const key = '["workstation","new"]';
+  assert.deepEqual(before.panels.map(({ panel_key }) => panel_key), [key]);
+  assert.deepEqual(Object.keys(before.cito.panel_bindings), [key]);
+  assert.equal(before.cito.db_status, 'ok');
+  assert.ok(before.snapshot_rev > initial.snapshot_rev);
+
+  reread.resolve();
+  const after = snapshotMessage((await until(() => frames.length > 1 && frames))[1]);
+  assert.equal(after.seq, before.seq);
+  assert.ok(Number.isSafeInteger(after.snapshot_rev) && after.snapshot_rev > before.snapshot_rev);
+  assert.deepEqual(after.cito, { ...before.cito, db_status: 'stale', lifecycle: 'stale' });
+  assert.equal((await health()).cito_db_status, 'stale');
+});
+
+test('snapshot HEAD does not wake Rex; GET serves the state available after collector wake', async (t) => {
+  const telemetry = source({ collector_mode: 'idle_sleep', bootstrapping: true });
+  const { call } = await fixture(t, telemetry);
+  const head = await call('/api/snapshot', { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.body, '');
+  assert.deepEqual(telemetry.wakes, []);
+  assert.equal(JSON.parse((await call('/api/snapshot')).body).bootstrapping, true);
+  assert.deepEqual(telemetry.wakes, [0]);
+  telemetry.publish({ collector_mode: 'active', bootstrapping: false });
+  assert.equal(JSON.parse((await call('/api/snapshot')).body).bootstrapping, false);
+});
+
+test('maxClients accepts both endpoints of 1..64 and rejects out-of-range or non-integer values', async (t) => {
+  const { collector } = source();
+  for (const maxClients of [0, 65, 1.5, '16', NaN]) {
+    assert.throws(() => createHttpServer({ rexCollector: collector, version, maxClients }), RangeError);
+  }
+  const { call } = await fixture(t, source(), { maxClients: 64 });
+  assert.equal(JSON.parse((await call('/health')).body).max_clients, 64);
 });
 
 test('SSE reserves before wake, HEAD only checks capacity, and updates coalesce at 1 Hz', async (t) => {
@@ -382,13 +432,18 @@ test('SSE reserves before wake, HEAD only checks capacity, and updates coalesce 
   const frames = readFrames(res);
   const snapshots = () => frames.filter(({ wire }) => wire.startsWith('id:'));
   await until(() => snapshots().length === 1);
-  assert.equal(snapshotMessage(snapshots()[0]).seq, 0);
+  const first = snapshotMessage(snapshots()[0]);
+  assert.equal(first.seq, 0);
+  assert.ok(Number.isSafeInteger(first.snapshot_rev));
+  assert.equal(first.omitted_sections, undefined);
   telemetry.publish({ panels: [panel('earlier')] });
   telemetry.publish({ panels: [panel('newest')] });
   await until(() => frames.some(({ wire }) => /^: heartbeat \d+$/.test(wire)));
   assert.equal(snapshots().length, 1);
   await until(() => snapshots().length === 2);
-  assert.equal(snapshotMessage(snapshots()[1]).panels[0].block_id, 'newest');
+  const latest = snapshotMessage(snapshots()[1]);
+  assert.equal(latest.panels[0].block_id, 'newest');
+  assert.ok(latest.snapshot_rev > first.snapshot_rev);
   // Arrival timestamps include transport scheduling noise; the send spacing is 1000 ms.
   assert.ok(snapshots()[1].at - snapshots()[0].at >= 975);
   req.destroy();
@@ -406,6 +461,7 @@ test('SSE sheds idle details first, then non-focused optional fields, without ch
   const frames = readFrames((await stream()).res);
   const first = snapshotMessage((await until(() => frames.length && frames))[0]);
   assert.equal(first.frame_truncated, true);
+  assert.deepEqual(first.omitted_sections, ['detail']);
   assert.ok(first.panels.slice(2).every(({ detail, detail_omitted }) => detail === undefined && detail_omitted));
   assert.deepEqual(first.panels[1].detail, urgent.detail);
   const busy = roster(155, 'busy', { state: 'working', nunc: { v: 1, large: 'x'.repeat(1_700) } });
@@ -413,6 +469,7 @@ test('SSE sheds idle details first, then non-focused optional fields, without ch
     events: [{ panel_key: '["workstation","urgent"]', ts: 1, from: 'idle', to: 'blocked' }] });
   const second = snapshotMessage((await until(() => frames.length > 1 && frames))[1]);
   assert.equal(second.frame_truncated, true);
+  assert.deepEqual(second.omitted_sections, ['detail', 'events', 'nunc']);
   assert.equal(second.panels[1].detail_omitted, true);
   assert.ok(second.panels.slice(2 + idle.length).every(({ nunc }) => nunc === undefined));
   assert.deepEqual(second.events, []);
@@ -420,6 +477,8 @@ test('SSE sheds idle details first, then non-focused optional fields, without ch
   assert.deepEqual(second.panels[0].nunc, focus.nunc);
   const full = JSON.parse((await call('/api/snapshot')).body);
   assert.equal(full.frame_truncated, false);
+  assert.equal(full.omitted_sections, undefined);
+  assert.equal(full.snapshot_rev, second.snapshot_rev);
   assert.equal(full.panels[2].detail.preview.length, 850);
   assert.equal(full.panels[2 + idle.length].nunc.large.length, 1_700);
   assert.equal(full.events.length, 1);
@@ -427,20 +486,24 @@ test('SSE sheds idle details first, then non-focused optional fields, without ch
 
 test('SSE marks an oversized base inventory incomplete rather than violating the frame cap', async (t) => {
   const key = '["workstation","working-0"]';
-  const cito = buildCitoModel({ lifecycle: 'running', db_status: 'ok', source: 'sqlite', unreadCount: 2,
-    panelBindings: { [key]: [{ hub: 'workstation', listener_id: 'alice', public_id: 'alice', unread_count: 2 }] } });
-  const telemetry = source({ cito, panels: roster(180, 'working', { state: 'working', message: 'x'.repeat(1_600) }) });
-  const { stream, call } = await fixture(t, telemetry);
+  const telemetry = source({ panels: roster(180, 'working', { state: 'working', message: 'x'.repeat(1_600),
+    meta: { sid: 'session-alice' } }) });
+  const citoCollector = { observe: async () => ({ daemon: true, db_status: 'ok', db: { unread: 2,
+    listeners: [{ hub: 'local', session_id: 'session-alice', listener_id: 'alice', public_id: 'alice', unread_count: 2 }] } }) };
+  const { stream, call } = await fixture(t, telemetry, { citoCollector });
+  await until(async () => JSON.parse((await call('/health')).body).cito_db_status === 'ok');
   const frames = readFrames((await stream()).res);
   const model = snapshotMessage((await until(() => frames.length && frames))[0]);
   assert.equal(model.frame_truncated, true);
+  assert.deepEqual(model.omitted_sections, ['inventory', 'cito']);
   assert.equal(model.summary.complete_inventory, false);
   assert.equal(model.summary.working, 180);
   assert.equal(model.cito.unread_count, 2);
   assert.equal(model.cito.lifecycle, 'running');
   assert.deepEqual(model.cito.panel_bindings, {});
   const full = JSON.parse((await call('/api/snapshot')).body);
-  assert.deepEqual(full.cito, cito);
+  assert.deepEqual(full.cito.panel_bindings[key], [{ hub: 'local', listener_id: 'alice', public_id: 'alice', unread_count: 2 }]);
+  assert.equal(full.snapshot_rev, model.snapshot_rev);
 });
 
 const busyRoster = roster(100, 'working', { state: 'working', detail: { v: 1, preview: 'x'.repeat(1_600) } });

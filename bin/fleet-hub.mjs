@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { readdir, readFile, readlink } from 'node:fs/promises';
+import { constants, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { open, readdir, readFile, readlink, stat } from 'node:fs/promises';
 import { request } from 'node:http';
-import { isIP } from 'node:net';
+import { connect, isIP } from 'node:net';
+import { once } from 'node:events';
 import { endianness } from 'node:os';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -73,12 +75,12 @@ function listen(server, host, port) {
   });
 }
 
-function probe(host, port, bind, signal) {
+function probe(host, port, bind, signal, verified) {
   return new Promise((resolve, reject) => {
-    // The listener has not been identified yet. Never send a configured token
-    // to a process merely because it happens to own the requested port.
-    const headers = isIP(bind) ? undefined : { Host: bind };
-    const req = request({ hostname: host, port, path: '/health', headers, signal, agent: false }, (res) => {
+    const headers = isIP(bind) ? {} : { Host: bind };
+    if (verified) headers.Authorization = `Bearer ${verified.token}`;
+    const connection = verified ? { createConnection: () => verified.socket } : { agent: false };
+    const req = request({ hostname: host, port, path: '/health', headers, signal, ...connection }, (res) => {
       if (res.statusCode !== 200) {
         res.destroy();
         resolve(null);
@@ -102,45 +104,179 @@ function probe(host, port, bind, signal) {
   });
 }
 
+const endpoint = (address, port) => `${isIP(address) === 6 ? `[${address}]` : address}:${port}`;
+
+async function* linuxTcp(root, signal) {
+  for (const table of ['tcp', 'tcp6']) {
+    const text = await readFile(`${root}/net/${table}`, { encoding: 'utf8', signal })
+      .catch((error) => { if (error.code !== 'ENOENT') throw error; return ''; });
+    for (const row of text.split('\n').slice(1)) {
+      const [, local, remote, state, , , , uid, , inode] = row.trim().split(/\s+/);
+      if (inode) yield { local, remote, state, uid, inode };
+    }
+  }
+}
+
+function decodeEndpoint(value) {
+  const [raw, port] = value.split(':');
+  const bytes = Buffer.from(raw, 'hex');
+  if (endianness() === 'LE') bytes.swap32();
+  const address = bytes.length === 4 ? bytes.join('.') :
+    new URL(`http://[${bytes.toString('hex').match(/.{4}/g).join(':')}]`).hostname.slice(1, -1);
+  return { address, port: parseInt(port, 16) };
+}
+
+const mapped = (address) => new URL(`http://[::ffff:${address}]`).hostname.slice(1, -1);
+const matchesAddress = (actual, expected) => actual === expected || (isIP(expected) === 4 && actual === mapped(expected));
+
+async function ownsSocket(pid, inodes, signal) {
+  if (!inodes.size) return false;
+  const root = `/proc/${pid}/fd`;
+  for (const fd of await readdir(root)) {
+    signal.throwIfAborted();
+    const link = await readlink(`${root}/${fd}`).catch(() => null);
+    if (inodes.has(link)) return true;
+  }
+  return false;
+}
+
 // Do not let an HTTP response select an unrelated same-UID process to kill.
 async function ownsListener(pid, host, port, signal) {
   if (process.platform === 'darwin') {
     const { stdout } = await runFile('/usr/sbin/lsof', ['-nP', '-a', '-p', String(pid),
       `-iTCP:${port}`, '-sTCP:LISTEN', '-Fn'], { encoding: 'utf8', killSignal: 'SIGKILL', signal });
-    const address = isIP(host) === 6 ? `[${host}]` : host;
-    return stdout.split('\n').some((line) => [`n${address}:${port}`, `n*:${port}`].includes(line));
+    return stdout.split('\n').some((line) => [`n${endpoint(host, port)}`, `n*:${port}`].includes(line));
   }
   if (process.platform !== 'linux') return false;
-  const root = `/proc/${pid}`;
-  const slots = await readdir(`${root}/fd`);
   const candidates = new Set();
-  const hexPort = port.toString(16).toUpperCase().padStart(4, '0');
-  for (const table of ['tcp', 'tcp6']) {
-    const text = await readFile(`${root}/net/${table}`, { encoding: 'utf8', signal })
-      .catch((error) => { if (error.code !== 'ENOENT') throw error; return ''; });
-    for (const row of text.split('\n').slice(1)) {
-      const fields = row.trim().split(/\s+/);
-      const [raw, localPort] = (fields[1] ?? '').split(':');
-      if (localPort !== hexPort || fields[3] !== '0A' || !/^(?:[A-F0-9]{8}|[A-F0-9]{32})$/.test(raw)) continue;
-      const bytes = Buffer.from(raw, 'hex');
-      if (endianness() === 'LE') bytes.swap32();
-      const compatible = bytes.length === 4 ? isIP(host) === 4 && (bytes.every((b) => b === 0) || bytes.join('.') === host) :
-        bytes.every((b) => b === 0) || new URL(`http://[${bytes.toString('hex').match(/.{4}/g).join(':')}]`).hostname ===
-          (isIP(host) === 6 ? `[${host}]` : new URL(`http://[::ffff:${host}]`).hostname);
-      if (compatible) candidates.add(`socket:[${fields[9]}]`);
+  for await (const row of linuxTcp(`/proc/${pid}`, signal)) {
+    if (row.state !== '0A') continue;
+    const local = decodeEndpoint(row.local);
+    if (local.port === port && (local.address === '::' || (local.address === '0.0.0.0' && isIP(host) === 4) ||
+        matchesAddress(local.address, host))) candidates.add(`socket:[${row.inode}]`);
+  }
+  return ownsSocket(pid, candidates, signal);
+}
+
+// Verify the server end of the actual TCP connection, not just a PID found
+// listening on the port. A later rebind must not receive the credential.
+async function connectedOwner(socket, signal) {
+  const { localAddress, localPort, remoteAddress, remotePort } = socket;
+  const owners = new Set();
+  if (process.platform === 'darwin') {
+    const { stdout } = await runFile('/usr/sbin/lsof', ['-nP', `-u${process.getuid()}`,
+      '-a', `-iTCP:${remotePort}`, '-sTCP:ESTABLISHED', '-Fpn'], { encoding: 'utf8', killSignal: 'SIGKILL', signal });
+    const connection = `n${endpoint(remoteAddress, remotePort)}->${endpoint(localAddress, localPort)}`;
+    let pid;
+    for (const line of stdout.split('\n')) {
+      if (line.startsWith('p')) pid = Number(line.slice(1));
+      else if (line === connection) owners.add(pid);
+    }
+  } else if (process.platform === 'linux') {
+    const candidates = new Set();
+    for await (const row of linuxTcp('/proc/self', signal)) {
+      if (row.state !== '01' || Number(row.uid) !== process.getuid()) continue;
+      const local = decodeEndpoint(row.local);
+      const remote = decodeEndpoint(row.remote);
+      if (local.port === remotePort && remote.port === localPort && matchesAddress(local.address, remoteAddress) &&
+          matchesAddress(remote.address, localAddress)) candidates.add(`socket:[${row.inode}]`);
+    }
+    if (!candidates.size) return null;
+    for (const entry of await readdir('/proc')) {
+      signal.throwIfAborted();
+      if (/^\d+$/.test(entry) && await ownsSocket(entry, candidates, signal).catch((error) => {
+        if (['EACCES', 'EPERM', 'ENOENT'].includes(error.code)) return false;
+        throw error;
+      })) owners.add(Number(entry));
     }
   }
-  if (!candidates.size) return false;
-  for (const fd of slots) {
-    signal.throwIfAborted();
-    const link = await readlink(`${root}/fd/${fd}`).catch(() => null);
-    if (candidates.has(link)) return true;
+  return owners.size === 1 ? owners.values().next().value : null;
+}
+
+async function peerCwd(pid, signal) {
+  if (process.platform === 'linux') {
+    const cwd = await readlink(`/proc/${pid}/cwd`);
+    return cwd.endsWith(' (deleted)') ? null : cwd;
   }
-  return false;
+  const { stdout } = await runFile('/usr/sbin/lsof', ['-nP', '-a', '-p', String(pid), '-d', 'cwd', '-Fn'],
+    { encoding: 'utf8', killSignal: 'SIGKILL', signal });
+  const fields = stdout.split('\n');
+  const [owner, fd, name, end] = fields;
+  return fields.length === 4 && owner === `p${pid}` && fd === 'fcwd' && end === '' && name.startsWith('n/') ?
+    name.slice(1) : null;
+}
+
+// Accept known standalone runtime flags, never skip an unknown option or its
+// operand looking for a familiar path. Eval, preload, and wrapper modes fail closed.
+const nodeFlags = new Set(['--no-warnings', '--enable-source-maps', '--trace-warnings', '--trace-uncaught']);
+
+async function sameUidProcess(pid, signal) {
+  if (!Number.isInteger(pid) || pid <= 1 || pid > 2_147_483_647 || pid === process.pid) return false;
+  const args = ['-ww', '-p', String(pid), '-o', 'uid='];
+  if (process.platform === 'darwin') args.push('-o', 'ucomm=', '-o', 'command=');
+  else if (process.platform !== 'linux') return false;
+  const { stdout } = await runFile('/bin/ps', args, { encoding: 'utf8', killSignal: 'SIGKILL', signal });
+  const [uid, comm, ...displayArgs] = stdout.trim().split(/\s+/);
+  if (!/^\d+$/.test(uid) || Number(uid) !== process.getuid()) return false;
+  let executable = comm;
+  let argsFromPeer = displayArgs;
+  if (process.platform === 'linux') {
+    const root = `/proc/${pid}`;
+    executable = await readlink(`${root}/exe`);
+    const cmdline = await readFile(`${root}/cmdline`, { encoding: 'utf8', signal });
+    if (!cmdline.endsWith('\0')) return false;
+    argsFromPeer = cmdline.slice(0, -1).split('\0');
+  }
+  const [argv0, ...argv] = argsFromPeer;
+  const node = (name) => ['node', 'nodejs'].includes(basename(name ?? ''));
+  if (!node(executable) || !node(argv0)) return false;
+  let i = 0;
+  while (nodeFlags.has(argv[i])) i++;
+  if (argv[i] === '--') i++;
+  const script = argv[i];
+  if (!script || script.startsWith('-')) return false;
+  const cwd = isAbsolute(script) ? null : await peerCwd(pid, signal);
+  if (!isAbsolute(script) && (!cwd || !isAbsolute(cwd))) return false;
+  const entry = realpathSync(cwd === null ? script : resolve(cwd, script));
+  if (!entry.endsWith('/bin/fleet-hub.mjs') || !(await stat(entry)).isFile()) return false;
+  const root = dirname(dirname(entry));
+  const manifest = await open(join(root, 'package.json'), constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const info = await manifest.stat();
+    if (!info.isFile() || info.size > 1_048_576) return false;
+    const data = Buffer.alloc(info.size + 1);
+    const { bytesRead } = await manifest.read(data, 0, data.length, 0);
+    signal.throwIfAborted();
+    if (bytesRead !== info.size) return false;
+    const pkg = JSON.parse(data.toString('utf8', 0, bytesRead));
+    const bin = pkg?.bin?.['fleet-hub'];
+    return pkg?.name === 'fleet-dashboard' && typeof bin === 'string' && bin !== '' &&
+      realpathSync(resolve(root, bin)) === entry;
+  } finally { await manifest.close(); }
+}
+
+async function verifiedListener(pid, host, port, signal) {
+  try { return await sameUidProcess(pid, signal) && await ownsListener(pid, host, port, signal); }
+  catch { return false; }
+}
+
+async function authenticatedProbe(host, port, bind, token, signal) {
+  const socket = connect({ host, port, signal });
+  // Errors during kernel inspection must not become uncaught socket events.
+  socket.on('error', () => {});
+  try {
+    await once(socket, 'connect', { signal });
+    const pid = await connectedOwner(socket, signal).catch(() => null);
+    if (!await verifiedListener(pid, host, port, signal) || socket.destroyed) return null;
+    signal.throwIfAborted();
+    return { pid, health: await probe(host, port, bind, signal, { socket, token }) };
+  } finally {
+    socket.destroy();
+  }
 }
 
 /** Rebind only after a native old-version peer identifies itself on the contested address. */
-export async function listenWithHandover(server, { bind, port }, {
+export async function listenWithHandover(server, { bind, port, authToken }, {
   container = existsSync('/.dockerenv'), signal = new AbortController().signal,
 } = {}) {
   // Resolve once: probe the same endpoint we tried to bind, not a second DNS answer.
@@ -156,18 +292,20 @@ export async function listenWithHandover(server, { bind, port }, {
     const deadline = performance.now() + 3_000;
     const remaining = () => deadline - performance.now();
     const handover = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.ceil(remaining())))]);
+    const manualStop = () => {
+      error.message += '; could not verify fleet-hub listener ownership. Stop it manually before retrying.';
+      return error;
+    };
     try {
-      const health = await probe(target, port, bind, handover);
+      const verified = authToken === undefined ? undefined : await authenticatedProbe(target, port, bind, authToken, handover);
+      if (verified === null) throw manualStop();
+      const health = verified ? verified.health : await probe(target, port, bind, handover);
       const pid = health?.pid;
       if (health?.ok !== true || health.app !== 'fleet-hub' || typeof health.version !== 'string' ||
-          !health.version.trim() || health.version === version || !Number.isInteger(pid) || pid <= 1 ||
-          pid > 2_147_483_647 || pid === process.pid) throw error;
-      const { stdout } = await runFile('/bin/ps', ['-o', 'uid=', '-p', String(pid)], {
-        encoding: 'utf8', killSignal: 'SIGKILL', signal: handover,
-      });
-      const uid = stdout.trim();
-      if (!/^\d+$/.test(uid) || Number(uid) !== process.getuid() ||
-          !await ownsListener(pid, target, port, handover)) throw error;
+          !health.version.trim() || health.version === version) throw error;
+      if ((verified && verified.pid !== pid) || !await verifiedListener(pid, target, port, handover)) {
+        throw manualStop();
+      }
       handover.throwIfAborted();
       // A ready I/O callback can run before the deadline's abort timer.
       if (remaining() <= 0) throw error;

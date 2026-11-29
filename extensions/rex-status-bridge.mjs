@@ -153,6 +153,16 @@ function scrubMatches(source, candidates, valueEnd) {
   return parts.length ? parts.join('') + source.slice(copied) : source;
 }
 
+function scrubJsonCredentials(source) {
+  const key = /(?<!\\)("(?:[^"\\\n]|\\[^\n])*")[ \n]*:[ \n]*(?=")/g;
+  const credential = /^(?:api[ _-]?key|(?:access|refresh)[ _-]?token|token|secret|password|passwd|(?:proxy-)?authorization|bearer|x-api-key|(?:set-)?cookie)$/i;
+  return scrubMatches(source, key, ([, raw], after) => {
+    let decoded;
+    try { decoded = JSON.parse(raw); } catch { return after; }
+    return credential.test(decoded) ? quoteEnd(source, after) : after;
+  });
+}
+
 function scrubAssignments(source) {
   // Failed identifier probes cannot restart inside a run. Standalone URLs are
   // not assignments, though an assignment can still have a URL as its value.
@@ -179,7 +189,7 @@ function scrubTokens(source) {
 function preview(value, limit) {
   const lines = stripVTControlCharacters(text(value)).replace(/\r\n?/g, '\n')
     .replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ');
-  const clean = scrubTokens(scrubAssignments(scrubStructured(lines))).replace(/\n+/g, ' ').trim();
+  const clean = scrubTokens(scrubAssignments(scrubStructured(scrubJsonCredentials(lines)))).replace(/\n+/g, ' ').trim();
   return clip(clean.toWellFormed(), limit);
 }
 
@@ -339,10 +349,29 @@ function projectPlan(source, claims = new Map()) {
   const remaining = phases.filter((p) => p.status !== 'done');
   const selected = remaining.find((p) => p.status === 'in_progress' || p.claimed) ??
     remaining.find((p) => p.status === 'pending') ?? remaining[0];
-  const phaseRow = (p) => ({ id: preview(p.id, 36), name: preview(p.name, 48), status: preview(p.status, 24),
-    done: p.done, claimed: p.claimed, total: p.steps.length });
+  const pipeline = [];
+  const trail = [];
+  const tail = phases.at(-1);
+  let activePhase;
+  let last_phase = null;
+  for (const p of phases) {
+    const id = identity(p.id, 128);
+    if (!id) continue;
+    const inPipeline = p.status !== 'done' && pipeline.length < 6;
+    if (trail.length === TRAIL_LIMIT && !inPipeline && p !== selected && p !== tail) continue;
+    const status = preview(p.status, 24);
+    if (trail.length < TRAIL_LIMIT) trail.push({ id, status, total_steps: p.steps.length, done_steps: p.done });
+    if (inPipeline || p === selected || p === tail) {
+      const name = preview(p.name, 48);
+      const total = p.steps.length;
+      const row = { id, name, status, done: p.done, claimed: p.claimed, total };
+      if (inPipeline) pipeline.push(row);
+      if (p === selected) activePhase = row;
+      if (p === tail) last_phase = { id, name, done: p.done, total };
+    }
+  }
   let active = null;
-  if (selected) {
+  if (activePhase) {
     const priority = [[], [], []];
     for (const step of selected.steps) {
       const locked = Boolean(step.locked || step.status === 'locked' || step.depends_on.some((dep) => !doneIds.has(dep)));
@@ -358,10 +387,8 @@ function projectPlan(source, claims = new Map()) {
       return { id, name: preview(step.name, 44), status: preview(step.status, 24),
         agent: preview(step.claimed_by || step.agent, 32) || undefined, locked: !claimedStep(step) && locked, depends_on };
     });
-    active = { ...phaseRow(selected), steps, omitted_steps: unfinished.length - steps.length };
+    active = { ...activePhase, steps, omitted_steps: unfinished.length - steps.length };
   }
-  const pipeline = remaining.slice(0, 6).map(phaseRow);
-  const tail = phases.at(-1);
   const sum = (rows, value) => rows.reduce((total, row) => total + value(row), 0);
   const countSteps = (p) => p.steps.length;
   return {
@@ -370,10 +397,7 @@ function projectPlan(source, claims = new Map()) {
     total_steps: sum(phases, countSteps), done_steps: sum(phases, (p) => p.done),
     rem_total_steps: sum(remaining, countSteps), rem_done_steps: sum(remaining, (p) => p.done),
     rem_claimed_steps: sum(remaining, (p) => p.claimed), more_phases: remaining.length - pipeline.length,
-    pipeline, active, last_phase: { id: preview(tail.id, 36), name: preview(tail.name, 48),
-      done: tail.done, total: tail.steps.length },
-    phases: phases.slice(0, TRAIL_LIMIT).map((p) => ({ id: preview(p.id, 36), status: preview(p.status, 24),
-      total_steps: p.steps.length, done_steps: p.done })),
+    pipeline, active, last_phase, phases: trail,
   };
 }
 
@@ -915,16 +939,17 @@ export default function rexStatusBridge(pi, {
     if (name && !call?.nested && event.parentToolCallId === undefined) {
       const summary = call?.summary ?? summarizeToolCall(event.toolName);
       const duration = Number.isFinite(event.durationMs) ? event.durationMs : call ? monotonicClock() - call.began : 0;
-      s.tools = [{ name, summary, ms: Math.round(count(duration)), err: event.isError ? true : undefined,
-        is_error: Boolean(event.isError) }, ...s.tools].slice(0, TRAIL_LIMIT);
+      s.tools = [{ name, summary, ms: Math.round(count(duration)), err: event.isError ? true : undefined }, ...s.tools].slice(0, TRAIL_LIMIT);
       s.last = summary;
     }
     if (!event.isError && name === 'cito_send') {
       const data = receipt(event.result, (r) => typeof r.to === 'string' && typeof r.signal_id === 'string');
       const to = identity(data.to, 128);
       const sig = identity(data.signal_id, 128);
-      const hub = preview(data.hub, 48) || undefined;
-      if (to && sig && !s.citoTx.some((row) => row.sig === sig)) {
+      const hub = identity(data.hub, 128);
+      // Keep legacy unscoped hints, but never use them to establish a duplicate.
+      if (to && sig && (data.hub === undefined || hub) &&
+          !(hub && s.citoTx.some((row) => row.hub === hub && row.sig === sig))) {
         s.citoTx = [{ to, sig, hub, ts: wallClock() }, ...s.citoTx].slice(0, TRAIL_LIMIT);
       }
     }

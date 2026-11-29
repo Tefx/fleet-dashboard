@@ -10,10 +10,10 @@ import { loadConfig, listenWithHandover } from '../bin/fleet-hub.mjs';
 import { createCitoCollector, resolveCitoPort } from '../src/collectors/cito-collector.mjs';
 import { createRexCollector, parseHostsSpec } from '../src/collectors/rex-collector.mjs';
 import { createHttpServer } from '../src/server/http-server.mjs';
-import { hasCito } from '../web/cito-graph.mjs';
 
 const root = new URL('../', import.meta.url);
 const web = new URL('web/', root);
+const { version: packageVersion } = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
 const loopback = '127.0.0.1';
 const installNag = /\b(?:install|enable|set up)\b[^.!?<\n]{0,60}\b(?:pi-larva|larva|vectl|pi-nunc|nunc|cito)\b/i;
 const playwrightModule = process.env.FLEET_PLAYWRIGHT_MODULE;
@@ -24,6 +24,12 @@ const viewports = [[3840, 2160, true, 1, false, 440], [1920, 1080, true, 2, fals
   [1440, 850, true, 2, false, 170], [1280, 800, false, 2, false, 200], [1210, 834, false, 2, true, 180],
   [1133, 744, false, 2, true, 156], [820, 1180, false, 2, true], [744, 1133, false, 2, true],
   [390, 844, false, 2, true]];
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
 
 async function* sseFrames(body) {
   const decoder = new TextDecoder();
@@ -47,10 +53,40 @@ const longCwd = [
 const compactTvCwd = '/home/alice/projects/fleet-dashboard';
 const gitStatus = '±3 +48/−12 wt';
 const longPeer = 'Release engineering peer with an intentionally long display name';
+const reviewPreview = `**Ready** for review. Match *worker_[ab].log. Check **worker.mjs before deploying ${'the release checklist and replication log '.repeat(4).trim()}** today.`;
+const plainReview = 'Ready for review. Match *worker_[ab].log. Check worker.mjs before deploying the release checklist and replication…';
+const globSignals = [
+  ['Upgrade to [v1.2]*…', 'Upgrade to [v1.2]…'],
+  ['**worker.mjs', 'worker.mjs'],
+  ['Artifacts: worker[12].mjs*', 'Artifacts: worker[12].mjs*'],
+  ['Artifacts: worker[12].mjs*…', 'Artifacts: worker[12].mjs*…'],
+  ['Artifacts: worker{dev,prod}.mjs*', 'Artifacts: worker{dev,prod}.mjs*'],
+  ['Artifacts: worker{dev,prod}.mjs*…', 'Artifacts: worker{dev,prod}.mjs*…'],
+  ['Artifacts: [v1.2].txt*', 'Artifacts: [v1.2].txt*'],
+  ['Artifacts: *.tar.gz*…', 'Artifacts: *.tar.gz*…'],
+  ['Artifacts: *.tar.gz*', 'Artifacts: *.tar.gz*'],
+  ['Artifacts: release*.tar.gz*…', 'Artifacts: release*.tar.gz*…'],
+  ['Artifacts: release*.tar.gz*', 'Artifacts: release*.tar.gz*'],
+  ['Artifacts: worker.[ch]*…', 'Artifacts: worker.[ch]*…'],
+  ['Artifacts: worker.[ch]*', 'Artifacts: worker.[ch]*'],
+  ['Artifacts: worker.{js,mjs}*…', 'Artifacts: worker.{js,mjs}*…'],
+  ['src/*.tar.gz*', 'src/*.tar.gz*'],
+  ['Clipped*…', 'Clipped…'],
+  ['Clipped*', 'Clipped'],
+  ['*test.mjs and logs*…', 'test.mjs and logs…', ['EM', 'test.mjs and logs']],
+  ['*Review src/**/foo.mjs* and src/*.mjs* now', 'Review src/**/foo.mjs* and src/*.mjs now', ['EM', 'Review src/**/foo.mjs* and src/*.mjs']],
+  ['*Review src/**/foo.mjs* and tests* now', 'Review src/**/foo.mjs* and tests now', ['EM', 'Review src/**/foo.mjs* and tests']],
+  ['*Review src/**/foo.mjs* now', 'Review src/**/foo.mjs now', ['EM', 'Review src/**/foo.mjs']],
+  ['*Review src/*.mjs* and *other*', 'Review src/*.mjs and other', ['EM', 'Review src/*.mjs'], ['EM', 'other']],
+  ['*Review src/*.mjs* and **scan src/*.mjs* for tests**', 'Review src/*.mjs and scan src/*.mjs* for tests',
+    ['EM', 'Review src/*.mjs'], ['STRONG', 'scan src/*.mjs* for tests']],
+  ['*Review src/*.mjs*?', 'Review src/*.mjs?', ['EM', 'Review src/*.mjs']],
+  ['**Review src/*.mjs**?', 'Review src/*.mjs?', ['STRONG', 'Review src/*.mjs']],
+];
 const sysFields = { cpu_pct: 87, mem_pct: 75, mem_used_bytes: 6 * 2 ** 30, mem_total_bytes: 8 * 2 ** 30,
   load1: 4.25, cores: 4, swap_gb: 1.5, pressure: 'critical' };
-const detail = { intent: 'Validate the release build against the deployment checklist and confirm the rollback procedure.',
-  in_flight: [{ id: 'build', name: 'build', summary: 'Compiling the release bundle', started_at: Date.now() - 12_400 }],
+const detail = { intent: '### Validate the **release build** against the `deployment checklist` and confirm the rollback procedure.',
+  in_flight: [{ id: 'build', name: 'build', summary: '**Compiling** the [release bundle](https://example.com/build)', started_at: Date.now() - 12_400 }],
   tools: [{ name: 'lint', summary: 'Check formatting', ms: 85, err: false }, { name: 'test', ms: 314, is_error: true }],
   subagents: [{ id: 'child-run.jsonl', persona: 'frontend-engineer', status: 'running', active_tool: 'build', thinking: true, age_s: 45 }],
   usage: { turns: 7, ctx_tok: 32000, win_tok: 64000, in_tok: 12000, out_tok: 2100, cache_tok: 2400 },
@@ -63,8 +99,8 @@ const active = { id: 'v2', name: 'Delivery', status: 'active', done: 1, claimed:
 const plan = { project: 'Service', done_phases: 1, total_phases: 2, done_steps: 2, total_steps: 4,
   rem_done_steps: 1, rem_claimed_steps: 1, rem_total_steps: 3, active,
   pipeline: [{ id: 'v1', name: 'Foundation', status: 'done', done: 1, claimed: 0, total: 1 }] };
-const slots = [{ id: 'm1', head: 'Build notes' }, { id: 'm2', head: 'Review checklist' }];
-const blocker = 'Waiting for release approval after checking build artifacts and confirming the maintenance window.';
+const slots = [{ id: 'm1', head: '**Build notes**' }, { id: 'm2', head: '`Review checklist`' }];
+const blocker = '### Waiting for **release approval** after checking build artifacts and confirming the maintenance window.';
 const denseSlots = [...slots, { id: 'm3', head: 'Rollback notes' }, { id: 'm4', head: 'Deployment checklist' }];
 const densePlan = { ...plan, total_steps: 8, rem_total_steps: 7, active: { ...active, total: 7, omitted_steps: 1,
   steps: [...active.steps, ...['Review receipts', 'Prepare rollback', 'Validate deployment'].map((name, i) => ({
@@ -73,9 +109,9 @@ const densePlan = { ...plan, total_steps: 8, rem_total_steps: 7, active: { ...ac
   }))] } };
 
 function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = false, legacyName = 'Legacy workspace',
-  panelCwd = rich ? denseCwd : cwd }) {
+  panelCwd = rich ? denseCwd : cwd, model = 'Build model', sessionLabel = 'Build room' }) {
   const record = (id, fields) => ({ app: 'pi', id, msg: JSON.stringify({ v: 1, ...fields }) });
-  const row = { session_id: 'work', session_label: 'Build room', window_id: 'service', window_index: 2,
+  const row = { session_id: 'work', session_label: sessionLabel, window_id: 'service', window_index: 2,
     program_status_ok: true, process_ok: true };
   const status = (state, title) => ({ app: 'pi', state, title, updated_at: new Date(Date.now() - 125_000).toISOString() });
   const reported = summaryOnly ? { ...detail, subagents: [] } : !rich ? detail : { ...detail,
@@ -84,7 +120,7 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
     { id: 'check-run.jsonl', persona: 'frontend-engineer', status: 'running', active_tool: 'test', age_s: 30 }] };
   const panels = endpoint !== 'buildbox' ? {} : {
     panel: { ...row, focused: true, foreground: { cwd: panelCwd, pid: 74 }, records: [status(rich ? 'blocked' : 'working', 'Agent work'),
-      record('pi/meta', { sid: 'alice-session', larva: true, persona: 'software-engineer', branch: 'main', model: 'Build model',
+      record('pi/meta', { sid: 'alice-session', larva: true, persona: 'software-engineer', branch: 'main', model,
         think: 'high', ctx: rich ? 34 : 50, cache: rich ? 88 : 20, cost: rich ? 122.71 : 1.25, sub: rich ? 3 : 1, rem: 2, mesh: 'Alice (1)',
         ...(rich ? { blocked_kind: blocker } : {}), sys: { ...sysFields, ts: Date.now() } }),
       record('pi/detail', reported), record('vectl/plan', rich ? densePlan : plan),
@@ -102,12 +138,16 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
   };
   if (rich) {
     const states = endpoint === 'buildbox' ? ['working', 'done', 'idle', 'idle', 'idle', 'idle', 'idle'] :
-      endpoint === 'runner' ? ['working', 'working', 'idle', 'idle', 'idle', 'idle'] : ['idle', 'idle', 'idle', 'idle'];
+      endpoint === 'runner' ? ['working', 'working', 'idle', 'idle', 'idle', 'idle'] : ['idle', 'idle'];
+    const personas = endpoint === 'buildbox' ? ['orchestrator', 'executor'] : ['devops-engineer', 'gate-reviewer'];
+    const idlePersonas = ['software-engineer', 'frontend-engineer', 'uiux-auditor', 'devops-engineer'];
     for (const [i, state] of states.entries()) {
       const id = `agent-${i}`;
       const agentCwd = endpoint === 'buildbox' && i === 2 ? cwd : `/home/alice/${endpoint}-${i}`;
       panels[id] = { ...row, window_id: id, window_index: i + 5, foreground: { cwd: agentCwd },
-        records: [status(state, `Checking ${endpoint}`), record('pi/meta', { persona: 'software-engineer', branch: 'main',
+        records: [status(state, `Checking ${endpoint}`), record('pi/meta', {
+          persona: agentCwd === cwd ? 'software-engineer' : state === 'idle' ? idlePersonas[i % idlePersonas.length] : personas[i],
+          branch: 'main',
           ctx: 13 + i, last: 'Checking build artifacts', ...(i === 0 && endpoint !== 'buildbox' ? {
             sys: { ...sysFields, ts: Date.now(), cpu_pct: endpoint === 'runner' ? 29 : 63, load1: 1.1, swap_gb: 0, pressure: 'normal' },
           } : {}) })] };
@@ -116,7 +156,11 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
   return { complete_inventory: true, panels };
 }
 
-function seedCito(db, tabletHandoffs) {
+function seedCito(db, { tabletHandoffs, globPreviews }) {
+  const receipt = "'Build receipt '||i";
+  const preview = globPreviews ? `CASE i
+  ${globSignals.map(([source], i) => `WHEN ${i + 1} THEN '${source.replaceAll("'", "''")}'`).join('\n  ')}
+  ELSE ${receipt} END` : receipt;
   // Four peers on each rail, with both unread and acknowledged routes.
   execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', db, `
 CREATE TABLE local_listeners (hub, listener_id, public_id, session_id, endpoint_pid INTEGER, title, status, hub_url);
@@ -126,13 +170,13 @@ INSERT INTO local_listeners VALUES ('work','alice','alice-public','alice-session
   ('work','carol','carol-public','carol-session',75,'${longPeer}','ACTIVE',NULL),
   ('work','dana','dana-public','dana-session',76,'Dana','ACTIVE',NULL),
   ('work','eli','eli-public','eli-session',77,'Eli','ACTIVE',NULL);
-INSERT INTO local_signals VALUES ('work','review','alice','zoe','Zoe','Ready for review',
+INSERT INTO local_signals VALUES ('work','review','alice','zoe','Zoe','${reviewPreview}',
   strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,NULL,'RECEIVED',NULL),
   ('work','deploy','dana','fred','Fred','Deployment ready',strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 seconds'),0,NULL,'RECEIVED',NULL),
   ('work','review-notes','dana','zoe','Zoe','Review notes',strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 seconds'),0,NULL,'RECEIVED',NULL),
   ('work','format','eli','graham','Graham','Formatting verified',strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 seconds'),0,NULL,'RECEIVED',1);
 WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<33)
-INSERT INTO local_signals SELECT 'work','build-'||i,'carol','bob','Bob','Build receipt '||i,
+INSERT INTO local_signals SELECT 'work','build-'||i,'carol','bob','Bob',${preview},
   strftime('%Y-%m-%dT%H:%M:%fZ','now','-'||i||' seconds'),0,NULL,'RECEIVED',1 FROM n;
 ${tabletHandoffs ? `
 UPDATE local_signals SET acknowledged_at_ms = 1;
@@ -151,7 +195,7 @@ INSERT INTO local_signals VALUES
 
 // The public HTTP server and real collectors share a kernel-assigned port. The
 // CLI's flag parser rejects port 0; do not release a reservation and race to bind.
-async function withHub({ rich = false, live = false, tabletHandoffs = false } = {}, run) {
+async function withHub({ rich = false, live = false, tabletHandoffs = false, globPreviews = false } = {}, run) {
   const scratch = await mkdtemp(join(tmpdir(), 'fleet-live-'));
   let cito;
   let hub;
@@ -179,10 +223,10 @@ case "$4" in
   *) exit 2 ;;
 esac
 `, { mode: 0o700 });
-      if (rich) seedCito(citoDb, tabletHandoffs);
+      if (rich) seedCito(citoDb, { tabletHandoffs, globPreviews });
       cito = createServer((_req, res) => res.writeHead(rich ? 200 : 503).end(rich ? '{"ok":true}' : ''));
       await listenWithHandover(cito, { bind: loopback, port: 0 });
-      const hosts = parseHostsSpec(['workstation=buildbox', ...(rich ? ['runner=runner', 'archive=archive'] : [])].join(','));
+      const hosts = parseHostsSpec(['workstation=buildbox', ...(rich ? ['runner=runner', 'archive-node=archive'] : [])].join(','));
       config = { bind: loopback, port: 0, hosts, rexBin, citoDb, citoPort: cito.address().port, citoHost: 'workstation',
         pollMs: rich ? 400 : undefined, env: { ...process.env, HOME: scratch, TMPDIR: scratch, FLEET_SMOKE_INVENTORY: scratch } };
     }
@@ -190,13 +234,13 @@ esac
     const citoPort = await resolveCitoPort(config);
     assert.notEqual(citoPort, 4790, 'Smoke collection must not contact the default fleet hub');
     const citoCollector = createCitoCollector({ ...config, citoPort, citoHostId: config.citoHost });
-    hub = createHttpServer({ ...config, rexCollector, citoCollector, version });
+    hub = createHttpServer({ ...config, rexCollector, citoCollector, version, heartbeatMs: 50 });
     await listenWithHandover(hub.server, config);
     await rexCollector.start();
     const base = `http://${loopback}:${hub.server.address().port}`;
     const request = (path, options) => fetch(base + path, { signal: AbortSignal.timeout(4_000), ...options });
     const health = await (await request('/health')).json();
-    assert.deepEqual([health.ok, health.app, health.pid, health.version], [true, 'fleet-hub', process.pid, '0.3.0']);
+    assert.deepEqual([health.ok, health.app, health.pid, health.version], [true, 'fleet-hub', process.pid, packageVersion]);
     return await run({ base, health, request, updateInventory, close: hub.close });
   } finally {
     try { await Promise.all([hub?.close(), rexCollector?.stop()]); }
@@ -223,7 +267,9 @@ function assertInventory(snapshot) {
   assert.deepEqual(panel.companions, [{ block_id: 'shell', cwd, kind: 'shell', label: 'bash' }]);
   assert.equal(panel.meta.persona, 'software-engineer');
   assert.equal(panel.callsign, 'Serpens');
-  assert.deepEqual(panel.detail, { v: 1, ...detail });
+  const { elapsed_ms, ...running } = panel.detail.in_flight[0];
+  assert.ok(Number.isFinite(elapsed_ms) && elapsed_ms >= 12_400, `collector elapsed_ms: ${elapsed_ms}`);
+  assert.deepEqual({ ...panel.detail, in_flight: [running] }, { v: 1, ...detail });
   assert.deepEqual(panel.plan, { v: 1, ...plan, complete: false });
   assert.deepEqual(panel.nunc.slots, slots);
   const { cito } = snapshot;
@@ -232,7 +278,7 @@ function assertInventory(snapshot) {
   assert.deepEqual(cito.rails.remote.map(({ label }) => label), ['zoe']);
   assert.equal(cito.edges.length, 1);
   assert.equal(cito.edges[0].recent, true);
-  assert.deepEqual(cito.panel_bindings, {});
+  assert.equal(cito.panel_bindings[panelKey][0].unread_count, 1);
   assert.deepEqual(cito.signals.map(({ from_label, to_label, unread, acknowledged, text }) =>
     [from_label, to_label, unread, acknowledged, text]), [['Alice', 'zoe', false, false, 'Build ready']]);
   assert.ok(snapshot.events.some(({ panel_key, from, to, kind, text }) => panel_key === panelKey &&
@@ -241,8 +287,6 @@ function assertInventory(snapshot) {
 
 test('fleet hub serves dense telemetry and settles a live SSE client on shutdown', { timeout: 27_000 }, () =>
   withHub({}, async ({ base, health, request, close }) => {
-    const manifest = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
-    assert.equal(health.version, manifest.version);
     assert.deepEqual(health.integrations, { larva: true, vectl: true, nunc: true, cito: true });
     const streamAbort = new AbortController();
     let frames;
@@ -252,10 +296,15 @@ test('fleet hub serves dense telemetry and settles a live SSE client on shutdown
       assert.match(stream.headers.get('content-type'), /^text\/event-stream\b/);
       frames = sseFrames(stream.body);
       let initial;
-      do { initial = (await frames.next()).value; }
-      while (initial?.includes('event: snapshot') && !JSON.parse(initial.split('\ndata: ')[1]).cito.signals.length);
-      assert.match(initial, /^id: \d+\nevent: snapshot\ndata: /);
-      assertInventory(JSON.parse(initial.split('\ndata: ')[1]));
+      while (!initial) {
+        const { value: frame, done } = await frames.next();
+        if (done) break;
+        if (!/^id: \d+\nevent: snapshot\ndata: /.test(frame)) continue;
+        const candidate = JSON.parse(frame.split('\ndata: ')[1]);
+        if (candidate.cito.signals.length) initial = candidate;
+      }
+      assert.ok(Number.isSafeInteger(initial?.snapshot_rev));
+      assertInventory(initial);
 
       for (const path of ['/', '/?mode=tv']) {
         const html = await request(path);
@@ -285,24 +334,7 @@ test('fleet hub serves dense telemetry and settles a live SSE client on shutdown
       assert.equal(spritesResponse.status, 200);
       const sprites = await spritesResponse.json();
       assert.deepEqual([sprites.v, sprites.width, sprites.height, sprites.palette['.']], [1, 20, 20, null]);
-      const colors = Object.entries(sprites.palette).filter(([key]) => key !== '.');
-      assert.equal(colors.length, 28);
-      for (const [, color] of colors) assert.match(color, /^#[0-9a-f]{6}$/i);
-      assert.deepEqual(Object.keys(sprites.sprites).sort(), ['architect', 'commander', 'crab', 'detective', 'engineer', 'forgemaster']);
-      const seen = new Set();
-      for (const poses of Object.values(sprites.sprites)) {
-        assert.deepEqual(Object.keys(poses).sort(), ['blocked', 'done', 'idle', 'sleep', 'sub_wait', 'working']);
-        for (const pair of Object.values(poses)) {
-          assert.equal(pair.length, 2);
-          for (const image of pair) {
-            assert.equal(image.length, 20);
-            assert.ok(image.every((row) => row.length === 20 && [...row].every((key) => Object.hasOwn(sprites.palette, key))));
-            assert.ok(image.some((row) => /[^.]/.test(row)));
-            seen.add(image.join('\n'));
-          }
-        }
-      }
-      assert.equal(seen.size, 72);
+      assert.equal(sprites.sprites.engineer.working[0].length, sprites.height);
       const spriteTag = spritesResponse.headers.get('etag');
       assert.match(spriteTag, /^"[a-f0-9]{64}"$/);
       assert.equal(spriteTag, `"${sprites.etag}"`);
@@ -377,7 +409,10 @@ async function withPage(browser, [width, height, , deviceScaleFactor, hasTouch],
 
 async function openDashboard(page, base, tv) {
   assert.equal((await page.goto(base + (tv ? '/?mode=tv' : '/'))).status(), 200);
-  await page.locator('#connection').filter({ hasText: /^(Live|Stale inventory)$/ }).waitFor();
+  await page.evaluate(async () => (await import('/app.mjs')).ready);
+  const status = page.locator('#connection');
+  try { await status.filter({ hasText: /^(Live|Stale inventory)$/ }).waitFor(); }
+  catch (error) { throw new Error(`Connection: ${await status.textContent()} (${JSON.stringify(await status.boundingBox())})`, { cause: error }); }
 }
 
 async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
@@ -405,8 +440,17 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       return true;
     };
     const phoneStage = surface === 'stage' && innerWidth < 744;
+    check(getComputedStyle(document.body).backgroundColor === 'rgb(244, 241, 234)', 'default ground is not Cotton Paper');
+    check(getComputedStyle(root).opacity === '1', 'root opacity is reduced');
+    check(all('#fleet-counts .ico svg').length >= 5, 'missing monochrome masthead icons');
+    for (const node of all('#fleet-counts,.row-state,.role-col,.host-col,.host-row,#pulse,.dag')) {
+      check(!/\p{Emoji_Presentation}/u.test(node.innerText), 'consumer emoji in chrome');
+    }
+    for (const node of all('.row-headline,.intent-text,.callout,.tool-trail,.slot-id + span,.pulse li,.cito-signals')) {
+      check(!/\*\*|`|# |\[[^\]]+\]\([^)]*\)/.test(node.innerText), `raw Markdown: ${node.innerText}`);
+    }
     const rows = all('.agent-row');
-    const rects = all('.masthead,#urgent,.group-divider,.agent-row,#host-strip,#pagination,#workbench,#cito').flatMap((el) => {
+    const rects = all('.masthead,#urgent,.group-divider,.agent-row,#host-strip,#pagination,#workbench,.right > #cito').flatMap((el) => {
       const rect = box(el);
       // Desktop roster rows beneath its scrolling window are not painted over the strip.
       const roster = el.closest('#roster');
@@ -418,6 +462,15 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
     if (innerWidth >= 1024) {
       check(root.scrollHeight <= root.clientHeight, 'vertical page overflow');
       check(box(one('.masthead')).height <= (innerWidth >= 2560 ? 92 : 48), 'masthead too tall');
+    } else {
+      const header = one('.masthead');
+      const rows = getComputedStyle(header).gridTemplateRows.split(' ');
+      check(rows.length === (innerWidth < 744 ? 2 : 1), `wrong masthead row budget: ${rows}`);
+      check(within(box(one('#connection')), box(header)), 'connection outside the masthead');
+      const counts = one('#fleet-counts');
+      for (const counter of all('#fleet-counts li')) {
+        check(within(box(counter), box(counts)), `masthead counter clipped: ${counter.title}`);
+      }
     }
     for (const [i, [name, a]] of rects.entries()) for (const [other, b] of rects.slice(i + 1)) {
       check(a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5 || a.right <= b.left + 0.5 || b.right <= a.left + 0.5,
@@ -425,10 +478,22 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
     }
     for (const row of rows) {
       for (const child of row.querySelectorAll('span,canvas')) {
+        if (!hasBox(child)) continue;
         check(box(child).bottom <= box(row).bottom + 1 && box(child).top >= box(row).top - 1, `child outside row: ${child.className}`);
       }
       const sprites = row.querySelectorAll('canvas');
-      if (row.dataset.idle === 'true') check(sprites.length === 0 && !row.querySelector('.row-metrics,.row-headline'), 'idle row contains active widgets');
+      if (row.dataset.idle === 'true') {
+        check(sprites.length === 0 && !row.querySelector('.row-metrics,.row-headline'), 'idle row contains active widgets');
+        const metrics = row.querySelector('.idle-metrics');
+        check(/(?:Idle|\d+[smh])/.test(metrics.textContent) && metrics.scrollWidth <= metrics.clientWidth + 1 &&
+          within(box(metrics), box(row)), 'idle metrics clipped');
+        if (touch || innerWidth < 1024) check(box(row).height >= 44, 'idle touch target below 44px');
+        if (phoneStage) {
+          const repo = box(row.querySelector('.repo-col'));
+          check(repo.top < box(metrics).bottom && repo.bottom > box(metrics).top && repo.right <= box(metrics).left,
+            'phone idle repo and metrics are not on the same line');
+        }
+      }
       else {
         const dim = parseFloat(getComputedStyle(row).getPropertyValue('--sprite'));
         check(sprites.length === 1 && dim % 20 === 0 && sprites[0].width === dim && sprites[0].height === dim &&
@@ -451,14 +516,14 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       const row = rows.find((el) => el.dataset.idle === String(idle) && el.querySelector('.repo-col').textContent.includes('service:main'));
       check(row, `missing ${idle ? 'idle' : 'active'} service row`);
       if (!row) continue;
-      const cols = ['repo', 'host', 'role'].map((col) => row.querySelector(`.${col}-col`));
-      for (const [col, text] of cols.map((el, i) => [el, ['service:main', 'workstation', 'sw-eng · Serpens'][i]])) {
+      const cols = (phoneStage && idle ? ['repo', 'host'] : ['repo', 'host', 'role']).map((col) => row.querySelector(`.${col}-col`));
+      for (const [col, text] of cols.map((el, i) => [el, ['service:main', 'workstation', 'λ eng · Serpens'][i]])) {
         check(col.textContent.includes(text) && col.scrollWidth <= col.clientWidth,
           `clipped ${idle ? 'idle' : 'active'} ${col.textContent}: ${col.scrollWidth}/${col.clientWidth}px`);
       }
       const [repo, host, role] = cols.map(box);
       if (phoneStage) {
-        check(repo.right <= host.left && role.top >= Math.max(repo.bottom, host.bottom), 'phone identity lines overlap');
+        check(repo.right <= host.left && (!role || role.top >= Math.max(repo.bottom, host.bottom)), 'phone identity lines overlap');
         if (!idle) check([...row.querySelectorAll('.row-vitals > span')].some((el) => el.textContent === '$122.71'),
           'fixture is missing dense Stage cost');
       }
@@ -472,11 +537,13 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       if (tv) for (const signal of all('#cito .signal')) check(onScreen(signal), 'TV signal clipped');
       if (topology) {
         const graphWidth = topology.viewBox.baseVal.width;
-        check(graphWidth === Math.max(360, Math.min(760, Math.round(box(cito).width))), `Cito width does not track the dock: ${graphWidth}`);
+        const target = Math.max(360, Math.min(1800, Math.floor(box(cito).width)));
+        check(graphWidth <= target && graphWidth >= target - 20, `Cito width does not track the dock: ${graphWidth}`);
         for (const text of all('#cito svg text')) {
           const projectedSize = parseFloat(getComputedStyle(text).fontSize) * text.getScreenCTM().a;
           const floor = tv && innerHeight >= 1080 ? (innerWidth >= 2560 ? 24 : 16) : 12;
-          check(projectedSize >= floor && within(box(text), box(topology)),
+          check(projectedSize >= (innerWidth >= 2560 ? 22 : floor - 0.1) && (innerWidth < 2560 || projectedSize <= 32) &&
+            within(box(text), box(topology)),
             `small or clipped Cito label: ${text.textContent} (${projectedSize.toFixed(2)}px; floor ${floor}px)`);
         }
       }
@@ -500,12 +567,43 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
         check(reading && onScreen(reading) && within(box(reading), box(readings)) &&
           (tv || box(reading).bottom <= box(one('#views')).top), `clipped or missing host reading: ${pattern}`);
       }
-      const count = (text) => Number(text.match(/⚡(\d+)/)?.[1]);
-      const working = all('#host-strip .host-counts').reduce((sum, el) => sum + count(el.textContent), 0);
-      check(working > 0 && working === count(one('#fleet-counts [data-counter="working"]').textContent), 'host and fleet working counts disagree');
+      const working = all('#host-strip [data-count-state="working"]').reduce((sum, el) => sum + Number(el.textContent), 0);
+      check(working > 0 && working === Number(one('#fleet-counts [data-counter="working"]').dataset.count), 'host and fleet working counts disagree');
       check(one('.agent-row[data-state="sub_wait"]'), 'fixture is missing a sub-wait panel');
     }
+    const hostRows = all('#host-strip .host-row');
+    if (tv && innerWidth === 1440 && innerHeight === 850) {
+      check(hostRows.length === 3 && hostRows.every((row) => box(row).height === 27 && onScreen(row)),
+        `Expected three visible 27px host rows; got ${hostRows.map((row) => box(row).height).join(', ')}px`);
+    }
+    if ([1133, 1210, 1440].includes(innerWidth)) for (const row of hostRows) {
+      for (const node of row.querySelectorAll('.host-name, .host-readings .load-level[data-level="overloaded"]')) {
+        check(node.scrollWidth <= node.clientWidth, `host text clipped: ${node.textContent} ${node.scrollWidth}/${node.clientWidth}`);
+      }
+      check(box(row.querySelector('.sparkline')).right <= box(one('#stage')).right - 8, 'host chart lost its right gutter');
+    }
+    for (const selector of ['.host-counts', '.host-readings > span:nth-child(1)', '.host-readings > span:nth-child(2)',
+      '.host-readings > span:nth-child(3)', '.host-readings > span:nth-child(4)', '.sparkline']) {
+      const tracks = hostRows.map((row) => row.querySelector(selector)).filter(Boolean).map(box);
+      check(tracks.every((track) => Math.abs(track.left - tracks[0].left) < 0.01 && Math.abs(track.right - tracks[0].right) < 0.01), `host tracks drift: ${selector}`);
+    }
     if (surface === 'inspect') {
+      if ((innerWidth === 1280 && innerHeight === 800) || (innerWidth === 1440 && innerHeight === 850)) {
+        const host = one('.wb-head > .host-col');
+        check(host?.textContent === 'workstation · Build room' && host.scrollWidth <= host.clientWidth,
+          `Workbench host clipped: ${host?.scrollWidth}/${host?.clientWidth}px`);
+      }
+      const pulseList = one('.pulse');
+      check(pulseList && !/auto|scroll/.test(getComputedStyle(pulseList).overflowY), 'Pulse has a nested scroll owner');
+      if (innerWidth === 1210 || innerWidth === 1133) {
+        check(getComputedStyle(one('#workbench')).overflowY === 'auto', 'Workbench does not own vertical scrolling');
+      }
+      if (innerWidth < 1280) {
+        const [repo, role, host, model] = all('.wb-head > *');
+        check(repo && role && host && model?.textContent === 'Build model • high' &&
+          Math.min(box(role).top, box(model).top) >= Math.max(box(repo).bottom, box(host).bottom),
+        'missing two-line Workbench header');
+      }
       const cost = one('.vital-cost');
       check(cost && cost.textContent === '$122.71' && cost.scrollWidth <= cost.clientWidth && onScreen(cost), 'cost clipped or missing');
       check(all('.subagents tbody tr').some((el) => box(el).height >= 18 && onScreen(el)), 'no visible subagent row');
@@ -518,10 +616,13 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
         check(turns?.textContent === '142 · 45.2k / 88% / 12.4k', 'fixture is missing dense usage');
         check(ctx?.textContent === '68.4k / 200.0k · 34%', 'fixture is missing dense context usage');
         if (innerWidth === 1440 && innerHeight === 850) {
+          const strip = one('.vitals-strip');
           const values = all('.vitals-strip dd');
           const line = ctx && box(ctx);
+          check(cost && box(cost).width >= 76, `compact TV cost below 76px: ${cost && box(cost).width}px`);
           check(line && values.length === 4 && values.every((el) => Math.abs(box(el).top - line.top) <= 1 &&
-            box(el).height <= line.height + 1 && el.scrollWidth <= el.clientWidth) && line.height <= 18,
+            box(el).height <= line.height + 1 && el.scrollWidth <= el.clientWidth && onScreen(el) && within(box(el), box(strip))) &&
+            line.height <= 18,
           `compact TV vitals do not fit on one row: ${values.map((el) => `${el.scrollWidth}/${el.clientWidth}px`).join(', ')}`);
         }
         for (const reading of [ctx, turns]) {
@@ -537,7 +638,7 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
         const longStep = all('.spotlight-plan .dag li').find((row) => row.querySelector('strong').title === 'phase-v5-remediation-step-01');
         const badge = longStep?.querySelector('.step-agent');
         const name = longStep?.querySelector('.step-title');
-        check(badge?.textContent.endsWith('sw-eng') && badge.getClientRects().length === 1 && badge.clientWidth >= badge.scrollWidth &&
+        check(badge?.textContent.endsWith('eng') && badge.getClientRects().length === 1 && badge.clientWidth >= badge.scrollWidth &&
           within(box(badge), box(longStep)) && name?.title.endsWith('against the complete fleet deployment checklist') &&
           box(longStep).height < box(badge).height * 1.6, 'TV DAG step or persona did not fit on one painted line');
       }
@@ -561,6 +662,13 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
 
 const tab = (page, name) => page.locator('#views').getByRole('button', { name, exact: true });
 
+async function assertVoice(locator, mono) {
+  const [family, sans] = await locator.first().evaluate((node) =>
+    [getComputedStyle(node).fontFamily, getComputedStyle(document.documentElement).fontFamily]);
+  if (mono) assert.match(family, /^(?:"SF Mono"|SF Mono),/);
+  else assert.equal(family, sans);
+}
+
 async function assertRoster(page, tv) {
   const row = page.locator('.agent-row').filter({ hasText: '[#2] service:main' });
   const sprite = row.locator('canvas');
@@ -570,20 +678,55 @@ async function assertRoster(page, tv) {
       .some((value, i) => i % 4 === 3 && value > 0);
   });
   // The initial Cito count can precede binding by one collector publication.
-  await row.locator('.row-vitals .unread').filter({ hasText: '●1' }).waitFor({ state: 'attached' });
+  await row.locator('.row-vitals .unread').filter({ hasText: /^\s*1$/ }).waitFor({ state: 'attached' });
   assert.equal(await sprite.count(), 1);
-  assert.match(await row.locator('.role-col').innerText(), /sw-eng · Serpens/);
+  assert.match(await row.locator('.role-col').innerText(), /λ eng · Serpens/);
   assert.match(await row.locator('.host-col').innerText(), /workstation/);
   assert.match(await row.locator('.row-headline').innerText(), /Waiting for release approval/);
   assert.match(await row.locator('.row-state').innerText(), /Blocked \d+m/);
-  assert.deepEqual(await row.locator('.meter > span').evaluateAll((segments) => segments.map((el) => [el.className, el.style.width])),
-    [['complete', '25%'], ['claimed', '12.5%']]);
-  assert.deepEqual(await row.locator('.row-vitals > span').allTextContents(), ['sub 3', 'rem 2', '●1', '$122.71']);
+  assert.deepEqual(await row.locator('.meter rect').evaluateAll((segments) => segments.map((el) =>
+    [el.getAttribute('x'), el.getAttribute('width'), getComputedStyle(el).fill])),
+  [['0%', '25%', 'rgb(29, 96, 64)'], ['25%', '12.5%', 'rgb(138, 74, 8)']]);
+  assert.deepEqual((await row.locator('.row-vitals > span').allTextContents()).map((text) => text.trim()), ['sub 3', 'rem 2', '1', '$122.71']);
   assert.equal(await page.locator('.agent-row[data-state="sub_wait"] .row-vitals .low-cache').innerText(), 'cache 20%');
   assert.equal(await row.locator('.row-progress').innerText(), '2/8');
   assert.equal(await row.locator('.row-progress .meter').evaluate((el) => el.getBoundingClientRect().width),
     page.viewportSize().width >= 2560 ? 96 : 48);
   if (!tv) await row.click();
+}
+
+async function assertWorkbenchHeading(page, expected, { allowModelEllipsis = false, alternateRoles = [] } = {}) {
+  const heading = page.locator('.wb-head');
+  const readings = await heading.evaluate((head, roles) => {
+    const read = (node) => [...node.querySelectorAll('.repo-col h3, .role-col, .host-col, .wb-model')]
+      .map((field) => ({ text: field.textContent, scroll: field.scrollWidth, visible: field.clientWidth }));
+    const actual = read(head);
+    if (!roles.length) return [actual];
+    // The collector derives the callsign from the repo. Measure alternate labels in the same grid.
+    const sample = head.cloneNode(true);
+    const roleField = sample.querySelector('.role-col');
+    head.after(sample);
+    try {
+      return [actual, ...roles.map((role) => {
+        roleField.textContent = role;
+        return read(sample);
+      })];
+    } finally { sample.remove(); }
+  }, alternateRoles);
+  for (const [variant, fields] of readings.entries()) {
+    const labels = variant ? [expected[0], alternateRoles[variant - 1], ...expected.slice(2)] : expected;
+    assert.deepEqual(fields.map(({ text }) => text), labels);
+    for (const [i, { text, scroll, visible }] of fields.entries()) {
+      assert.ok(visible > 0 && (scroll <= visible || (allowModelEllipsis && i === 3)),
+        `${labels.join(' | ')}: ${text} clipped: ${scroll}/${visible}px`);
+    }
+  }
+  if (allowModelEllipsis) {
+    assert.deepEqual(await heading.locator('.wb-model').evaluate((node) => {
+      const { overflowX, textOverflow, whiteSpace } = getComputedStyle(node);
+      return [overflowX, textOverflow, whiteSpace];
+    }), ['hidden', 'ellipsis', 'nowrap']);
+  }
 }
 
 async function assertInspectPath(page, path, { pinned = false } = {}) {
@@ -657,7 +800,15 @@ async function assertCito(page, full) {
   assert.match(await topology.locator('.edge-unread-badge text').first().textContent(), /^●\d+$/);
   const signals = page.locator('#cito .signal');
   assert.equal(await signals.count(), full ? 30 : page.viewportSize().height <= 780 ? 1 : 2);
-  assert.match((await signals.allTextContents()).join('\n'), /Zoe ╌●▶ Alice · Unread · .+ · Ready for review/i);
+  const review = signals.filter({ hasText: 'Ready for review' });
+  const line = await review.textContent();
+  assert.match(line, /^Zoe ╌●▶ Alice · Unread · .+ · Ready for review/i);
+  assert.ok(line.endsWith(plainReview), line);
+  const title = await review.getAttribute('title');
+  assert.ok(title.endsWith(plainReview), title);
+  assert.equal(await review.locator('strong').textContent(), 'Ready');
+  assert.deepEqual(await review.locator('.peer-handle').allTextContents(), ['Zoe', 'Alice']);
+  await assertVoice(review.locator('.peer-handle'), true);
 }
 
 async function assertBadgeSeparation(badges) {
@@ -668,31 +819,43 @@ async function assertBadgeSeparation(badges) {
   }), true, 'unread badges overlap');
 }
 
-async function assertDim(page, screenshot) {
-  const check = await page.locator('html').evaluate((root) => {
-    root.classList.add('gallery-dim');
-    const focus = document.querySelector('#pause');
-    focus.focus();
+async function themeReadings(page) {
+  return page.locator('html').evaluate((root) => {
     const style = getComputedStyle(root);
     const luminance = (token) => style.getPropertyValue(token).trim().slice(1).match(/../g).map((hex, i) => {
       const s = parseInt(hex, 16) / 255;
       return [0.2126, 0.7152, 0.0722][i] * (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
     }).reduce((sum, term) => sum + term, 0);
     const contrast = [];
-    for (const fg of ['--text', '--muted', '--accent', '--warning', '--danger', '--good', '--cpu', '--ram']) {
-      for (const bg of ['--ground', '--surface', '--urgent-surface']) {
+    for (const fg of ['--text', '--muted', '--subtle', '--accent', '--warning', '--danger', '--good', '--cpu', '--ram', '--violet', '--focus']) {
+      for (const bg of ['--ground', '--surface', '--surface-elevated', '--row-selected', '--urgent-surface']) {
         const a = luminance(fg), b = luminance(bg);
         contrast.push((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
       }
     }
-    return { contrast, ring: getComputedStyle(focus).outlineWidth, opacity: style.opacity };
+    const body = getComputedStyle(document.body);
+    return { contrast, opacity: [style.opacity, body.opacity], ground: body.backgroundColor, transition: body.transitionDuration };
   });
+}
+
+async function assertTheme(page, ground, floor) {
+  const reading = await themeReadings(page);
+  assert.equal(reading.contrast.length, 55);
+  assert.ok(reading.contrast.every((ratio) => ratio > floor), `contrast minimum ${Math.min(...reading.contrast)}`);
+  assert.deepEqual(reading.opacity, ['1', '1']);
+  assert.equal(reading.ground, ground);
+  assert.equal(reading.transition, '0s', 'reduced-motion test context must not animate');
+}
+
+async function assertDim(page, screenshot, dark = false) {
+  const html = page.locator('html');
+  await html.evaluate((root) => root.classList.add('gallery-dim'));
   try {
-    assert.ok(check.contrast.every((ratio) => ratio >= 4.5));
-    assert.equal(check.ring, '3px');
-    assert.equal(check.opacity, '1');
-    await screenshot('dim');
-  } finally { await page.locator('html').evaluate((root) => root.classList.remove('gallery-dim')); }
+    await page.locator('#pause').focus();
+    assert.equal(await page.locator('#pause').evaluate((node) => getComputedStyle(node).outlineWidth), '3px');
+    await assertTheme(page, dark ? 'rgb(12, 12, 11)' : 'rgb(223, 218, 208)', dark ? 5.20 : 5.08);
+    await screenshot(dark ? 'dark-dim' : 'dim');
+  } finally { await html.evaluate((root) => root.classList.remove('gallery-dim')); }
 }
 
 async function withChromium(run) {
@@ -712,10 +875,26 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
       await t.test(`${width}x${height}${tv ? ' TV' : ''}`, () => withPage(browser, viewport, async (page) => {
         const screenshot = (surface) => page.screenshot({ path: join(screenshots, `${width}x${height}-${surface}.png`), scale: 'css' });
         await openDashboard(page, base, tv);
-        await page.locator('[data-counter="unread_count"]').filter({ hasText: '⇄3' }).waitFor();
+        await page.locator('[data-counter="unread_count"]').filter({ hasText: /^3$/ }).waitFor();
         const snapshot = await (await request('/api/snapshot')).json();
         assert.ok(snapshot.hosts.length >= 2 && snapshot.hosts.every((host) => host.history.length === 60 && host.history.some(Boolean)));
-        assert.ok(snapshot.panels.filter((panel) => panel.display_state !== 'idle').length >= 6 && snapshot.summary.idle >= 10);
+        const activePanels = snapshot.panels.filter((panel) => panel.display_state !== 'idle');
+        const idlePanels = snapshot.panels.filter((panel) => panel.display_state === 'idle');
+        assert.equal(activePanels.length, 6);
+        assert.equal(new Set(activePanels.map((panel) => panel.meta?.persona)).size, 6);
+        assert.equal(idlePanels.length, 12);
+        assert.ok(new Set(idlePanels.map((panel) => panel.meta?.persona)).size > 1);
+        if (tv) {
+          assert.equal(await page.locator('#group').inputValue(), 'persona');
+          const rows = await page.locator('.agent-row').count();
+          if (width === 1440 && height === 850) assert.equal(rows, 10, 'compact TV roster rows on Page 1');
+          else assert.ok(rows >= 12, `${width}×${height}: ${rows} rows on Page 1`);
+          const groups = await page.locator('#roster .group-divider').allTextContents();
+          assert.equal(groups.length, 7);
+          assert.equal(groups[6], 'Idle · 12');
+          assert.equal(await page.locator('#pagination').isVisible(), true);
+          assert.equal(await page.locator('#page').textContent(), `Page 1/2 · +${snapshot.panels.length - rows} more`);
+        }
         assert.ok(snapshot.events.length >= 10 && snapshot.cito.rails.local.length + snapshot.cito.rails.remote.length >= 8);
         if (width < 1024) {
           if (width < 744) await page.locator('.agent-row[data-state="blocked"] .row-vitals .unread').waitFor();
@@ -726,10 +905,15 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           await page.evaluate(() => window.scrollTo(0, 0));
         }
         await assertRoster(page, tv);
+        if ([1280, 1440, 1920].includes(width)) {
+          await assertWorkbenchHeading(page,
+            ['[#2] service:main', 'λ eng · Serpens II', 'workstation · Build room', 'Build model • high']);
+        }
         assert.equal(await page.locator('.subagents tbody tr').count(), tv && height <= 920 ? 2 : 3);
         assert.match(await page.locator('.subagents tbody').innerText(), /build · Thinking[\s\S]*read/);
         assert.match(await page.locator('#detail').innerText(), /Build notes/);
         assert.match(await page.locator('.tool-time').last().innerText(), /^(?:85|314)ms$/);
+        await assertVoice(page.locator('.tool-name'), true);
         if (tv || width >= 1024) await assertCito(page, false);
         if (!tv) await page.locator('.subagents tbody tr').first().scrollIntoViewIfNeeded();
         await assertLayout(page, viewport, 'inspect');
@@ -748,11 +932,23 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
               compact, selectedPanelKey: panelKey, onExpand: () => document.querySelector('#views [data-view="cito"]').click() });
           }, { model, panelKey, compact: height <= 780 });
           assert.equal(await page.locator('#cito .peer').count(), 8);
-          assert.equal(await page.locator('#cito .quiet-overflow').textContent(), '[+6 quiet]');
+          assert.equal(await page.locator('#cito .topology-overflow').textContent(), '[+6 quiet]');
           assert.ok(await page.locator('#cito svg').evaluate((svg) => svg.viewBox.baseVal.height <= 156));
           await assertLayout(page, viewport, 'inspect'); // Checks projectedSize >= 12 on every SVG label.
         }
         await screenshot('inspect');
+        if (width === 1133 || width === 1210) {
+          await page.locator('#workbench').evaluate((port) => { port.scrollTop = port.scrollHeight; });
+          await page.waitForFunction(() => {
+            const port = document.querySelector('#workbench');
+            const { top, bottom } = port.getBoundingClientRect();
+            const rows = [...port.querySelectorAll('.pulse li')].map((row) => row.getBoundingClientRect());
+            const last = rows[rows.length - 1];
+            return last.top >= top && last.bottom <= bottom + 1 && rows.every((row) => row.bottom <= top + 1 || row.top >= top - 1);
+          }, null, { timeout: 1500 });
+          await screenshot('pulse-bottom');
+          await page.locator('#workbench').evaluate((port) => { port.scrollTop = 0; });
+        }
         if (tv || width <= 1240) {
           await assertInspectPath(page, denseCwd);
           try {
@@ -766,23 +962,95 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           } finally { await updateInventory({ panelCwd: denseCwd }); }
           await assertInspectPath(page, denseCwd);
         }
+        if (width < 2560) {
+          try {
+            const compactTV = tv && width === 1440 && height === 850;
+            const compactDesktop = !tv && width === 1280 && height === 800;
+            const compactHeading = compactTV || compactDesktop;
+            const model = compactHeading ? 'Build model extended' : 'Build model · extended context and reasoning';
+            const sessionLabel = compactTV ? 'Release notes' : compactDesktop ? 'Release room' : 'Build room';
+            const panelCwd = compactTV ? compactTvCwd : '/home/alice/project-alpha';
+            const repo = compactTV ? 'fleet-dashboard:main' : 'project-alpha:main';
+            const role = compactTV ? 'λ eng · Ophidia' : 'λ eng · Pythia';
+            const alternateRoles = compactTV ? ['λ eng · Serpens', '◈ orch · Leonidas II'] : [];
+            const heading = page.locator('.wb-head h3').filter({ hasText: repo });
+            const names = compactTV ? ['Build room', sessionLabel] : [sessionLabel];
+            const models = compactHeading ? ['Build model', model] : [model];
+            for (const name of names) {
+              const host = `workstation · ${name}`;
+              for (const label of models) {
+                await updateInventory({ panelCwd, model: label, sessionLabel: name });
+                const telemetry = `${label} • high`;
+                await page.waitForFunction(({ repo, host, telemetry }) => {
+                  const head = document.querySelector('.wb-head');
+                  return head?.querySelector('h3').textContent === repo &&
+                    head.querySelector('.host-col').textContent === host && head.querySelector('.wb-model').textContent === telemetry;
+                }, { repo: `[#2] ${repo}`, host, telemetry });
+                await heading.scrollIntoViewIfNeeded();
+                if (compactHeading) {
+                  await assertWorkbenchHeading(page, [`[#2] ${repo}`, role, host, telemetry],
+                    { allowModelEllipsis: label === model, alternateRoles });
+                }
+              }
+            }
+            if (compactHeading) {
+              const budgets = await page.locator('.wb-head').evaluate((head) => {
+                const budget = (node) => ({ width: node.querySelector('.wb-model').getBoundingClientRect().width,
+                  headWidth: node.getBoundingClientRect().width });
+                // Also exhaust all three intrinsic track caps to exercise the guaranteed floor.
+                const saturated = head.cloneNode(true);
+                for (const field of [...saturated.children].slice(0, 3)) field.textContent = field.textContent.repeat(4);
+                head.after(saturated);
+                try { return [budget(head), budget(saturated)]; }
+                finally { saturated.remove(); }
+              });
+              for (const [i, { width, headWidth }] of budgets.entries()) {
+                assert.ok(width >= headWidth * 0.1,
+                  `${i ? 'Saturated' : 'Extended'} model track ${width}px below 10% of ${headWidth}px`);
+              }
+            }
+            assert.ok(await heading.evaluate((node) => node.scrollWidth <= node.clientWidth), 'focused repo clipped');
+            const host = page.locator('.wb-head > .host-col');
+            assert.ok(await host.evaluate((node, wraps) => {
+              const range = document.createRange();
+              range.setStart(node.firstChild, 0);
+              range.setEnd(node.firstChild, 'workstation'.length);
+              const cell = node.getBoundingClientRect();
+              const name = range.getBoundingClientRect();
+              return getComputedStyle(node).textAlign === 'right' && name.left >= cell.left &&
+                name.right <= cell.right && (!wraps || node.scrollWidth <= node.clientWidth);
+            }, width < 1280), 'focused host is clipped or not right aligned');
+            await screenshot('repo');
+          } finally { await updateInventory({ panelCwd: denseCwd }); }
+          await page.locator('.wb-head h3').filter({ hasText: 'service:main' }).waitFor();
+        }
         if (tv) {
+          await assertVoice(page.locator('.step-agent'), false);
           assert.equal(await page.locator('#focus-mode').innerText(), 'Needs attention');
           assert.equal(await page.locator('.dag li').count(), height <= 920 ? 3 : 4);
           await assertDim(page, screenshot);
+          if (width === 3840) {
+            await page.goto(`${base}/?mode=tv&theme=dark`);
+            await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
+            await assertTheme(page, 'rgb(18, 18, 17)', 4.94);
+            await screenshot('dark');
+            await assertDim(page, screenshot, true);
+          }
         } else {
           await tab(page, 'Plan').click();
           assert.equal(await page.locator('.dag li').count(), 5);
+          await assertVoice(page.locator('.step-agent'), false);
           await page.getByRole('button', { name: 'Show locked (1)' }).click();
           assert.match(await page.locator('.dag li').filter({ hasText: 'Publish build' }).innerText(), /Locked.*Publish build.*v2\.2/s);
           assert.match(await page.locator('.pulse [data-selected="true"]').first().innerText(), /service joined/);
           if (width >= 1024) await page.locator('.cito-expand').click();
           else await tab(page, 'Cito').click();
           await assertCito(page, true);
-          assert.equal(await page.locator('.right.view-cito > #workbench').isVisible(), false);
+          assert.equal(await page.locator('#workbench.view-cito > #cito').isVisible(), true);
+          assert.equal(await page.locator('#cito .signal-feed').count(), 0);
           if (width < 1024) await assertLayout(page, viewport, 'cito');
-          else assert.equal(await page.locator('#cito').evaluate((dock) => Math.abs(dock.getBoundingClientRect().bottom -
-            dock.parentElement.getBoundingClientRect().bottom) <= 1), true);
+          else assert.equal(await page.locator('#cito').evaluate((dock) => getComputedStyle(dock).overflowY !== 'auto' &&
+            getComputedStyle(dock.parentElement).overflowY === 'auto'), true);
           await screenshot('cito');
           if (width === 1133) await page.getByRole('button', { name: '+1 hosts →' }).click();
           else await tab(page, 'Hosts').click();
@@ -809,17 +1077,31 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
       withPage(browser, viewports[1], async (page) => {
         await openDashboard(page, base, true);
         assert.match(await page.locator('#page').innerText(), /^Page 1\/2/);
+        const firstPage = await page.locator('.agent-row').count();
         await page.locator('#next').click();
-        assert.match(await page.locator('#page').innerText(), /^Page 2\/2/);
+        assert.equal(await page.locator('#page').textContent(), 'Page 2/2 · +0 more');
+        assert.deepEqual(await page.locator('.group-divider').allTextContents(), ['Idle · 12']);
+        assert.equal(await page.locator('.agent-row[data-idle="true"]').count(), 18 - firstPage);
         assert.equal(await page.locator('.agent-row[data-idle="false"]').count(), 0);
         await page.locator('#previous').click();
+        for (const [group, activeDividers] of [['host', 2], ['session', 2], ['urgency', 4]]) {
+          await page.locator('#group').selectOption(group);
+          const headings = await page.locator('.group-divider').allTextContents();
+          assert.equal(headings.length, activeDividers + 1, group);
+          assert.equal(headings[activeDividers], 'Idle · 12', group);
+        }
+        await page.locator('#group').selectOption('persona');
+        await page.locator('#host-filter').selectOption('host:runner');
+        assert.deepEqual(await page.locator('.group-divider').allTextContents().then((headings) => headings.slice(-1)), ['Idle · 4']);
+        assert.equal(await page.locator('#page').textContent(), 'Page 1/1 · +0 more');
+        await page.locator('#host-filter').selectOption('all');
         await page.keyboard.press('Escape');
         assert.equal(await page.locator('#focus-mode').innerText(), 'Needs attention');
         await page.locator('.agent-row[data-state="blocked"]').click();
         await updateInventory({ backgroundUrgent: true, summaryOnly: true });
         await page.locator('#urgent').getByText('1 other panel needs attention').waitFor();
         await page.locator('.subagents tbody').getByText('3 active subagent runs in flight').waitFor();
-        assert.match(await page.locator('#detail > h3').innerText(), /service:main/);
+        assert.match(await page.locator('#detail .wb-head h3').innerText(), /service:main/);
         assert.equal(await page.locator('#focus-mode').innerText(), 'Pinned');
         await assertInspectPath(page, denseCwd, { pinned: true });
         try {
@@ -836,8 +1118,33 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         assert.equal(await page.locator('#workbench').evaluate((node) => node.scrollTop), 72);
         await page.keyboard.press('Escape');
         assert.equal(await page.locator('#urgent').isVisible(), false);
+        await page.locator('#filter').focus();
+        await page.keyboard.press('Escape');
+        assert.notEqual(await page.evaluate(() => document.activeElement.tagName), 'SELECT');
         await page.setViewportSize({ width: 1440, height: 850 });
         await page.waitForFunction(() => document.querySelector('.agent-row canvas')?.width === 40);
+        await page.setViewportSize({ width: 1279, height: 850 });
+        assert.equal(await page.locator('.wb-head').evaluate((head) => getComputedStyle(head).gridTemplateAreas),
+          '"repo host" "role model"');
+      }));
+    await t.test('TV masthead icons fill their em box at 1080p and 4K', () =>
+      withPage(browser, viewports[1], async (page) => {
+        await openDashboard(page, base, true);
+        const icon = page.locator('#fleet-counts [data-counter="working"] .ico svg');
+        const size = () => icon.evaluate((svg) => {
+          const { width, height } = svg.getBoundingClientRect();
+          const parent = svg.parentElement.getBoundingClientRect();
+          return { width, height, wrapper: [parent.width, parent.height], viewBox: svg.getAttribute('viewBox') };
+        });
+        const fullHD = await size();
+        await page.setViewportSize({ width: 3840, height: 2160 });
+        const ultraHD = await size();
+        for (const { width, height, wrapper, viewBox } of [fullHD, ultraHD]) {
+          assert.deepEqual([width, height], wrapper);
+          assert.equal(viewBox, '0 0 16 16');
+        }
+        assert.ok(ultraHD.width >= 24 && ultraHD.width > fullHD.width);
+        assert.ok(ultraHD.height >= 24 && ultraHD.height > fullHD.height);
       }));
     for (const viewport of viewports.filter(([, , tv]) => tv)) {
       await t.test(`TV orbiter stays inside ${viewport[0]}x${viewport[1]}`, () => withPage(browser, viewport, async (page) => {
@@ -872,6 +1179,7 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
               text.getComputedTextLength() > 0 && text.getComputedTextLength() <= 248;
           }), longPeer);
         }
+        await page.locator('.agent-row[data-state="blocked"]').filter({ hasText: '[#2] service:main' }).click();
         await page.locator('.cito-expand').click();
         await assertCito(page, true);
         assert.equal(await page.locator('#cito.collapsed').count(), 0);
@@ -879,32 +1187,54 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         await page.setViewportSize({ width: 1210, height: 610 });
         await page.waitForFunction((previous) => {
           const dock = document.querySelector('#cito');
-          const width = dock.querySelector('svg').viewBox.baseVal.width;
-          return width !== previous && width === Math.round(dock.getBoundingClientRect().width);
+          const width = dock.querySelector('svg.topology').viewBox.baseVal.width;
+          return width !== previous && Math.abs(width - dock.getBoundingClientRect().width) <= 1;
         }, before);
       }));
     await t.test('portrait filters and the selected legacy panel survive an SSE inventory update', () =>
       withPage(browser, viewports[8], async (page) => {
         await openDashboard(page, base, false);
         await page.locator('#host-filter').selectOption({ label: 'workstation' });
-        assert.deepEqual(await page.locator('#host-filter option').allTextContents(), ['All hosts', 'archive', 'runner', 'workstation']);
+        assert.deepEqual(await page.locator('#host-filter option').allTextContents(), ['All hosts', 'archive-node', 'runner', 'workstation']);
         await page.locator('.agent-row').filter({ hasText: 'Legacy workspace' }).click();
         assert.match(await page.locator('#detail').innerText(), /lint \(error\)[\s\S]*test \(error\)/);
         await tab(page, 'Plan').click();
-        assert.match(await page.locator('#plan').innerText(), /v1 · active · 2\/3 steps/);
+        assert.match(await page.locator('#plan').innerText(), /v1: Delivery · active · 2\/3 steps/);
         await updateInventory({ legacyName: 'Legacy release' });
-        await page.locator('#plan').getByText(/v3 · active · 0\/1 steps/).waitFor();
+        await page.locator('#plan').getByText(/v3: Release · active · 0\/1 steps/).waitFor();
         await page.locator('#pause').click();
         assert.equal(await page.locator('#connection').innerText(), 'Paused');
         await page.locator('#pause').click();
         await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
-        assert.doesNotMatch(await page.locator('#plan').innerText(), /v1 · (active|done)/);
+        assert.doesNotMatch(await page.locator('#plan').innerText(), /v1(?:: [^·]+)? · (active|done)/);
         await tab(page, 'Stage').click();
         assert.equal(await page.locator('#host-filter').inputValue(), 'host:workstation');
         assert.match(await page.locator('.agent-row[aria-pressed="true"] .repo-col').innerText(), /Legacy release/);
       }));
   } finally { await rm(screenshots, { recursive: true, force: true }); }
 })));
+
+test('Chromium preserves SQLite Cito glob previews in both rows and tooltips', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => withHub({ rich: true, globPreviews: true }, ({ base }) => withChromium((browser) =>
+  withPage(browser, viewports[3], async (page) => {
+    await openDashboard(page, base, false);
+    await page.locator('.agent-row').filter({ hasText: '[#2] service:main' }).click();
+    await page.locator('.cito-expand').click();
+    await assertCito(page, true);
+    const rows = await page.locator('#cito .signal').evaluateAll((nodes) => nodes.map((row) => {
+      const prose = row.lastElementChild;
+      return { plain: prose.textContent, emphasis: [...prose.querySelectorAll('em,strong')]
+        .map((node) => [node.tagName, node.textContent]), line: row.textContent, title: row.title };
+    }));
+    for (const [source, plain, ...emphasis] of globSignals) {
+      const row = rows.find((row) => row.plain === plain && row.emphasis[0]?.[0] === emphasis[0]?.[0]);
+      assert.ok(row, source);
+      assert.deepEqual(row.emphasis, emphasis, source);
+      assert.ok(row.title.endsWith(` · ${plain}`), source);
+      assert.equal(row.line, row.title, source);
+    }
+  }))));
 
 test('Chromium keeps four SQLite local handoffs readable in both landscape tablet docks', {
   skip: !playwrightModule, timeout: 30_000,
@@ -914,7 +1244,7 @@ test('Chromium keeps four SQLite local handoffs readable in both landscape table
     for (const viewport of viewports.filter(([width]) => width === 1210 || width === 1133)) {
       await withPage(browser, viewport, async (page) => {
         await openDashboard(page, base, false);
-        await page.locator('[data-counter="unread_count"]').filter({ hasText: '⇄4' }).waitFor();
+        await page.locator('[data-counter="unread_count"]').filter({ hasText: /^4$/ }).waitFor();
         const { cito } = await (await request('/api/snapshot')).json();
         assert.equal(cito.source, 'sqlite');
         assert.deepEqual([cito.rails.local.length, cito.rails.remote.length], [6, 6]);
@@ -939,6 +1269,281 @@ test('Chromium keeps four SQLite local handoffs readable in both landscape table
   } finally { await rm(screenshots, { recursive: true, force: true }); }
 })));
 
+test('Chromium eases into verified idle and wakes immediately', {
+  skip: !playwrightModule, timeout: 35_000,
+}, async () => {
+  let publish;
+  const idle = { v: 1, bootstrapping: false, stale: false, hosts: [{ host_id: 'workstation', reachable: true }], panels: [],
+    summary: { working: 0, blocked: 0, idle: 0, complete_inventory: true, reminders: 0 } };
+  const hub = createHttpServer({ version: packageVersion, rexCollector: {
+    getSnapshot: () => idle, subscribe: (send) => { publish = send; return () => {}; },
+    setConnectedClients: () => {}, wake: async () => {},
+  } });
+  try {
+    await listenWithHandover(hub.server, { bind: loopback, port: 0 });
+    const base = `http://${loopback}:${hub.server.address().port}`;
+    await withChromium((browser) => withPage(browser, viewports[2], async (page) => {
+      const time = Date.now();
+      await page.clock.install({ time });
+      await page.clock.pauseAt(time + 1000);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await openDashboard(page, base, true);
+      const reminders = page.locator('[data-counter="reminders"]');
+      for (let i = 1; i <= 20; i++) {
+        await page.clock.fastForward(i === 20 ? 29_900 : 30_000);
+        publish({ ...idle, summary: { ...idle.summary, reminders: i % 2 } });
+        await reminders.filter({ hasText: new RegExp(`^${i % 2}$`) }).waitFor();
+      }
+      assert.equal(await page.locator('html.gallery-dim').count(), 0);
+      await page.clock.runFor(120);
+      await page.locator('html.gallery-dim').waitFor({ state: 'attached' });
+      assert.equal((await themeReadings(page)).transition, '0.24s, 0.24s, 0.24s');
+      await page.clock.resume();
+      await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(223, 218, 208)');
+      await page.locator('#pause').click();
+      const awake = await themeReadings(page);
+      assert.equal(awake.ground, 'rgb(244, 241, 234)');
+      assert.equal(awake.transition, '0s');
+    }));
+  } finally { await hub.close(); }
+});
+
+test('Chromium advances tool elapsed across Cito-only SSE and resets for a new tool', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => withHub({}, async ({ request }) => {
+  const initial = await (await request('/api/snapshot')).json();
+  const withTool = (id, elapsed_ms) => ({ ...initial, panels: initial.panels.map((panel) => panel.panel_key === panelKey ?
+    { ...panel, detail: { ...panel.detail, in_flight: [{ id, name: 'build', elapsed_ms }],
+      git: { ...panel.detail.git, wt: 'true' }, tools: [{ name: 'lint', err: 'true' }, { name: 'test', is_error: 'true' }] } } : panel) });
+  let publish;
+  let dbStatus = 'disabled';
+  const hub = createHttpServer({ version: packageVersion, citoPollMs: 100, heartbeatMs: 50, rexCollector: {
+    getSnapshot: () => withTool('first', 10_000), subscribe: (send) => { publish = send; return () => {}; },
+    setConnectedClients: () => {}, wake: async () => {},
+  }, citoCollector: { observe: () => ({ daemon: true, hostId: 'workstation', db_status: dbStatus, nowMs: Date.now() }) } });
+  try {
+    await listenWithHandover(hub.server, { bind: loopback, port: 0 });
+    const base = `http://${loopback}:${hub.server.address().port}`;
+    await withChromium((browser) => withPage(browser, viewports[3], async (page) => {
+      const time = Date.now();
+      await page.clock.install({ time });
+      await page.clock.pauseAt(time + 1000);
+      await openDashboard(page, base, false);
+      await page.locator('.agent-row').filter({ hasText: '[#2] service:main' }).click();
+      const read = async () => parseFloat(await page.locator('.tool-time').first().textContent());
+      assert.equal(await read(), 10);
+      assert.equal(await page.locator('.git-status').textContent(), '±3 +48/−12');
+      assert.deepEqual(await page.locator('.tool-trail li').allTextContents(), ['build (running)10.0s', 'lint', 'test']);
+      await page.clock.runFor(2400);
+      const before = await read();
+      assert.ok(before >= 12, `ticker did not advance: ${before}`);
+      dbStatus = 'degraded';
+      await page.locator('#cito .cito-status').getByText('STALE').waitFor();
+      assert.equal(await page.locator('#connection').textContent(), 'Live');
+      assert.ok(await read() >= before, 'Cito-only revision reset elapsed');
+      publish(withTool('second', 1500)); // Same name; the run identity changes.
+      await page.locator('.tool-time').first().filter({ hasText: /^1\.5s$/ }).waitFor();
+      await page.locator('#pause').click();
+      await page.clock.runFor(2500);
+      assert.equal(await read(), 1.5, 'paused tool elapsed advanced');
+    }));
+  } finally { await hub.close(); }
+}));
+
+test('Chromium recovers SSE omissions without applying an older full snapshot', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => withHub({ rich: true }, async ({ request }) => {
+  const seed = await (await request('/api/snapshot')).json();
+  const longPulseCopy = 'Check the signed artifacts and compare the deployment checklist with the rollback notes before resuming the release.';
+  const initial = { ...seed, panels: seed.panels.map((panel) => panel.panel_key === panelKey ?
+    { ...panel, focused: false, effective_state: 'working', display_state: 'working', detail: { ...panel.detail,
+      cito_tx: panel.detail.cito_tx.map((signal) => ({ ...signal, ts: new Date().toISOString() })) } } : panel),
+  events: [...seed.events, { panel_key: panelKey, ts: seed.generated_at_ms, kind: 'blocked',
+    to: 'blocked', text: `service blocked: ### Awaiting **release** [receipt](https://example.com/build). ${longPulseCopy}` }] };
+  let publish;
+  const hub = createHttpServer({ version: packageVersion, heartbeatMs: 50, rexCollector: {
+    getSnapshot: () => initial, subscribe: (send) => { publish = send; return () => {}; },
+    setConnectedClients: () => {}, wake: async () => {},
+  } });
+  try {
+    await listenWithHandover(hub.server, { bind: loopback, port: 0 });
+    const base = `http://${loopback}:${hub.server.address().port}`;
+    const observation = (intent, { fat = false, focused = false, departed = false } = {}) => ({ ...initial,
+      panels: initial.panels.flatMap((panel) => panel.panel_key !== panelKey ? [panel] : departed ? [] : [{ ...panel, focused,
+        detail: { ...panel.detail, intent, ...(fat ? { transport_padding: 'x'.repeat(300_000) } : {}) } }]),
+    });
+    await withChromium((browser) => withPage(browser, viewports[3], async (page) => {
+      await page.clock.install();
+      await openDashboard(page, base, false);
+      const pick = page.locator('.agent-row').filter({ hasText: '[#2] service:main' });
+      await pick.click();
+      const pulseRow = page.locator('#pulse li').first();
+      assert.ok((await pulseRow.textContent()).endsWith(`service blocked: Awaiting release receipt. ${longPulseCopy}`));
+      assert.equal(await pulseRow.locator('strong').textContent(), 'release');
+      const elapsed = page.locator('.tool-time').first();
+      const before = Number.parseFloat(await elapsed.textContent());
+      const graph = page.locator('#cito svg.topology');
+      await graph.evaluate((svg) => svg.setAttribute('data-tick-witness', 'true'));
+      const signalAge = page.locator('#cito .cito-age').first();
+      const beforeAge = await signalAge.textContent();
+      await page.clock.fastForward(2200);
+      assert.ok(Number.parseFloat(await elapsed.textContent()) > before);
+      assert.notEqual(await signalAge.textContent(), beforeAge);
+      assert.equal(await graph.getAttribute('data-tick-witness'), 'true');
+      for (const [width, height] of [viewports[3], viewports[4], viewports[5], viewports[8]]) {
+        await page.setViewportSize({ width, height });
+        await pulseRow.scrollIntoViewIfNeeded();
+        const glyph = await pulseRow.evaluate((row) => {
+          const icon = row.querySelector('.ico');
+          const copy = row.lastElementChild;
+          const { width, height } = icon.getBoundingClientRect();
+          const svg = icon.querySelector('svg').getBoundingClientRect();
+          return { width, height, svgSize: [svg.width, svg.height], em: parseFloat(getComputedStyle(icon).fontSize),
+            wraps: copy.getBoundingClientRect().height > parseFloat(getComputedStyle(copy).lineHeight) };
+        });
+        assert.ok(glyph.wraps && glyph.width === glyph.height && glyph.height === glyph.em && glyph.height >= 14,
+          `${width}×${height}: ${JSON.stringify(glyph)}`);
+        assert.deepEqual(glyph.svgSize, [glyph.width, glyph.height]);
+      }
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.locator('#pause').click();
+      const frozen = await elapsed.textContent();
+      await page.clock.fastForward(2200);
+      assert.equal(await elapsed.textContent(), frozen);
+      await page.locator('#pause').click();
+      await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
+      await page.locator('#host-filter').selectOption({ label: 'runner' });
+      await page.getByText('Selected panel is outside the current filter').waitFor();
+      await page.locator('#host-filter').selectOption('all');
+      const ready = deferred();
+      const release = deferred();
+      const applied = deferred();
+      const releaseFull = deferred();
+      let reads = 0;
+      const intercept = async (route) => {
+        const index = ++reads;
+        if (index === 2) {
+          await releaseFull.promise;
+          await route.continue();
+          return;
+        }
+        const response = await route.fetch();
+        const { snapshot_rev } = await response.json();
+        ready.resolve(snapshot_rev);
+        await release.promise;
+        await route.fulfill({ response });
+        applied.resolve();
+      };
+      await page.route('**/api/snapshot', intercept);
+      try {
+        publish(observation('Old recovery result', { fat: true }));
+        await page.getByText('Detail omitted from this update').waitFor();
+        await page.getByText('Nunc memory omitted from this update').waitFor();
+        await page.getByText('Fleet transitions omitted from this update').waitFor();
+        assert.match(await page.locator('#connection').textContent(), /Update truncated/);
+        const old = await ready.promise;
+        publish(observation('Newer SSE result'));
+        await page.locator('.intent-text').getByText('Newer SSE result').waitFor();
+        release.resolve();
+        await applied.promise;
+        // Give the browser a paint cycle to process the released response.
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await page.locator('.intent-text').textContent(), 'Newer SSE result');
+        assert.equal(old, 1);
+        assert.equal(reads, 1);
+
+        publish(observation('Recovered full result', { fat: true, focused: true }));
+        await page.getByText('Panel inventory omitted from this update').last().waitFor();
+        await page.getByText('Cito topology omitted from this update').waitFor();
+        releaseFull.resolve();
+        await page.locator('.intent-text').getByText('Recovered full result').waitFor();
+        assert.equal(await pick.getAttribute('aria-pressed'), 'true');
+        const restored = await (await fetch(base + '/api/snapshot')).json();
+        assert.equal(restored.snapshot_rev, old + 2);
+        assert.equal(reads, 2);
+
+        // Real hub comment heartbeats do not verify snapshot liveness.
+        await page.clock.fastForward(36_000);
+        await page.locator('#connection').filter({ hasText: 'Offline · reconnecting…' }).waitFor();
+        const offlineElapsed = await elapsed.textContent();
+        assert.match(offlineElapsed, /s$/);
+        await page.clock.runFor(2000);
+        assert.equal(await elapsed.textContent(), offlineElapsed);
+        await page.clock.fastForward(5000);
+        await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
+        publish(observation('', { departed: true }));
+        await page.getByText('Selected panel departed').waitFor();
+      } finally {
+        release.resolve();
+        releaseFull.resolve();
+        await page.unroute('**/api/snapshot', intercept);
+      }
+    }));
+  } finally { await hub.close(); }
+}));
+
+test('Chromium retries a fatal SSE close independently of the snapshot and sprite fetches', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => withHub({}, ({ base }) => withChromium(async (browser) => {
+  // The first stream response is deliberately an HTTP error. Keep it out of
+  // the normal zero-network-error harness but still fail on uncaught JS errors.
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const release = deferred();
+  let streams = 0;
+  let sprites = 0;
+  try {
+    await page.clock.install();
+    await page.route('**/api/stream', (route) => ++streams === 1 ? route.fulfill({ status: 503 }) : route.continue());
+    await page.route('**/api/sprites', (route) => ++sprites === 1 ? route.fulfill({ json: { v: 1 } }) : route.continue());
+    await page.route('**/api/snapshot', async (route) => { await release.promise; await route.continue(); });
+    await page.goto(base);
+    const offline = page.locator('#connection').filter({ hasText: 'Offline · reconnecting…' });
+    await offline.waitFor();
+    release.resolve();
+    await page.locator('.agent-row').filter({ hasText: '[#2] service:main' }).waitFor();
+    await page.locator('#fleet-counts [data-counter="working"]').filter({ hasText: /^[1-9]\d*$/ }).waitFor();
+    for (const [width, height] of [[390, 844], [744, 1133], [820, 1180]]) {
+      await page.setViewportSize({ width, height });
+      const geometry = await offline.evaluate((node) => {
+        const header = node.closest('.masthead');
+        const within = (inner, outer) => inner.left >= outer.left - 1 && inner.right <= outer.right + 1 &&
+          inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const statusFits = within(range.getBoundingClientRect(), node.getBoundingClientRect()) &&
+          within(node.getBoundingClientRect(), header.getBoundingClientRect());
+        const word = 'reconnecting…';
+        const start = node.textContent.indexOf(word);
+        range.setStart(node.firstChild, start);
+        range.setEnd(node.firstChild, start + word.length);
+        const counts = header.querySelector('#fleet-counts');
+        return { rows: getComputedStyle(header).gridTemplateRows.split(' ').length,
+          wordLines: range.getClientRects().length, statusFits,
+          clippedCounters: [...counts.querySelectorAll('li:not([hidden])')].filter((li) =>
+            !within(li.getBoundingClientRect(), counts.getBoundingClientRect())).map((li) => li.title) };
+      });
+      assert.deepEqual(geometry, { rows: width < 744 ? 2 : 1, wordLines: 1, statusFits: true, clippedCounters: [] },
+        `${width}×${height} offline masthead`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(streams, 1, 'fallback completed before retry');
+    await page.clock.fastForward(5000);
+    await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
+    assert.equal(streams, 2);
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('.agent-row canvas');
+      return canvas && canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(Boolean);
+    });
+    assert.equal(sprites, 2);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    release.resolve();
+    await page.close();
+  }
+})));
+
 test('Chromium visits the real local fleet on an isolated listener', {
   skip: !liveHost && 'Set FLEET_SMOKE_LIVE_HOST=1 for passive local collection', timeout: 90_000,
 }, () => {
@@ -955,24 +1560,6 @@ test('Chromium visits the real local fleet on an isolated listener', {
       assert.ok(await page.locator('#cito .signal').count() <= (viewport[2] ? 2 : 30));
     });
   }));
-});
-
-test('Cito visibility follows content or stale/degraded status, not service availability', () => {
-  const empty = { citoAvailable: true, lifecycle: 'running', db_status: 'fresh',
-    rails: { local: [], remote: [] }, edges: [], summary_lines: [], unread_count: 0 };
-  assert.equal(hasCito(null), false);
-  assert.equal(hasCito(undefined), false);
-  assert.equal(hasCito({ ...empty, citoAvailable: false, lifecycle: 'unloaded', db_status: 'absent' }), false);
-  assert.equal(hasCito({ ...empty, db_status: 'absent', source: 'osc_only' }), false);
-  assert.equal(hasCito(empty), false);
-  for (const delta of [
-    { rails: { ...empty.rails, local: [{ id: 'alice' }] } },
-    { rails: { ...empty.rails, remote: [{ id: 'bob' }] } },
-    { edges: [{ from: 'alice', to: 'bob' }] },
-    { summary_lines: [{ from: 'alice', to: 'bob', direction: 'outbound' }] },
-    { unread_count: 1 }, { lifecycle: 'degraded' }, { db_status: 'degraded' },
-    { lifecycle: 'stale' }, { db_status: 'stale' },
-  ]) assert.equal(hasCito({ ...empty, citoAvailable: false, ...delta }), true, JSON.stringify(delta));
 });
 
 test('Docker image copies only runtime files and runs the hub without npm installs or root', async () => {

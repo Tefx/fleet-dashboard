@@ -49,10 +49,10 @@ test('carousel skips idle panels and advances at 12s; urgent preemption rotates 
   assert.equal(step(44_002).state.mode, 'auto_carousel');
 });
 
-test('pin and first selection lock the pre-image, even at rotation or when omitted in the incoming frame', () => {
+test('Pin and Pause lock the pre-image even at rotation or when omitted in the incoming frame', () => {
   const normal = snapshot(['working', 'working']);
   const [first, second] = normal.panels;
-  for (const action of [pin, pause, { type: 'select', panelKey: second.panel_key }]) {
+  for (const action of [pin, pause]) {
     const step = drive(normal);
     assert.equal(step(0).state.panelKey, first.panel_key);
     const frame = snapshot(['idle', 'error']);
@@ -64,8 +64,56 @@ test('pin and first selection lock the pre-image, even at rotation or when omitt
     assert.equal(step(12_001, { frame }).state.panelKey, first.panel_key);
     const selected = step(12_002, { frame, action: { type: 'select', panelKey: second.panel_key } });
     assert.equal(selected.state.panelKey, second.panel_key);
+    assert.equal(selected.state.paused, action === pause);
     assert.equal(selected.backgroundUrgent, 0);
   }
+});
+
+test('explicit selection switches directly from either automatic mode to the requested key', () => {
+  for (const state of ['working', 'blocked']) {
+    const frame = snapshot([state, 'idle']);
+    const [first, second] = frame.panels;
+    const step = drive(frame);
+    assert.equal(step(0).state.panelKey, first.panel_key);
+    const selected = step(1, { action: { type: 'select', panelKey: second.panel_key } });
+    assert.equal(selected.state.mode, 'user_pinned');
+    assert.equal(selected.state.panelKey, second.panel_key);
+    assert.equal(selected.state.releaseAt, 90001);
+    assert.equal(selected.backgroundUrgent, state === 'blocked' ? 1 : 0);
+  }
+});
+
+test('carousel includes display-only waits and falls back to a legacy effective state', () => {
+  const frame = normalizeFleetSnapshot({ hosts, panels: [
+    { host_id: 'workstation', block_id: 'idle', state: 'idle' },
+    { host_id: 'workstation', block_id: 'sub', state: 'idle', meta: { persona: 'orchestrator', sub: 1 } },
+    { host_id: 'workstation', block_id: 'rem', state: 'idle', meta: { persona: 'orchestrator', rem: 1 } },
+    { host_id: 'workstation', block_id: 'legacy', state: 'working' },
+  ] });
+  const [, sub, rem, legacy] = frame.panels;
+  assert.deepEqual([sub.effective_state, rem.effective_state, sub.display_state, rem.display_state],
+    ['idle', 'idle', 'sub_wait', 'rem_wait']);
+  delete legacy.display_state;
+  const step = drive(frame);
+  assert.equal(step(0).state.panelKey, sub.panel_key);
+  assert.equal(step(12000).state.panelKey, rem.panel_key);
+  assert.equal(step(24000).state.panelKey, legacy.panel_key);
+  assert.equal(step(36000).state.panelKey, sub.panel_key);
+});
+
+test('stale urgent panels cannot take or retain automatic focus over fresh work', () => {
+  const normal = snapshot(['blocked', 'working']);
+  const [blocked, working] = normal.panels;
+  const stale = { ...normal, panels: [{ ...blocked, stale: true }, working] };
+  const step = drive(normal);
+  assert.equal(step(0).state.mode, 'auto_preempt');
+  const recovered = step(1, { frame: stale });
+  assert.equal(recovered.state.mode, 'auto_carousel');
+  assert.equal(recovered.state.panelKey, working.panel_key);
+  assert.equal(drive(stale)(0).state.panelKey, working.panel_key);
+  assert.equal(drive({ ...stale, panels: stale.panels.slice(0, 1) })(0).state.panelKey, blocked.panel_key);
+  assert.equal(step(2, { frame: stale, action: pin }).backgroundUrgent, 0);
+  assert.equal(step(3, { action: back }).state.panelKey, blocked.panel_key);
 });
 
 test('dense cross-host roster preserves a pinned sub-wait panel when its peer becomes urgent', () => {
@@ -155,6 +203,9 @@ const neverVerified = [
   ['unreachable host', snapshot([], { hosts: [...hosts, { host_id: 'buildbox', reachable: false, complete_inventory: true }] })],
   ['partial inventory', snapshot([], { hosts: [{ ...hosts[0], complete_inventory: false }] })],
   ['unread Cito', snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'running', unreadCount: 1 }) })],
+  ...['lifecycle', 'db_status'].flatMap((field) => ['stale', 'degraded'].map((status) => [
+    `${status} Cito ${field}`, snapshot(['idle'], { cito: buildCitoModel({ [field]: status }) }),
+  ])),
   ...['working', 'blocked', 'error', 'unattended'].map((state) => [state, snapshot([state])]),
 ];
 for (const [name, frame, sseConnected = true] of neverVerified) {

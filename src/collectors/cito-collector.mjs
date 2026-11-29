@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
-import { statSync } from 'node:fs';
-import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { devNull, homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -18,7 +17,7 @@ const SENT = `SELECT json_group_array(json_object('hub',hub,'signal_id',signal_i
     WHERE status != 'PENDING_PUBLISH' AND signal_id != '' ORDER BY rowid DESC LIMIT 200)`;
 
 // Read the daemon's local state DB, not the hub DB. Hidden and old hub-incarnation
-// traffic is not eligible. Limit preview rows before aggregating the output.
+// traffic is not eligible. Bound previews to retained recipients; count all eligible unread rows.
 const query = (sent) => `
 WITH listeners AS (
   SELECT hub, listener_id, public_id, session_id, endpoint_pid, substr(title,1,120) AS title
@@ -29,7 +28,8 @@ WITH listeners AS (
   WHERE s.activity_hidden = 0 AND l.status IN ('ACTIVE','REBINDING')
     AND s.hub_url IS l.hub_url AND s.state != 'EXPIRED_UNSENT'
 ), recent AS (
-  SELECT * FROM eligible ORDER BY created_at DESC, hub, signal_id, listener_id LIMIT 200
+  SELECT e.* FROM eligible e JOIN listeners USING (hub, listener_id)
+  ORDER BY created_at DESC, hub, signal_id, listener_id LIMIT 200
 ), unread_by_listener AS (
   SELECT hub, listener_id, count(*) AS n FROM eligible WHERE acknowledged_at_ms IS NULL GROUP BY hub, listener_id
 )
@@ -80,8 +80,8 @@ async function health(fetchHealth, port, timeoutMs) {
   } catch { return false; }
 }
 
-function statOrNull(statFile, path) {
-  try { return statFile(path, { bigint: true }); }
+async function statOrNull(statFile, path) {
+  try { return await statFile(path, { bigint: true }); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 
@@ -92,19 +92,21 @@ function unchanged(before, after) {
 async function readDb(path, { sqliteBin, tempRoot, statFile }) {
   const wal = `${path}-wal`;
   let staging;
+  let walBefore;
   try {
-    const before = statOrNull(statFile, path);
-    if (!before) return { status: 'absent' };
-    const walBefore = statOrNull(statFile, wal);
+    const before = await statOrNull(statFile, path);
+    if (!before) return { status: 'disabled' };
+    walBefore = await statOrNull(statFile, wal);
     if (!before.isFile() || (walBefore && !walBefore.isFile())) return { status: 'degraded' };
     let uri = `${pathToFileURL(path).href}?immutable=1`;
-    const stable = () => unchanged(before, statOrNull(statFile, path)) && unchanged(walBefore, statOrNull(statFile, wal));
+    const stable = async () => unchanged(before, await statOrNull(statFile, path)) &&
+      unchanged(walBefore, await statOrNull(statFile, wal));
     if (walBefore) {
       staging = await mkdtemp(join(tempRoot, 'fleet-hub-cito-'));
       const staged = join(staging, 'state.sqlite');
       // Wait for both copies to settle before deleting the temporary directory.
       const copies = await Promise.allSettled([copyFile(path, staged), copyFile(wal, `${staged}-wal`)]);
-      if (copies.some((copy) => copy.status === 'rejected') || !stable()) return { status: 'stale' };
+      if (copies.some((copy) => copy.status === 'rejected') || !(await stable())) return { status: 'stale' };
       uri = pathToFileURL(staged).href;
     }
     const run = (sent) => runFile(sqliteBin, ['-init', devNull, '-batch', '-bail', '-readonly', '-json', uri, query(sent)], {
@@ -115,11 +117,12 @@ async function readDb(path, { sqliteBin, tempRoot, statFile }) {
       if (!/^.*no such table: local_sent_idempotency\r?$/m.test(error.stderr ?? '')) throw error;
       return run("'[]'");
     });
-    if (!walBefore && !stable()) return { status: 'stale' };
+    if (!walBefore && !(await stable())) return { status: 'stale' };
     const [{ listeners, signals, unread, sent }] = JSON.parse(stdout);
-    return { status: 'ok', listeners: JSON.parse(listeners), signals: JSON.parse(signals), sent: JSON.parse(sent), unread };
+    return { status: 'ok', db: { listeners: JSON.parse(listeners), signals: JSON.parse(signals), sent: JSON.parse(sent), unread } };
   } catch (error) {
-    return { status: error.code === 'ENOENT' ? 'absent' : 'degraded' };
+    if (error.code === 'ENOENT' && error.syscall === `spawn ${sqliteBin}`) return { status: 'disabled' };
+    return { status: 'degraded', wal: Boolean(walBefore) };
   } finally {
     if (staging) await rm(staging, { recursive: true, force: true });
   }
@@ -137,16 +140,16 @@ function indexEvidence(inbound, sent) {
   return aliases;
 }
 
-function project(panels, db, hostId) {
-  const listeners = db.listeners ?? [];
-  const inbound = db.signals ?? [];
-  const evidence = indexEvidence(inbound, db.sent ?? []);
+function projectTopology(panels, db, hostId) {
+  const listeners = db?.listeners ?? [];
+  const inbound = db?.signals ?? [];
+  const evidence = indexEvidence(inbound, db?.sent ?? []);
   const nodes = new Map();
   const bindings = new Map();
   const reports = new Map();
   const focusedNodes = new Set();
   const boundNodes = new Set();
-  let unread = 0;
+  let unread = db?.unread ?? 0;
   function node(id, rail, label) {
     const existing = nodes.get(id);
     if (!existing) nodes.set(id, { id, rail, label });
@@ -157,7 +160,6 @@ function project(panels, db, hostId) {
     const { host_id, block_id, focused } = panel;
     const key = panelKey(host_id, block_id);
     const badge = decodeMesh(panel.meta?.mesh);
-    if (badge) unread += badge.unread_count;
     const matched = bindCitoListeners(panel, listeners, hostId);
     if (matched.length) bindings.set(key, matched.map(({ hub, listener_id, public_id, unread_count, title }) => {
       const id = node(listenerKey(hub, listener_id), 'local', title || badge?.label || public_id || listener_id);
@@ -171,7 +173,15 @@ function project(panels, db, hostId) {
     const panelLabel = badge?.label || panel.title || block_id;
     const osc = matched.length ? null : node(JSON.stringify(['osc', host_id, block_id]),
       host_id === hostId ? 'local' : 'remote', panelLabel);
-    if (focused && osc !== null) focusedNodes.add(osc);
+    if (osc !== null) {
+      if (focused) focusedNodes.add(osc);
+      boundNodes.add(osc);
+      // A mesh badge is a label, not an identity. Scope the fallback to its panel.
+      const unread_count = badge?.unread_count ?? 0;
+      // The DB total already includes local listeners beyond the retained set.
+      if (!bindings.has(key) && (!db || host_id !== hostId)) unread += unread_count;
+      bindings.set(key, [{ hub: null, listener_id: osc, public_id: null, unread_count }]);
+    }
     const boundHubs = new Set(matched.map(({ hub }) => hub));
     const boundHub = boundHubs.size === 1 ? matched[0].hub : null;
     for (const hint of hints) {
@@ -216,25 +226,43 @@ function project(panels, db, hostId) {
   const txHints = [...reports.values()];
   for (const { to, to_label } of txHints) if (to !== null) node(to, 'remote', to_label);
   return { nodes: [...nodes.values()], sqliteSignals, txHints, focusedNodes, boundNodes,
-    panelBindings: Object.fromEntries(bindings), unreadCount: db.unread ?? unread };
+    panelBindings: Object.fromEntries(bindings), unreadCount: unread };
 }
 
-/** Passive Cito view. Call collect with the latest Rex panels to reconcile OSC and DB observations. */
+/** Render the read-only value from observe() against the current Rex panels, without I/O. */
+export function projectCitoForPanels(observation, panels = []) {
+  const { daemon, db, db_status = 'disabled', hostId = 'local', nowMs } = observation ?? {};
+  const topology = projectTopology(panels, db, hostId);
+  const hasTopology = topology.nodes.length > 0;
+  const lifecycle = db_status === 'degraded' || db_status === 'stale' ? db_status : daemon ? 'running' : 'unloaded';
+  const source = db ? 'sqlite' : hasTopology ? 'osc_only' : 'disabled';
+  return { ...buildCitoModel({ ...topology, lifecycle, db_status, source, nowMs }),
+    citoAvailable: Boolean(daemon || db || hasTopology) };
+}
+
+/** Passive Cito view. Use observe for independent polling, or collect for one-shot callers. */
 export function createCitoCollector({ citoPort, citoDb = 'auto', citoHostId = 'local', env = process.env,
   configPath = join(homedir(), '.cito', 'config.json'), stateDir = join(homedir(), '.cito'),
-  sqliteBin = 'sqlite3', tempRoot = tmpdir(), statFile = statSync, fetchHealth = globalThis.fetch,
+  sqliteBin = 'sqlite3', tempRoot = tmpdir(), statFile = stat, fetchHealth = globalThis.fetch,
   healthTimeoutMs = 400, now = Date.now,
 } = {}) {
-  async function collect(panels = []) {
+  let lastGoodDb;
+  let pending;
+  async function readObservation() {
     const port = await resolveCitoPort({ citoPort, env, configPath });
     // An HTTP response can report availability, not select a local file to read.
-    const [daemon, db] = await Promise.all([health(fetchHealth, port, healthTimeoutMs), citoDb === 'off' ? { status: 'off' } :
+    const [daemon, result] = await Promise.all([health(fetchHealth, port, healthTimeoutMs), citoDb === 'off' ? { status: 'disabled' } :
       readDb(resolve(citoDb === 'auto' ? join(stateDir, 'state.sqlite') : citoDb), { sqliteBin, tempRoot, statFile })]);
-    const lifecycle = db.status === 'degraded' || db.status === 'stale' ? db.status : daemon ? 'running' : 'unloaded';
-    const source = db.status === 'ok' ? 'sqlite' : db.status === 'off' ? 'disabled' : 'osc_only';
-    const topology = project(panels, db, citoHostId);
-    return { ...buildCitoModel({ ...topology, lifecycle, db_status: db.status, source, nowMs: now() }),
-      citoAvailable: Boolean(daemon || db.status === 'ok' || topology.nodes.length) };
+    if (result.status === 'ok') lastGoodDb = result.db;
+    else if (result.status === 'disabled') lastGoodDb = undefined;
+    const db_status = result.wal && lastGoodDb ? 'stale' : result.status;
+    return { daemon, db: db_status === 'stale' ? lastGoodDb : result.db, db_status, hostId: citoHostId, nowMs: now() };
   }
-  return { collect };
+  function observe() {
+    return pending ??= readObservation().finally(() => { pending = undefined; });
+  }
+  async function collect(panels = []) {
+    return projectCitoForPanels(await observe(), panels);
+  }
+  return { collect, observe };
 }

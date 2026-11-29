@@ -7,6 +7,7 @@ export function bakeSprites({ width, height, palette, sprites }) {
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext('2d');
+      if (!ctx) return canvas;
       grid.forEach((row, y) => Array.from(row).forEach((key, x) => {
         if (palette[key]) {
           ctx.fillStyle = palette[key];
@@ -30,6 +31,7 @@ export function spritePose(panel, isUrgentState) {
 
 export function paintSprite(canvas, cache, panel, frame, personaArchetype, isUrgentState) {
   const ctx = canvas.getContext('2d');
+  if (!ctx) return;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!cache || !panel) return;
   const archetype = cache.get(personaArchetype(panel.meta?.persona));
@@ -46,7 +48,9 @@ export function paintHistory(canvas, series, options = {}) {
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   const ctx = canvas.getContext('2d');
+  if (!ctx) return;
   ctx.scale(canvas.width / width, canvas.height / height);
+  // Resolve inherited theme ink on every paint; canvas pixels do not follow CSS changes.
   const style = getComputedStyle(canvas);
   const inline = options.inline ?? (canvas.clientHeight <= 44);
   const left = inline ? 0 : 44;

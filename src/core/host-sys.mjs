@@ -103,14 +103,14 @@ export function classifyHostLoad(host, nowMs) {
   const { sys } = host;
   const eco = host.eco === true || host.telemetry_mode === 'eco';
   if (!validHostSys(sys)) return eco ? 'eco' : 'unavailable';
-  // Legacy load_avg lacks a core count; treating it as a one-core sample
-  // would routinely flag healthy multicore hosts as overloaded.
-  const ratio = (sys.load1 ?? (sys.cores ? sys.load_avg?.[0] : null) ?? 0) / (sys.cores ?? 1);
+  if (host.telemetry_mode === 'stale' || (nowMs !== undefined && nowMs - sys.ts > 45_000)) return 'stale';
+  // Neither load source can establish severity without a measured core count.
+  const load1 = sys.load1 ?? sys.load_avg?.[0];
+  const ratio = validCores(sys.cores) && load1 != null ? load1 / sys.cores : 0;
   const cpu = sys.cpu_pct ?? 0;
   const ram = sys.mem_pct ?? 0;
   if (sys.pressure === 'critical' || cpu >= 85 || ram >= 90 || ratio >= 1.15) return 'overloaded';
   if (sys.pressure === 'warn' || cpu >= 70 || ram >= 80 || ratio >= 0.85 || (sys.swap_gb ?? 0) >= 2) return 'elevated';
-  if (host.telemetry_mode === 'stale' || (nowMs !== undefined && nowMs - sys.ts > 45_000)) return 'stale';
   if (eco) return 'eco';
   return sys.cpu_pct == null && sys.mem_pct == null && sys.load1 == null && sys.load_avg == null &&
     sys.swap_gb == null && sys.pressure == null ? 'unavailable' : 'nominal';

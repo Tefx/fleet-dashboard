@@ -115,12 +115,12 @@ function cssViolations(source) {
   }
   const rules = [];
   let nested = false;
-  for (const match of css.matchAll(/([^{};]*)([{};])/g)) {
+  for (const match of `${css};`.matchAll(/([^{};]*)([{};])/g)) {
     if (match[2] === '{') {
       if (rules[rules.length - 1] === 'style' || match[1].includes('&')) nested = true;
       rules.push(match[1].trim().startsWith('@') ? 'at' : 'style');
     } else {
-      const property = /^\s*(inset(?:-block(?:-start|-end)?|-inline(?:-start|-end)?)?|padding-inline|padding-block)\s*:/i.exec(match[1]);
+      const property = /^\s*(inset|(?:inset|padding)-(?:block|inline)(?:-start|-end)?)\s*:/i.exec(match[1]);
       if (property) violations.push(property[1].toLowerCase());
       if (match[2] === '}') rules.pop();
     }
@@ -149,7 +149,10 @@ function htmlViolations(source) {
 test('every zero-build web asset passes the ES2020 / TV compatibility policy', async () => {
   const web = new URL('../web/', import.meta.url);
   const names = (await readdir(web)).sort();
-  assert.deepEqual(names, ['app.mjs', 'canvas-widgets.mjs', 'cito-graph.mjs', 'focus-controller.mjs', 'index.html', 'styles.css']);
+  const required = ['app.mjs', 'canvas-widgets.mjs', 'cito-graph.mjs', 'focus-controller.mjs', 'index.html', 'styles.css'];
+  const canonical = new Set([...required, 'icons.mjs', 'markdown-inline.mjs']);
+  assert.deepEqual(required.filter((name) => !names.includes(name)), [], 'missing baseline web assets');
+  assert.deepEqual(names.filter((name) => !canonical.has(name)), [], 'unexpected web assets');
   for (const name of names) {
     const source = await readFile(new URL(name, web), 'utf8');
     const check = name.endsWith('.mjs') ? jsViolations : name.endsWith('.css') ? cssViolations : htmlViolations;
@@ -182,6 +185,7 @@ test('M85 CSS policy rejects inset and unsupported logical padding shorthands', 
   assert.deepEqual(cssViolations('#views { position: fixed; inset: auto 0 0 }'), ['inset']);
   assert.deepEqual(cssViolations('.x { padding-inline: 6px; padding-block: 2px; }'), ['padding-inline', 'padding-block']);
   assert.deepEqual(cssViolations('#views { /* inset: 0; */ padding-bottom: env(safe-area-inset-bottom); }'), []);
+  assert.deepEqual(htmlViolations('<div style="padding-block-start: 2px; inset: 0">'), ['padding-block-start', 'inset']);
 });
 
 test('compatibility policy catches forbidden executable tokens across trivia and inline assets', () => {
