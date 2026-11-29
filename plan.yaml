@@ -4329,3 +4329,1057 @@ phases:
       test/live-smoke.test.mjs (commit 8300058)
 
       - Gaps: none (final verification executes in v5.gate and v5.uiux)'
+- id: v6
+  name: 'v0.4.0: The Frame Passe-Partout Design System, Option A Vector Icons, Safe
+    Markdown & Full-Repo DSE Closure'
+  status: pending
+  gate: 'All v6.1..v6.10 implementation steps complete; zero ES2020/M85 lint violations
+    across all web/ assets and src/core/persona.mjs; full node --test suite (including
+    Playwright 8-viewport and live-host smoke) passes on both Node >= 26 and Node
+    20.11.0; npm pack --dry-run ships only runtime package files (no test/, plan.yaml,
+    docs/, AGENTS.md, or Dockerfile) with version 0.4.0 and dependencies: {}; independent
+    v6.gate (gate.report.v2) and v6.uiux (verifier.report.v2 across all 7 viewports
+    against docs/DESIGN.md v0.4.0) both pass with zero blocking findings.'
+  context: 'Phase v6 delivers SemVer 0.4.0 (authoritative docs/DESIGN.md v0.4.0 +
+    converged Full-Repo Admitted Finding Ledger: 32 Bucket 1 [MUST_FIX] + 7 Bucket
+    2 [SIMPLIFY_SURFACE] Pi_down closures) in 4 zero-overlap waves (12 steps): Wave
+    1 (v6.1..v6.7, 7 parallel file-disjoint tracks) -> Wave 2 (v6.8..v6.9, 2 parallel
+    tracks) -> Wave 3 (v6.10 web/app.mjs integration & 8-viewport Playwright E2E)
+    -> Wave 4 (v6.gate & v6.uiux parallel independent gates). Locked cut-set contracts
+    (delta s|_partial = 0): (1) web/markdown-inline.mjs (stripMarkdown, renderMarkdownInline)
+    and web/icons.mjs (createStatusIcon, personaMonogram, formatRoleLabel) are zero-innerHTML
+    ES2020 modules created in v6.5, served by v6.8 in ASSETS, and wired by v6.9/v6.10;
+    (2) src/core/cito-model.mjs drops test-only facades and exports shared binding
+    normalization, rex-collector owns single-flight wake() + enumeration/RPC split
+    + collector-anchored elapsed timestamps, and cito-collector exposes panel-generation-matched
+    projection and source vs db_status separation; (3) http-server emits monotonic
+    snapshot_rev + omitted_sections alongside frame_truncated, rejects duplicate/conflicting
+    auth credentials, returns non-sensitive 401 HTML copy, and fleet-hub verifies
+    same-UID listener ownership for authenticated handover; (4) web/index.html defaults
+    to Daylight Cotton Paper (#F4F1EA) with opt-in ?theme=dark Gallery Obsidian (#121211),
+    and web/styles.css implements docs/DESIGN.md v0.4.0 tokens verbatim with zero
+    dead alias tokens or inline JS style overrides. Completed phases v1..v5 remain
+    immutable.'
+  depends_on:
+  - v5
+  steps:
+  - id: v6.1
+    name: Core Host-Sys & Cito-Model Closure + Pi_down De-Bloat (B5-core, B8, S2)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [B5(core)] src/core/host-sys.mjs:classifyHostLoad — compute load ratio ONLY
+      when validCores(sys.cores) holds (never divide load1 by fallback 1 when cores
+      are absent/invalid); evaluate sample freshness (> 45_000ms -> stale) strictly
+      BEFORE severity (overloaded/elevated) so stale overloaded telemetry never classifies
+      as fresh overloaded.
+
+      - [B8] src/core/cito-model.mjs:layout — atomically count distinct missing endpoints
+      per rail before mutating either rail so multi-edge layout never skews or partially
+      mutates one rail when the paired endpoint check fails.
+
+      - [S2] src/core/cito-model.mjs & test/core-cito-model.test.mjs — migrate test
+      assertions from dead test-only facades bindCitoListener and reconcileCitoSignals
+      to canonical bindCitoListeners and buildCitoModel, then delete both dead wrappers.
+      Export normalizePanelBindings(model, panelKey) (or preserve canonical panel_bindings
+      shape with a single shared normalization helper) as the locked cut-set seam
+      for web/cito-graph.mjs (v6.9) and web/app.mjs (v6.10).
+
+
+      Implementation Notes:
+
+      - Preserve exact backward-compatible return shape of buildCitoModel() and panel_bindings
+      entries consumed by src/collectors/cito-collector.mjs, web/cito-graph.mjs, and
+      web/app.mjs.
+
+      - Keep src/core/host-sys.mjs and src/core/cito-model.mjs zero-dependency ES
+      modules compatible with Node >= 20.11.0.
+
+
+      Boundary:
+
+      - Owner: software-engineer (Wave 1, parallel with v6.2..v6.7).
+
+      - scope.allowed_paths: [src/core/host-sys.mjs, src/core/cito-model.mjs, test/core-host-sys.test.mjs,
+      test/core-cito-model.test.mjs] (authorized to grep and update any uncontested
+      caller imports if deleting bindCitoListener/reconcileCitoSignals breaks any
+      reference across src/** or test/**).
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Targeted unit tests cover invalid/missing cores, > 45_000ms stale-before-severity
+      precedence, atomic distinct missing-endpoint rail counting, and migrated bindCitoListeners/buildCitoModel
+      coverage with zero remaining references to bindCitoListener or reconcileCitoSignals.
+
+      - Consumers: v6.8, v6.9, v6.10.
+
+
+      Recovery:
+
+      - Fix failing unit assertions in place; stop and report BLOCKED only if a locked
+      cut-set shape conflicts with a downstream caller contract.'
+    verification: node --test test/core-host-sys.test.mjs test/core-cito-model.test.mjs
+    evidence_template: '- Changes: <files and symbols updated/deleted>
+
+      - Tests: node --test test/core-host-sys.test.mjs test/core-cito-model.test.mjs
+      (<pass/fail>)
+
+      - Grep Proof: zero remaining references to bindCitoListener / reconcileCitoSignals
+
+      - Cut-Set Seam: <normalizePanelBindings / panel_bindings export signature>'
+    refs:
+    - AGENTS.md
+    - src/core/host-sys.mjs
+    - src/core/cito-model.mjs
+    - test/core-host-sys.test.mjs
+    - test/core-cito-model.test.mjs
+    agent: software-engineer
+  - id: v6.2
+    name: Producer Extension JSON Redaction, Exact Hub/Phase IDs & err Consolidation
+      (A1, B6, S6-err)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [A1] extensions/rex-status-bridge.mjs:credentialEnd & scrubStructured — redact
+      JSON-quoted credential headers (e.g. {"X-API-Key":"..."}, {"Authorization":"Bearer
+      ..."} and sibling secret header keys) strictly before clipping, while preserving
+      benign sibling JSON fields and settled unquoted physical-line/EOF redaction
+      behavior.
+
+      - [B6(producer)] extensions/rex-status-bridge.mjs — deduplicate Cito receipts
+      on exact (hub, signal_id) without preview-truncating hub; keep admitted plan
+      phase.id exact (or omit unrepresentable rows with accurate omission count rather
+      than 36B truncation collisions).
+
+      - [S6(err)] extensions/rex-status-bridge.mjs — emit only err: event.isError
+      ? true : undefined in s.tools entries, dropping the redundant shadow is_error
+      field to preserve 1800B OSC 7501 frame budget.
+
+
+      Implementation Notes:
+
+      - extensions/rex-status-bridge.ts re-exports extensions/rex-status-bridge.mjs
+      verbatim; keep default and named export signatures unchanged.
+
+      - Verify redaction closes both single-line and multi-field JSON payloads (escaped
+      quotes, whitespace around colons, case-insensitive header keys) without over-redacting
+      benign fields.
+
+
+      Boundary:
+
+      - Owner: software-engineer (Wave 1, parallel with v6.1, v6.3..v6.7).
+
+      - scope.allowed_paths: [extensions/rex-status-bridge.mjs, test/rex-status-bridge.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Discriminating unit tests prove JSON-quoted credential redaction before clip,
+      exact (hub, signal_id) Cito receipt dedup, exact phase.id / honest omission
+      counts without 36B collision, and s.tools omitting is_error while preserving
+      err: true on error tools.
+
+      - Consumers: v6.10, v6.gate.
+
+
+      Recovery:
+
+      - Fix regressions in place; escalate only if upstream OSC 7501 frame size budget
+      conflicts with exact phase.id admission.'
+    verification: node --test test/rex-status-bridge.test.mjs
+    evidence_template: '- Changes: <files and symbols updated>
+
+      - Tests: node --test test/rex-status-bridge.test.mjs (<pass/fail>)
+
+      - Invariants Verified: <A1 JSON redaction, B6 exact IDs/omission count, S6 err-only
+      tools>'
+    refs:
+    - AGENTS.md
+    - extensions/rex-status-bridge.mjs
+    - extensions/rex-status-bridge.ts
+    - test/rex-status-bridge.test.mjs
+    agent: software-engineer
+  - id: v6.3
+    name: Rex Collector PGID Reaping, Enumeration/RPC Split, Eco & Clock Closure (B1-B4,
+      C3, C8, S1)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [B1] src/collectors/rex-collector.mjs — spawn every --rex-bin child in its
+      own POSIX process group (detached: true) and settle both -pgid termination and
+      stdout/stderr pipe closure on timeout, stop, and idle-sleep so wrapper descendants
+      never hang close.
+
+      - [B2] src/collectors/rex-collector.mjs — decouple session enumeration completeness
+      (enumeration_complete) from per-block RPC failures: settle confirmed-absent
+      agents and companions immediately with one left event, while retaining last
+      payload for enumerated-but-unreadable blocks and marking host complete_inventory:
+      false.
+
+      - [B3] src/collectors/rex-collector.mjs — require complete inventory evidence
+      before declaring host-wide eco so partial fresh subsets never force active hosts
+      into eco or mask history gaps.
+
+      - [B4] src/collectors/rex-collector.mjs:remoteSys — reuse projected timestamp
+      ONLY for the same observation identity (never pairing a surviving older producer''s
+      values with a vanished newer producer''s timestamp).
+
+      - [C3(collector)] src/collectors/rex-collector.mjs — validate consumed optional
+      OSC nested structures (e.g. plan.active.steps[].depends_on as array of strings)
+      at admission, dropping only the invalid optional record while keeping the panel
+      intact.
+
+      - [C8(collector)] src/collectors/rex-collector.mjs — expose collector-anchored
+      elapsed/observation timing (detail.in_flight[].elapsed_ms or collector now_ms)
+      for skew-safe client rendering.
+
+      - [S1(collector)] src/collectors/rex-collector.mjs — own the single-flight wake(timeoutMs)
+      promise and deadline directly inside rex-collector (so http-server removes its
+      redundant wrapper in v6.8).
+
+
+      Implementation Notes:
+
+      - Ensure process-group cleanup handles ESRCH safely and stays hermetic on macOS/Linux
+      (never signaling the parent test runner process group).
+
+      - Use short injectable timeouts in tests (zero multi-second sleeps).
+
+
+      Boundary:
+
+      - Owner: software-engineer (Wave 1, parallel with v6.1, v6.2, v6.4..v6.7).
+
+      - scope.allowed_paths: [src/collectors/rex-collector.mjs, test/collectors-rex.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Targeted unit tests cover POSIX -pgid descendant reaping, enumeration_complete
+      vs per-block RPC failure, complete-inventory eco gating, remoteSys observation-identity
+      timestamp pairing, malformed optional OSC record dropping, collector-anchored
+      in-flight elapsed timing, and single-flight wake(timeoutMs).
+
+      - Consumers: v6.8, v6.10.
+
+
+      Recovery:
+
+      - Fix failing assertions in place; ensure any spawned mock children are torn
+      down in try/finally or t.after hooks.'
+    verification: node --test test/collectors-rex.test.mjs
+    evidence_template: '- Changes: <files and symbols updated>
+
+      - Tests: node --test test/collectors-rex.test.mjs (<pass/fail>)
+
+      - Cut-Set Seam: <wake(timeoutMs) signature, complete_inventory field, detail.in_flight
+      elapsed/now_ms shape>'
+    refs:
+    - AGENTS.md
+    - src/collectors/rex-collector.mjs
+    - test/collectors-rex.test.mjs
+    agent: software-engineer
+  - id: v6.4
+    name: Cito Collector Async stat, Pre-Limit SQLite & OSC-Only Projection Closure
+      (B7, B9)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [B7] src/collectors/cito-collector.mjs — apply the retained-recipient predicate
+      strictly BEFORE LIMIT 200 in the SQLite query while keeping the global unread
+      aggregate independent; replace all synchronous statSync calls with async fs.promises.stat
+      preserving all 5 BigInt fingerprint fields and before/after race check.
+
+      - [B9(collector)] src/collectors/cito-collector.mjs — add canonical OSC peer
+      fallback binding into panel_bindings and reconcile scoped remote OSC-only unread
+      counts without double-counting SQLite-bound peers; distinguish source (sqlite
+      | osc_only | disabled) from db_status (ok | stale | degraded | disabled) so
+      --cito-db off with live OSC is never marked stale; retain last-good DB topology
+      marked stale on transient WAL failure.
+
+      - [C2 seam] src/collectors/cito-collector.mjs — export a pure panel-projection
+      seam (projectCitoForPanels(observation, panels) or equivalent panel-generation-matched
+      projection) so http-server.mjs (v6.8) can always project the latest Cito observation
+      against the current Rex panel generation without stale pairing.
+
+
+      Implementation Notes:
+
+      - Preserve zero external npm runtime dependencies (node:sqlite / CLI probe patterns
+      already used in cito-collector.mjs).
+
+      - Keep all stat fingerprint checks non-blocking on the event loop; verify zero
+      statSync remains in src/collectors/cito-collector.mjs.
+
+
+      Boundary:
+
+      - Owner: software-engineer (Wave 1, parallel with v6.1..v6.3, v6.5..v6.7).
+
+      - scope.allowed_paths: [src/collectors/cito-collector.mjs, test/collectors-cito.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Targeted unit tests cover pre-LIMIT recipient filtering with independent global
+      unread totals, async BigInt stat fingerprint race checks, OSC-only fallback
+      bindings + scoped remote unread reconciliation without double-counting, source
+      vs db_status separation (--cito-db off + OSC != stale), transient WAL retention
+      marked stale, and pure panel-generation projection.
+
+      - Consumers: v6.8, v6.9, v6.10.
+
+
+      Recovery:
+
+      - Fix failing unit tests in place; stop and report BLOCKED only if SQLite schema
+      constraints conflict with pre-LIMIT filtering.'
+    verification: node --test test/collectors-cito.test.mjs
+    evidence_template: '- Changes: <files and symbols updated>
+
+      - Tests: node --test test/collectors-cito.test.mjs (<pass/fail>)
+
+      - Cut-Set Seam: <projectCitoForPanels signature and source/db_status contract>'
+    refs:
+    - AGENTS.md
+    - src/collectors/cito-collector.mjs
+    - test/collectors-cito.test.mjs
+    agent: software-engineer
+  - id: v6.5
+    name: 'Pure Web Modules: Safe Markdown, Option A Vector SVG Icons, Focus Reducer
+      & Safe Canvas (D1, Icon A, C5, C6, C9)'
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [D1(module)] web/markdown-inline.mjs — create zero-innerHTML ES2020 module
+      exporting stripMarkdown(text) (plain text for title/aria) and renderMarkdownInline(text)
+      (returns DocumentFragment using ONLY document.createElement + textContent: strips
+      leading #{1,6} , > , list bullets, single-line '' - '' joins; converts [label](url)
+      -> label; renders **strong** with nested `code` -> <code class="md-code">, standalone
+      `code`, and *em*; strips unmatched leading/trailing truncated */**/` without
+      mutating opaque file paths, IDs, or globs).
+
+      - [Icon A] web/icons.mjs — create zero-innerHTML ES2020 module exporting createStatusIcon(kind,
+      className) (<span class="ico ..."> wrapping pure createElementNS(''http://www.w3.org/2000/svg'',
+      ''svg'') 16x16 monochrome currentColor icons for blocked, error, unattended,
+      working, sub_wait, rem_wait, done, idle, subagents, unread, overloaded, locked),
+      personaMonogram(persona) (Emoji_Presentation = false glyphs for all 8 roles),
+      and formatRoleLabel(persona, callsign, short) (always 1 space between monogram
+      and role, keeping src/core/persona.mjs unchanged).
+
+      - [C5, C6(reducer)] web/focus-controller.mjs — unify carousel/active eligibility
+      on display_state ?? effective_state; withhold fullyIdle() / gallery-dim when
+      snapshot.cito is stale/degraded while keeping disabled Cito non-blocking; prevent
+      stale blocked panels from preempting fresh active work; make explicit select
+      action select action.panelKey directly (including from auto mode) while pin/pause
+      preserve pre-image locking.
+
+      - [C9(canvas)] web/canvas-widgets.mjs — guard null getContext(''2d'') safely
+      without throwing; honor --cpu / --ram / --chart-grid tokens across both daylight
+      and dark themes.
+
+
+      Implementation Notes:
+
+      - Strictly ES2020 / Tizen M85 safe: no .at(), Object.hasOwn, structuredClone,
+      Intl.Segmenter, /v regex, numeric separators, logical assignment (??=, ||=,
+      &&=), innerHTML/outerHTML, or feGaussianBlur.
+
+      - Add comprehensive unit tests in test/web-markdown.test.mjs covering both web/markdown-inline.mjs
+      and web/icons.mjs (DOM stub + all 12 icon kinds + 8 monograms + nested bold/code
+      + path/glob preservation) and update test/focus-controller.test.mjs for C5/C6.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (Wave 1, parallel with v6.1..v6.4, v6.6, v6.7).
+
+      - scope.allowed_paths: [web/markdown-inline.mjs, web/icons.mjs, web/focus-controller.mjs,
+      web/canvas-widgets.mjs, test/focus-controller.test.mjs, test/web-markdown.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - node --test test/focus-controller.test.mjs test/web-markdown.test.mjs passes
+      with 0 failures and both new modules satisfy all ES2020/M85 rules.
+
+      - Consumers: v6.8 (static route serving), v6.9, v6.10.
+
+
+      Recovery:
+
+      - Fix failing unit assertions or ES2020 violations in place; stop only if docs/DESIGN.md
+      v0.4.0 icon/monogram specs conflict.'
+    verification: node --test test/focus-controller.test.mjs test/web-markdown.test.mjs
+    evidence_template: '- Changes: <new/updated modules and exports>
+
+      - Tests: node --test test/focus-controller.test.mjs test/web-markdown.test.mjs
+      (<pass/fail>)
+
+      - Cut-Set Seam: <markdown-inline.mjs and icons.mjs exported signatures verified>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/focus-controller.mjs
+    - web/canvas-widgets.mjs
+    - test/focus-controller.test.mjs
+    agent: frontend-engineer
+  - id: v6.6
+    name: The Frame Cotton Paper Theme, Dual-Voice Typography, Matte Controls & 8-Viewport
+      CSS/HTML (D2, D4-D9, S3, S5)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [Theme] web/index.html & web/styles.css — implement docs/DESIGN.md v0.4.0
+      tokens verbatim: default Daylight Cotton Paper (#F4F1EA), Evening Linen :root.gallery-dim
+      (#DFDAD0, token swap without opacity), opt-in :root.theme-dark Gallery Obsidian
+      (#121211) and :root.theme-dark.gallery-dim (#0C0C0B). web/index.html sets <meta
+      name="color-scheme" content="light dark"> and adds theme-dark to documentElement
+      ONLY when ?theme=dark is present.
+
+      - [Typography & Controls] web/styles.css — enforce dual-voice typography (--font-sans
+      for chrome/titles/callsigns/prose; --font-mono tabular-nums strictly for counters/metrics/coords/code),
+      flat matte appearance: none <select> & buttons with 4K-scaled inline SVG chevron,
+      plus .ico, .md-code, .slot-id, .dag .dependencies, and .wb-head rules.
+
+      - [S3, S5(css)] web/styles.css — delete the 5 dead alias tokens, .meter .medium,
+      and .hero-tags; define clean CSS utility/state classes absorbing all JS inline
+      .style.* overrides (one-line clamping, portrait flex-basis, visibility/state
+      variants).
+
+      - [D2, D4, D5-D9(css)] web/styles.css — fix .idle-repo .repo-col { flex: 1 1
+      auto; min-width: 0; } + .idle-metrics { flex: 0 0 auto; white-space: nowrap;
+      } (D2); 4K scaled gaps 20px/16px/24px (D4); shared fixed tabular .host-row tracks
+      + .stage/.host-strip right gutter (D6); single #workbench scroll owner with
+      no nested .pulse scroll trap + responsive 2-line < 1280px inspect heading (D7);
+      clean 2-row phone 390x844 masthead with wrappable #connection (D8); >= 44px
+      collapsed < 620px Cito button touch target (D9).
+
+      - [Lint] test/web-es2020-lint.test.mjs — update web/ asset inventory check so
+      baseline files are required while icons.mjs and markdown-inline.mjs are permitted
+      optional assets during Wave 1 (and automatically linted once merged with v6.5),
+      keeping strict ES2020/M85 checks (no :has(), color-mix(), backdrop-filter blur,
+      box/text-shadow, CSS nesting, inset, padding-inline/block; height/min-height
+      100vh+100dvh fallback; token-swap gallery-dim).
+
+
+      Implementation Notes:
+
+      - Parallel Wave-1 cut-set safety: do NOT require web/icons.mjs or web/markdown-inline.mjs
+      to already exist on disk in v6.6''s isolated worktree; lint every file present
+      in web/ plus src/core/persona.mjs and reject any unexpected filenames outside
+      the 8 canonical web/ assets.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (Wave 1, parallel with v6.1..v6.5, v6.7).
+
+      - scope.allowed_paths: [web/styles.css, web/index.html, test/web-es2020-lint.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - node --test test/web-es2020-lint.test.mjs passes with 0 failures; every docs/DESIGN.md
+      v0.4.0 color/typography/spacing/control token and alignment rule is present
+      verbatim; dead tokens/rules removed.
+
+      - Consumers: v6.9, v6.10, v6.uiux.
+
+
+      Recovery:
+
+      - Fix M85/ES2020 CSS or HTML lint failures in place; stop and report BLOCKED
+      only if a docs/DESIGN.md v0.4.0 token contradicts M85 CSS constraints.'
+    verification: node --test test/web-es2020-lint.test.mjs
+    evidence_template: '- Changes: <theme tokens, layout classes, deleted dead CSS
+      rules, lint updates>
+
+      - Tests: node --test test/web-es2020-lint.test.mjs (<pass/fail>)
+
+      - Cut-Set Seam: <CSS class names provided for v6.9/v6.10 and ?theme=dark bootstrap
+      contract>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/styles.css
+    - web/index.html
+    - test/web-es2020-lint.test.mjs
+    agent: frontend-engineer
+  - id: v6.7
+    name: Release 0.4.0 Packaging Surface, Architecture Docs & Multi-Device README
+      (A4, S7-sprites)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [A4] package.json — bump "version" to "0.4.0" (keeping "dependencies": {},
+      "engines": { "node": ">=20.11.0" }, "bin", and "pi.extensions" intact) and add
+      "files": ["bin/", "extensions/", "src/", "web/", "README.md"] so npm pack excludes
+      test/, plan.yaml, docs/, AGENTS.md, and Dockerfile.
+
+      - [Docs] docs/ARCHITECTURE.md — update Sections 2.2, 2.5, 3, and 4.2 to match
+      shipped v0.4.0 accurately (The Frame Passe-Partout daylight default + opt-in
+      ?theme=dark, 72 sprite frames, 52fr/48fr layout, /health.integrations, SSE snapshot_rev/omitted_sections
+      truncation envelope, zero external npm dependencies).
+
+      - [Docs] README.md — document v0.4.0 usage, ?theme=dark toggle, Option A vector
+      icons, and multi-device wallboard layouts using generic placeholders only (alice,
+      workstation, buildbox, https://rex.example.com).
+
+      - [S7(sprites)] test/core-sprites.test.mjs — keep authoritative 72-frame sprite
+      contract tests clean and self-contained as the single source of truth (so v6.8
+      and v6.10 can prune duplicated 72-frame loops).
+
+
+      Implementation Notes:
+
+      - Do NOT touch test/server-http.test.mjs or test/live-smoke.test.mjs here (they
+      update hardcoded version assertions in Wave 2 v6.8 and Wave 3 v6.10 respectively).
+
+      - Verify npm pack --dry-run file list explicitly omits test/, plan.yaml, docs/,
+      AGENTS.md, Dockerfile, and any hidden/temp files.
+
+
+      Boundary:
+
+      - Owner: software-engineer (Wave 1, parallel with v6.1..v6.6).
+
+      - scope.allowed_paths: [package.json, docs/ARCHITECTURE.md, README.md, test/core-sprites.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - npm pack --dry-run lists only runtime package files (package.json, bin/, extensions/,
+      src/, web/, README.md) at version 0.4.0; node --test test/core-sprites.test.mjs
+      passes with 0 failures.
+
+      - Consumers: v6.8, v6.10, v6.gate.
+
+
+      Recovery:
+
+      - Adjust package.json "files" allowlist or doc sections in place until npm pack
+      --dry-run and sprite tests pass cleanly.'
+    verification: npm pack --dry-run && node --test test/core-sprites.test.mjs
+    evidence_template: '- Changes: <package.json 0.4.0 + files allowlist, ARCHITECTURE.md/README.md
+      updates>
+
+      - Checks: npm pack --dry-run (<file list summary, zero leaked paths>) && node
+      --test test/core-sprites.test.mjs (<pass/fail>)'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - package.json
+    - docs/ARCHITECTURE.md
+    - README.md
+    - test/core-sprites.test.mjs
+    agent: software-engineer
+  - id: v6.8
+    name: HTTP Server, SSE Revision/Omission Envelope, Multi-Auth Rejection & Authenticated
+      Handover (A2, A3, B9, C1, C2, C10, S1, S7)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [Assets] src/server/http-server.mjs — register /markdown-inline.mjs and /icons.mjs
+      in the ASSETS static route table alongside existing web assets.
+
+      - [A2] src/server/http-server.mjs — enforce single-value headersDistinct.authorization
+      and searchParams.getAll(''token''), rejecting duplicate or conflicting credentials
+      with 401.
+
+      - [A3] bin/fleet-hub.mjs — support authenticated same-UID native daemon handover:
+      verify same-UID, listener ownership, and fleet-hub process identity BEFORE sending
+      any auth token to /health, preserving shared handover deadline and foreign/same-version
+      rejection; emit clear manual-stop diagnostic if peer ownership cannot be verified.
+
+      - [C1(server)] src/server/http-server.mjs:snapshotFrame — emit monotonic integer
+      snapshot_rev and structured omitted_sections (e.g. [''events'', ''nunc'', ''detail'',
+      ''inventory'', ''cito'']) alongside frame_truncated: true whenever SSE payload
+      shedding occurs.
+
+      - [C2, B9(server)] src/server/http-server.mjs — decouple async Cito DB refresh
+      from Rex panel projection using v6.4''s pure projection seam so published snapshots
+      always carry panel-generation-matched bindings; retain last-good DB topology
+      marked stale on transient WAL loss without overwriting with OSC-only.
+
+      - [C10] src/server/http-server.mjs — return minimal non-sensitive 401 HTML/text
+      denial copy for document navigation (/) while keeping API 401 challenge responses
+      intact.
+
+      - [S1(server), S7(http)] src/server/http-server.mjs & test/server-http.test.mjs
+      — remove the redundant wake() timer/promise wrapper in http-server.mjs (delegating
+      directly to rexCollector.wake()); read version from package.json instead of
+      hardcoding 0.3.0, prune triplicated 72-frame sprite loops, and add discriminating
+      tests for refreshCito failure retention, maxClients bounds, duplicate auth rejection,
+      snapshot_rev/omitted_sections, /markdown-inline.mjs + /icons.mjs routes, and
+      authenticated handover in test/cli-hub.test.mjs.
+
+
+      Implementation Notes:
+
+      - test/server-http.test.mjs uses a temporary mkdtemp webDir for ASSETS route
+      tests, so testing /markdown-inline.mjs and /icons.mjs routes stays completely
+      independent of v6.5.
+
+      - Ensure handover tests stay hermetic in user-space with short deadlines and
+      deterministic cleanup.
+
+
+      Boundary:
+
+      - Owner: software-engineer (Wave 2, parallel with v6.9).
+
+      - scope.allowed_paths: [src/server/http-server.mjs, bin/fleet-hub.mjs, test/server-http.test.mjs,
+      test/cli-hub.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - node --test test/server-http.test.mjs test/cli-hub.test.mjs passes with 0
+      failures; all cut-set seams (ASSETS routes, snapshot_rev + omitted_sections,
+      generation-matched Cito projection, A2/A3/C10 security invariants) proven by
+      discriminating tests.
+
+      - Consumers: v6.10, v6.gate.
+
+
+      Recovery:
+
+      - Fix regressions in place; ensure any spawned daemon test processes are reaped
+      in t.after hooks.'
+    verification: node --test test/server-http.test.mjs test/cli-hub.test.mjs
+    evidence_template: '- Changes: <files and symbols updated>
+
+      - Tests: node --test test/server-http.test.mjs test/cli-hub.test.mjs (<pass/fail>)
+
+      - Cut-Set Seam: <snapshot_rev + omitted_sections schema, ASSETS entries, handover
+      ownership checks>'
+    refs:
+    - AGENTS.md
+    - src/server/http-server.mjs
+    - bin/fleet-hub.mjs
+    - test/server-http.test.mjs
+    - test/cli-hub.test.mjs
+    depends_on:
+    - v6.1
+    - v6.3
+    - v6.4
+    - v6.7
+    agent: software-engineer
+  - id: v6.9
+    name: Cito Graph 4K/Dense/Priority/Age Closure, Safe Markdown & Pi_down De-Bloat
+      (D1, D3, D9, S4, S5, S7)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [D3] web/cito-graph.mjs — lift the 760 viewBox width cap proportionally up
+      to 1800px for native 4K displays (so 3840x2160 renders crisp 24-26px text rather
+      than 56.8px); select compact dock peers by focused/unread priority strictly
+      BEFORE rail ordering and honestly report omitted active/unread routes; bound
+      dense unread badge layout (e.g. 12 routes x 16 unread = 192 signals) so compact
+      viewBox height never compresses labels below 12px; export a lightweight age-label
+      refresher (updateCitoAges) so relative age labels tick without rebuilding SVG
+      animations.
+
+      - [D1(cito)] web/cito-graph.mjs — render Cito signal previews using renderMarkdownInline
+      from ./markdown-inline.mjs and set title attributes with stripMarkdown (zero
+      innerHTML).
+
+      - [D9(cito)] web/cito-graph.mjs — set a dynamic descriptive aria-label summarizing
+      drawn peers and active/unread route counts.
+
+      - [S4, S5(cito)] web/cito-graph.mjs — delete the duplicate 4-pass orderRails/ranks
+      barycenter loop (relying on src/core/cito-model.mjs as single layout authority),
+      reuse shared binding normalization from v6.1, and remove .cito-header plus inline
+      .style.* overrides duplicating web/styles.css.
+
+      - [S7(widgets)] test/web-widgets.test.mjs — add discriminating tests for 4K
+      viewBox scaling up to 1800px, priority-before-slice selection + honest omission
+      reporting, 192-signal bounded badge layout, updateCitoAges live tick, dynamic
+      aria-label, and Markdown-rendered signal previews.
+
+
+      Implementation Notes:
+
+      - Strictly ES2020 / Tizen M85 safe; run test/web-es2020-lint.test.mjs alongside
+      test/web-widgets.test.mjs to verify both cito-graph.mjs and the merged v6.5/v6.6
+      web assets pass lint cleanly.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (Wave 2, parallel with v6.8).
+
+      - scope.allowed_paths: [web/cito-graph.mjs, test/web-widgets.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs passes
+      with 0 failures; zero duplicate barycenter loop or inline CSS overrides remain
+      in web/cito-graph.mjs.
+
+      - Consumers: v6.10, v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Fix test or ES2020 lint failures in place; stop and report BLOCKED only if
+      v6.1 or v6.5 exports deviate from the locked cut-set contract.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: '- Changes: <files and symbols updated/deleted>
+
+      - Tests: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      (<pass/fail>)
+
+      - Invariants Verified: <4K viewBox cap, priority-before-slice, 192-signal bound,
+      updateCitoAges, zero barycenter duplication>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/cito-graph.mjs
+    - test/web-widgets.test.mjs
+    - test/web-es2020-lint.test.mjs
+    depends_on:
+    - v6.1
+    - v6.5
+    - v6.6
+    agent: frontend-engineer
+  - id: v6.10
+    name: web/app.mjs Full Wiring (Daylight Theme, Icons, Markdown, Truncation, Alignment)
+      & 8-Viewport Playwright E2E (D1-D9, C1, C3-C9, S5-S7)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [D1, Icon A] web/app.mjs — wire renderMarkdownInline/stripMarkdown across
+      all prose surfaces (Nunc with fixed .slot-id column, Task Intent, Stage headline,
+      Blocker callout, Tool trail, Fleet Pulse) and createStatusIcon/personaMonogram/formatRoleLabel
+      across masthead counters, Stage states/roles, Host strip, Plan steps, and Fleet
+      Pulse; remove all consumer emoji chrome and redundant host-col icons.
+
+      - [C1(client), C3(client), C4] web/app.mjs — consume snapshot_rev and omitted_sections
+      so shed SSE sections never render empty; trigger bounded revision-checked GET
+      /api/snapshot recovery without overwriting newer SSE frames; validate optional
+      nested structures defensively; decouple SSE 503 fatal-close retry from fallback
+      GET abort.signal.
+
+      - [B5(web), C5-C9, D5-D8(app), S5-S6(app)] web/app.mjs — wire unified active/idle
+      display predicate, explicit selection + outside-filter/departed indicator, TV
+      D-pad exit from closed <select>, single scroll-owner tracking (expanded Cito
+      + anchored Pulse), collector-anchored live tool elapsed ticker paused when offline/paused,
+      bounded sprite retry on reconnect, independent host readings + freshness vs
+      inventory-completeness distinction, .dag .dependencies, fixed tabular .host-row
+      cells, responsive 2-line < 1280px inspect heading, updateCitoAges tick, memoization
+      key pruning + zero idle 1Hz canvas redraws; remove all JS inline .style.* overrides
+      (oneLine(), portrait flexBasis) and resolve any cross-step [DEFER_TO_CONSOLIDATE]
+      deduplications.
+
+      - [S7(smoke) & 8-Viewport E2E] test/live-smoke.test.mjs — read package.json
+      version dynamically, prune duplicate hasCito & 72-frame sprite loops, set heartbeatMs:
+      50 in withHub(), and add Playwright E2E assertions for: default Daylight Cotton
+      Paper (#F4F1EA), ?theme=dark Gallery Obsidian (#121211), Evening Linen --gallery-dim,
+      Option A SVG icons (zero consumer emoji in chrome), zero raw Markdown tokens
+      in DOM, zero Idl... truncation, aligned Host columns, native 4K Cito rendered
+      text 22-32px, zero half-clipped iPad Workbench rows, and SSE truncation recovery.
+
+
+      Implementation Notes:
+
+      - Serves as Phase v6 post-merge integration/consolidation step before Wave 4
+      gates. Keep web/app.mjs strictly ES2020 / Tizen M85 clean (zero innerHTML).
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (Wave 3 integration, after Waves 1 & 2 merge).
+
+      - scope.allowed_paths: [web/app.mjs, test/live-smoke.test.mjs].
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - node --test test/web-es2020-lint.test.mjs && node --test passes with 0 failures
+      across the full workspace test suite (including Playwright 8-viewport checks
+      when FLEET_PLAYWRIGHT_MODULE is set).
+
+      - Consumers: v6.gate, v6.uiux.
+
+
+      Recovery:
+
+      - Diagnose and fix integration regressions in web/app.mjs or test/live-smoke.test.mjs;
+      stop and report BLOCKED if an upstream Wave 1/2 module breaks its locked cut-set
+      seam.'
+    verification: node --test test/web-es2020-lint.test.mjs && node --test
+    evidence_template: '- Changes: <web/app.mjs integrations and test/live-smoke.test.mjs
+      assertions/de-bloat>
+
+      - Tests: node --test test/web-es2020-lint.test.mjs && node --test (<pass/fail
+      counts, Node version, Playwright status>)
+
+      - Cut-Set Verification: <all 8 web/ assets served & linted, zero console/page/HTTP
+      errors, SSE truncation recovery proven>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/app.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    depends_on:
+    - v6.2
+    - v6.5
+    - v6.6
+    - v6.8
+    - v6.9
+    agent: frontend-engineer
+  - id: v6.gate
+    name: Phase v6 Full Code, Security, Packaging, Dual-Node (26.x & 20.11.0), ES2020/M85
+      & Playwright Gate
+    status: pending
+    description: 'step_type: gate
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Terminal acceptance gate (gate.report.v2) for Phase v6 (SemVer 0.4.0, v6.1..v6.10)
+      verifying all 32 Bucket 1 [MUST_FIX] + 7 Bucket 2 [SIMPLIFY_SURFACE] Pi_down
+      closures, security/packaging invariants, ES2020/M85 compatibility, dual-Node
+      runtime compatibility, and zero regressions.
+
+      - Execute full node --test on BOTH Node >= 26 AND Node 20.11.0 with FLEET_PLAYWRIGHT_MODULE
+      configured and FLEET_SMOKE_LIVE_HOST=1.
+
+      - Verify npm pack --dry-run produces package version 0.4.0 with dependencies:
+      {}, engines.node >= 20.11.0, and ships ONLY runtime package files (zero test/,
+      plan.yaml, docs/, AGENTS.md, or Dockerfile).
+
+      - Audit git diff against Phase v6 contracts and AGENTS.md hard non-goals (read-only
+      GET/HEAD API only, zero hard dependencies on pi-larva/vectl/pi-nunc/cito, zero
+      innerHTML/ES2020/M85 violations, zero remaining dead facades/barycenter duplication/inline
+      JS styles, English-only copy with generic placeholders).
+
+
+      Implementation Notes:
+
+      - Strictly read-only: execute tests and inspection commands without mutating
+      tracked repository files; clean up any temporary scratch outside the repo immediately.
+
+      - Emit structured gate.report.v2 verdict (PASS or FAIL with exact path:symbol
+      findings if any blocking defect remains).
+
+
+      Boundary:
+
+      - Owner: gate-reviewer (Wave 4, parallel with v6.uiux).
+
+      - scope.allowed_paths: [] (read-only; no repository mutations).
+
+      - scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].
+
+      - Rollback: none (read-only gate).
+
+
+      Admit:
+
+      - Full node --test passes with 0 failures on both Node >= 26 and Node 20.11.0
+      (with Playwright + live-host smoke), npm pack --dry-run is clean at 0.4.0, and
+      all 39 ledger items + docs/ARCHITECTURE.md + README.md parity are verified with
+      zero blocking defects.
+
+      - Consumers: Phase v6 (v0.4.0) release acceptance (paired with v6.uiux).
+
+
+      Recovery:
+
+      - On any blocking failure, emit FAIL in gate.report.v2 with concrete path:symbol
+      reproduction receipts; do not edit code.'
+    verification: npm pack --dry-run && node --test test/web-es2020-lint.test.mjs
+      && node --test
+    evidence_template: '- Verdict: <PASS | FAIL (gate.report.v2)>
+
+      - Node >= 26 Suite: <pass/fail counts with FLEET_PLAYWRIGHT_MODULE & FLEET_SMOKE_LIVE_HOST=1>
+
+      - Node 20.11.0 Suite: <pass/fail counts with FLEET_PLAYWRIGHT_MODULE & FLEET_SMOKE_LIVE_HOST=1>
+
+      - Packaging & Policy: <npm pack --dry-run summary, 0.4.0, dependencies: {},
+      ES2020/M85 lint, 32 B1 + 7 B2 closure check>
+
+      - Blocking Findings: <none | path:symbol list>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    - package.json
+    - README.md
+    depends_on:
+    - v6.10
+    agent: gate-reviewer
+  - id: v6.uiux
+    name: Phase v6 Independent Multimodal Visual Screenshot Audit Against docs/DESIGN.md
+      v0.4.0
+    status: pending
+    description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
+      - Independent multimodal visual screenshot audit (verifier.report.v2) for Phase\
+      \ v6 (SemVer 0.4.0) against authoritative docs/DESIGN.md v0.4.0.\n- Launch live\
+      \ bin/fleet-hub.mjs against both the rich fixture dataset and a passive live\
+      \ host, capture ephemeral PNG screenshots (cleaned up after inspection), and\
+      \ directly inspect rendered pixels across all 7 target viewports:\n  1. 3840x2160\
+      \ ?mode=tv (DPR 1)\n  2. 1920x1080 ?mode=tv (DPR 2) — Daylight Cotton Paper\
+      \ default, Evening Linen --gallery-dim, AND ?theme=dark Gallery Obsidian\n \
+      \ 3. 1440x850 ?mode=tv\n  4. 1210x834 /\n  5. 1133x744 /\n  6. 820x1180 /\n\
+      \  7. 390x844 /\n- Verify visually and via computed styles: Default Daylight\
+      \ Cotton Paper (#F4F1EA) aesthetic, Evening Linen dim (#DFDAD0) without opacity\
+      \ veil, ?theme=dark Gallery Obsidian (#121211), Option A crisp monochrome vector\
+      \ SVG icons (zero consumer emoji in chrome), dual-voice typography, flat matte\
+      \ <select>, zero raw Markdown tokens in DOM, zero Idl... truncation on Idle\
+      \ rows, aligned Host Strip columns, crisp 4K Cito graph text (24-26px, bounded\
+      \ dense layout), zero half-clipped iPad Workbench rows, clean 2-row 390x844\
+      \ phone masthead, and >= 44px collapsed Cito touch target.\n\nImplementation\
+      \ Notes:\n- Strictly read-only: write temporary PNGs only to /tmp and remove\
+      \ them before completing; never commit images or modify repository files.\n\
+      - Emit structured verifier.report.v2 with per-viewport visual verdicts and exact\
+      \ path:symbol/viewport findings for any defect.\n\nBoundary:\n- Owner: uiux-auditor\
+      \ (Wave 4, parallel with v6.gate).\n- scope.allowed_paths: [] (read-only; no\
+      \ repository mutations).\n- scope.blocked_paths: [plan.yaml, package.json, secrets/credentials].\n\
+      - Rollback: none (read-only gate).\n\nAdmit:\n- All 7 target viewports + Evening\
+      \ Linen dim + ?theme=dark + passive live host screenshots directly inspected\
+      \ with zero blocking DESIGN.md v0.4.0, contrast, alignment, truncation, or runtime\
+      \ console/HTTP defects.\n- Consumers: Phase v6 (v0.4.0) visual acceptance (paired\
+      \ with v6.gate).\n\nRecovery:\n- On any visual or DESIGN.md defect, emit FAIL\
+      \ in verifier.report.v2 with viewport, expected token/layout, observed pixels,\
+      \ and path:symbol; do not edit code."
+    verification: node --test test/web-es2020-lint.test.mjs
+    evidence_template: '- Verdict: <PASS | FAIL (verifier.report.v2)>
+
+      - Viewports Inspected: <3840x2160 DPR1, 1920x1080 DPR2 (daylight/dim/dark),
+      1440x850, 1210x834, 1133x744, 820x1180, 390x844 + passive live host>
+
+      - Visual & Token Checks: <Daylight Cotton Paper, Evening Linen dim, ?theme=dark,
+      Option A SVGs, Markdown, Idle rows, Host columns, 4K Cito 24-26px, iPad Workbench,
+      390x844 masthead>
+
+      - Findings: <none | viewport + path:symbol list>'
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/index.html
+    - web/styles.css
+    - web/app.mjs
+    - web/cito-graph.mjs
+    depends_on:
+    - v6.10
+    agent: uiux-auditor
