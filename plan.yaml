@@ -11153,3 +11153,468 @@ phases:
       on main (web-widgets, web-markdown, web-es2020-lint) and child verified 103/103
       (0 fail, 0 skipped, 0 todo) across both Node 26.13.1 and offline Node 20.11.0
       with Playwright.'
+- id: v9
+  name: 'v0.7.0: Pi_down De-Bloat, Cross-Host Cito Identity, Prose Distillation &
+    Graphical Instrument Polish'
+  status: pending
+  gate: 'All v9.1..v9.6 implementation steps DONE; parallel v9.gate (gate-reviewer)
+    and v9.uiux (uiux-auditor) PASS; dual-Node (26.x & 20.11.0) full node --test suite,
+    ES2020/M85 lint, 23-file npm pack --dry-run (version 0.7.0, dependencies: {}),
+    Tizen .wgt --check, and 9-viewport Playwright geometry + visual screenshot audit
+    pass against docs/DESIGN.md v0.7.0 with zero regressions.'
+  context: 'Phase v9 (target SemVer 0.7.0) consumes the converged 3-way pre-audited
+    DSE Finding Ledger on f5fd180 (pathway-auditor + structural-auditor + uiux-auditor)
+    and docs/DESIGN.md at b44de05. Implementers execute these settled closures directly
+    without duplicate Stage 1 repo discovery. Organized as a 3-wave DAG with zero
+    mutable-file overlap within waves: Wave 1 (v9.1 || v9.2 || v9.3) closes core/collector/producer/asset
+    contracts; Wave 2 (v9.4 -> v9.5 -> v9.6) executes Pi_down frontend de-bloat (smooth
+    Bezier Cito, single-column Workbench, distilled intent, graphical vitals, UIUX
+    sibling fixes) and release manifest/doc sync; Wave 3 (v9.gate || v9.uiux) runs
+    full dual-Node, packaging, Playwright geometry, and multimodal visual acceptance.'
+  depends_on:
+  - v8
+  steps:
+  - id: v9.1
+    name: Core State/Pulse Session Fencing, Remote Clock Admission & Plain Producer
+      Prose
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nConsumes the converged 3-way DSE Finding Ledger\
+      \ on `f5fd180` and `docs/DESIGN.md` (`b44de05`); apply these exact closures\
+      \ directly without repeating Stage 1 repo discovery.\n\nDeliver:\n- `src/core/normalize.mjs:effectivePanelState,displayPanelState,deltaEvents`:\n\
+      \  1. Unify child-count evidence via `subagentCount(panel)` across both `effectivePanelState`\
+      \ (`unattended` check) and `displayPanelState` (`sub_wait`), recognizing `larva_subagent_select`\
+      \ alongside `larva_subagent_wait` as `sub_wait`.\n  2. Reconcile advisor `done`\
+      \ + `rem` wait policy cleanly while preserving reminder counts independently\
+      \ of pose.\n  3. Fence `deltaEvents` step and subagent deltas by `session_id`\
+      \ (resetting rather than emitting spurious cross-session deltas when a block\
+      \ switches sessions) and deduplicate same-plan Vectl progress deltas across\
+      \ sibling observer panels.\n- `src/collectors/rex-collector.mjs:remoteSys`:\n\
+      \  4. Evaluate clock-specific admissibility bounds (`[-15000, 45000]` wall vs\
+      \ `[-5000, 45000]` monotonic) BEFORE ranking monotonic vs wall candidates so\
+      \ a valid wall timestamp is never rejected merely because a closer monotonic\
+      \ timestamp failed bounds.\n- `extensions/rex-status-bridge.mjs`:\n  5. Emit\
+      \ plain semantic tool summaries without producer-injected decorative emoji (`\U0001F4D6\
+      `, `\U0001F41A`, `\U0001F527`, etc.) while keeping the current active tool distinct\
+      \ from prior assistant `meta.last`.\n  6. Preserve an explicit heading-to-body\
+      \ separator (` · `) in Nunc slots before newline flattening.\n  7. Separate\
+      \ durable task intent from transient continuation/attachment wrappers before\
+      \ the 384-byte clip while keeping pre-clip credential redaction intact.\n- `test/core-normalize.test.mjs`,\
+      \ `test/collectors-rex.test.mjs`, `test/rex-status-bridge.test.mjs`: add discriminating\
+      \ regressions for every item above.\n\nImplementation Notes:\n- Keep `src/core/*`\
+      \ and `src/collectors/*` strictly zero-DOM and zero-ANSI pure; keep `extensions/rex-status-bridge.mjs`\
+      \ zero-dep and Node >=20.11.0 native.\n- Seam lock (`delta s = 0`): `web/app.mjs`\
+      \ (`v9.5`) consumes `panel.display_state`, `panel.meta.rem`, `panel.meta.last`,\
+      \ `panel.detail.intent`, and `panel.nunc.slots[].head` directly from the shapes\
+      \ produced here.\n\nBoundary:\n- owner: software-engineer; authority: listed\
+      \ core, collector, extension, and unit test files; material effects: repo files\
+      \ only; rollback: git revert.\n- scope.allowed_paths: `src/core/normalize.mjs`,\
+      \ `src/collectors/rex-collector.mjs`, `extensions/rex-status-bridge.mjs`, `test/core-normalize.test.mjs`,\
+      \ `test/collectors-rex.test.mjs`, `test/rex-status-bridge.test.mjs`\n- scope.blocked_paths:\
+      \ `plan.yaml`, `package.json`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: `docs/DESIGN.md`,\
+      \ `docs/ARCHITECTURE.md`, `AGENTS.md`.\n- Checks: `node --test test/core-normalize.test.mjs\
+      \ test/collectors-rex.test.mjs test/rex-status-bridge.test.mjs` passes with\
+      \ 0 failures.\n- Consumers: `v9.5`, `v9.gate`.\n\nRecovery:\n- Fix failing unit\
+      \ assertions in place and re-run the targeted test command; escalate only on\
+      \ a genuine spec contradiction."
+    verification: node --test test/core-normalize.test.mjs test/collectors-rex.test.mjs
+      test/rex-status-bridge.test.mjs
+    refs:
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    - src/core/normalize.mjs
+    - src/collectors/rex-collector.mjs
+    - extensions/rex-status-bridge.mjs
+    agent: software-engineer
+  - id: v9.2
+    name: Cito Cross-Host Directory Join, Single Last-Good Authority, Canonical Pre-Cap
+      Counts & Receipt Reconciliation
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nConsumes the converged 3-way DSE Finding Ledger\
+      \ on `f5fd180` and `docs/DESIGN.md` (`b44de05`); apply these exact closures\
+      \ directly without repeating Stage 1 repo discovery.\n\nDeliver:\n- `src/collectors/cito-collector.mjs`:\n\
+      \  1. Add optional passive shell-free `cito find --json` cross-host identity\
+      \ lookup (`15–30s` cadence, single-flight, `2s` timeout, output byte cap, explicit\
+      \ configured hub scope, strictly outside Rex wake and HTTP response paths).\
+      \ Use it strictly for `session_id <-> listener_id/public_id` identity join:\
+      \ missing CLI, timeout, or capped output leaves mapping unknown (never inferring\
+      \ listener departure or zero unread); local SQLite remains authoritative for\
+      \ inbox counts/previews with zero hard dependency on `cito`.\n  2. Consolidate\
+      \ last-good Cito DB retention (`Pi_down`) into `createCitoCollector.observe()`\
+      \ as the single authority, preserving the original acquisition timestamp (`nowMs`)\
+      \ on stale fallback and isolating temp staging directory cleanup errors from\
+      \ masking read results.\n  3. Resolve single panel ownership before publishing\
+      \ `panel_bindings` (eliminating duplicate-SID double-crediting and stale-panel\
+      \ OSC aggregation while preserving the local-host PID fence) and resolve cross-hub\
+      \ receipt ambiguity before suppressing OSC `cito_tx` hints.\n- `src/core/cito-model.mjs`:\n\
+      \  4. Sanitize Cito SQLite previews before display clipping (`previewLine`).\n\
+      \  5. Retain scoped endpoint label/kind evidence needed by retained signals\
+      \ even when peers fall outside `NODE_LIMIT = 6`; compute canonical `standby_count`\
+      \ BEFORE truncation; emit `now_ms` unconditionally whenever `now` is finite.\n\
+      - `src/server/http-server.mjs:refreshCito`:\n  6. Remove duplicate last-good\
+      \ Cito DB retention logic (`Pi_down`), delegating stale-DB retention and acquisition\
+      \ timestamp ownership to `cito-collector.mjs` while keeping collector rejection\
+      \ handling fail-safe.\n- `test/collectors-cito.test.mjs`, `test/core-cito-model.test.mjs`,\
+      \ `test/server-http.test.mjs`: add discriminating regressions for all items\
+      \ above.\n\nImplementation Notes:\n- Seam lock (`delta s = 0`): `web/cito-graph.mjs`\
+      \ (`v9.4`) consumes `panel_bindings`, `rails`, `edges`, `signals`, retained\
+      \ endpoint labels/kinds, `standby_count`, and unconditional `now_ms`.\n- Never\
+      \ execute shell strings (`execFile` with explicit argv only); never add npm\
+      \ dependencies.\n\nBoundary:\n- owner: software-engineer; authority: listed\
+      \ Cito collector, core model, HTTP server, and unit test files; material effects:\
+      \ repo files only; rollback: git revert.\n- scope.allowed_paths: `src/collectors/cito-collector.mjs`,\
+      \ `src/core/cito-model.mjs`, `src/server/http-server.mjs`, `test/collectors-cito.test.mjs`,\
+      \ `test/core-cito-model.test.mjs`, `test/server-http.test.mjs`\n- scope.blocked_paths:\
+      \ `plan.yaml`, `package.json`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: `docs/DESIGN.md`,\
+      \ `docs/ARCHITECTURE.md`, `AGENTS.md`.\n- Checks: `node --test test/collectors-cito.test.mjs\
+      \ test/core-cito-model.test.mjs test/server-http.test.mjs` passes with 0 failures.\n\
+      - Consumers: `v9.4`, `v9.gate`.\n\nRecovery:\n- Fix failing unit assertions\
+      \ in place and re-run the targeted test command; escalate only on a genuine\
+      \ spec contradiction."
+    verification: node --test test/collectors-cito.test.mjs test/core-cito-model.test.mjs
+      test/server-http.test.mjs
+    refs:
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    - src/collectors/cito-collector.mjs
+    - src/core/cito-model.mjs
+    - src/server/http-server.mjs
+    agent: software-engineer
+  - id: v9.3
+    name: Distinct Warm-Gold @Human Sprite, Frameless 4-Rung LED Host Meters, Coincident
+      Sparkline Trace, Safe Inline Math & Icon Authority Consolidation
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nConsumes the converged 3-way DSE Finding Ledger\
+      \ on `f5fd180` and `docs/DESIGN.md` (`b44de05`); apply these exact closures\
+      \ directly without repeating Stage 1 repo discovery.\n\nDeliver:\n- `src/core/sprites.mjs:human,etag`:\n\
+      \  1. Redesign the `20x20` 2-frame `human` sprite in warm gold/graphite so its\
+      \ silhouette and palette are unmistakably distinct from blue-cloaked `commander`\
+      \ even at `20x20`, preserving `v: 1`, `palette`, `sprites`, `companions`, and\
+      \ deterministic content-hash `etag`.\n- `web/canvas-widgets.mjs:paintHostRack,paintHistory`:\n\
+      \  2. Redesign `paintHostRack` into frameless 4-rung separated LED VU columns\
+      \ (`2x1`-unit rungs with 1-unit vertical gaps, no pale hollow outer box and\
+      \ no merged solid blocks), distinctly encoding zero, missing/warming-up, `eco`,\
+      \ `stale`, and `offline`.\n  3. Update `paintHistory` so coincident equal CPU\
+      \ & RAM traces remain mutually distinguishable via distinct stroke pattern/dash\
+      \ while preserving independent `null` gaps.\n- `web/markdown-inline.mjs`:\n\
+      \  4. Project common inline LaTeX math symbols (`$\\le$`, `$\\ge$`, `$\\times$`,\
+      \ `$\\dots$`, `$\\to$`, `$\\neq$`, `\\text{...}`, `\\mathcal{...}`) to clean\
+      \ Unicode without mutating literal `$` currency figures or inline code.\n  5.\
+      \ Stop unanchored interior `##` removal from corrupting literal `build ## 2`\
+      \ in prose; strip decorative leading tool emojis safely while preserving CJK\
+      \ boundaries, paths, and globs.\n- `web/icons.mjs`:\n  6. Delete the `globalThis[Symbol.for('fleet.createStatusIcon')]`\
+      \ ambient side-channel (`Pi_down`).\n  7. Align role-monogram mapping with `src/core/persona.mjs`\
+      \ (eliminating drift for `software-engineer`, `golang`, `ios`, `homeassistant`,\
+      \ `tester`, `turing`, etc.) and add a clean two-way route icon (e.g., `arrow_both`)\
+      \ alongside `arrow_right`.\n- `test/core-sprites.test.mjs`, `test/web-markdown.test.mjs`:\
+      \ add discriminating regressions for redesigned `human` sprite/etag, inline\
+      \ LaTeX math, literal `$` / `build ## 2`, emoji stripping, and aligned role\
+      \ monograms.\n\nImplementation Notes:\n- Strictly ES2020/Chromium M85 compliant\
+      \ across `web/*` (no `.at()`, `Object.hasOwn`, `structuredClone`, `/v` regex,\
+      \ `??=`/`||=`/`&&=`, numeric separators, or `innerHTML`).\n- Seam lock (`delta\
+      \ s = 0`): `web/icons.mjs` exports `createStatusIcon` (supporting `arrow_right`\
+      \ and two-way `arrow_both`), `personaMonogram`, and `formatRoleLabel`; `web/canvas-widgets.mjs`\
+      \ exports `spritePose`, `paintHostRack`, and `paintHistory` consumed by `v9.4`\
+      \ and `v9.5`.\n\nBoundary:\n- owner: frontend-engineer; authority: listed sprite,\
+      \ canvas-widget, markdown, icon, and unit test files; material effects: repo\
+      \ files only; rollback: git revert.\n- scope.allowed_paths: `src/core/sprites.mjs`,\
+      \ `web/canvas-widgets.mjs`, `web/markdown-inline.mjs`, `web/icons.mjs`, `test/core-sprites.test.mjs`,\
+      \ `test/web-markdown.test.mjs`\n- scope.blocked_paths: `plan.yaml`, `package.json`,\
+      \ `.env`, `.env.*`\n\nAdmit:\n- Inputs: `docs/DESIGN.md`, `src/core/persona.mjs`,\
+      \ `AGENTS.md`.\n- Checks: `node --test test/core-sprites.test.mjs test/web-markdown.test.mjs\
+      \ test/web-es2020-lint.test.mjs` passes with 0 failures.\n- Consumers: `v9.4`,\
+      \ `v9.5`, `v9.gate`, `v9.uiux`.\n\nRecovery:\n- Fix failing unit or ES2020 lint\
+      \ assertions in place and re-run the targeted test command; escalate only on\
+      \ a genuine spec contradiction."
+    verification: node --test test/core-sprites.test.mjs test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - src/core/sprites.mjs
+    - src/core/persona.mjs
+    - web/canvas-widgets.mjs
+    - web/markdown-inline.mjs
+    - web/icons.mjs
+    agent: frontend-engineer
+  - id: v9.4
+    name: Pi_down Cito Detour De-Bloat, Readable Peer Titles, Smooth Bezier Bridges
+      & Compact Ledger
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nConsumes the converged 3-way DSE Finding Ledger\
+      \ on `f5fd180` and `docs/DESIGN.md` (`b44de05`); apply these exact closures\
+      \ directly without repeating Stage 1 repo discovery.\n\nDeliver:\n- `web/cito-graph.mjs`:\n\
+      \  1. `Pi_down` route-engine de-bloat: delete the Liang-Barsky / 9-level de\
+      \ Casteljau / 12-port / Dijkstra angular `M...L...` polyline detour machinery\
+      \ and 3-tier retries (`clearSegment`, `clearCubic`, `segment`, `strokeSamples`,\
+      \ `routeClear`, `detour`, circular `gates`). Replace with clean smooth cubic\
+      \ Bezier curves (`M...C...`) using symmetric opposing-lane offsets and `var(--ground)`\
+      \ `edge-underlay` bridges (zero angular polyline brackets, zero dense `fit:\
+      \ false` collapses).\n  2. Fix `resolveCitoActors`: stop `kind === 'peer'` from\
+      \ overwriting readable peer titles (e.g., `Cito Architect`, `FleetDashboard\
+      \ Architect`) into `◇ peer · #xxxx`; hash only truly unnamed/opaque IDs, emit\
+      \ a single `◇` marker, disambiguate colliding display hashes, and use retained\
+      \ endpoint labels/kinds from `v9.2`.\n  3. Reuse `spritePose` imported directly\
+      \ from `./canvas-widgets.mjs` (delete inline duplicate) and delete `globalThis[Symbol.for('fleet.createStatusIcon')]`\
+      \ lookup (consume `options.createStatusIcon` or direct `./icons.mjs` import,\
+      \ using `arrow_right` / two-way route icon cleanly).\n  4. Fix bidirectional\
+      \ unread badge direction (explicit directional counts or pair-total badge, never\
+      \ docking an aggregate count onto the wrong reverse lane); rename zero-route\
+      \ count to `Actors` (never `1 active` for Human-only); stop reusing `stale`\
+      \ dashed strokes for reduced-motion/Pause; keep blocked danger ring distinct\
+      \ from focus ink.\n  5. Compact Telegraph Ledger age (`6h`) and handle column\
+      \ width so message previews receive primary horizontal width.\n- `test/web-widgets.test.mjs`:\n\
+      \  6. Add regressions covering smooth `C` cubic curves, separated 4-rung `paintHostRack`\
+      \ LED columns, readable peer names vs opaque ID hashing, bidirectional unread\
+      \ badge semantics, and drop whitebox `L`-polyline detour assertions.\n\nImplementation\
+      \ Notes:\n- Strictly ES2020/Chromium M85 compliant; zero `innerHTML`; preserve\
+      \ persistent `WeakMap` mounted SVG scenes, synchronous relaxation, and single-flight\
+      \ packet pulses.\n- Seam lock (`delta s = 0`): keep `hasCito`, `renderCito`,\
+      \ `normalizePanelBindings`, `resolveCitoActors`, and `updateCitoAges` signatures\
+      \ compatible with `web/app.mjs` (`v9.5`).\n\nBoundary:\n- owner: frontend-engineer;\
+      \ authority: `web/cito-graph.mjs` and `test/web-widgets.test.mjs`; material\
+      \ effects: repo files only; rollback: git revert.\n- scope.allowed_paths: `web/cito-graph.mjs`,\
+      \ `test/web-widgets.test.mjs`\n- scope.blocked_paths: `plan.yaml`, `package.json`,\
+      \ `.env`, `.env.*`\n\nAdmit:\n- Inputs: `docs/DESIGN.md`, `web/cito-graph.mjs`,\
+      \ `web/canvas-widgets.mjs`, `web/icons.mjs`, `v9.2`, `v9.3`.\n- Checks: `node\
+      \ --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs` passes with\
+      \ 0 failures.\n- Consumers: `v9.5`, `v9.gate`, `v9.uiux`.\n\nRecovery:\n- Fix\
+      \ failing widget or ES2020 lint assertions in place and re-run the targeted\
+      \ test command; escalate only on a genuine spec contradiction."
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - web/cito-graph.mjs
+    - web/canvas-widgets.mjs
+    - web/icons.mjs
+    - test/web-widgets.test.mjs
+    depends_on:
+    - v9.2
+    - v9.3
+    agent: frontend-engineer
+  - id: v9.5
+    name: Pi_down Workbench Single-Column Flow, curateIntent, Graphical Vitals, Exception
+      Idle Cues & Full-Surface Polish
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nConsumes the converged 3-way DSE Finding Ledger\
+      \ on `f5fd180` and `docs/DESIGN.md` (`b44de05`); apply these exact closures\
+      \ directly without repeating Stage 1 repo discovery.\n\nDeliver:\n- `web/app.mjs`\
+      \ & `web/styles.css`:\n  1. `Pi_down` layout/scroll de-bloat: delete `.spotlight-columns`\
+      \ 50/50 squeeze, `fitAmbientTrail()` per-row reflow loop, and `pulseSettleTimer`\
+      \ JS scroll-hijacking; render `TASK INTENT` and `NUNC MEMORY` full-width stacked\
+      \ vertically; decouple Nunc `limit = 8` from `oneLine` so expanded/pinned Nunc\
+      \ shows full received heads; call `personaCallsign` directly instead of `personaBadge(...).callsign`.\n\
+      \  2. Add `curateIntent()` distilling expanded skill/persona prompts into lightweight\
+      \ skill tag + core user goal (or `Prompt preview` when unparsed), capped at\
+      \ 2 lines on `?mode=tv` and 3 lines on `/` with an accessible `More / Less`\
+      \ toggle.\n  3. Upgrade Workbench Vitals into graphical micro-gauges: inline\
+      \ `CTX` bar + bold `%`, `Cache` micro-bar + `↑in ↓out · turns`, unclipped `Cost`,\
+      \ and green `✓ clean` for known-clean Git (`dirty === 0 && ins === 0 && del\
+      \ === 0`) vs dirty diff balance bar (keeping unknown Git distinct).\n  4. Close\
+      \ all verified UIUX sibling defects: (a) non-Hangar idle rows render 1 prioritized\
+      \ exception cue (`unread` / `rem` / `stale`); (b) Action Ticket labels `auth`\
+      \ as `AUTH`, places specific blocker reason first, and moves `STALE` outside\
+      \ ellipsized `.wb-head`; (c) Plan preserves distinguishing step-ID suffixes\
+      \ in Spotlight (full IDs in expanded Plan), avoids repeating active phase in\
+      \ heading + horizon, and lets role/deps yield before step title; (d) Subagents\
+      \ size `Run`/`Age` to content and Tool Trail keeps status/duration outside ellipsized\
+      \ summaries; (e) Masthead protects connection & attention/unread counts from\
+      \ silent clipping; (f) Host Strip sizes 2-digit counts cleanly and adds read-only\
+      \ `+N hosts` caption on TV when `> 3` hosts exist; (g) Fleet Pulse Seismograph\
+      \ displays `15m · coverage unknown` (or certified window) caption; (h) Quiet\
+      \ Gallery displays real reminder count (omitting `Next timer —` when no deadline\
+      \ exists) and compact TV mat preserves `±2px` shift + `3px` focus-outline clearance;\
+      \ (i) Mission Ribbon disambiguates same-basename collisions and Hangar prioritizes\
+      \ repo/callsign over age.\n- `test/live-smoke.test.mjs`:\n  5. Update across\
+      \ all 9 viewports/DPRs to assert smooth Bezier Cito curves, full-width Intent/Nunc,\
+      \ graphical Vitals, `✓ clean`, idle exception cues, and drop whitebox `L`-detour\
+      \ / scroll-nudge assertions.\n\nImplementation Notes:\n- Strictly ES2020/M85\
+      \ CSS+JS compliant (no `:has()`, `color-mix()`, CSS nesting, `inset`, `box-shadow`,\
+      \ `backdrop-filter`, or `innerHTML`). Keep `#workbench` as sole scroll owner.\n\
+      \nBoundary:\n- owner: frontend-engineer; authority: `web/app.mjs`, `web/styles.css`,\
+      \ and `test/live-smoke.test.mjs`; material effects: repo files only; rollback:\
+      \ git revert.\n- scope.allowed_paths: `web/app.mjs`, `web/styles.css`, `test/live-smoke.test.mjs`\n\
+      - scope.blocked_paths: `plan.yaml`, `package.json`, `.env`, `.env.*`\n\nAdmit:\n\
+      - Inputs: `docs/DESIGN.md`, `web/app.mjs`, `web/styles.css`, `v9.1`, `v9.3`,\
+      \ `v9.4`.\n- Checks: `node --test test/web-es2020-lint.test.mjs test/focus-controller.test.mjs\
+      \ test/live-smoke.test.mjs` passes with 0 failures.\n- Consumers: `v9.6`, `v9.gate`,\
+      \ `v9.uiux`.\n\nRecovery:\n- Fix failing smoke, geometry, or ES2020 lint assertions\
+      \ in place and re-run the targeted test command; escalate only on a genuine\
+      \ spec contradiction."
+    verification: node --test test/web-es2020-lint.test.mjs test/focus-controller.test.mjs
+      test/live-smoke.test.mjs
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - web/app.mjs
+    - web/styles.css
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v9.1
+    - v9.3
+    - v9.4
+    agent: frontend-engineer
+  - id: v9.6
+    name: Release 0.7.0 Manifest (package.json), docs/ARCHITECTURE.md & README.md
+      Sync
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Consumes the completed `v9.1..v9.5` implementation and `docs/DESIGN.md` (`b44de05`)
+      to synchronize the `0.7.0` release manifest and technical documentation.
+
+
+      Deliver:
+
+      - `package.json`: bump `"version"` from `"0.6.0"` to `"0.7.0"`, preserving `"dependencies":
+      {}`, `"engines": { "node": ">=20.11.0" }`, `"pi": { "extensions": ["./extensions/rex-status-bridge.ts"]
+      }`, and the exact 23-file `npm pack --dry-run` whitelist.
+
+      - `docs/ARCHITECTURE.md` & `README.md`: document optional passive cross-host
+      `cito find --json` identity join (zero hard dependency, identity-only semantics,
+      local SQLite unread authority), unconditional `cito.now_ms`, single last-good
+      Cito DB authority, session-fenced `deltaEvents`, and `v0.7.0` visual/prose refinements
+      (`curateIntent`, graphical Vitals, frameless 4-rung LED host meters, warm-gold
+      `@Human` sprite, smooth Bezier Cito).
+
+
+      Implementation Notes:
+
+      - Keep all documentation strictly English with generic placeholders (`alice`,
+      `workstation`, `buildbox`, `https://rex.example.com`); never mention personal
+      hostnames, usernames, LAN IPs, or local dotfiles.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: `package.json`, `docs/ARCHITECTURE.md`,
+      and `README.md`; material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: `package.json`, `docs/ARCHITECTURE.md`, `README.md`
+
+      - scope.blocked_paths: `plan.yaml`, `.env`, `.env.*`
+
+
+      Admit:
+
+      - Inputs: `docs/DESIGN.md`, `package.json`, `docs/ARCHITECTURE.md`, `README.md`,
+      `v9.1..v9.5`.
+
+      - Checks: `npm pack --dry-run` reports `fleet-dashboard-0.7.0.tgz` with `total
+      files: 23`; `node --test test/cli-hub.test.mjs` passes with 0 failures.
+
+      - Consumers: `v9.gate`, `v9.uiux`.
+
+
+      Recovery:
+
+      - Reconcile any manifest or doc discrepancy in place and re-run `npm pack --dry-run`
+      and `node --test test/cli-hub.test.mjs`.'
+    verification: npm pack --dry-run && node --test test/cli-hub.test.mjs
+    refs:
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    - README.md
+    - package.json
+    - AGENTS.md
+    depends_on:
+    - v9.5
+    agent: software-engineer
+  - id: v9.gate
+    name: Phase v9 Dual-Node (26.x & 20.11.0), ES2020/M85 Lint, npm pack (23 files),
+      Tizen .wgt --check & Full Playwright Gate
+    status: pending
+    description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
+      - Execute the Phase `v9` terminal acceptance gate in read-only mode (zero repository\
+      \ mutations) and emit `gate.report.v2` (`PASS` or `FAIL` with exact receipts):\n\
+      \  1. Verify full `node --test` suite passes with 0 failures on both active\
+      \ Node `26.x` and minimum supported Node `20.11.0` (including Playwright 9-viewport\
+      \ geometry checks in `test/live-smoke.test.mjs`).\n  2. Verify `node --test\
+      \ test/web-es2020-lint.test.mjs` passes with 0 violations.\n  3. Verify `npm\
+      \ pack --dry-run` reports `fleet-dashboard-0.7.0.tgz`, `total files: 23`, and\
+      \ `package.json` `dependencies: {}`.\n  4. Verify `deploy/tizen/build-wgt.sh\
+      \ --check` passes.\n  5. Audit `git diff f5fd180..HEAD` against `AGENTS.md`\
+      \ and `v9.1..v9.6` contracts: confirm zero hardcoded personal hostnames/usernames/LAN\
+      \ IPs/local dotfiles, zero new external runtime dependencies, zero `innerHTML`,\
+      \ zero `globalThis[Symbol.for('fleet.createStatusIcon')]`, zero angular polyline\
+      \ detour machinery (`clearSegment`, `clearCubic`, `detour`, `routeClear`), zero\
+      \ `.spotlight-columns` / `fitAmbientTrail` / `pulseSettleTimer`, and read-only\
+      \ `GET`/`HEAD` API preservation.\n\nImplementation Notes:\n- Read-only verification\
+      \ only; never mutate tracked files or `plan.yaml`.\n\nBoundary:\n- owner: gate-reviewer;\
+      \ authority: read-only verification and gate decision; material effects: none\
+      \ (ephemeral test execution only); rollback: n/a.\n- scope.allowed_paths: `[]`\n\
+      - scope.blocked_paths: `plan.yaml`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: `v9.1..v9.6`,\
+      \ `docs/DESIGN.md`, `docs/ARCHITECTURE.md`, `AGENTS.md`.\n- Checks: dual-Node\
+      \ (`26.x` & `20.11.0`) `node --test`, `npm pack --dry-run`, `deploy/tizen/build-wgt.sh\
+      \ --check`, diff hygiene audit.\n- Consumers: Phase `v9` acceptance.\n\nRecovery:\n\
+      - On any failure, emit `FAIL` with exact file:line evidence and failing command\
+      \ output so the orchestrator can plan a bounded repair step."
+    verification: node --test && npm pack --dry-run && bash deploy/tizen/build-wgt.sh
+      --check
+    refs:
+    - docs/DESIGN.md
+    - docs/ARCHITECTURE.md
+    - AGENTS.md
+    - package.json
+    - deploy/tizen/build-wgt.sh
+    depends_on:
+    - v9.6
+    agent: gate-reviewer
+  - id: v9.uiux
+    name: Phase v9 Independent Multimodal Visual Screenshot Audit Against docs/DESIGN.md
+      v0.7.0
+    status: pending
+    description: "step_type: verification\nrepo_change_policy: no_repo_change\n\n\
+      Deliver:\n- Execute an independent read-only multimodal visual screenshot audit\
+      \ against `docs/DESIGN.md` (`v0.7.0` at `b44de05`) and emit `verifier.report.v2`\
+      \ (`PASS` or `FAIL` with exact screenshot evidence):\n  1. Capture and visually\
+      \ inspect fresh Playwright PNG screenshots across all 9 target viewports (`3840x2160\
+      \ ?mode=tv DPR=1`, `1920x1080 ?mode=tv DPR=2`, `1440x850 ?mode=tv DPR=2`, `1280x800\
+      \ / DPR=2`, `1210x834 / touch`, `1133x744 / touch`, `820x1180 / touch`, `744x1133\
+      \ / touch`, `390x844 / touch`) plus `?theme=dark`, `.quiet-gallery`, and `.gallery-dim`.\n\
+      \  2. Visually confirm every `v0.7.0` surface invariant: (a) smooth cubic Bezier\
+      \ Cito curves with clean bridge gaps and zero jagged `L`-polyline brackets;\
+      \ (b) readable remote peer names (`Cito Architect`, `FleetDashboard Architect`,\
+      \ etc.) with single `◇` marker only for unnamed peers; (c) warm-gold/graphite\
+      \ `@Human` sprite clearly distinct from blue-cloaked `commander`; (d) frameless\
+      \ 4-rung separated LED host meters and mutually distinguishable coincident CPU/RAM\
+      \ sparklines; (e) graphical Workbench Vitals (`CTX` bar, `Cache` micro-bar +\
+      \ `↑in ↓out`, unclipped `Cost`, green `✓ clean` for known-clean Git); (f) full-width\
+      \ distilled `TASK INTENT` (`curateIntent`) & full-width `NUNC MEMORY` with clean\
+      \ inline Unicode math; (g) exception idle cues on non-Hangar idle rows, clean\
+      \ Masthead/Host Strip alignment, and zero sibling overlap or text clipping.\n\
+      \nImplementation Notes:\n- Read-only verification only; store ephemeral PNGs\
+      \ in `/tmp` (never commit screenshots or mutate repo files) and clean up temp\
+      \ artifacts after inspection.\n\nBoundary:\n- owner: uiux-auditor; authority:\
+      \ read-only multimodal UI/UX verification; material effects: none (ephemeral\
+      \ `/tmp` screenshots only); rollback: n/a.\n- scope.allowed_paths: `[]`\n- scope.blocked_paths:\
+      \ `plan.yaml`, `.env`, `.env.*`\n\nAdmit:\n- Inputs: `docs/DESIGN.md`, `web/app.mjs`,\
+      \ `web/styles.css`, `web/cito-graph.mjs`, `web/canvas-widgets.mjs`, `web/icons.mjs`,\
+      \ `web/markdown-inline.mjs`, `v9.6`.\n- Checks: fresh Playwright PNG renders\
+      \ inspected across all 9 viewports + `?theme=dark` + `.quiet-gallery` + `.gallery-dim`.\n\
+      - Consumers: Phase `v9` acceptance.\n\nRecovery:\n- On any visual or token violation,\
+      \ emit `FAIL` with exact viewport, selector/screenshot evidence, and expected\
+      \ `docs/DESIGN.md` rule."
+    verification: node --test test/live-smoke.test.mjs
+    refs:
+    - docs/DESIGN.md
+    - AGENTS.md
+    - web/app.mjs
+    - web/styles.css
+    - web/cito-graph.mjs
+    - web/canvas-widgets.mjs
+    depends_on:
+    - v9.6
+    agent: uiux-auditor
