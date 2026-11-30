@@ -57,9 +57,9 @@
   --spark-height: 22px;
   --meter-width: 48px;
   --meter-height: 6px;
-  --workbench-share: 64;
-  --cito-share: 36;
-  --cito-min: 200px;
+  --workbench-share: 54;
+  --cito-share: 46;
+  --cito-min: 224px;
   --topology-min: 100px;
   --edge-underlay: 5px;
   background: var(--ground);
@@ -575,8 +575,7 @@ canvas, svg { max-width: 100%; }
 .git-balance.has-diff { background: var(--danger); }
 .git-balance > span { display: block; height: 100%; background: var(--good); }
 .intent-text { line-height: 1.3; }
-.intent-text:not(.intent-expanded) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.tv .wall:not(.pinned) .intent-text { -webkit-line-clamp: 2; }
+.intent-text:not(.intent-expanded) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tv .wall.pinned .intent-text { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .intent-tag { color: var(--accent); }
 .intent-toggle { margin-top: 4px; }
@@ -654,14 +653,20 @@ canvas, svg { max-width: 100%; }
 .cito-dock .cito-head { flex-wrap: wrap; }
 .cito-dock .cito-head > .cito-title { flex: 1 1 auto; }
 .cito-dock .cito-head > .topology-overflow {
-  order: 3;
-  flex: 1 0 100%;
+  order: 1;
+  max-width: 100%;
   white-space: normal;
   font-size: var(--label-font);
 }
 .cito-dock .cito-head > .topology-overflow:empty,
 .cito-dock.collapsed .cito-head > .topology-overflow { display: none; }
 .cito-expand { flex-shrink: 0; margin-inline-end: 1px; white-space: nowrap; }
+@media (min-width: 1024px) and (pointer: fine) {
+  :root:not(.tv) .cito-dock:not(.collapsed) .cito-expand { min-height: min(var(--controls), 28px); }
+}
+@media (pointer: coarse) {
+  .cito-dock .cito-head .cito-expand { min-width: 44px; min-height: 44px; }
+}
 .cito-expand:focus { outline-offset: -3px; }
 .cito-signal { display: grid; grid-template-columns: 7ch minmax(0, 1fr) minmax(0, 2fr); gap: 0.5em; align-items: baseline; }
 .cito-age, .signal-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -674,7 +679,10 @@ canvas, svg { max-width: 100%; }
   .cito-signal { grid-template-columns: 7ch minmax(0, 1fr); }
   .cito-signal .signal-preview { grid-column: 1 / -1; }
 }
-.cito-dock .signal-preview { white-space: nowrap; }
+.cito-dock .cito-signal { grid-template-columns: 7ch repeat(2, minmax(0, 1fr)); white-space: nowrap; }
+.cito-dock .cito-signal .cito-route { flex-wrap: nowrap; }
+.cito-dock .cito-signal .peer-handle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cito-dock .cito-signal .signal-preview { grid-column: auto; }
 .cito-canonical-route { padding: 2px 0; border-bottom: 1px solid var(--line-subtle); }
 #cito .cito-route-list { min-height: 0; flex: 0 1 auto; overflow-y: auto; }
 #cito.cito-dock .cito-route-list { overflow-y: hidden; }
@@ -772,7 +780,6 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
     --masthead-height: 44px;
     --controls: 44px;
     --tabs: 44px;
-    --cito-min: 180px;
   }
 }
 
@@ -791,8 +798,9 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
     --host-height: 28px;
     --spark-width: 100px;
     --spark-height: 20px;
-    --cito-min: 156px;
+    --cito-min: 204px;
   }
+  :root:not(.tv) .intent-text:not(.intent-expanded) { -webkit-line-clamp: 1; }
 }
 
 /* The renderer sets .collapsed only below 620px in a docked landscape view. */
@@ -803,7 +811,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
 }
 .cito-dock.collapsed > :not(.cito-head) { display: none; }
 .cito-dock.collapsed .cito-head { min-height: 44px; }
-.cito-dock.collapsed .cito-head button { min-width: 44px; min-height: 44px; }
+.cito-dock.collapsed .cito-head .cito-expand { min-width: 44px; min-height: 44px; }
 
 @media (min-width: 1024px) {
   :root.tv {
@@ -826,7 +834,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
     --sprite: 60px;
     --row-gap: 12px;
     --host-height: 32px;
-    --cito-min: 256px;
+    --cito-min: 280px;
   }
   :root.tv.quiet-gallery {
     --idle-height: var(--row-height);
@@ -856,14 +864,17 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
     --sprite: 40px;
     --row-gap: 10px;
     --host-height: 27px; /* Keep a tenth roster row above telemetry and paging at 850p. */
-    --workbench-share: 62;
-    --cito-share: 38;
-    --cito-min: 170px;
+    --workbench-share: 52;
+    --cito-share: 48;
+    --cito-min: 220px;
   }
+  .tv .wall:not(.pinned) .intent-text { -webkit-line-clamp: 1; }
   .tv body::before { border-width: 3px; }
   .tv .wall:not(.pinned) #inspect > #pulse { padding-top: 2px; }
   .tv .wall:not(.pinned) .detail > * + *,
-  .tv .wall:not(.pinned) .detail-stack > section + section { margin-top: 4px; }
+  .tv .wall:not(.pinned) .detail-stack > section + section { margin-top: 2px; }
+  .tv .wall:not(.pinned) .spotlight-plan > * + * { margin-top: 2px; }
+  .tv .wall:not(.pinned) .spotlight-plan .dag li { padding: 1px 0; }
   .tv .host-row { --host-ram-track: 12ch; column-gap: 2px; font-size: var(--label-font); }
   .tv .vitals-strip {
     font-size: 13px;
@@ -876,6 +887,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
 
 @media (min-width: 1024px) and (max-height: 780px) {
   :root.tv { --padding-x: 12px; --padding-y: 8px; }
+  .tv .wall:not(.pinned) #inspect > #pulse { padding-top: 0; }
   .tv body::before { border-width: 6px; }
   .tv body::after { top: 2px; right: 2px; bottom: 2px; left: 2px; }
 }
@@ -941,7 +953,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
     --topology-min: 220px;
     --edge-underlay: 9px;
   }
-  :root.tv { --padding-x: 56px; --padding-y: 48px; }
+  :root.tv { --padding-x: 56px; --padding-y: 48px; --cito-min: 520px; }
   .masthead, .fleet-counts, .row-identity, .row-metrics, .host-row, .wb-head { column-gap: 16px; }
   .masthead select { padding-right: 48px; background-position: right 12px center; background-size: 24px 16px; }
   .vitals-strip { column-gap: 20px; }

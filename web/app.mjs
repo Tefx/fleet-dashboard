@@ -192,7 +192,8 @@ function planContent(plan, compact = false, horizonLimit = Infinity) {
     const name = element('h4', plan.complete ? `${heading} ✓` :
       `${heading}${phase ? ` · ${phaseLabel(phase)}` : ''}${Number.isFinite(total) ? ` · ${amount(done)}/${total}` : ''}`);
     oneLine(name);
-    fragment.append(name, meter(done, phase?.claimed ?? plan.rem_claimed_steps, total), horizonContent(plan, horizonLimit));
+    fragment.append(name, meter(done, phase?.claimed ?? plan.rem_claimed_steps, total));
+    if (horizonLimit >= 0) fragment.append(horizonContent(plan, horizonLimit));
     return fragment;
   }
   fragment.append(element('h3', heading), element('p', plan.complete ? 'Plan complete' :
@@ -847,7 +848,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     const detail = get('detail');
     const clipped = Boolean(limits);
     const { memory: memoryLimit = 8, children: childLimit = Infinity,
-      trail: trailLimit = Infinity, steps: stepLimit = Infinity, horizon: horizonLimit = Infinity } = limits ?? {};
+      trail: trailLimit = Infinity, steps: stepLimit = Infinity, horizon: horizonLimit = Infinity, intent: intentLimit = 1 } = limits ?? {};
     const meta = panel?.meta ?? {};
     const { model, think, ctx, win, cache, cost: panelCost, blocked_kind, mesh, sub } = meta;
     const links = normalizePanelBindings(snapshot?.cito, panel?.panel_key);
@@ -861,7 +862,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     const key = JSON.stringify(panel ? [panel.panel_key, titleLabel(panel), roleLabel(panel), panel.host_id, session(panel), panel.companions,
       panel.stale, panel.cwd, displayState(panel), panel.message, model, think, ctx, win, cache, panelCost, blocked_kind, mesh, sub,
       usage, git, intent, children, activeTools.map(({ name, summary }) => [name, summary]), completed, panel.nunc,
-      tv ? panel.plan : null, panel.meta?.persona, spriteCache !== undefined, detailOmitted, nuncOmitted, citoOmitted, links, clipped, childLimit, memoryLimit, trailLimit, stepLimit, horizonLimit, compactTV()] :
+      tv ? panel.plan : null, panel.meta?.persona, spriteCache !== undefined, detailOmitted, nuncOmitted, citoOmitted, links,
+      clipped, childLimit, memoryLimit, trailLimit, stepLimit, horizonLimit, intentLimit, compactTV()] :
       [snapshot?.bootstrapping, selectionNote]);
     if (detailKey === key) return false;
     const samePanel = currentPanel?.panel_key === panel?.panel_key;
@@ -959,7 +961,6 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     if (fallback) content.push(tv ? buildTicket(state, ticket, reasons, clipped).callout : ticketBlock.callout);
     content.push(vitals);
     const primary = element('div', undefined, 'detail-stack');
-    if (intentBlock) primary.append(intentBlock.section);
     if (tv && ownsPlan(panel)) {
       const section = element('section');
       if (clipped) section.className = 'spotlight-plan';
@@ -1025,8 +1026,10 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       if (body.children.length) section.append(table);
       primary.append(section);
     }
-    if (record(panel.nunc)) primary.append(memoryContent(panel.nunc, prose, memoryLimit, clipped));
-    else if (nuncOmitted) primary.append(unavailable('Nunc memory'));
+    if (memoryLimit >= 0) {
+      if (record(panel.nunc)) primary.append(memoryContent(panel.nunc, prose, memoryLimit, clipped));
+      else if (nuncOmitted) primary.append(unavailable('Nunc memory'));
+    }
     if (!clipped && (links.length || mesh)) {
       const list = element('ul');
       const lines = links.map(({ hub, public_id, listener_id, unread_count }) => [hub,
@@ -1065,6 +1068,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       if (list.children.length) trail.append(list);
       primary.append(trail);
     }
+    if (intentBlock && intentLimit) primary.append(intentBlock.section);
     if (primary.children.length) content.push(primary);
     if (detailOmitted) content.push(unavailable('Detail'));
     replace(detail, ...content);
@@ -1232,15 +1236,16 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     // Start with the normal preview caps. Wrapped prose, omission badges and
     // the Cito dock can all change the actual space left for this column.
     const short = window.innerHeight < 1440;
+    const shortLandscape = window.innerHeight <= 780;
     const plan = ownsPlan(panel);
-    const limits = { memory: short ? 2 : 3, children: short ? 1 : 3,
+    const limits = { intent: Number(Boolean(panel?.detail?.intent)), memory: short ? 2 : 3, children: short ? 1 : 3,
       trail: short ? plan ? 1 : 2 : 3, steps: short ? 3 : 4,
       pulse: plan && short ? 2 : compactTV() ? 4 : 5,
       horizon: plan && !panel.plan.complete ? forwardHorizon(panel.plan).upcoming.length : 0 };
     workbench.scrollTop = 0;
     const { width, top } = workbench.getBoundingClientRect();
     const height = workbench.clientHeight;
-    const geometry = JSON.stringify([width, height, selection.offsetHeight, limits]);
+    const geometry = JSON.stringify([width, height, selection.offsetHeight, shortLandscape, limits]);
     if (ambientFit?.geometry === geometry) {
       const detailChanged = renderInspect(panel, ambientFit.limits);
       const pulseChanged = renderPulse(panelKey, ambientFit.limits.pulse);
@@ -1250,12 +1255,16 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     renderPulse(panelKey, limits.pulse);
     const overflows = () => inspect.getBoundingClientRect().bottom > top + height + 0.5;
     ambientFit = { geometry, limits };
-    // Fall back to headings and counts when necessary, but keep a live
-    // child row (or the summary-only in-flight row) in the spotlight.
+    // Keep a live child row (or the summary-only in-flight row) and the
+    // operational sections ahead of optional memory and phase outlook.
+    // A negative limit drops the optional heading as well as its rows.
     for (const [minimum, priority] of [
+      [0, ['intent']],
       [1, ['horizon', 'trail', 'memory', 'pulse', 'steps']],
-      [0, ['horizon', 'memory', 'trail', 'steps', 'pulse']],
+      [shortLandscape ? -1 : 0, ['horizon', 'memory']],
+      [0, ['trail', 'steps', 'pulse']],
       [1, ['children']],
+      [-1, ['memory', 'horizon']],
     ]) {
       for (const name of priority) {
         while (limits[name] > minimum && overflows()) {

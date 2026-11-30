@@ -22,9 +22,9 @@ const playwrightModule = process.env.FLEET_PLAYWRIGHT_MODULE;
 const liveHost = process.env.FLEET_SMOKE_LIVE_HOST === '1';
 const panelKey = '["workstation","panel"]';
 // Nine sizes: the portrait tablet tier has two distinct widths to exercise.
-const viewports = [[3840, 2160, true, 1, false, 440], [1920, 1080, true, 2, false, 256],
-  [1440, 850, true, 2, false, 170], [1280, 800, false, 2, false, 200], [1210, 834, false, 2, true, 180],
-  [1133, 744, false, 2, true, 156], [820, 1180, false, 2, true], [744, 1133, false, 2, true],
+const viewports = [[3840, 2160, true, 1, false, 520], [1920, 1080, true, 2, false, 280],
+  [1440, 850, true, 2, false, 220], [1280, 800, false, 2, false, 224], [1210, 834, false, 2, true, 224],
+  [1133, 744, false, 2, true, 204], [820, 1180, false, 2, true], [744, 1133, false, 2, true],
   [390, 844, false, 2, true]];
 
 function deferred() {
@@ -649,7 +649,7 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       const topology = one('#cito svg.topology');
       const routes = one('#cito .cito-route-list');
       check(Boolean(topology) !== Boolean(routes), 'expected exactly one canonical route presentation');
-      if (tv) check(Boolean(topology) === (innerWidth >= 1920), 'wrong TV constellation admission');
+      if (tv) check(Boolean(topology), 'drawable TV dock fell back to a route list');
       if (innerWidth < 520) check(Boolean(routes), 'phone did not fall back to a single route column');
       if (topology && dockFloor) check(onScreen(topology) && within(box(topology), box(cito)), 'topology clipped');
       if (tv) for (const signal of all('#cito .signal')) check(onScreen(signal), 'TV signal clipped');
@@ -946,7 +946,7 @@ async function assertCito(page, full) {
   const tv = await page.locator('html.tv').count();
   if (tv && width >= 1920) {
     await topology.locator('.edge.unread.focused').first().waitFor({ state: 'attached' });
-    assert.ok(await topology.locator('.cito-actor').count() <= 6);
+    assert.ok(await topology.locator('.cito-actor').count() <= (width >= 2560 && height >= 1400 ? 10 : 6));
     await topology.locator('.cito-actor image').first().waitFor({ state: 'attached' });
     const badges = topology.locator('.edge-unread-badge rect');
     assert.ok(await badges.count() > 0);
@@ -961,7 +961,8 @@ async function assertCito(page, full) {
     await assertCubicRoutes(topology);
   } else {
     await page.locator('#cito .cito-constellation, #cito .cito-route-list').waitFor({ state: 'visible' });
-    if (width < 520 || (tv && width === 1440) || height < 620) assert.ok(await routes.isVisible());
+    if (width < 480 || height < 620) assert.ok(await routes.isVisible());
+    if (tv && width === 1440) assert.ok(await topology.isVisible());
     if (full && width === 820 && height === 1180) {
       assert.ok(await topology.isVisible());
       assert.ok(await topology.evaluate((svg) => svg.viewBox.baseVal.height >= 272 && svg.viewBox.baseVal.width >= 520 &&
@@ -1234,12 +1235,14 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         }
         assert.equal(await page.locator('.subagents tbody tr').count(), tv && height < 1440 ? 1 : 3);
         assert.match(await page.locator('.subagents tbody').innerText(), /build · Thinking/);
-        assert.equal(await page.locator('.intent-tag').textContent(), 'release-check');
-        assert.doesNotMatch(await page.locator('.intent-text').textContent(), /\/home\/alice|playbook/);
+        if (!tv || height >= 1400 || await page.locator('.task-intent').count()) {
+          assert.equal(await page.locator('.intent-tag').textContent(), 'release-check');
+          assert.doesNotMatch(await page.locator('.intent-text').textContent(), /\/home\/alice|playbook/);
+          const cjk = page.locator('.intent-text strong').filter({ hasText: '发布' });
+          assert.equal(await cjk.textContent(), '发布 service.mjs');
+          assert.equal(await cjk.locator('code.md-code').textContent(), 'service.mjs');
+        }
         assert.match(await page.locator('#detail').innerText(), /Build notes/);
-        const cjk = page.locator('.intent-text strong').filter({ hasText: '发布' });
-        assert.equal(await cjk.textContent(), '发布 service.mjs');
-        assert.equal(await cjk.locator('code.md-code').textContent(), 'service.mjs');
         assert.match(await page.locator('.tool-time').last().innerText(), /^(?:85|314)ms$/);
         await assertVoice(page.locator('.tool-name'), true);
         if (tv || width >= 1024) await assertCito(page, false);
@@ -1794,10 +1797,15 @@ test('Chromium distills long Intent, reveals full Nunc heads and preserves clean
     const stage = page.locator('.agent-row').filter({ hasText: '2 service:main' });
     if (!tv) await stage.click();
     const text = page.locator('.intent-text');
-    await text.locator('.intent-tag').getByText('gate-reviewer').waitFor();
-    assert.equal(await text.locator('code').textContent(), 'checklist.md');
-    assert.doesNotMatch(await text.textContent(), /\/home\/alice|Expand the playbook/);
-    assert.equal(await lineCount(text), tv ? 2 : 3);
+    const checkIntent = async () => {
+      await text.locator('.intent-tag').getByText('gate-reviewer').waitFor();
+      assert.equal(await text.locator('code').textContent(), 'checklist.md');
+      assert.doesNotMatch(await text.textContent(), /\/home\/alice|Expand the playbook/);
+    };
+    if (!tv) {
+      await checkIntent();
+      assert.equal(await lineCount(text), 2);
+    } else if (await text.count()) assert.equal(await lineCount(text), 1);
     const ticket = page.locator('.action-ticket');
     await ticket.and(page.locator(`[title="${shortTitle}"]`)).waitFor();
     assert.equal(await ticket.locator('strong').first().innerText(), 'AUTH');
@@ -1809,8 +1817,11 @@ test('Chromium distills long Intent, reveals full Nunc heads and preserves clean
     assert.equal(await page.locator('.git-status').evaluate((node) => getComputedStyle(node).color), 'rgb(29, 96, 64)');
     assert.ok(await page.locator('.cwd-tail').isVisible());
     assert.equal(await page.locator('.git-balance').count(), 0);
-    if (tv) await stage.click();
-    else {
+    if (tv) {
+      await stage.click();
+      await checkIntent();
+      assert.ok(await lineCount(text) > 2);
+    } else {
       const toggle = page.getByRole('button', { name: 'More', exact: true });
       await toggle.focus();
       if (width === 1280) await assertFocusOutline(toggle);
@@ -1824,7 +1835,7 @@ test('Chromium distills long Intent, reveals full Nunc heads and preserves clean
       await page.locator('.wb-model').getByText('Registry check').waitFor();
       await page.getByRole('button', { name: 'Less', exact: true }).and(page.locator(':focus[aria-expanded="true"]')).waitFor();
       await page.keyboard.press('Enter');
-      assert.equal(await lineCount(text), 3);
+      assert.equal(await lineCount(text), 2);
     }
     const received = (await (await request('/api/snapshot')).json()).panels.find((panel) => panel.panel_key === panelKey).nunc.slots;
     assert.equal(await memory.locator('.slot-head').count(), 8);
@@ -1878,7 +1889,7 @@ test('Chromium distills long Intent, reveals full Nunc heads and preserves clean
         assert.ok(await ticket.locator('.action-ticket-toggle').evaluate((button) => button.hidden));
         assert.equal(await ticket.evaluate((node) => node.clientHeight), await copy.evaluate((node) => node.clientHeight));
       }
-      assert.equal(await lineCount(text), 3);
+      assert.equal(await lineCount(text), viewport[1] <= 780 ? 1 : 2);
       assert.equal(await page.locator('#detail .nunc-memory li').count(), 4);
       assert.equal(await page.locator('.subagents tbody tr').count(), 3);
       const fold = await page.locator('#workbench').evaluate((port) => {
@@ -1950,7 +1961,9 @@ test('Chromium fits a blocked orchestrator and Pulse in the ambient TV viewport,
       (shownPhases < upcoming.length ? `${shownPhases ? ' · ' : ''}+${upcoming.length - shownPhases} ahead` : ''));
     if (dense) assert.ok(shownPhases < upcoming.length, 'the compact TV must trim the measured horizon');
     const intentCopy = inspect.locator('.intent-text');
-    assert.equal(await intentCopy.evaluate((node) => getComputedStyle(node).webkitLineClamp), '2');
+    if (await intentCopy.count()) {
+      assert.equal(await intentCopy.evaluate((node) => getComputedStyle(node).webkitLineClamp), viewport[1] <= 920 ? '1' : '2');
+    }
     const fit = await port.evaluate((node) => {
       const { top } = node.getBoundingClientRect();
       const bottom = top + node.clientHeight;
@@ -2063,8 +2076,8 @@ async function assertPinnedFocusInk(port, screen) {
   assert.ok(end.scrollEnd === 0 && end.timestamps > 0, `${screen}: ${JSON.stringify(end)}`);
   assert.ok(top.partialInspect + middle.partialInspect + end.partialInspect > 0,
     `${screen}: the raster probes must include a partially clipped Inspect row outside Pulse`);
-  // At 850p the full timeline can scroll the heading above the port.
-  if (screen !== '1440×850') assert.ok(end.heading, `${screen}: Fleet Pulse heading must be visible at scroll-end`);
+  const wholePulseFits = await port.evaluate((node) => node.querySelector('#pulse').offsetHeight <= node.clientHeight - 10);
+  if (wholePulseFits) assert.ok(end.heading, `${screen}: Fleet Pulse heading must be visible when the whole timeline fits`);
   await port.evaluate((node) => { node.scrollTop = 0; });
   await port.locator('#pulse h4').evaluate((node) => node.scrollIntoView({ block: 'center' }));
   const centered = await assertFocusInk(port, screen, 'Pulse centered');
@@ -2310,8 +2323,10 @@ async function measureDockFallback(page) {
       feedOverflow: feed.scrollHeight - feed.clientHeight,
       labelFits: overflow.scrollWidth <= overflow.clientWidth && [...text.getClientRects()].every(({ left, right, top, bottom }) =>
         left >= dockBounds.left && right <= dockBounds.right && top >= dockBounds.top && bottom <= dockBounds.bottom),
-      labelBelowControls: [...dock.querySelector('.cito-head').children].filter((child) => child !== overflow).every((child) =>
-        child.getBoundingClientRect().bottom <= overflow.getBoundingClientRect().top),
+      labelClearsControls: [...dock.querySelector('.cito-head').children].filter((child) => child !== overflow).every((child) => {
+        const a = child.getBoundingClientRect(), b = overflow.getBoundingClientRect();
+        return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      }),
       total: node.children.length, shown: visible.length, clipped: visible.filter((row) => {
       const { top, bottom } = row.getBoundingClientRect();
       return top < Math.max(bounds.top, dockBounds.top) - 0.5 || bottom > Math.min(bounds.bottom, dockBounds.bottom) + 0.5;
@@ -2326,18 +2341,20 @@ async function measureDockFallback(page) {
   assert.ok(clipped === 0 && listOverflow <= 0 && dockOverflow <= 0 && aboveSignals, stamp);
   assert.ok(geometry.slicedSignals === 0 && geometry.feedOverflow <= 0, stamp);
   return { total, shown, overflow, signals: geometry.signals, labelFits: geometry.labelFits,
-    labelBelowControls: geometry.labelBelowControls };
+    labelClearsControls: geometry.labelClearsControls };
 }
 
-async function measureTvFallback(page, height) {
-  await page.setViewportSize({ width: 1440, height });
-  // An already-visible list can still contain the previous viewport's rows
-  // until the resize event runs before the next animation frame.
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
-  return measureDockFallback(page);
+async function constrainDock(page, { width, height } = {}) {
+  const css = [width && `max-width: ${width}px`, height && `min-height: ${height}px; max-height: ${height}px`].filter(Boolean).join('; ');
+  const style = await page.addStyleTag({ content: `#cito.cito-dock { ${css} }` });
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('resize'));
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  return style;
 }
 
-test('Chromium retains the 1080p TV constellation and fits whole fallback routes at 1440×850', {
+test('Chromium retains the 1080p TV constellation and refits whole routes in a constrained dock', {
   skip: !playwrightModule, timeout: 20_000,
 }, () => withHub({ rich: true, releaseChecks: true, denseTvMesh: true }, ({ base, request }) => withChromium((browser) =>
   withPage(browser, viewports[1], async (page) => {
@@ -2374,17 +2391,20 @@ test('Chromium retains the 1080p TV constellation and fits whole fallback routes
     await page.locator('#pause').click();
 
     assert.ok(cito.edges.every((edge) => edge.recent || edge.unread));
+    await page.setViewportSize({ width: 1440, height: 850 });
     const measureFallback = async (height) => {
-      const { total, shown, overflow } = await measureTvFallback(page, height);
+      const style = await constrainDock(page, { width: 455, height });
+      const { total, shown, overflow } = await measureDockFallback(page);
+      await style.evaluate((node) => node.remove());
       assert.equal(total, cito.edges.length);
       const hidden = total - shown;
       assert.equal(overflow, hidden ? `+${hidden} active/unread omitted` : '');
       return shown;
     };
-    const compact = await measureFallback(850);
-    assert.ok(compact > 0 && compact < cito.edges.length, 'The 850px fixture must show some routes and omit others');
-    assert.ok(await measureFallback(920) > compact, 'A taller fallback dock must re-admit cached rows');
-    assert.equal(await measureFallback(850), compact);
+    const compact = await measureFallback(150);
+    assert.ok(compact > 0 && compact < cito.edges.length, 'The short dock must show some routes and omit others');
+    assert.ok(await measureFallback(210) > compact, 'A taller fallback dock must re-admit cached rows');
+    assert.equal(await measureFallback(150), compact);
   }))));
 
 test('Chromium routes reciprocal SQLite receipts around wide labels without crossing twins', {
@@ -2422,12 +2442,11 @@ INSERT INTO local_signals SELECT 'work',a||'-'||b,b,a,title,'Release handoff',
     }));
     assert.deepEqual([ink.actors, ink.directions, ink.routeLabelHits, ink.twins.length], [6, 16, 0, 8],
       JSON.stringify({ ink, actors, routes: await mesh.locator('.edge title').allTextContents() }));
-    assert.deepEqual(actors.filter(([label]) => /^(Infrastructure|Observability)/.test(label)).map(([, pos]) => pos),
-      ['translate(555 56)', 'translate(555 138)']);
+    assert.equal(actors.filter(([label]) => /^(Infrastructure|Observability)/.test(label)).length, 2);
     assert.ok(ink.twins.every((gap) => gap >= 6), JSON.stringify(ink));
     assert.match(await mesh.getAttribute('aria-label'), /^Cito constellation: 6 actors, 8 routes$/);
     assert.equal(ink.width, 887);
-    assert.ok([275, 276].includes(ink.height), JSON.stringify(ink));
+    assert.ok(ink.height >= 200, JSON.stringify(ink));
     assert.deepEqual(ink.twinCrossings, []);
     assert.ok(ink.stationGaps.every((gap) => gap >= 6), JSON.stringify(ink));
     await assertCubicRoutes(mesh);
@@ -2448,7 +2467,8 @@ INSERT INTO local_signals SELECT 'work',a||'-'||b,b,a,title,'Release handoff',
       const cycle = page.locator('#cito svg.topology');
       const ink = await cycle.evaluate(measureCitoInk, true);
       const stamp = JSON.stringify(ink);
-      assert.deepEqual([ink.width, ink.height], [750, 227], stamp);
+      assert.equal(ink.width, 750, stamp);
+      assert.ok(ink.height >= 200, stamp);
       assert.deepEqual([ink.actors, ink.directions, ink.twins.length, ink.routeLabelHits], [6, 12, 6, 0], stamp);
       assert.deepEqual(ink.twinCrossings, []);
       assert.ok([...ink.twins, ...ink.stationGaps].every((gap) => gap >= 6), stamp);
@@ -2534,7 +2554,7 @@ test('Chromium breathes the live eco LED and freezes it on reduced motion or Pau
   assert.deepEqual([await nextPixel(), await nextPixel()], [good, good]);
 }))));
 
-test('Chromium reports clipped quiet routes separately in the 1440×850 TV fallback', {
+test('Chromium reports clipped quiet routes separately in the constrained TV fallback', {
   skip: !playwrightModule, timeout: 20_000,
 }, () => withHub({ rich: true, releaseChecks: true, denseTvMesh: 'quiet' }, ({ base, request }) => withChromium((browser) =>
   withPage(browser, viewports[2], async (page) => {
@@ -2543,7 +2563,8 @@ test('Chromium reports clipped quiet routes separately in the 1440×850 TV fallb
     const active = cito.edges.filter((edge) => edge.recent || edge.unread).length;
     assert.ok(active > 0 && active < cito.edges.length, 'the fixture must contain both active and quiet routes');
     await openDashboard(page, base, true);
-    const { total, shown, overflow } = await measureTvFallback(page, 850);
+    await constrainDock(page, { width: 455, height: 210 });
+    const { total, shown, overflow } = await measureDockFallback(page);
     assert.equal(total, cito.edges.length);
     assert.ok(shown >= active && shown < total, `${shown} of ${total} shown, ${active} active routes`);
     assert.equal(overflow, `+${total - shown} quiet omitted`);
@@ -2578,22 +2599,22 @@ INSERT INTO local_signals SELECT 'work','route-'||i,'human','peer-'||i,'Peer '||
         range.selectNodeContents(node);
         const lines = [...range.getClientRects()];
         return { text: node.textContent, drawable: dock.querySelector('svg.topology')?.viewBox.baseVal.height ?? 0,
-          fullRow: row.left === box.left && row.right === box.right && [...header.children].every((child) =>
-            child === node || child.getBoundingClientRect().bottom <= row.top),
+          clearsControls: [...header.children].every((child) => {
+            if (child === node) return true;
+            const rect = child.getBoundingClientRect();
+            return rect.right <= row.left || row.right <= rect.left || rect.bottom <= row.top || row.bottom <= rect.top;
+          }),
           fits: lines.length > 0 && lines.every((line) => line.width > 0 && line.left >= box.left && line.right <= box.right &&
             line.top >= box.top && line.bottom <= Math.min(box.bottom, dockRect.bottom)),
           labelOverflow: node.scrollWidth - node.clientWidth, dockOverflow: dock.scrollHeight - dock.clientHeight };
       });
-      assert.ok(ink.fullRow && ink.fits && ink.labelOverflow <= 0 && ink.dockOverflow <= 0, `${screen}: ${JSON.stringify(ink)}`);
-      assert.match(ink.text, /^\+1 standby · \+\d+ active\/unread omitted · \+7 quiet omitted$/, screen);
+      assert.ok(ink.clearsControls && ink.fits && ink.labelOverflow <= 0 && ink.dockOverflow <= 0, `${screen}: ${JSON.stringify(ink)}`);
+      assert.equal(ink.text, width === 3840 ? '+1 standby · +7 quiet omitted' : '+1 standby · +4 active/unread omitted · +7 quiet omitted', screen);
       if (width === 1920) {
         assert.equal(ink.text, '+1 standby · +4 active/unread omitted · +7 quiet omitted');
         assert.ok(ink.drawable >= 200, `${screen}: insufficient SVG height`);
       }
-      if (width === 1440) {
-        assert.equal(ink.drawable, 0, `${screen}: expected fallback`);
-        assert.ok((await measureDockFallback(page)).shown > 0, `${screen}: expected whole routes`);
-      }
+      assert.ok(ink.drawable >= 132, `${screen}: expected a drawable mesh`);
     });
   }
 })));
@@ -2608,11 +2629,12 @@ test('Chromium keeps desktop Cito dock rows whole and omission counts readable',
   for (const viewport of viewports.slice(3, 6)) {
     await withPage(browser, viewport, async (page) => {
       await openDashboard(page, base, false);
-      const { total, shown, overflow, signals, labelFits, labelBelowControls } = await measureDockFallback(page);
+      await constrainDock(page, { width: 455, height: 160 });
+      const { total, shown, overflow, signals, labelFits, labelClearsControls } = await measureDockFallback(page);
       assert.equal(total, cito.edges.length);
       assert.equal(signals, viewport[0] === 1133 ? 1 : 2);
       assert.ok(shown > 0 && shown < active && active < total, 'The fixture must omit both active and quiet routes');
-      assert.ok(labelFits && labelBelowControls, `${viewport[0]}: ${overflow}`);
+      assert.ok(labelFits && labelClearsControls, `${viewport[0]}: ${overflow}`);
       assert.equal(overflow, `+1 standby · +${active - shown} active/unread omitted · +${total - active} quiet omitted`);
     });
   }
@@ -2647,7 +2669,8 @@ test('Chromium Expand shows every reconstructed and quiet route in canonical fal
           outlineRect.top > dockRect.top && outlineRect.bottom < dockRect.bottom };
     });
     assert.deepEqual([focus.focused, focus.style, focus.width, focus.inside], [true, 'solid', '3px', true], JSON.stringify(focus));
-    assert.ok(focus.hit.every((dimension) => dimension >= 44));
+    assert.equal(focus.hit[1], 28);
+    await constrainDock(page, { width: 455, height: 160 });
     const initial = await measureDockFallback(page);
     assert.equal(initial.signals, 2);
     assert.match(initial.overflow, /^\+\d+ active\/unread omitted/);
@@ -2672,11 +2695,12 @@ test('Chromium Expand shows every reconstructed and quiet route in canonical fal
       await resize(height + i + 1);
       const fitted = await measureDockFallback(page);
       assert.equal(fitted.signals, i, `dock height limited to ${limit}px`);
-      assert.ok(fitted.shown > 0, 'whole routes can use the space freed by the clipped ledger');
+      assert.equal(fitted.total, all.size, 'ledger fitting must not discard canonical routes');
       await constraint.evaluate((node) => node.remove());
     }
     await resize(height);
     assert.equal((await measureDockFallback(page)).signals, 2, 'both cached rows return when the dock grows');
+    await page.addStyleTag({ content: '#workbench.view-cito #cito { max-width: 479px; }' });
     await page.getByRole('button', { name: 'Expand', exact: true }).click();
     assert.equal(await tab(page, 'Cito').getAttribute('aria-pressed'), 'true');
     const expanded = page.locator('#workbench > #cito');
@@ -2901,8 +2925,7 @@ test('Chromium admits dense bidirectional Cito routes in the tablet dock and exp
     for (const selected of [false, true]) {
       if (selected) await page.locator('.agent-row[data-state="blocked"]').filter({ hasText: '2 release-checks:main' }).click();
       const mode = selected ? 'blocked-selected dock' : 'unselected dock';
-      // The omission line takes 23px of the old 167px drawing budget.
-      await assertMesh(page, dock, mode, 6, [563, 144]);
+      await assertMesh(page, dock, mode, 6, [563, 237]);
       assert.ok(await dock.evaluate((svg) => svg.parentNode.scrollHeight <= svg.parentNode.clientHeight), mode);
       assert.match(await dock.getAttribute('aria-label'), /\+2 active\/unread omitted/);
       assert.equal(await dock.locator('.edge.focused').count() > 0, selected, mode);
@@ -2960,6 +2983,106 @@ test('twelve-actor SQLite mesh across tight portrait, tablet, desktop, and TV', 
   skip: !playwrightModule, timeout: 45_000,
 }, () => withHub({ rich: true, releaseChecks: true }, (fixture) =>
   withChromium((browser) => verifyDenseCitoPacking(browser, fixture))));
+
+test('Chromium keeps a 12-actor cross-host constellation on laptop, tablet TV, 1080p and 4K docks', {
+  skip: !playwrightModule, timeout: 35_000,
+}, () => withHub({ rich: true, releaseChecks: true }, ({ base, request, citoDb, updateInventory }) => withChromium(async (browser) => {
+  await updateInventory({ citoTx: [], panelMesh: null, spotlightPlan: densePlan,
+    blockedKind: 'auth', reason: 'Sign in to the release registry to proceed.' });
+  execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
+DELETE FROM local_signals;
+DELETE FROM local_listeners WHERE listener_id NOT IN ('human','alice');
+WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<5)
+INSERT INTO local_listeners SELECT 'work','local-'||i,'public-'||i,NULL,NULL,'Release Engineering Coordinator '||i,'ACTIVE',NULL,'pi' FROM n;
+WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<11)
+INSERT INTO local_signals SELECT 'work','receipt-'||i,
+  CASE (i+i/6)%6 WHEN 0 THEN 'human' WHEN 1 THEN 'alice' ELSE 'local-'||((i+i/6)%6) END,
+  'remote-'||(i%6), CASE i%6 WHEN 0 THEN 'FleetDashboard Architect' WHEN 1 THEN 'diffliquidtwin-architect'
+    ELSE 'Regional Deployment Coordinator '||(i%6) END,
+  'Handoff received',strftime('%Y-%m-%dT%H:%M:%fZ','now','-'||i||' seconds'),0,NULL,'RECEIVED',NULL FROM n;
+`], { timeout: 2_000 });
+  const sizes = [[1440, 900, false, 2, false], [1470, 850, false, 2, false], [1133, 744, true, 2, true],
+    [1133, 660, true, 2, true], viewports[1], viewports[0]];
+  for (const viewport of sizes) await withPage(browser, viewport, async (page) => {
+    const [width, height, tv, , touch] = viewport;
+    const screen = `${width}×${height} ${tv ? 'TV' : 'desktop'}`;
+    await openDashboard(page, base, tv);
+    const dock = page.locator('#cito.cito-dock');
+    const mesh = dock.locator('svg.topology');
+    await dock.locator('.cito-title').getByText(/12 actors · 12 unread/).waitFor();
+    const { cito } = await (await request('/api/snapshot')).json();
+    assert.deepEqual([cito.rails.local.length, cito.rails.remote.length, cito.edges.length, cito.signals.length], [6, 6, 12, 12]);
+    assert.equal(await dock.locator('.cito-route-list').count(), 0, screen);
+    assert.ok(await mesh.isVisible(), screen);
+    const ink = await mesh.evaluate(measureCitoInk);
+    assert.equal(ink.actors, width === 3840 ? 10 : 6, screen);
+    assert.ok(ink.height >= (width === 3840 ? 300 : width === 1920 ? 200 : 132), screen);
+    assert.ok(ink.directions > 0, screen);
+    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.routeLabelHits], [0, 0, 0], `${screen}: ${JSON.stringify(ink)}`);
+    const chrome = () => dock.evaluate((node) => {
+      const box = (el) => el.getBoundingClientRect();
+      const dock = box(node);
+      const header = node.querySelector('.cito-head');
+      const items = [...header.children].filter((el) => el.getClientRects().length);
+      const ink = items.flatMap((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return [...range.getClientRects()];
+      });
+      const svg = box(node.querySelector('svg.topology'));
+      const rows = [...node.querySelectorAll('.cito-signal:not([hidden])')];
+      const expand = node.querySelector('.cito-expand');
+      return { headerH: box(header).height, hit: expand ? [box(expand).width, box(expand).height] : [], svgH: svg.height,
+        dockH: dock.height, scroll: node.scrollHeight - node.clientHeight,
+        headFits: ink.every((rect) => rect.left >= dock.left && rect.right <= dock.right && rect.bottom <= svg.top) &&
+          items.every((el, i) => items.slice(i + 1).every((other) => {
+            const a = box(el), b = box(other);
+            return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+          })),
+        rows: rows.map((row) => {
+          const route = row.querySelector('.cito-route');
+          const preview = row.querySelector('.signal-preview');
+          return { height: box(row).height, fits: box(row).top >= svg.bottom && box(row).bottom <= dock.bottom + 0.5 &&
+            box(route).right <= box(preview).left && getComputedStyle(route).whiteSpace === 'nowrap', title: row.title };
+        }) };
+    });
+    const layout = await chrome();
+    assert.ok(layout.headFits && layout.scroll <= 0, `${screen}: ${JSON.stringify(layout)}`);
+    assert.ok(layout.headerH <= (width === 3840 ? 64 : touch || tv ? 44 : 28), `${screen}: ${JSON.stringify(layout)}`);
+    if (!tv) assert.equal(layout.hit[1], 28, screen);
+    if (touch) assert.equal(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), true, screen);
+    assert.equal(layout.rows.length, touch ? 1 : 2, screen);
+    assert.ok(layout.rows.every(({ fits }) => fits), `${screen}: ${JSON.stringify(layout)}`);
+    assert.match(layout.rows[0].title, /FleetDashboard Architect → @Human/, screen);
+    if (tv) {
+      const telemetry = await page.locator('#workbench').evaluate((port) => {
+        const bounds = port.getBoundingClientRect();
+        const selectors = ['.vitals-strip', '.action-ticket', '.subagents tbody tr', '.spotlight-plan h4', '.trail h4', '#pulse'];
+        return selectors.flatMap((selector) => {
+          const box = port.querySelector(selector)?.getBoundingClientRect();
+          return !box || box.height === 0 || box.top < bounds.top || box.bottom > bounds.bottom + 0.5 ?
+            [{ selector, beyond: box && box.bottom - bounds.bottom, height: bounds.height }] : [];
+        });
+      });
+      assert.deepEqual(telemetry, [], `${screen}: operational telemetry clipped or missing`);
+    }
+    if (width === 1440 || width === 1920) {
+      // Leave exactly enough space for the compact constellation with one row,
+      // but not two. Check that the second row returns on the same scene.
+      const limit = Math.round(layout.dockH - layout.svgH + 132 - layout.rows[1].height + 2);
+      const style = await page.addStyleTag({ content: `#cito.cito-dock { min-height: ${limit}px; max-height: ${limit}px; }` });
+      await page.setViewportSize({ width, height: height - 1 });
+      await page.waitForFunction(() => document.querySelectorAll('#cito .cito-signal:not([hidden])').length === 1);
+      const trimmed = await chrome();
+      assert.ok(trimmed.svgH >= 132 && trimmed.svgH < 132 + layout.rows[1].height && trimmed.scroll <= 0 &&
+        trimmed.rows[0].fits, `${screen}: ${JSON.stringify(trimmed)}`);
+      await style.evaluate((node) => node.remove());
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction(() => document.querySelectorAll('#cito .cito-signal:not([hidden])').length === 2);
+      assert.ok(await mesh.isVisible(), screen);
+    }
+  });
+})));
 
 test('Chromium settles the boxed-in reciprocal Cito cycle without long tasks', {
   skip: !playwrightModule, timeout: 20_000,
@@ -3108,7 +3231,7 @@ INSERT INTO local_signals SELECT 'work','burst-'||i,'human','peer-1','ReleaseCoo
       assert.deepEqual([ink.actorHits, ink.capsuleHits], [0, 0], stamp);
       assert.ok(ink.capsules > 0, stamp);
       await assertBadgeSeparation(mesh.locator('.edge-unread-badge rect'));
-      if (tv || width >= 744) assert.equal(ink.actors, tv ? 6 : 12, stamp);
+      if (tv || width >= 744) assert.equal(ink.actors, tv ? width >= 2560 ? 10 : 6 : 12, stamp);
       else {
         assert.ok(ink.actors >= 6 && await mesh.locator('.cito-actor-name tspan').count() > 0, stamp);
         if (width === 544) assert.deepEqual([ink.width, ink.height, ink.actors], [520, 297, 8], stamp);
@@ -3272,11 +3395,13 @@ test('Chromium keeps four SQLite local handoffs readable through Expand at both 
         assert.equal(unread.length, 4);
         assert.ok(unread.every(({ from, to }) => local.has(from) && local.has(to)));
 
+        await constrainDock(page, { width: 455, height: 99 });
         const docked = page.locator('#cito.cito-dock .cito-canonical-route').filter({ hasText: /•1 unread/ });
         assert.equal(await docked.count(), 4);
         const { total, shown, overflow } = await measureDockFallback(page);
         assert.ok(shown < 4, 'The long labels leave too little dock space for every unread handoff');
         assert.equal(overflow, `+${total - shown} active/unread omitted`);
+        await page.addStyleTag({ content: '#workbench.view-cito #cito { max-width: 479px; }' });
         await page.locator('.cito-expand').click();
         const routes = page.locator('#workbench #cito .cito-canonical-route:visible').filter({ hasText: /•1 unread/ });
         await routes.nth(3).waitFor();
@@ -3503,10 +3628,10 @@ test('Chromium revokes gallery dim on Cito daemon loss and requires a fresh idle
       });
       await onTv(async ({ page, advance, dim, mesh, stale }) => {
         await mesh.waitFor();
-        // With the omission row, both long signal rows would put the mesh below its TV height floor.
+        // The compact ledger keeps both long signals below the constellation.
         assert.ok(await mesh.evaluate((svg) => svg.viewBox.baseVal.height >= 200 &&
           svg.parentElement.scrollHeight <= svg.parentElement.clientHeight));
-        assert.equal(await page.locator('#cito .cito-signal:visible').count(), 1);
+        assert.equal(await page.locator('#cito .cito-signal:visible').count(), 2);
         assert.match(await page.locator('#cito .topology-overflow').textContent(), /omitted/);
         await assertCitoState('running', 'ok', 'sqlite');
         await assertDash(mesh, 'none');

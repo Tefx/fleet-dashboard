@@ -737,7 +737,8 @@ test('Cito measures drawable space after chrome at each tier and reuses the SVG 
   const { model, options } = mesh();
   for (const [screen, tv, full, width, height, font] of [
     [[3840, 2160], true, false, 1040, 300, 24], [[1920, 1080], true, false, 700, 200, 16],
-    [[1280, 900], false, false, 520, 144, 12], [[1280, 900], false, true, 520, 272, 12],
+    [[1133, 744], true, false, 480, 132, 12],
+    [[1280, 900], false, false, 480, 132, 12], [[1280, 900], false, true, 480, 272, 12],
   ]) {
     [viewport.innerWidth, viewport.innerHeight] = screen;
     const opts = { ...options, tv, full };
@@ -751,6 +752,10 @@ test('Cito measures drawable space after chrome at each tier and reuses the SVG 
       target.clientWidth = w;
       target.clientHeight = h;
       renderCito(target, model, false, false, opts);
+      if (font === 16) {
+        assert.match(target.querySelector('.cito-actor-name').getAttribute('style'), /12px/, 'TV falls through to its compact tier');
+        continue;
+      }
       assert.equal(target.querySelector('.topology'), undefined);
       assert.deepEqual(withClass(target.querySelector('.cito-route-list'), 'peer-handle').slice(0, 2).map((n) => n.textContent),
         ['◇ Alice', '@Human']);
@@ -760,7 +765,7 @@ test('Cito measures drawable space after chrome at each tier and reuses the SVG 
     assert.equal(target.querySelector('.topology'), svg);
     assert.equal(target.querySelector('.cito-route-list'), undefined);
   }
-  for (const [screenW, screenH, width, height, tv] of [[1440, 850, 680, 290, true], [1280, 619, 600, 214, false],
+  for (const [screenW, screenH, width, height, tv] of [[1440, 850, 479, 290, true], [1280, 619, 600, 214, false],
     [390, 844, 370, 340, false]]) {
     Object.assign(viewport, { innerWidth: screenW, innerHeight: screenH });
     Object.assign(target, { clientWidth: width, clientHeight: height });
@@ -773,7 +778,7 @@ test('Cito measures drawable space after chrome at each tier and reuses the SVG 
 });
 
 test('Cito counts clipped docked routes by activity and restores them when expanded', (t) => {
-  const target = setupDom(t, { width: 519 });
+  const target = setupDom(t, { width: 479 });
   setGlobal(t, 'window', { innerWidth: 1440, innerHeight: 850 });
   const peers = Array.from({ length: 12 }, (_, i) => peer(`peer-${i}`));
   const draw = (options, active, omitted_active_routes = 0, standby_count = 0) => renderCito(target, {
@@ -815,7 +820,7 @@ test('Cito counts clipped docked routes by activity and restores them when expan
 });
 
 test('Cito Expand keeps reconstructed routes and the displaced quiet route in canonical fallback', (t) => {
-  const target = setupDom(t, { width: 519 });
+  const target = setupDom(t, { width: 479 });
   const local = [human, ...Array.from({ length: 5 }, (_, i) => ({ id: `peer-${i}`, label: `Peer ${i}` }))];
   const pairs = local.flatMap(({ id: from }, i) => local.slice(i + 1).map(({ id: to }) => ({ from, to }))).slice(0, 13);
   const [quiet, ...active] = pairs;
@@ -829,7 +834,7 @@ test('Cito Expand keeps reconstructed routes and the displaced quiet route in ca
   draw(true);
   assert.equal(withClass(target, 'edge').length, 12);
   assert.equal(target.querySelector('.topology-overflow').textContent, '+1 quiet omitted');
-  target.clientWidth = 519;
+  target.clientWidth = 479;
   draw(false);
   target.querySelector('.cito-expand').click();
   assert.equal(target.querySelector('.cito-constellation'), undefined);
@@ -842,14 +847,24 @@ test('Cito Expand keeps reconstructed routes and the displaced quiet route in ca
   assert.equal(target.querySelector('.topology-overflow').textContent, '');
 });
 
-test('Cito admits up to six docked or twelve expanded actors and distinguishes standby from omitted routes', (t) => {
+test('Cito admits six in standard docks, ten on large TV and twelve expanded, with separate omission counts', (t) => {
   const target = setupDom(t, { width: 520, height: 342 });
+  const viewport = { innerWidth: 3840, innerHeight: 2160 };
+  setGlobal(t, 'window', viewport);
   const local = [human, ...Array.from({ length: 11 }, (_, i) => ({ id: `actor-${i}`, label: `Actor ${i}` })), peer('standby')];
   const model = { ...empty, rails: { local }, standby_count: 8,
     edges: local.slice(1, -1).map(({ id }) => ({ from: id, to: human.id, unread_count: 2 })) };
   renderCito(target, model, false, false, { full: false });
   assert.equal(withClass(target, 'cito-actor').length, 6);
   assert.equal(target.querySelector('.topology-overflow').textContent, '+8 standby · +6 active/unread omitted');
+  Object.assign(target, { clientWidth: 1774, clientHeight: 622 });
+  renderCito(target, model, false, false, { full: false, tv: true });
+  assert.equal(withClass(target, 'cito-actor').length, 10);
+  assert.equal(target.querySelector('.topology-overflow').textContent, '+8 standby · +2 active/unread omitted');
+  viewport.innerWidth = 1920;
+  renderCito(target, model, false, false, { full: false, tv: true });
+  assert.equal(withClass(target, 'cito-actor').length, 6);
+  Object.assign(target, { clientWidth: 520, clientHeight: 342 });
   renderCito(target, model, false, false, { full: true });
   // At the minimum expanded size, crossings use bridges instead of collapsing the mesh.
   assert.equal(target.querySelector('.cito-route-list'), undefined);
@@ -927,7 +942,7 @@ test('Cito fits wrapped portrait actors and lists omitted wire routes even when 
   assert.equal(target.querySelector('.edge'), edge, 'cache hit preserves drawn route keys');
   check(8, 5, '+6 active/unread omitted');
   checkList('Omitted Cito routes', omitted());
-  draw(519, 297);
+  draw(479, 297);
   checkList('Canonical Cito routes', edges);
   draw(520, 297);
   checkList('Omitted Cito routes', omitted());

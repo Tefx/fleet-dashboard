@@ -369,9 +369,11 @@ function drawable(scene, options, full) {
   const height = Math.floor(options.height ?? available);
   const large = options.tv && viewport?.innerWidth >= 2560 && viewport.innerHeight >= 1400;
   const portrait = viewport?.innerWidth < 1024;
-  const [minW, minH, sprite, font, label, clearance] = large ? [1040, 300, 60, 24, 232, 18] :
-    options.tv ? [700, 200, 40, 16, 174, 12] : [520, full ? 272 : 144, 20, portrait ? 16 : 12, portrait ? 174 : 112, 12];
-  if (width >= minW && height >= minH) return { width, height, sprite, font, label, clearance, cap: full && !options.tv ? 12 : 6 };
+  const fullTv = options.tv && width >= 700 && height >= 200;
+  const [minW, minH, sprite, font, label, clearance, cap] = large ? [1040, 300, 60, 24, 232, 18, 10] :
+    fullTv ? [700, 200, 40, 16, 174, 12, 6] :
+      [480, full ? 272 : 132, 20, portrait ? 16 : 12, portrait ? 174 : 112, 12, full && !options.tv ? 12 : 6];
+  if (width >= minW && height >= minH) return { width, height, sprite, font, label, clearance, cap };
 }
 
 function admit({ actors, routes, omittedActive }, cap) {
@@ -1150,7 +1152,6 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
   if (typeof scene.onExpand === 'function' && !scene.expand) {
     scene.expand = element('button', 'cito-expand', 'Expand');
     scene.expand.type = 'button';
-    scene.expand.setAttribute('style', 'min-width:44px;min-height:44px');
     scene.expand.addEventListener('click', () => scene.onExpand?.());
     scene.header.append(scene.expand);
   } else if (typeof scene.onExpand !== 'function' && scene.expand) {
@@ -1186,9 +1187,18 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
     // Dock omissions can add a header line, reducing both budgets.
     if (fitDock && scene.header.getBoundingClientRect().height > height) fitFallback();
   };
+  const fitConstellation = () => {
+    fitLedger(scene, fitDock);
+    let measured = drawable(scene, options, full);
+    if (!measured && fitDock && scene.feed.children.length > 1 && !scene.feed.children[1].hidden) {
+      // Keep the constellation and omission counts ahead of the second ledger row.
+      scene.feed.children[1].hidden = true;
+      measured = drawable(scene, options, full);
+    }
+    return measured;
+  };
   setOverflow(resolved.omittedActive);
-  fitLedger(scene, fitDock);
-  let size = resolved.actors.length ? drawable(scene, options, full) : undefined;
+  let size = resolved.actors.length ? fitConstellation() : undefined;
   if (!size) return fallback();
   if (!scene.svg) {
     scene.svg = svgElement('svg', { role: 'img' });
@@ -1204,15 +1214,11 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
   if (svg.getAttribute('class') !== className) svg.setAttribute('class', className);
   if (svg.parentNode !== container) container.insertBefore(svg, scene.list ?? scene.feed);
   let admitted = admit(resolved, size.cap);
-  const refitDock = () => {
-    fitLedger(scene, fitDock);
-    let measured = drawable(scene, options, full);
-    if (!measured && options.tv && scene.feed.children.length > 1) {
-      // Keep the constellation and omission counts ahead of the second ledger row.
-      fitRows(scene.feed, () => scene.feed.children[0].getBoundingClientRect().bottom);
-      measured = drawable(scene, options, full);
-    }
-    return measured;
+  const shrinkTo = (measured) => {
+    if (measured.height >= size.height) return false;
+    size = measured;
+    if (admitted.actors.length > size.cap) admitted = admit(resolved, size.cap);
+    return true;
   };
   while (true) {
     paintActors(scene, admitted.actors, size, options);
@@ -1221,9 +1227,9 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
     const height = fitDock ? scene.header.getBoundingClientRect().height : 0;
     setOverflow(admitted.omitted, admitted.quietOmitted);
     if (fitDock && scene.header.getBoundingClientRect().height > height) {
-      const measured = refitDock();
+      const measured = fitConstellation();
       if (!measured) return fallback();
-      if (measured.height < size.height) size = measured;
+      if (shrinkTo(measured)) continue;
     }
     const packing = lattice(actors, size, extraLabelHeight);
     if (actors.length > packing.x.count * packing.y.count) {
@@ -1256,9 +1262,9 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
     const beforeOverflow = fitDock ? scene.header.getBoundingClientRect().height : 0;
     const overflow = setOverflow(resolved.omittedActive + activeOmitted, omittedRoutes.length - activeOmitted);
     if (fitDock && scene.header.getBoundingClientRect().height > beforeOverflow) {
-      const measured = refitDock();
+      const measured = fitConstellation();
       if (!measured) return fallback();
-      if (measured.height < size.height) { size = measured; continue; }
+      if (shrinkTo(measured)) continue;
     }
     const label = `Cito constellation: ${actors.length} actors, ${scene.drawnKeys.size} routes${overflow ? `; ${overflow}` : ''}`;
     if (svg.getAttribute('aria-label') !== label) svg.setAttribute('aria-label', label);
