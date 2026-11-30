@@ -292,7 +292,10 @@ test('Larva presence does not depend on the displayed persona', async (t) => {
 });
 
 test('observes all four optional integrations, then clears stale optional projections', async (t) => {
-  const branch = [{ type: 'custom', customType: 'nunc.memory', data: { nunc: { slots: [{ id: 's1', text: 'Keep test evidence' }] } } }];
+  const branch = [{ type: 'custom', customType: 'nunc.memory', data: { nunc: { slots: [
+    { id: 's1', text: '## Test evidence\r\n\r\n  Authorization: Digest synthetic-slot-secret\r\nKeep receipt' },
+    { id: 's2', text: 'Keep test evidence\nNo heading here' },
+  ] } } }];
   const h = await harness(t, { plan: PLAN, branch, statuses: [
     ['larva', '\x1b[33m🎭 orchestrator\x1b[0m'], ['larva-subagents', '🤖 1 · 2 🛑'], ['reminders', '⏰ 1'],
     ['cito', '\x1b[32mCito · workstation (3)\x1b[0m'], ['nunc', '🧠 1'],
@@ -307,7 +310,9 @@ test('observes all four optional integrations, then clears stale optional projec
   assert.equal(h.live.get('pi/meta').title, `${personaIcon('orchestrator')} orchestrator`);
   assert.equal(meta.mesh, 'workstation (3)');
   assert.deepEqual(decodeMesh(meta.mesh), { v: 1, label: 'workstation', unread_count: 3 });
-  assert.deepEqual(h.payload('pi/nunc').slots, [{ id: 's1', head: 'Keep test evidence' }]);
+  assert.deepEqual(h.payload('pi/nunc').slots, [
+    { id: 's1', head: '## Test evidence · [redacted] Keep receipt' }, { id: 's2', head: 'Keep test evidence No heading here' },
+  ]);
   assert.deepEqual(h.payload('vectl/plan'), {
     v: 1, project: 'Build pipeline', total_phases: 2, done_phases: 1, complete: false, more_phases: 0,
     total_steps: 4, done_steps: 2, rem_total_steps: 3, rem_done_steps: 1, rem_claimed_steps: 1,
@@ -355,6 +360,7 @@ test('projects full meta/detail telemetry, preserving semantic tool durations an
   const detail = () => h.payload('pi/detail');
   const meta = () => h.payload('pi/meta');
   assert.equal(detail().intent, 'Build test fixtures');
+  h.emit('message_end', { message: { role: 'assistant', content: [{ type: 'text', text: 'Fixtures drafted' }] } });
   h.emit('agent_start');
   h.emit('tool_execution_start', { toolCallId: 'test-1', toolName: 'bash', args: { command: 'node --test token=opaque' } });
   h.emit('ui_prompt_start', { kind: 'confirm', title: 'Never project prompt titles' });
@@ -363,10 +369,10 @@ test('projects full meta/detail telemetry, preserving semantic tool durations an
     mesh: '', sys: { ts: EPOCH, cpu_pct: null, mem_pct: 50, mem_used_bytes: 16384, mem_total_bytes: 32768,
       load1: 0.5, cores: 1, swap_gb: 1, pressure: 'warn' },
     nunc: '↻4', nunc_count: 4, ctx: 25, win: '128k', cache: 40, cost: 0.15,
-    model: 'test-model', provider: 'example', think: 'medium', branch: 'feature/ready', tool: 'bash', last: '🧪 Running tests',
+    model: 'test-model', provider: 'example', think: 'medium', branch: 'feature/ready', tool: 'bash', last: 'Fixtures drafted',
   });
   assert.deepEqual(detail().usage, { turns: 1, ctx_tok: 32000, win_tok: 128000, in_tok: 62, out_tok: 37, cache_tok: 52 });
-  assert.deepEqual(detail().in_flight, [{ id: 'test-1', name: 'bash', summary: '🧪 Running tests', started_at: EPOCH }]);
+  assert.deepEqual(detail().in_flight, [{ id: 'test-1', name: 'bash', summary: 'Running tests', started_at: EPOCH }]);
   h.emit('ui_prompt_end');
   assert.equal(meta().blocked_kind, undefined);
   h.advance(23);
@@ -376,9 +382,10 @@ test('projects full meta/detail telemetry, preserving semantic tool durations an
   h.emit('tool_execution_end', { toolCallId: 'missing', toolName: 'grep', isError: true, durationMs: 42.6,
     result: { content: [{ type: 'text', text: 'Unstructured failure details' }] } });
   assert.deepEqual(detail().tools, [
-    { name: 'grep', summary: '🔎 Searching files', ms: 43, err: true },
-    { name: 'bash', summary: '🧪 Running tests', ms: 23 },
+    { name: 'grep', summary: 'Searching files', ms: 43, err: true },
+    { name: 'bash', summary: 'Running tests', ms: 23 },
   ]);
+  assert.equal(meta().last, 'Fixtures drafted');
   assert.doesNotMatch(JSON.stringify(h.records), /opaque|Never project|Unstructured failure/);
   entries.push({ type: 'message', message: { role: 'assistant', usage: { input: 90, cacheRead: 10, output: 5 } } });
   h.emit('turn_end');
@@ -388,18 +395,22 @@ test('projects full meta/detail telemetry, preserving semantic tool durations an
 
 test('semantic summaries never expose shell strings, search inputs, or directory prefixes', () => {
   const cases = [
-    ['bash', { command: 'cargo test -- opaque-shell-argument' }, '🧪 Running tests'],
-    ['bash', { command: 'echo private-shell-content' }, '🐚 Running shell command'],
-    ['read', { path: '/alice/private/notes.md' }, '📖 Reading notes.md'],
-    ['edit', { path: 'C:\\alice\\private\\notes.md', edits: ['never visible'] }, '✍️ Editing notes.md'],
-    ['write', { path: '/alice/Authorization: Digest synthetic-suffix\npublic.md' }, '✍️ Editing [redacted] public.md'],
-    ['read', { path: `/${'a'.repeat(60)}/Cookie: id=private; other=opaque` }, '📖 Reading [redacted]'],
-    ['grep', { pattern: 'sensitive needle' }, '🔎 Searching files'],
-    ['mcp__local__codegraph_explore', { query: 'sensitive query' }, '🧭 Exploring CodeGraph'],
-    ['larva_subagent', { persona_id: 'executor', task: 'sensitive task' }, '🚀 Dispatching executor'],
-    ['larva_subagent_wait', {}, '📡 Waiting on subagents'],
-    ['mcp__local__vectl_claim', {}, '📋 Claiming Vectl step'],
-    ['echo_tool', { result: 'raw' }, '🔧 echo_tool'],
+    ['bash', { command: 'cargo test -- opaque-shell-argument' }, 'Running tests'],
+    ['bash', { command: 'echo private-shell-content' }, 'Running shell command'],
+    ['read', { path: '/alice/private/notes.md' }, 'Reading notes.md'],
+    ['edit', { path: 'C:\\alice\\private\\notes.md', edits: ['never visible'] }, 'Editing notes.md'],
+    ['write', { path: '/alice/Authorization: Digest synthetic-suffix\npublic.md' }, 'Editing [redacted] public.md'],
+    ['read', { path: `/${'a'.repeat(60)}/Cookie: id=private; other=opaque` }, 'Reading [redacted]'],
+    ['grep', { pattern: 'sensitive needle' }, 'Searching files'],
+    ['find', { pattern: 'sensitive needle' }, 'Searching files'],
+    ['mcp__local__codegraph_explore', { query: 'sensitive query' }, 'Exploring CodeGraph'],
+    ['larva_subagent', { persona_id: 'executor', task: 'sensitive task' }, 'Dispatching executor'],
+    ['larva_subagent_wait', {}, 'Waiting on subagents'],
+    ['larva_subagent_select', {}, 'Waiting on subagents'],
+    ['mcp__local__vectl_claim', {}, 'Claiming Vectl step'],
+    ['mcp__local__vectl_complete', {}, 'Completing Vectl step'],
+    ['mcp__local__vectl_mutate', {}, 'Updating Vectl plan'],
+    ['echo_tool', { result: 'raw' }, 'echo_tool'],
   ];
   for (const [name, args, expected] of cases) assert.equal(summarizeToolCall(name, args), expected);
 });
@@ -581,6 +592,31 @@ test('retains plan aggregates and exact omission counts when extended telemetry 
   assert.equal(record.active.steps[0].id, 'v0.17');
   assert.ok(record.active.steps.length < 12);
   assert.ok(record.pipeline.length < 6);
+});
+
+test('intent retains human goals across transient turns and excludes attachments before redaction and clipping', async (t) => {
+  const user = (text) => ({ type: 'message', message: { role: 'user', content: [{ type: 'text', text }] } });
+  const attachment = `<file name="notes.md">\r\n${'attachment-only text '.repeat(60)}\r\n</file>`;
+  const branch = [user('[TIMER_EVENT]\nDo not use system continuation text'),
+    user(`${attachment}\r\n\r\nContinue the fixture conversion`)];
+  const h = await harness(t, { branch });
+  const intent = () => h.payload('pi/detail').intent;
+  const submit = (prompt) => {
+    h.emit('before_agent_start', { prompt });
+    h.emit('agent_start');
+    return intent();
+  };
+  assert.equal(intent(), 'Continue the fixture conversion');
+  assert.equal(submit(`${attachment}\n\nVerify ${'船'.repeat(119)}\nAuthorization: Digest ${'synthetic-secret '.repeat(50)}`),
+    `Verify ${'船'.repeat(119)} [redacted]`);
+  const task = intent();
+  for (const prompt of [attachment, '[TIMER_EVENT] Resume the queued work', '[LARVA_SUBAGENT_RESULT]\nChild completed']) {
+    assert.equal(submit(prompt), task);
+  }
+  assert.equal(submit(`Review the results\n\n${attachment}`), 'Review the results');
+  h.emit('session_tree');
+  assert.equal(intent(), 'Continue the fixture conversion');
+  assert.doesNotMatch(JSON.stringify(h.records), /attachment-only|synthetic-secret|Resume the queued work|Child completed/);
 });
 
 test('redacts complete CLI credentials before emitting the prompt intent', async (t) => {

@@ -5,11 +5,13 @@ import { createServer, get } from 'node:http';
 import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadConfig, listenWithHandover } from '../bin/fleet-hub.mjs';
 import { createCitoCollector, resolveCitoPort } from '../src/collectors/cito-collector.mjs';
 import { createRexCollector, parseHostsSpec } from '../src/collectors/rex-collector.mjs';
 import { createHttpServer } from '../src/server/http-server.mjs';
+import { buildCitoModel } from '../src/core/cito-model.mjs';
 
 const root = new URL('../', import.meta.url);
 const web = new URL('web/', root);
@@ -88,7 +90,8 @@ const globSignals = [
 ];
 const sysFields = { cpu_pct: 87, mem_pct: 75, mem_used_bytes: 6 * 2 ** 30, mem_total_bytes: 8 * 2 ** 30,
   load1: 4.25, cores: 4, swap_gb: 1.5, pressure: 'critical' };
-const detail = { intent: '### Validate the **release build** against the `deployment checklist` and confirm the rollback procedure. 审核：**发布 `service.mjs`**，完成。',
+const goal = 'Validate the **release build** against the `deployment checklist` and confirm the rollback procedure. 审核：**发布 `service.mjs`**，完成。';
+const detail = { intent: `Load and execute the release-check skill (/home/alice/skills/release-check/SKILL.md) for: ${goal}\n1. Load the local playbook.`,
   in_flight: [{ id: 'build', name: 'build', summary: '**Compiling** the [release bundle](https://example.com/build)', started_at: Date.now() - 12_400 }],
   tools: [{ name: 'lint', summary: 'Check formatting', ms: 85, err: false }, { name: 'test', ms: 314, is_error: true }],
   subagents: [{ id: 'child-run.jsonl', persona: 'frontend-engineer', status: 'running', active_tool: 'build', thinking: true, age_s: 45 }],
@@ -114,7 +117,10 @@ const densePlan = { ...plan, total_steps: 8, rem_total_steps: 7, active: { ...ac
 function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = false, legacyName = 'Legacy workspace',
   panelCwd = rich ? denseCwd : cwd, model = 'Build model', sessionLabel = 'Build room', intent = detail.intent, mission = false,
   spotlightPlan, releaseRepo, releaseTitle = 'Release agent', phoneMission = false,
-  panelState = rich ? 'blocked' : 'working' }) {
+  panelState = rich ? 'blocked' : 'working', panelAge = 125, panelGit = detail.git, blockedKind = rich ? blocker : undefined,
+  reason, panelSub = rich ? 3 : 1, nuncSlots = rich ? denseSlots : slots, extraSubagents = [], standbyAge = 125,
+  idleReminder = false, eco = false,
+  citoTx = detail.cito_tx, panelMesh = 'Alice (1)' }) {
   const record = (id, fields) => ({ app: 'pi', id, msg: JSON.stringify({ v: 1, ...fields }) });
   const row = { session_id: 'work', session_label: sessionLabel, window_id: 'service', window_index: 2,
     program_status_ok: true, process_ok: true };
@@ -122,14 +128,15 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
   const reported = summaryOnly ? { ...detail, intent, subagents: [] } : !rich ? { ...detail, intent } : { ...detail, intent,
     usage: { ...detail.usage, ctx_tok: 68400, win_tok: 200000, turns: 142, in_tok: 45200, out_tok: 12400 }, subagents: [...detail.subagents,
     { id: 'review-run.jsonl', persona: 'software-engineer', status: 'running', active_tool: 'read', age_s: 35 },
-    { id: 'check-run.jsonl', persona: 'frontend-engineer', status: 'running', active_tool: 'test', age_s: 30 }] };
+    { id: 'check-run.jsonl', persona: 'frontend-engineer', status: 'running', active_tool: 'test', age_s: 30 }, ...extraSubagents] };
   const panels = endpoint !== 'buildbox' ? {} : {
-    panel: { ...row, focused: true, foreground: { cwd: panelCwd, pid: 74 }, records: [status(panelState, 'Agent work'),
+    panel: { ...row, focused: true, foreground: { cwd: panelCwd, pid: 74 }, records: [
+      { ...status(panelState, 'Agent work', panelAge), msg: reason },
       record('pi/meta', { sid: 'alice-session', larva: true, persona: spotlightPlan ? 'orchestrator' : 'software-engineer', branch: 'main', model,
-        think: 'high', ctx: rich ? 34 : 50, cache: rich ? 88 : 20, cost: rich ? 122.71 : 1.25, sub: rich ? 3 : 1, rem: 2, mesh: 'Alice (1)',
-        ...(rich ? { blocked_kind: blocker } : {}), sys: { ...sysFields, ...(rich ? { load1: 13.1, swap_gb: 3.6 } : {}), ts: Date.now() } }),
-      record('pi/detail', reported), record('vectl/plan', rich ? spotlightPlan ?? densePlan : plan),
-      record('pi/nunc', { count: rich ? denseSlots.length : slots.length, slots: rich ? denseSlots : slots })] },
+        think: 'high', ctx: rich ? 34 : 50, cache: rich ? 88 : 20, cost: rich ? 122.71 : 1.25, sub: panelSub, rem: 2, mesh: panelMesh,
+        blocked_kind: blockedKind, sys: { ...sysFields, ...(rich ? { load1: 13.1, swap_gb: 3.6 } : {}), ts: Date.now() } }),
+      record('pi/detail', { ...reported, git: panelGit, cito_tx: citoTx }), record('vectl/plan', rich ? spotlightPlan ?? densePlan : plan),
+      record('pi/nunc', { count: nuncSlots.length, slots: nuncSlots })] },
     shell: { ...row, foreground: { cwd: rich ? denseCwd : cwd, name: 'bash' }, records: [] },
     waiting: { ...row, window_id: 'tools', window_index: 3, foreground: { cwd: '/home/alice/tools' },
       records: [status(backgroundUrgent ? 'blocked' : 'working'), record('pi/meta', { persona: 'frontend-engineer', ctx: 72, cache: 20, sub: 1 }),
@@ -162,10 +169,11 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
         endpoint === 'buildbox' && i === 2 ? cwd : `/home/alice/${endpoint}-${i}`;
       panels[id] = { ...row, window_id: id, window_index: i + 5, foreground: { cwd: agentCwd },
         records: [status(sleeps ? 'done' : joinsPhoneMission ? 'working' : state, `Checking ${endpoint}`,
-          sleeps ? (i === 3 || phoneMission ? 1300 : 1190) : 125), record('pi/meta', {
+          sleeps ? (i === 3 || phoneMission ? 1300 : 1190) : state === 'idle' ? standbyAge : 125), record('pi/meta', {
           persona: agentCwd === cwd ? 'software-engineer' : state === 'idle' ? idlePersonas[i % idlePersonas.length] : personas[i],
           branch: 'main', ...(endpoint === 'runner' && i === 1 ? { think: 'xhigh' } : {}),
-          ctx: 13 + i, last: 'Checking build artifacts', ...(i === 0 && endpoint !== 'buildbox' ? {
+          ctx: 13 + i, ...(idleReminder && endpoint === 'buildbox' && i === 2 && { rem: 1 }),
+          last: 'Checking build artifacts', ...(i === 0 && endpoint !== 'buildbox' && !(eco && endpoint === 'archive') ? {
             sys: { ...sysFields, ts: Date.now(), cpu_pct: endpoint === 'runner' ? 29 : 63, load1: 1.1, swap_gb: 0, pressure: 'normal' },
           } : {}) }), ...(ownsMission ? [record('vectl/plan', { ...densePlan,
           done_phases: 75, total_phases: 79, more_phases: 1,
@@ -241,9 +249,29 @@ INSERT INTO local_signals SELECT 'work','dense-'||a.id||'-'||b.id,b.id,a.id,a.id
   FROM peers a CROSS JOIN peers b WHERE a.id < b.id AND (a.id <> 'alice' OR b.id IN ('human','vector'));
 INSERT INTO local_signals VALUES ('work','sent-review','alice','vector','Vector','Build ready',
   strftime('%Y-%m-%dT%H:%M:%fZ','now','-20 seconds'),0,NULL,'RECEIVED',1);
-${denseTvMesh === 'quiet' ? `
+${denseTvMesh === 'quiet' || denseTvMesh === 'docked' || denseTvMesh === 'expanded' ? `
 UPDATE local_signals SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours'), acknowledged_at_ms = 1
   WHERE signal_id NOT IN ('release-2', 'release-3', 'sent-review');
+` : ''}
+${denseTvMesh === 'docked' || denseTvMesh === 'expanded' ? `
+UPDATE local_listeners SET title = CASE listener_id WHEN 'carol' THEN 'Release Coordination'
+  WHEN 'dana' THEN 'Verification Desk' WHEN 'eli' THEN 'FleetDashboard Architect' ELSE title END;
+UPDATE local_signals SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 seconds')
+  WHERE signal_id LIKE 'dense-%' AND signal_id NOT IN ('dense-dana-eli', 'dense-dana-vector');
+UPDATE local_signals SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), acknowledged_at_ms = NULL
+  WHERE signal_id = 'dense-carol-dana';
+UPDATE local_signals SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 seconds'), acknowledged_at_ms = NULL
+  WHERE signal_id = 'dense-carol-eli';
+${denseTvMesh === 'docked' ? `
+INSERT INTO local_listeners VALUES ('work','standby','standby-public',NULL,NULL,'Standby','ACTIVE',NULL,'pi');
+` : `
+UPDATE local_signals SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours')
+  WHERE signal_id IN ('dense-eli-human', 'dense-eli-vector');
+INSERT INTO local_signals VALUES ('work','extra-dana','dana','alice','Alice','Verification handoff',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now','-12 seconds'),0,NULL,'RECEIVED',1),
+  ('work','extra-eli','eli','alice','Alice','Architecture handoff',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now','-13 seconds'),0,NULL,'RECEIVED',1);
+`}
 ` : ''}
 ` : ''}
 ${denseTabletMesh ? `
@@ -271,6 +299,7 @@ async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs
   flatPreview = false, releaseChecks = false, ledgerClip = false, denseTvMesh = false, denseTabletMesh = false,
   citoNow, authToken, maxClients } = {}, run) {
   const scratch = await mkdtemp(join(tmpdir(), 'fleet-live-'));
+  const seededCito = rich || quietCitoDb === 'sqlite';
   let cito;
   let hub;
   let rexCollector;
@@ -299,7 +328,7 @@ case "$4" in
   *) exit 2 ;;
 esac
 `, { mode: 0o700 });
-      if (rich || quietCitoDb === 'sqlite') seedCito(citoDb, { empty: Boolean(quietCitoDb), tabletHandoffs, globPreviews,
+      if (seededCito) seedCito(citoDb, { empty: Boolean(quietCitoDb), tabletHandoffs, globPreviews,
         flatPreview, releaseChecks, ledgerClip, denseTvMesh, denseTabletMesh });
       cito = createServer((_req, res) => res.writeHead(rich ? 200 : 503).end(rich ? '{"ok":true}' : ''));
       await listenWithHandover(cito, { bind: loopback, port: 0 });
@@ -317,7 +346,12 @@ esac
     const base = `http://${loopback}:${hub.server.address().port}`;
     const request = (path, options) => fetch(base + path, { signal: AbortSignal.timeout(4_000),
       ...(authToken ? { headers: { Authorization: `Bearer ${authToken}` } } : {}), ...options });
-    const health = await (await request('/health')).json();
+    const startup = seededCito ? { signal: AbortSignal.timeout(3_000) } : undefined;
+    let health = await (await request('/health', startup)).json();
+    while (startup && health.cito_db_status !== 'ok') {
+      await delay(25, undefined, startup);
+      health = await (await request('/health', startup)).json();
+    }
     assert.deepEqual([health.ok, health.app, health.pid, health.version], [true, 'fleet-hub', process.pid, packageVersion]);
     return await run({ base, health, request, updateInventory, citoDb: config.citoDb, close: hub.close, server: hub.server });
   } finally {
@@ -545,6 +579,7 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       const rows = getComputedStyle(header).gridTemplateRows.split(' ');
       check(rows.length === (innerWidth < 744 ? 2 : 1), `wrong masthead row budget: ${rows}`);
       check(within(box(one('#connection')), box(header)), 'connection outside the masthead');
+      if (innerWidth >= 744) check(box(header).height <= 48, 'tablet masthead too tall');
       const counts = one('#fleet-counts');
       for (const counter of all('#fleet-counts li')) {
         check(within(box(counter), box(counts)), `masthead counter clipped: ${counter.title}`);
@@ -563,7 +598,7 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       if (row.dataset.idle === 'true') {
         check(sprites.length === 0 && !row.querySelector('.row-metrics,.row-headline'), 'idle row contains active widgets');
         const metrics = row.querySelector('.idle-metrics');
-        check(/(?:Idle|\d+[smh])/.test(metrics.textContent) && metrics.scrollWidth <= metrics.clientWidth + 1 &&
+        check(/^(?:\s*(?:Idle\s+\d+[smh]|✓\s+\S+))/.test(metrics.textContent) && metrics.scrollWidth <= metrics.clientWidth &&
           within(box(metrics), box(row)), 'idle metrics clipped');
         if (touch || innerWidth < 1024) check(box(row).height >= 44, 'idle touch target below 44px');
         if (phoneStage && !row.matches('.standby-row')) {
@@ -649,6 +684,9 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
         check(reading && onScreen(reading) && within(box(reading), box(readings)) &&
           (tv || box(reading).bottom <= box(one('#views')).top), `clipped or missing host reading: ${pattern}`);
       }
+      const load = [...readings.children].find((span) => span.textContent === 'L13.1');
+      const swap = [...readings.children].find((span) => span.textContent === 'sw3.6G');
+      check(load && swap && box(swap).left - box(load).right >= 2, 'load and swap tracks touch');
       const working = all('#host-strip [data-count-state="working"]').reduce((sum, el) => sum + Number(el.textContent), 0);
       check(working > 0 && working === Number(one('#fleet-counts [data-counter="working"]').dataset.count), 'host and fleet working counts disagree');
       check(one('.agent-row[data-state="sub_wait"]'), 'fixture is missing a sub-wait panel');
@@ -677,7 +715,7 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
     }
     if (surface === 'inspect') {
       if ((innerWidth === 1280 && innerHeight === 800) || (innerWidth === 1440 && innerHeight === 850)) {
-        const host = one('.wb-head > .host-col');
+        const host = one('.wb-anchor > .host-col');
         check(host?.textContent === 'workstation · Build room' && host.scrollWidth <= host.clientWidth,
           `Workbench host clipped: ${host?.scrollWidth}/${host?.clientWidth}px`);
       }
@@ -694,11 +732,17 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       }
       const cost = one('.vital-cost');
       check(cost && cost.textContent === '$122.71' && cost.scrollWidth <= cost.clientWidth && onScreen(cost), 'cost clipped or missing');
-      check(all('.subagents tbody tr').some((el) => box(el).height >= 18 && onScreen(el)), 'no visible subagent row');
+      check(all('.subagents tbody tr').some((el) => box(el).height >= 18 && onScreen(el) &&
+        (tv || within(box(el), box(one('#workbench'))))), 'no whole subagent row in the initial Workbench fold');
       check(!one('#detail canvas'), 'duplicate detail sprite');
       const needle = one('#pulse .seismograph');
       check(needle && box(needle).height === 16 && needle.width > 0, 'missing Fleet Pulse seismograph');
       check(one('.action-ticket')?.textContent.startsWith('Question'), 'missing urgent action ticket');
+      check(one('.pulse-caption')?.textContent === '15m · coverage unknown', 'missing Pulse coverage caption');
+      const detail = one('#detail');
+      for (const section of all('.task-intent,.nunc-memory')) {
+        check(Math.abs(box(section).width - box(detail).width) < 1, 'Intent or Nunc is squeezed');
+      }
       const diff = one('.git-balance');
       check(diff && box(diff).width === 36 && box(diff).height === 4 && Math.abs(box(diff.firstElementChild).width - 28.8) < 0.1,
         'Git balance is not proportional');
@@ -707,17 +751,19 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       check(memory && pulse && (!tv || (onScreen(memory) && onScreen(pulse) && all('.pulse li').some(onScreen))), 'Nunc or Fleet Pulse not visible');
       if (tv) {
         const [ctx, turns] = all('.vitals-strip dd');
-        check(turns?.textContent === '142 · 45.2k / 88% / 12.4k', 'fixture is missing dense usage');
-        check(ctx?.textContent === '68.4k / 200.0k · 34%', 'fixture is missing dense context usage');
+        check(turns?.textContent === '88% ↑45.2k ↓12.4k · 142t' && turns.querySelector('rect')?.getAttribute('width') === '88%',
+          'cache and token gauge missing dense usage');
+        check(ctx?.textContent === '34% 68.4k / 200.0k' && ctx.querySelector('rect')?.getAttribute('width') === '34%',
+          'context gauge missing dense usage');
         if (innerWidth === 1440 && innerHeight === 850) {
           const strip = one('.vitals-strip');
           const values = all('.vitals-strip dd');
           const line = ctx && box(ctx);
           check(cost && box(cost).width >= 76, `compact TV cost below 76px: ${cost && box(cost).width}px`);
           check(line && values.length === 4 && values.every((el) => Math.abs(box(el).top - line.top) <= 1 &&
-            box(el).height <= line.height + 1 && el.scrollWidth <= el.clientWidth && onScreen(el) && within(box(el), box(strip))) &&
-            line.height <= 18,
-          `compact TV vitals do not fit on one row: ${values.map((el) => `${el.scrollWidth}/${el.clientWidth}px`).join(', ')}`);
+            box(el).height <= line.height + 4 && el.scrollWidth <= el.clientWidth && onScreen(el) && within(box(el), box(strip))) &&
+            line.height <= 20,
+          `compact TV vitals do not fit on one row: ${values.map((el) => `${el.scrollWidth}/${el.clientWidth}×${box(el).height}px`).join(', ')}`);
         }
         for (const reading of [ctx, turns]) {
           check(reading && onScreen(reading) && reading.scrollWidth <= reading.clientWidth,
@@ -725,9 +771,14 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
         }
         const pulseRows = all('.pulse li');
         check(pulseRows.length === (innerHeight <= 920 ? 4 : 5) && pulseRows.every(onScreen),
-          `TV Pulse rows clipped: ${pulseRows.filter(onScreen).length}/${pulseRows.length} fit`);
+          `TV Pulse rows clipped: ${pulseRows.filter(onScreen).length}/${pulseRows.length} fit; ` +
+          `port ${box(one('#workbench')).height}, detail ${box(detail).height}, Pulse ${box(one('#pulse')).height}; ` +
+          [...detail.querySelector('.detail-stack').children].map((node) => `${node.querySelector('h4').textContent} ${box(node).height}`));
         check(!one('#inspect .spotlight-plan'), 'an engineer’s repo plan stole TV spotlight space');
         check(onScreen(one('.trail h4')) && all('.trail li').every(onScreen), 'TV tool trail is clipped');
+        for (const item of all('.tool-status,.tool-time')) {
+          check(item.scrollWidth <= item.clientWidth && within(box(item), box(item.closest('li'))), 'clipped tool status/duration');
+        }
       }
     }
     if (touch || innerWidth < 1024) {
@@ -899,7 +950,14 @@ async function assertCito(page, full) {
     const badges = topology.locator('.edge-unread-badge rect');
     assert.ok(await badges.count() > 0);
     await assertBadgeSeparation(badges);
-    assert.match(await topology.locator('.edge-unread-badge text').first().textContent(), /^•\d+$/);
+    assert.match(await topology.locator('.edge-unread-badge text').first().textContent(), /^(?:↔ )?•\d+$/);
+    const directional = topology.locator('.edge-unread-badge[aria-label*=" → "]');
+    assert.ok(await directional.count() > 0, 'one-way deliveries must have a directional badge');
+    for (const badge of await directional.all()) {
+      assert.match(await badge.getAttribute('aria-label'), / → .+ · 1 unread$/);
+      assert.equal(await badge.locator('text').textContent(), '•1');
+    }
+    await assertCubicRoutes(topology);
   } else {
     await page.locator('#cito .cito-constellation, #cito .cito-route-list').waitFor({ state: 'visible' });
     if (width < 520 || (tv && width === 1440) || height < 620) assert.ok(await routes.isVisible());
@@ -915,9 +973,10 @@ async function assertCito(page, full) {
   assert.equal(await review.locator('.signal-preview').textContent(), `● ${plainReview}`);
   const title = await review.getAttribute('title');
   const handles = await review.locator('.peer-handle').allTextContents();
-  assert.match(handles[0], /^(?:◇ peer · #[0-9a-f]{4}|@Human)$/);
+  assert.equal(handles[0], 'Zoe');
   assert.match(handles[1], /^λ Serpens/);
-  assert.equal(title, `${await review.locator('.cito-age').textContent()} · ${handles.join(' → ')} · Unread · ${plainReview}`);
+  const age = await review.locator('.cito-age').textContent();
+  assert.equal(title, `${age.endsWith(' ago') ? age : `${age} ago`} · ${handles.join(' → ')} · Unread · ${plainReview}`);
   assert.equal(await review.locator('.cito-arrow svg').getAttribute('viewBox'), '0 0 12 8');
   assert.equal(await review.locator('strong').textContent(), 'Ready');
   await assertVoice(review.locator('.peer-handle'), true);
@@ -977,52 +1036,22 @@ async function withChromium(run) {
   finally { await browser.close(); }
 }
 
-async function scrollToPulseEnd(page, [width, height, , dpr], nativeSnap) {
-  const workbench = page.locator('#workbench');
-  const alignment = await workbench.evaluate(async (port, nativeSnap) => {
-    // Also bypass proximity snap to exercise the native scroll limit directly.
-    if (!nativeSnap) port.style.scrollSnapType = 'none';
-    port.scrollTop = 0;
-    const scrolled = new Promise((resolve) => port.addEventListener('scroll', resolve, { once: true }));
-    port.scrollTop = port.scrollHeight;
-    const requested = port.scrollTop;
-    const atLimit = requested + port.clientHeight >= port.scrollHeight - 1;
-    await scrolled;
-    return { requested, atLimit };
-  }, nativeSnap);
-  try {
-    // Advance past the scroll event and the 120 ms deferred alignment.
-    await page.clock.runFor(250);
-    await assertPulseEnd(page, width, height, dpr, nativeSnap, alignment);
-  } finally {
-    if (!nativeSnap) await workbench.evaluate((port) => port.style.removeProperty('scroll-snap-type'));
-  }
-}
-
-async function assertPulseEnd(page, width, height, dpr, nativeSnap, alignment) {
+async function scrollToPulseEnd(page, [width, height, , dpr]) {
   const geometry = await page.locator('#workbench').evaluate((port) => {
-    const { top, bottom } = port.getBoundingClientRect();
     const timeline = port.querySelector('ol.pulse');
-    const rows = [...timeline.children].map((row) => row.getBoundingClientRect());
-    return { dpr: devicePixelRatio, offset: port.scrollTop, hidden: rows.filter((row) => row.bottom <= top).length,
-      partial: rows.filter((row) => row.top < top && row.bottom > top).map((row) => row.bottom - top),
-      whole: rows.filter((row) => row.top >= top && row.bottom <= bottom).length,
-      tailFits: timeline.getBoundingClientRect().bottom <= bottom };
+    port.scrollTop = port.scrollHeight;
+    const { top, bottom } = port.getBoundingClientRect();
+    const tail = timeline.lastElementChild.getBoundingClientRect();
+    return { dpr: devicePixelRatio, offset: port.scrollTop, pulseScroll: getComputedStyle(timeline).overflowY,
+      tailFits: tail.top >= top && tail.bottom <= bottom + 1, documentScroll: window.scrollY };
   });
-  const label = `${width}×${height} DPR ${dpr} (native snap: ${nativeSnap}): ${JSON.stringify({ ...geometry, ...alignment })}`;
-  for (const host of ['workstation', 'archive-node']) {
-    assert.ok(await page.locator(`#host-strip .host-name[title="${host}"]`).evaluate((name) => {
-      const { top, bottom, width } = name.getBoundingClientRect();
-      return width > 0 && top >= 0 && bottom <= innerHeight;
-    }), `${label}: ${host} not visible`);
-  }
+  const label = `${width}×${height} DPR ${dpr}: ${JSON.stringify(geometry)}`;
   assert.equal(geometry.dpr, dpr, label);
-  assert.ok(geometry.hidden > 0 && geometry.whole > 0 && geometry.tailFits, label);
-  assert.deepEqual(geometry.partial, [], label);
-  if (!nativeSnap) assert.ok(alignment.atLimit && geometry.offset < alignment.requested, label);
+  assert.ok(geometry.offset > 0 && geometry.tailFits && geometry.documentScroll === 0, label);
+  assert.doesNotMatch(geometry.pulseScroll, /auto|scroll/, label);
 }
 
-test('Chromium keeps Pulse rows whole at Workbench scroll end at DPR 1', {
+test('Chromium reaches the final Pulse event with native Workbench scrolling at DPR 1', {
   skip: !playwrightModule, timeout: 25_000,
 }, () => withHub({ rich: true }, ({ base }) => withChromium(async (browser) => {
   for (const [width, height, tv, , touch, dockFloor] of viewports.filter(([w]) => [1133, 1210, 1280].includes(w))) {
@@ -1031,7 +1060,7 @@ test('Chromium keeps Pulse rows whole at Workbench scroll end at DPR 1', {
       await page.clock.install();
       await openDashboard(page, base, false);
       await page.locator('#workbench .pulse li').last().waitFor({ state: 'attached' });
-      await scrollToPulseEnd(page, viewport, true);
+      await scrollToPulseEnd(page, viewport);
     });
   }
 })));
@@ -1039,7 +1068,7 @@ test('Chromium keeps Pulse rows whole at Workbench scroll end at DPR 1', {
 test('Chromium renders the rich fleet fixture across every wallboard and web breakpoint', {
   skip: !playwrightModule, timeout: 100_000,
 }, (t) => withHub({ rich: true }, ({ base, request, updateInventory }) => withChromium(async (browser) => {
-  const screenshots = await mkdtemp('/tmp/fleet-v86-png-');
+  const screenshots = await mkdtemp('/tmp/fleet-v95-png-');
   try {
     for (const viewport of viewports) {
       const [width, height, tv] = viewport;
@@ -1090,8 +1119,10 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           await assertWorkbenchHeading(page,
             ['2 service:main', 'λ eng · Serpens II', 'workstation · Build room', 'Build model • high']);
         }
-        assert.equal(await page.locator('.subagents tbody tr').count(), tv && height <= 920 ? 2 : 3);
-        assert.match(await page.locator('.subagents tbody').innerText(), /build · Thinking[\s\S]*read/);
+        assert.equal(await page.locator('.subagents tbody tr').count(), tv && height < 1440 ? 1 : 3);
+        assert.match(await page.locator('.subagents tbody').innerText(), /build · Thinking/);
+        assert.equal(await page.locator('.intent-tag').textContent(), 'release-check');
+        assert.doesNotMatch(await page.locator('.intent-text').textContent(), /\/home\/alice|playbook/);
         assert.match(await page.locator('#detail').innerText(), /Build notes/);
         const cjk = page.locator('.intent-text strong').filter({ hasText: '发布' });
         assert.equal(await cjk.textContent(), '发布 service.mjs');
@@ -1099,21 +1130,23 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         assert.match(await page.locator('.tool-time').last().innerText(), /^(?:85|314)ms$/);
         await assertVoice(page.locator('.tool-name'), true);
         if (tv || width >= 1024) await assertCito(page, false);
-        if (!tv) await page.locator('.subagents tbody tr').first().scrollIntoViewIfNeeded();
+        if (!tv && width < 1024) await page.locator('.subagents tbody tr').first().scrollIntoViewIfNeeded();
         await assertLayout(page, viewport, 'inspect');
         assert.ok(await page.locator('#pulse .seismograph').evaluate((canvas) =>
           canvas.getContext('2d').getImageData(0, 0, canvas.width, 16).data.some(Boolean)));
         await screenshot('inspect');
         if (!tv && width === 1280) {
           await page.setViewportSize({ width: 1440, height: 850 });
+            await page.waitForFunction(() => {
+            const svg = document.querySelector('#cito svg.topology');
+            return svg && Math.abs(svg.viewBox.baseVal.width - document.querySelector('#cito').clientWidth) <= 1;
+          });
           await assertLayout(page, [1440, 850, ...viewport.slice(2)], 'inspect');
           await page.setViewportSize({ width, height });
         }
         if (!tv && [1133, 1210, 1280].includes(width)) {
-          for (const nativeSnap of [true, false]) {
-            await scrollToPulseEnd(page, viewport, nativeSnap);
-            if (nativeSnap) await screenshot('pulse-bottom');
-          }
+          await scrollToPulseEnd(page, viewport);
+          await screenshot('pulse-bottom');
           await page.locator('#workbench').evaluate((port) => { port.scrollTop = 0; });
         }
         if (tv || width <= 1240) {
@@ -1177,7 +1210,7 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
               }
             }
             assert.ok(await heading.evaluate((node) => node.scrollWidth <= node.clientWidth), 'focused repo clipped');
-            const host = page.locator('.wb-head > .host-col');
+            const host = page.locator('.wb-anchor > .host-col');
             assert.ok(await host.evaluate((node, wraps) => {
               const range = document.createRange();
               range.setStart(node.firstChild, 0);
@@ -1246,19 +1279,22 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           if (tv) {
             for (let i = 0; i < 4; i++) await page.locator('#chip-group').click();
           } else await page.locator('#group').selectOption('mission');
-          const ribbon = page.locator('.mission-ribbon').filter({ hasText: /service · 2 active · 1 standby/i });
+          const ribbon = page.locator('.mission-ribbon').filter({ has: page.locator('.divider-label', { hasText: /^service$/ }) })
+            .filter({ hasText: /2 active · 1 standby/i });
           if (tv) {
             await page.locator('#chip-filter').click(); // Active moves the mission ahead of the idle-only groups.
-            const active = page.locator('.mission-ribbon').filter({ hasText: /service · 2 active · 0 standby/i });
+            const active = page.locator('.mission-ribbon').filter({ has: page.locator('.divider-label', { hasText: /^service$/ }) })
+              .filter({ hasText: /2 active · 0 standby/i });
             await active.waitFor();
             assert.match(await active.locator('.row-progress').textContent(), /v2 · 1\/7 · \+3p/);
             await page.locator('.agent-row').filter({ has: page.locator('.role-col', { hasText: /◈ orch/ }) }).click();
-            assert.match(await page.locator('.forward-horizon').textContent(), /▶ v2 · 1\/7 → ○ v3 · 0\/3 → ○ v4 · 0\/6 · \+1 ahead/);
-            assert.equal(await page.locator('.prior-phases').textContent(), '75 prior phases complete');
+            assert.equal(await page.locator('.forward-horizon').textContent(), '○ v3 · 0/3 → ○ v4 · 0/6 · +1 ahead');
+            assert.equal(await page.locator('.prior-phases').textContent(), '75 phases complete');
             assert.doesNotMatch(await page.locator('.forward-horizon').textContent(), /omitted/);
             await page.keyboard.press('Escape');
           } else {
             await ribbon.waitFor();
+            assert.equal(await ribbon.locator('.mission-context').textContent(), '…/full-fleet-monitoring-v5');
             assert.match(await ribbon.locator('.row-progress').textContent(), /v2 · 1\/7 · \+3p/);
             assert.equal(await ribbon.evaluate((node) => node.clientHeight), await ribbon.evaluate((node) => parseFloat(getComputedStyle(node).getPropertyValue('--divider-height'))));
             if (width < 744) {
@@ -1284,7 +1320,7 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
               await toggle.click();
             }
             assert.equal(await page.locator('.standby-hangar .standby-row:visible').count(), 1, 'raw done grace is not standby time');
-            assert.match(await page.locator('.standby-row .idle-metrics').textContent(), /^Idle 16m$/);
+            assert.match(await page.locator('.standby-row').getAttribute('title'), /Idle 16m/);
             await page.locator('#filter').selectOption('working');
             assert.equal(await page.locator('.mission-ribbon').count(), 0, 'filtered-out rows cannot contribute to missions');
             assert.equal(await page.locator('.standby-hangar').count(), 0);
@@ -1336,6 +1372,12 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           assert.equal(await resting.evaluate((node) => node.nextElementSibling.hidden), false);
           sprites.resolve();
           await actor.locator('image').waitFor({ state: 'attached' });
+          const icon = await actor.locator('image').evaluate(async (node) => {
+            const { bakeSprites } = await import('/canvas-widgets.mjs');
+            const frames = bakeSprites(await (await fetch('/api/sprites')).json());
+            return [node.getAttribute('href'), frames.get('engineer').get('blocked')[0].toDataURL()];
+          });
+          assert.equal(icon[0], icon[1], 'the joined actor uses the blocked pose rather than the working fallback');
           await page.locator('.subagents .child-sprite').first().waitFor();
           assert.equal(await actor.evaluate((node, original) => node === original, handle), true);
           for (const canvas of [active, resting]) assert.ok(await canvas.evaluate((node) =>
@@ -1476,8 +1518,10 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         await page.setViewportSize({ width: 1440, height: 850 });
         await page.waitForFunction(() => document.querySelector('.agent-row canvas')?.width === 40);
         await page.setViewportSize({ width: 1279, height: 850 });
-        assert.equal(await page.locator('.wb-head').evaluate((head) => getComputedStyle(head).gridTemplateAreas),
-          '"repo host" "role model"');
+        await page.waitForFunction(() => {
+          const head = document.querySelector('.wb-head');
+          return head && getComputedStyle(head).gridTemplateAreas === '"repo host" "role model"';
+        });
       }));
     await t.test('TV masthead icons fill their em box at 1080p and 4K', () =>
       withPage(browser, viewports[1], async (page) => {
@@ -1504,6 +1548,8 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         await page.clock.install({ time });
         await page.clock.pauseAt(time + 1_000);
         await openDashboard(page, base, true);
+        const pause = page.locator('#pause');
+        await pause.focus();
         for (const [elapsed, shift] of [[0, [0, 0]], [180_100, [2, -2]], [180_000, [-2, 2]]]) {
           if (elapsed) await page.clock.fastForward(elapsed);
           const actual = await page.locator('#wall').evaluate((wall) => {
@@ -1512,6 +1558,13 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
             return [root.scrollWidth <= root.clientWidth, root.scrollHeight <= root.clientHeight, transform.e, transform.f];
           });
           assert.deepEqual(actual, [true, true, ...shift]);
+          assert.ok(await pause.evaluate((button) => {
+            const style = getComputedStyle(button);
+            const rect = button.getBoundingClientRect();
+            const ink = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+            const mat = parseFloat(getComputedStyle(document.body, '::before').borderTopWidth);
+            return style.outlineWidth === '3px' && rect.top - ink >= mat && rect.right + ink <= innerWidth - mat;
+          }), 'orbiter shift must leave the complete focus outline inside the mat');
         }
       }));
     }
@@ -1523,8 +1576,12 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         for (const height of [610, 744, 610, 744, 610]) {
           await page.setViewportSize({ width: 1133, height });
           await page.locator(height === 610 ? '#cito.collapsed' : '#cito:not(.collapsed)').waitFor();
-          if (height === 744) await cito.locator('.cito-route-list').waitFor({ state: 'visible' });
-          else assert.ok((await cito.boundingBox()).height >= 44);
+          if (height === 744) await cito.locator('.cito-route-list, .cito-constellation').waitFor({ state: 'visible' });
+          else {
+            assert.ok((await cito.boundingBox()).height >= 44);
+            const hit = await cito.locator('.cito-expand').boundingBox();
+            assert.ok(hit.width >= 44 && hit.height >= 44);
+          }
         }
         await page.locator('.agent-row[data-state="blocked"]').filter({ hasText: '2 service:main' }).click();
         await page.locator('.cito-expand').click();
@@ -1541,7 +1598,7 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         await page.locator('#host-filter').selectOption({ label: 'workstation' });
         assert.deepEqual(await page.locator('#host-filter option').allTextContents(), ['All hosts', 'archive-node', 'runner', 'workstation']);
         await page.locator('.agent-row').filter({ hasText: 'Legacy workspace' }).click();
-        assert.match(await page.locator('#detail').innerText(), /lint \(error\)[\s\S]*test \(error\)/);
+        assert.deepEqual(await page.locator('#detail .tool-trail li').allTextContents(), ['lint (error)', 'test (error)']);
         await tab(page, 'Plan').click();
         assert.match(await page.locator('#plan').innerText(), /v1: Delivery · active · 2\/3 steps/);
         await updateInventory({ legacyName: 'Legacy release' });
@@ -1558,95 +1615,504 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
   } finally { await rm(screenshots, { recursive: true, force: true }); }
 })));
 
-test('Chromium fits whole tool rows in the ambient TV spotlight', {
-  skip: !playwrightModule, timeout: 27_000,
-}, () => withHub({ rich: true }, ({ base, updateInventory }) => withChromium(async (browser) => {
-  const tools = ['build', 'lint', 'test'];
-  const inspectTrail = (page) => page.locator('#detail').evaluate((detail) => {
-    const rows = [...detail.querySelectorAll('.tool-trail li')].filter((row) => row.getClientRects().length);
-    const badge = detail.querySelector('.trail .preview-heading .muted:not([hidden])');
-    const bottom = detail.getBoundingClientRect().bottom;
-    return { names: rows.map((row) => row.querySelector('.tool-name').textContent),
-      clipped: rows.map((row) => row.getBoundingClientRect().bottom).filter((edge) => edge > bottom),
-      omitted: badge?.textContent ?? null, badgeFits: !badge || badge.getBoundingClientRect().bottom <= bottom,
-      pulseReserved: bottom <= document.querySelector('#inspect > #pulse').getBoundingClientRect().top };
+async function assertFocusOutline(button) {
+  const result = await button.evaluate((node) => {
+    node.scrollIntoView({ block: 'center' });
+    const box = node.getBoundingClientRect();
+    const port = node.closest('#workbench').getBoundingClientRect();
+    const { outlineWidth, outlineOffset } = getComputedStyle(node);
+    const reach = parseFloat(outlineWidth) + parseFloat(outlineOffset);
+    return { focus: document.activeElement === node, reach,
+      gutters: [box.left - port.left, box.top - port.top, port.right - box.right, port.bottom - box.bottom] };
   });
-  await updateInventory({ spotlightPlan: { ...densePlan, done_phases: 0,
-    pipeline: [{ id: 'v3', status: 'pending', total: 7 }] } });
-  for (const viewport of [viewports[1], viewports[2]]) await withPage(browser, viewport, async (page) => {
-    const [width, height] = viewport;
-    const size = `${width}×${height}`;
-    await openDashboard(page, base, true);
-    await page.locator('.spotlight-plan h4').filter({ hasText: 'Delivery' }).waitFor();
-    await page.locator('.pulse li').nth(height === 1080 ? 4 : 3).waitFor();
-    const ambient = { names: ['build'], clipped: [], omitted: '+2 omitted', badgeFits: true, pulseReserved: true };
-    assert.deepEqual(await inspectTrail(page), ambient, `${size} must fit one whole tool row and report two omissions`);
-    // Stay in the same row-limit tier: the extra room must re-admit rows without a data or selection change.
-    await page.setViewportSize({ width, height: height + 68 });
-    await page.waitForFunction(() => document.querySelectorAll('.tool-trail li:not([hidden])').length > 1);
-    const expanded = await inspectTrail(page);
-    assert.deepEqual(expanded.names, tools.slice(0, expanded.names.length));
-    assert.deepEqual(expanded.clipped, []);
-    assert.equal(expanded.omitted, expanded.names.length < tools.length ? `+${tools.length - expanded.names.length} omitted` : null);
-    assert.ok(expanded.badgeFits && expanded.pulseReserved);
-    await page.setViewportSize({ width, height });
-    await page.waitForFunction(() => document.querySelectorAll('.tool-trail li:not([hidden])').length === 1);
-    assert.deepEqual(await inspectTrail(page), ambient);
-    await page.locator('.agent-row[data-state="blocked"]').click();
-    const pinned = await inspectTrail(page);
-    assert.deepEqual(pinned.names, tools);
-    assert.equal(pinned.omitted, null);
-  });
+  assert.ok(result.focus && result.reach === 5 && result.gutters.every((gutter) => gutter >= result.reach), JSON.stringify(result));
+}
 
-  await updateInventory({ spotlightPlan: plan, intent: 'Validate the build.' });
-  for (const [viewport, limit] of [[viewports[1], 2], [viewports[0], 3]]) await withPage(browser, viewport, async (page) => {
-    await openDashboard(page, base, true);
-    await page.getByText('Validate the build.', { exact: true }).waitFor();
-    await page.locator('.spotlight-plan h4').filter({ hasText: 'Delivery' }).waitFor();
-    assert.match(await page.locator('.tool-trail li:visible').first().innerText(), /build \(running\)/);
-    assert.deepEqual(await inspectTrail(page), { names: tools.slice(0, limit), clipped: [],
-      omitted: limit === 2 ? '+1 omitted' : null, badgeFits: true, pulseReserved: true });
+test('Chromium distills long Intent, reveals full Nunc heads and preserves clean vs unknown Git', {
+  skip: !playwrightModule, timeout: 27_000,
+}, (t) => withHub({ rich: true }, ({ base, request, updateInventory }) => withChromium(async (browser) => {
+  const goal = `Review \`/home/alice/service/checklist.md\` before release. ${'Compare the signed receipt with the local build manifest. '.repeat(5).trim()}`;
+  const intent = `Execute bounded artifact review following the gate-reviewer contract for: ${goal} 1. Expand the playbook.`;
+  const head = '### **Release evidence** · Verify signed artifacts, record the rehearsal notes, and compare the checksum at each stage before the deployment proceeds.';
+  const nuncSlots = Array.from({ length: 9 }, (_, i) => ({ id: `m${i + 1}`, head }));
+  const options = { intent, blockedKind: 'auth', reason: 'Sign in to the **release registry** before retrying.', nuncSlots,
+    panelGit: { dirty: 0, ins: 0, del: 0 } };
+  await updateInventory(options);
+  const lineCount = (text) => text.evaluate((node) => Math.round(node.clientHeight / parseFloat(getComputedStyle(node).lineHeight)));
+  const shortTitle = 'Sign in to the release registry before retrying. · Waiting for input';
+  const longReason = `${options.reason} ${'Confirm that the signed receipt covers every staged artifact before restarting the release process. '.repeat(4)}Record the final decision.`;
+  const checkLongTicket = async (page, focusOutline, refresh) => {
+    const ticket = page.locator('#workbench .action-ticket');
+    const copy = ticket.locator('.action-ticket-copy');
+    const toggle = ticket.getByRole('button', { name: 'More', exact: true });
+    await toggle.waitFor();
+    assert.ok(longReason.length > 300);
+    assert.equal(await ticket.getAttribute('title'), `${longReason.replaceAll('**', '')} · Waiting for input`);
+    assert.equal(await copy.locator('strong').nth(1).textContent(), 'release registry');
+    assert.equal(await lineCount(copy), 2);
+    await toggle.focus();
+    if (focusOutline) await assertFocusOutline(toggle);
+    else {
+      const { width, height } = await toggle.boundingBox();
+      assert.ok(width >= 44 && height >= 44);
+    }
+    await page.keyboard.press('Enter');
+    const less = ticket.getByRole('button', { name: 'Less', exact: true }).and(page.locator(':focus[aria-expanded="true"]'));
+    await less.waitFor();
+    if (focusOutline) await assertFocusOutline(less);
+    assert.ok(await lineCount(copy) > 2);
+    assert.ok(await copy.evaluate((node) => node.scrollHeight <= node.clientHeight + 1));
+    if (refresh) {
+      await refresh('Expanded ticket receipt');
+      await less.waitFor();
+      assert.ok(await lineCount(copy) > 2);
+    }
+    await page.keyboard.press('Enter');
+    assert.equal(await lineCount(copy), 2);
+    if (refresh) {
+      await refresh('Collapsed ticket receipt');
+      await toggle.and(page.locator(':focus[aria-expanded="false"]')).waitFor();
+      assert.equal(await lineCount(copy), 2);
+    }
+  };
+  for (const viewport of [viewports[2], viewports[3], viewports[8]]) await withPage(browser, viewport, async (page) => {
+    const [width, , tv] = viewport;
+    await openDashboard(page, base, tv);
+    const stage = page.locator('.agent-row').filter({ hasText: '2 service:main' });
+    if (!tv) await stage.click();
+    const text = page.locator('.intent-text');
+    await text.locator('.intent-tag').getByText('gate-reviewer').waitFor();
+    assert.equal(await text.locator('code').textContent(), 'checklist.md');
+    assert.doesNotMatch(await text.textContent(), /\/home\/alice|Expand the playbook/);
+    assert.equal(await lineCount(text), tv ? 2 : 3);
+    const ticket = page.locator('.action-ticket');
+    await ticket.and(page.locator(`[title="${shortTitle}"]`)).waitFor();
+    assert.equal(await ticket.locator('strong').first().innerText(), 'AUTH');
+    assert.equal((await ticket.textContent()).startsWith('Auth Sign in to the release registry'), true);
+    assert.equal(await ticket.getByRole('button').count(), 0, `${width}px: ${await ticket.innerText()}`);
+    const memory = page.locator('#detail .nunc-memory');
+    assert.equal(await memory.locator('li').count(), tv ? 2 : 8);
+    assert.equal(await page.locator('.git-status').textContent(), '✓ clean');
+    assert.equal(await page.locator('.git-status').evaluate((node) => getComputedStyle(node).color), 'rgb(29, 96, 64)');
+    assert.ok(await page.locator('.cwd-tail').isVisible());
+    assert.equal(await page.locator('.git-balance').count(), 0);
+    if (tv) await stage.click();
+    else {
+      const toggle = page.getByRole('button', { name: 'More', exact: true });
+      await toggle.focus();
+      if (width === 1280) await assertFocusOutline(toggle);
+      await page.keyboard.press('Enter');
+      const less = page.getByRole('button', { name: 'Less', exact: true }).and(page.locator(':focus[aria-expanded="true"]'));
+      await less.waitFor();
+      if (width === 1280) await assertFocusOutline(less);
+      assert.ok(await lineCount(text) > 3);
+      // Unrelated telemetry must not reset the open disclosure or steal focus.
+      await updateInventory({ ...options, model: 'Registry check' });
+      await page.locator('.wb-model').getByText('Registry check').waitFor();
+      await page.getByRole('button', { name: 'Less', exact: true }).and(page.locator(':focus[aria-expanded="true"]')).waitFor();
+      await page.keyboard.press('Enter');
+      assert.equal(await lineCount(text), 3);
+    }
+    const received = (await (await request('/api/snapshot')).json()).panels.find((panel) => panel.panel_key === panelKey).nunc.slots;
+    assert.equal(await memory.locator('.slot-head').count(), 8);
+    assert.equal((await memory.locator('.slot-head').last().textContent()), received[7].head.replace(/^### \*\*Release evidence\*\*/, 'Release evidence'));
+    assert.ok(await memory.locator('.slot-head').last().evaluate((node) =>
+      node.clientHeight > parseFloat(getComputedStyle(node).lineHeight) && node.scrollHeight <= node.clientHeight + 1));
+    if (width === 1280) {
+      await updateInventory({ ...options, reason: longReason });
+      await checkLongTicket(page, true, async (model) => {
+        await updateInventory({ ...options, reason: longReason, model });
+        await page.locator('.wb-model').getByText(model).waitFor();
+      });
+      t.diagnostic('1280×800: More/Less focus outlines fit; expanded and collapsed state and focus survive SSE');
+      await tab(page, 'Plan').click();
+      await page.getByRole('button', { name: /^Show locked/ }).focus();
+      await page.keyboard.press('Enter');
+      await assertFocusOutline(page.getByRole('button', { name: /^Hide locked/ }));
+      await updateInventory(options);
+    }
+  });
+  const tabletOptions = { ...options, nuncSlots: nuncSlots.slice(0, 4), standbyAge: 7 * 3600, idleReminder: true };
+  for (const viewport of [viewports[4], viewports[5], viewports[8]]) await withPage(browser, viewport, async (page) => {
+    await updateInventory(tabletOptions);
+    await openDashboard(page, base, false);
+    if (viewport[0] >= 744) await page.locator('.agent-row').filter({ hasText: '2 service:main' }).first().click();
+    const reminder = page.locator('.agent-row[data-idle="true"]').filter({ has: page.getByLabel('Reminders: 1') });
+    await reminder.waitFor();
+    assert.match(await reminder.locator('.idle-metrics').textContent(), /^\s*Idle 7h · CTX 15%$/);
+    const fit = await reminder.evaluate((row) => {
+      const [repo, metrics, cue] = [...row.querySelector('.idle-repo').children];
+      const [r, m, c] = [repo, metrics, cue].map((node) => node.getBoundingClientRect());
+      const right = row.querySelector('.idle-repo').getBoundingClientRect().right;
+      return { repo: [repo.scrollWidth, repo.clientWidth], metrics: [metrics.scrollWidth, metrics.clientWidth],
+        gap: [m.left - r.right, c.left - m.right, right - c.right], sameLine: r.top < m.bottom && r.bottom > m.top };
+    });
+    assert.ok(fit.repo[0] <= fit.repo[1] && fit.metrics[0] <= fit.metrics[1] && fit.gap.every((gap) => gap >= 0) && fit.sameLine,
+      `${viewport[0]}px: idle reminder row clips or overlaps: ${JSON.stringify(fit)}`);
+    if (viewport[0] < 744) return;
+    const text = page.locator('.intent-text');
+    await text.locator('.intent-tag').getByText('gate-reviewer').waitFor();
+    const ticket = page.locator('.action-ticket');
+    const copy = ticket.locator('.action-ticket-copy');
+    for (const long of [false, true]) {
+      if (long) {
+        await updateInventory({ ...tabletOptions, reason: longReason });
+        await ticket.getByRole('button', { name: 'More', exact: true }).waitFor();
+        assert.equal(await lineCount(copy), 2);
+      } else {
+        await ticket.and(page.locator(`[title="${shortTitle}"]`)).waitFor();
+        assert.ok(await lineCount(copy) <= 2);
+        assert.ok(await ticket.locator('.action-ticket-toggle').evaluate((button) => button.hidden));
+        assert.equal(await ticket.evaluate((node) => node.clientHeight), await copy.evaluate((node) => node.clientHeight));
+      }
+      assert.equal(await lineCount(text), 3);
+      assert.equal(await page.locator('#detail .nunc-memory li').count(), 4);
+      assert.equal(await page.locator('.subagents tbody tr').count(), 3);
+      const fold = await page.locator('#workbench').evaluate((port) => {
+        const { top, bottom } = port.getBoundingClientRect();
+        return { scrollTop: port.scrollTop, wholeRows: [...port.querySelectorAll('.subagents tbody tr')].filter((row) => {
+          const box = row.getBoundingClientRect();
+          return box.top >= top && box.bottom <= bottom;
+        }).length };
+      });
+      assert.equal(fold.scrollTop, 0);
+      assert.ok(fold.wholeRows > 0, `${viewport[0]}px: No whole subagent row in the unscrolled Workbench`);
+      t.diagnostic(`${viewport[0]}×${viewport[1]} ${long ? 'long' : 'short'} AUTH: ${JSON.stringify(fold)}`);
+    }
+    await checkLongTicket(page, false);
+  });
+  await updateInventory({ ...options, panelAge: 1200, panelState: 'idle', panelGit: null, summaryOnly: true, panelSub: 0 });
+  await withPage(browser, viewports[8], async (page) => {
+    await openDashboard(page, base, false);
+    const idle = page.locator('.agent-row[data-idle="true"]').filter({ hasText: '2 service:main' });
+    await idle.locator('.idle-exception[aria-label="Unread: 1"]').waitFor();
+    assert.equal(await idle.locator('.idle-exception').count(), 1, 'unread takes priority over reminders');
+    assert.equal(await idle.evaluate((row) => row.closest('.standby-hangar') === null), true);
+    await idle.click();
+    assert.equal(await page.locator('.git-status').textContent(), '—');
+    assert.ok(await page.locator('.cwd-tail').isVisible());
   });
 })));
 
-async function assertNoRouteCrossings(mesh, view, twinsOnly = false) {
-  const crossings = await mesh.evaluate((svg, twinsOnly) => {
-    const paths = [...svg.querySelectorAll('.edge')].map((edge) => {
-      const name = edge.textContent.replace(/ · \d+ unread$/, '');
-      const d = edge.getAttribute('d');
-      // Keep polyline vertices exact so a T-junction at a bend or port cannot be sampled away.
-      const points = d.includes('C') ? (() => {
-        const length = edge.getTotalLength(), steps = Math.ceil(length * 2);
-        return Array.from({ length: steps + 1 }, (_, i) => edge.getPointAtLength(i * length / steps));
-      })() : d.split(/[ML] /).slice(1).map((point) => {
-        const [x, y] = point.trim().split(' ').map(Number);
-        return { x, y };
-      });
-      return { name, points };
+test('Chromium fits a blocked orchestrator and Pulse in the ambient TV viewport, then restores all previews on pin', {
+  skip: !playwrightModule, timeout: 27_000,
+}, () => withHub({ rich: true }, ({ base, updateInventory, request }) => withChromium(async (browser) => {
+  const future = Array.from({ length: 5 }, (_, i) => ({
+    id: `p${i + 1}-verify-the-staged-release-and-record-deployment-evidence`, status: 'pending', done: 0, total: 2,
+  }));
+  const intent = `${'Compare the signed release receipt with the local build manifest. '.repeat(6)}Record the final decision.`;
+  const spotlightPlan = { ...densePlan, total_phases: 7,
+    active: { ...densePlan.active, steps: densePlan.active.steps.map((step) => ({ ...step, name: step.name.split(' against ')[0] })) },
+    pipeline: [{ id: active.id, status: active.status }, ...future] };
+  assert.ok(Buffer.byteLength(JSON.stringify({ v: 1, ...spotlightPlan })) <= 1800, 'The fixture must fit a Rex status record');
+  const standardFuture = [
+    { id: 'v3-audit-release-bundle', status: 'pending', total: 12 },
+    { id: 'v4-verify-staging-deployment', status: 'pending', total: 12 },
+    { id: 'v5-publish-and-verify-release', status: 'pending', total: 10 },
+  ];
+  const verify = (viewport, dense) => withPage(browser, viewport, async (page) => {
+    const screen = viewport.slice(0, 2).join('×');
+    await openDashboard(page, base, true);
+    await page.locator('.spotlight-plan h4').filter({ hasText: 'Delivery' }).waitFor().catch(async (error) => {
+      throw new Error(`${screen}: ${await page.locator('#detail').innerText()}`, { cause: error });
     });
-    const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    const interior = (p, a, b) => cross(a, b, p) === 0 &&
-      (p.x - a.x) * (p.x - b.x) + (p.y - a.y) * (p.y - b.y) < 0;
-    const sharedBend = (points, other) => points.some((p, i) => other.some((q, j) => p.x === q.x && p.y === q.y &&
-      ((i > 0 && i < points.length - 1) || (j > 0 && j < other.length - 1))));
-    const hits = [];
-    for (const [i, { name, points }] of paths.entries()) for (const other of paths.slice(i + 1)) {
-      if (twinsOnly && name.split(' → ').reverse().join(' → ') !== other.name) continue;
-      const segments = other.points.slice(1);
-      if ((twinsOnly && sharedBend(points, other.points)) || points.slice(1).some((b, k) => segments.some((d, j) => {
-        const a = points[k], c = other.points[j];
-        if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return true;
-        if (!twinsOnly) return false;
-        return interior(a, c, d) || interior(b, c, d) || interior(c, a, b) || interior(d, a, b) ||
-          interior({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, c, d);
-      }))) hits.push([name, other.name]);
+    assert.equal(await page.locator('.action-ticket strong').first().innerText(), 'AUTH');
+    if (dense) await page.getByRole('heading', { name: 'Live subagents · 4' }).waitFor();
+    const { panels, events } = await (await request('/api/snapshot')).json();
+    const { plan, nunc, detail } = panels.find((candidate) => candidate.panel_key === panelKey);
+    const port = page.locator('#workbench');
+    const inspect = page.locator('#inspect');
+    const pulseRows = inspect.locator('#pulse li');
+    assert.ok(await pulseRows.count() > 0, screen);
+    assert.equal(await inspect.locator('#pulse h4').textContent(), 'Fleet Pulse');
+    const upcoming = dense ? future : standardFuture;
+    assert.equal(detail.subagents.length, dense ? 4 : 3);
+    assert.deepEqual(plan.pipeline.slice(1).map(({ id }) => id), upcoming.map(({ id }) => id));
+    assert.ok(await inspect.locator('.subagents tbody tr:visible').count() >= 1, screen);
+    const horizon = inspect.locator('.forward-horizon');
+    const phaseCopies = upcoming.map(({ id, total }) => `○ ${id} · 0/${total}`);
+    const shownPhases = await horizon.locator('span').count();
+    assert.deepEqual(await horizon.locator('span').allTextContents(), phaseCopies.slice(0, shownPhases));
+    assert.equal(await horizon.textContent(), phaseCopies.slice(0, shownPhases).join(' → ') +
+      (shownPhases < upcoming.length ? `${shownPhases ? ' · ' : ''}+${upcoming.length - shownPhases} ahead` : ''));
+    if (dense) assert.ok(shownPhases < upcoming.length, 'the compact TV must trim the measured horizon');
+    const intentCopy = inspect.locator('.intent-text');
+    assert.equal(await intentCopy.evaluate((node) => getComputedStyle(node).webkitLineClamp), '2');
+    const fit = await port.evaluate((node) => {
+      const { top } = node.getBoundingClientRect();
+      const bottom = top + node.clientHeight;
+      const boxes = [...node.querySelectorAll('#detail h3,#detail h4,#detail li,#detail tr,#pulse,#pulse h4,#pulse li,.action-ticket,.forward-horizon')];
+      const { overflowY, paddingTop, paddingRight, paddingBottom, paddingLeft,
+        borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth } = getComputedStyle(node);
+      return { overflow: node.scrollHeight - node.clientHeight, scrolling: overflowY,
+        padding: [paddingTop, paddingRight, paddingBottom, paddingLeft],
+        border: [borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth],
+        widthDelta: node.getBoundingClientRect().width - node.parentElement.getBoundingClientRect().width,
+        clipped: boxes.filter((el) => {
+          const box = el.getBoundingClientRect();
+          return box.top < top || box.bottom > bottom + 0.5;
+        }).map((el) => el.textContent) };
+    });
+    assert.deepEqual(fit, { overflow: 0, scrolling: 'hidden', padding: Array(4).fill('0px'), border: Array(4).fill('0px'),
+      widthDelta: 0, clipped: [] }, screen);
+    const omissions = async (rows, total, badge) => {
+      const hidden = total - await inspect.locator(rows).count();
+      assert.deepEqual(await inspect.locator(badge).filter({ hasText: /^\+\d+ omitted$/ }).allTextContents(),
+        hidden ? [`+${hidden} omitted`] : [], `${screen} ${rows}`);
+    };
+    await omissions('.dag li', plan.active.steps.filter((step) => !step.locked).length + plan.active.omitted_steps,
+      '.spotlight-plan > .muted');
+    await omissions('.nunc-memory li', nunc.count, '.nunc-memory > .muted');
+    await omissions('.subagents tbody tr', detail.subagents.length, '.preview-heading:has-text("Live subagents") .muted');
+    await omissions('.tool-trail li', detail.in_flight.length + detail.tools.length, '.trail .preview-heading .muted');
+    await omissions('#pulse li', events.length, '#pulse .section-head > p:visible');
+    const steps = inspect.locator('.dag .step-id');
+    const trail = inspect.locator('.tool-trail');
+    if (!dense) {
+      assert.ok(await steps.count() >= 1, screen);
+      assert.ok(await trail.count(), `${screen}: ${await inspect.innerText()}`);
+      assert.equal(await trail.locator('.tool-status').first().textContent(), ' (running)');
     }
-    return hits;
-  }, twinsOnly);
-  assert.deepEqual(crossings, [], `${view}: crossing centerlines`);
+    if (viewport[0] === 3840) {
+      const rows = page.locator('.standby-hangar .standby-row');
+      await rows.first().waitFor();
+      const captions = await rows.evaluateAll((buttons) => buttons.flatMap((row) => {
+        const bounds = row.getBoundingClientRect();
+        return [...row.querySelectorAll('.standby-copy > span')].map((caption) => {
+          const range = document.createRange();
+          range.selectNodeContents(caption);
+          const rects = [...range.getClientRects()];
+          return { text: caption.textContent, fits: rects.length === 1 && rects.every(({ top, bottom }) =>
+            top > bounds.top && bottom < bounds.bottom) };
+        });
+      }));
+      assert.ok(captions.some(({ text }) => text === 'Idle 7h') && captions.every(({ fits }) => fits), JSON.stringify(captions));
+    }
+    for (const key of ['Enter', 'Enter', 'ArrowRight']) await page.keyboard.press(key);
+    await page.locator('.wall.pinned #workbench:focus').waitFor();
+    assert.deepEqual(await horizon.locator('span').allTextContents(), phaseCopies);
+    assert.doesNotMatch(await horizon.textContent(), /ahead/);
+    if (dense) assert.ok(await intentCopy.evaluate((node) => {
+      const range = document.createRange();
+      const tail = node.lastChild;
+      range.setStart(tail, tail.length - 'Record the final decision.'.length);
+      range.setEnd(tail, tail.length);
+      const { top, bottom } = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return style.overflow === 'visible' && node.clientHeight > 2 * parseFloat(style.lineHeight) &&
+        [...range.getClientRects()].every((line) => line.top >= top && line.bottom <= bottom);
+    }), `${screen}: pinned intent must show its final sentence without clipping`);
+    assert.deepEqual(await steps.allTextContents(), plan.active.steps.map(({ id }) => id));
+    assert.equal(await inspect.locator('.nunc-memory li').count(), nunc.slots.length);
+    assert.equal(await inspect.locator('.subagents tbody tr').count(), detail.subagents.length);
+    assert.equal(await pulseRows.count(), events.length);
+    assert.equal(await trail.locator('li').count(), detail.in_flight.length + detail.tools.length);
+    const last = trail.locator('li').last();
+    await last.scrollIntoViewIfNeeded();
+    assert.equal(await last.locator('.tool-status').textContent(), ' (error)');
+    assert.equal(await last.locator('.tool-time').textContent(), '314ms');
+    assert.equal(await inspect.locator('.trail .preview-heading').count(), 0);
+    if (!dense) {
+      await assertPinnedFocusInk(port, screen);
+      await assertPinnedScrollGutter(port, screen);
+    }
+  });
+  const blocked = { blockedKind: 'auth', reason: 'Sign in to the release registry to proceed.', standbyAge: 7 * 3600 };
+  await updateInventory({ ...blocked, spotlightPlan: { ...densePlan, pipeline: [spotlightPlan.pipeline[0], ...standardFuture] } });
+  for (const viewport of viewports.slice(0, 3)) await verify(viewport, false);
+  await updateInventory({ ...blocked, spotlightPlan, intent, panelSub: 4,
+    extraSubagents: [{ id: 'archive-run.jsonl', persona: 'devops-engineer', status: 'running', active_tool: 'archive', age_s: 25 }] });
+  await verify(viewports[2], true);
+})));
+
+async function assertPinnedFocusInk(port, screen) {
+  const page = port.page();
+  await port.evaluate((node) => { node.scrollTop = 0; });
+  await page.locator('#workbench:focus[data-overflow-top="false"][data-overflow-bottom="true"]').waitFor();
+  const top = await assertFocusInk(port, screen, 'top');
+  assert.equal(top.scrollTop, 0, screen);
+
+  // D-pad scrolling must still use the workbench, not the document.
+  const step = screen.startsWith('3840×') ? 240 : 120;
+  await page.keyboard.press('ArrowDown');
+  const expected = Math.min(step, top.scrollEnd);
+  await page.waitForFunction((expected) => document.querySelector('#workbench:focus')?.scrollTop === expected, expected);
+  assert.equal(await page.evaluate(() => scrollY), 0, screen);
+
+  await port.evaluate((node) => { node.scrollTop = (node.scrollHeight - node.clientHeight) / 2; });
+  await page.locator('#workbench:focus[data-overflow-top="true"][data-overflow-bottom="true"]').waitFor();
+  const middle = await assertFocusInk(port, screen, 'middle');
+  assert.ok(Math.abs(middle.scrollTop - middle.scrollEnd) <= 1, `${screen}: ${JSON.stringify(middle)}`);
+
+  await port.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await page.locator('#workbench:focus[data-overflow-top="true"][data-overflow-bottom="false"]').waitFor();
+  const end = await assertFocusInk(port, screen, 'scroll-end');
+  assert.ok(end.scrollEnd === 0 && end.timestamps > 0, `${screen}: ${JSON.stringify(end)}`);
+  assert.ok(top.partialInspect + middle.partialInspect + end.partialInspect > 0,
+    `${screen}: the raster probes must include a partially clipped Inspect row outside Pulse`);
+  // At 850p the full timeline can scroll the heading above the port.
+  if (screen !== '1440×850') assert.ok(end.heading, `${screen}: Fleet Pulse heading must be visible at scroll-end`);
+  await port.evaluate((node) => { node.scrollTop = 0; });
+  await port.locator('#pulse h4').evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  const centered = await assertFocusInk(port, screen, 'Pulse centered');
+  assert.ok(centered.heading && centered.scrollTop > 0, `${screen}: scrollIntoView must reveal Fleet Pulse`);
+  assert.equal(await page.evaluate(() => scrollY), 0, screen);
+  assert.deepEqual(top.border, Array(4).fill('5px'), screen);
+  assert.deepEqual(top.padding, ['1px', '1px', '1px'], screen);
 }
 
-function measureCitoInk(svg) {
+async function assertFocusInk(port, screen, position) {
+  const page = port.page();
+  const clip = await port.evaluate((node) => {
+    const { left, top, right, bottom } = node.getBoundingClientRect();
+    const x = Math.floor(left), y = Math.floor(top);
+    return { x, y, width: Math.ceil(right) - x, height: Math.ceil(bottom) - y };
+  });
+  const png = await page.screenshot({ clip, scale: 'css' });
+  const result = await port.evaluate(async (node, { clip: { x, y }, png }) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const style = getComputedStyle(node);
+    const color = style.outlineColor.match(/\d+/g).map(Number);
+    const isFocus = (px, py) => color.every((value, i) => data[4 * (py * canvas.width + px) + i] === value);
+    const box = node.getBoundingClientRect();
+    const left = Math.round(box.left - x), right = Math.round(box.right - x) - 1;
+    const top = Math.round(box.top - y), bottom = Math.round(box.bottom - y) - 1;
+    const midX = Math.floor((left + right) / 2), midY = Math.floor((top + bottom) / 2);
+    const painted = [0, 1, 2].every((i) => [[left + i, midY], [right - i, midY],
+      [midX, top + i], [midX, bottom - i]].every(([px, py]) => isFocus(px, py)));
+    const clipTop = box.top + node.clientTop, clipBottom = clipTop + node.clientHeight;
+    const clipLeft = box.left + node.clientLeft, clipRight = clipLeft + node.clientWidth;
+    const walker = document.createTreeWalker(node.querySelector('#inspect'), NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const samples = [];
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      if (!text.data.trim()) continue;
+      range.selectNodeContents(text);
+      const heading = text.parentElement.matches('#pulse h4');
+      const timestamp = text.parentElement.matches('#pulse time');
+      const pulse = text.parentElement.closest('#pulse') !== null;
+      for (const rect of range.getClientRects()) samples.push({ text: text.data, heading, timestamp, pulse, rect });
+    }
+    // Intersect every range with the padding-box scrollport before sampling.
+    // Ink in the transparent border is visible but cannot touch clipped text.
+    const visible = samples.filter(({ rect }) => rect.top < clipBottom && rect.bottom > clipTop &&
+      rect.left < clipRight && rect.right > clipLeft);
+    const overlaps = visible.filter(({ rect }) => {
+      for (let py = Math.floor(Math.max(clipTop, rect.top) - y); py < Math.ceil(Math.min(clipBottom, rect.bottom) - y); py++) {
+        for (let px = Math.floor(Math.max(clipLeft, rect.left) - x); px < Math.ceil(Math.min(clipRight, rect.right) - x); px++) {
+          if (isFocus(px, py)) return true;
+        }
+      }
+      return false;
+    }).map(({ text }) => text);
+    return { focused: document.activeElement === node, painted, scrollTop: node.scrollTop,
+      scrollEnd: node.scrollHeight - node.clientHeight - node.scrollTop,
+      outline: [style.outlineWidth, style.outlineStyle, style.outlineOffset],
+      border: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth],
+      padding: [style.paddingTop, style.paddingBottom, style.paddingLeft],
+      tokens: [style.getPropertyValue('--body-font').trim(), style.getPropertyValue('--padding-y').trim()],
+      overflowX: node.scrollWidth - node.clientWidth,
+      heading: visible.some(({ heading, text, rect }) => heading && text === 'Fleet Pulse' && rect.top >= clipTop && rect.bottom <= clipBottom),
+      timestamps: visible.filter(({ timestamp }) => timestamp).length,
+      partialInspect: visible.filter(({ pulse, rect }) => !pulse && (rect.top < clipTop || rect.bottom > clipBottom)).length,
+      minLeft: Math.min(...samples.filter(({ heading, timestamp }) => heading || timestamp).map(({ rect }) => rect.left - box.left)),
+      overlaps };
+  }, { clip, png: png.toString('base64') });
+  const stamp = `${screen} ${position}: ${JSON.stringify(result)}`;
+  assert.deepEqual(result.overlaps, [], stamp);
+  assert.ok(result.focused && result.painted, stamp);
+  assert.deepEqual(result.outline, ['3px', 'solid', '-3px'], stamp);
+  if (screen.startsWith('3840×')) assert.deepEqual(result.tokens, ['28px', '48px'], stamp);
+  assert.equal(result.overflowX, 0, stamp);
+  assert.ok(Number.isFinite(result.minLeft) && result.minLeft >= 6, stamp);
+  return result;
+}
+
+async function assertPinnedScrollGutter(port, screen) {
+  // Put the existing telemetry at the worst-case right alignment. Give the
+  // 4K scrollport enough runway to bring even the AGE header to its top edge.
+  await port.evaluate((node) => {
+    const age = node.querySelector('.subagents th:last-child');
+    const time = node.querySelector('.tool-trail li:last-child .tool-time');
+    age.style.textAlign = 'right';
+    time.parentElement.style.justifyContent = 'flex-end';
+    const needed = node.scrollTop + age.getBoundingClientRect().top - (node.getBoundingClientRect().top + node.clientTop);
+    const deficit = Math.ceil(needed - (node.scrollHeight - node.clientHeight)) + 8;
+    if (deficit > 0) node.querySelector('#inspect').style.paddingBottom = `${deficit}px`;
+  });
+  await port.focus();
+  for (const [edge, cue, selector] of [['top', '↑', '.subagents th:last-child'],
+    ['bottom', '↓', '.tool-trail li:last-child .tool-time']]) {
+    const probe = port.locator(selector);
+    await probe.evaluate((text, edge) => {
+      const port = text.closest('#workbench');
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const clipTop = port.getBoundingClientRect().top + port.clientTop;
+      const ink = range.getBoundingClientRect();
+      port.scrollTop += edge === 'top' ? ink.top - clipTop - 2 : ink.bottom - (clipTop + port.clientHeight) + 2;
+    }, edge);
+    await port.page().locator(`#workbench:focus[data-overflow-${edge}="true"]`).waitFor();
+    const geometry = await probe.evaluate((text, edge) => {
+      const port = text.closest('#workbench');
+      const box = port.getBoundingClientRect();
+      const clipTop = box.top + port.clientTop;
+      const clipRight = box.left + port.clientLeft + port.clientWidth;
+      const style = getComputedStyle(port);
+      const marker = getComputedStyle(port, edge === 'top' ? '::before' : '::after');
+      const contentRight = port.querySelector('#inspect').getBoundingClientRect().right;
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = `${marker.fontWeight} ${marker.fontSize} ${marker.fontFamily}`;
+      const cueRight = contentRight - parseFloat(marker.marginRight) - parseFloat(marker.paddingRight);
+      const cueLeft = cueRight - context.measureText(marker.content.slice(1, -1)).width;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const ink = range.getBoundingClientRect();
+      return { cue: marker.content, gutterWidth: parseFloat(style.paddingRight), font: parseFloat(style.fontSize),
+        cueGap: cueLeft - ink.right, cueInset: cueLeft - contentRight, cueRightGap: clipRight - cueRight,
+        rightAligned: contentRight - ink.right,
+        edgeGap: edge === 'top' ? ink.top - clipTop : clipTop + port.clientHeight - ink.bottom,
+        horizontalOverflow: port.scrollWidth - port.clientWidth,
+        outline: [style.outlineWidth, style.outlineStyle, style.outlineOffset] };
+    }, edge);
+    const stamp = `${screen} ${edge}: ${JSON.stringify(geometry)}`;
+    assert.equal(geometry.cue, `"${cue}"`, stamp);
+    assert.ok(Math.abs(geometry.gutterWidth - 1.6 * geometry.font) < 0.1, stamp);
+    assert.ok(geometry.cueGap > 0 && geometry.cueInset > 0 && geometry.cueRightGap > 0, stamp);
+    assert.ok(geometry.rightAligned >= -1 && geometry.rightAligned <= 5, stamp);
+    assert.ok(geometry.edgeGap > 0 && geometry.edgeGap <= 3, stamp);
+    assert.equal(geometry.horizontalOverflow, 0, stamp);
+    assert.deepEqual(geometry.outline, ['3px', 'solid', '-3px'], stamp);
+  }
+}
+
+async function assertDash(mesh, pattern) {
+  const paths = await mesh.evaluate((svg) => [...svg.querySelectorAll('.edge, .edge-underlay')].map((node) =>
+    [node.getAttribute('style'), node.getAttribute('stroke-dasharray'), getComputedStyle(node).strokeDasharray]));
+  assert.ok(paths.length > 0);
+  assert.ok(paths.every(([inline, dash, computed]) => inline === null && dash === null && computed === pattern), JSON.stringify(paths));
+}
+
+async function assertCubicRoutes(mesh) {
+  const routes = await mesh.locator('.edge').evaluateAll((edges) => edges.map((edge) => ({ d: edge.getAttribute('d'),
+    underlay: edge.previousElementSibling.getAttribute('d'), ink: edge.previousElementSibling.getAttribute('stroke') })));
+  assert.ok(routes.length > 0);
+  for (const { d, underlay, ink } of routes) {
+    assert.deepEqual(d.match(/[A-Z]/g), ['M', 'C']);
+    assert.equal(underlay, d);
+    assert.equal(ink, 'var(--ground)');
+  }
+}
+
+function measureCitoInk(svg, checkTwins = false) {
   const actors = [...svg.querySelectorAll('.cito-actor')];
   const boxes = actors.map((actor) => [...actor.querySelectorAll('.cito-actor-name,.cito-actor-repo,circle')]
     .map((node) => node.getBoundingClientRect()));
@@ -1657,51 +2123,105 @@ function measureCitoInk(svg) {
   const actorHits = boxes.filter((group, i) => boxes.slice(i + 1).some((other) =>
     group.some((a) => other.some((b) => intersects(a, b))))).length;
   const capsuleHits = capsules.filter((node) => rects.some((box) => intersects(node.getBoundingClientRect(), box))).length;
-  const routeHits = edges.filter((edge) => {
-    const transform = edge.getScreenCTM();
-    const length = edge.getTotalLength();
-    for (let i = 0; i <= Math.ceil(length); i++) {
-      const { x, y } = edge.getPointAtLength(Math.min(i, length)).matrixTransform(transform);
-      if (rects.some((box) => x > box.left && x < box.right && y > box.top && y < box.bottom)) return true;
-    }
-    return false;
-  }).length;
-  const trim = innerWidth >= 3840 ? 32 : 24;
+  // Different routes can cross over the paper underlays; opposing lanes must
+  // still present two distinct mid-route strokes rather than retrace one path.
+  const labels = [...svg.querySelectorAll('.cito-actor-name,.cito-actor-repo')].map((node) =>
+    [node.textContent, node.getBoundingClientRect()]);
+  const routeLabelOverlaps = [];
+  const centers = new Map(actors.map((actor) => [actor.querySelector('title').textContent.split(' · ')[0],
+    actor.transform.baseVal.getItem(0).matrix]));
   const paths = edges.map((edge) => {
-    const matrix = edge.getScreenCTM(), length = edge.getTotalLength();
+    const name = edge.querySelector('title').textContent.replace(/ · \d+ unread$/, '');
+    const length = edge.getTotalLength(), matrix = edge.getScreenCTM();
+    const point = (distance) => edge.getPointAtLength(distance).matrixTransform(matrix);
+    const hits = new Set();
+    const samples = Math.max(24, Math.ceil(length));
     const points = [];
-    for (let at = trim; at <= length - trim; at += 1) points.push(edge.getPointAtLength(at).matrixTransform(matrix));
-    return { name: edge.textContent.replace(/ · \d+ unread$/, ''), points };
+    for (let i = 0; i <= samples; i++) {
+      const p = point(length * i / samples);
+      if (checkTwins) points.push(p);
+      for (const [label, box] of labels) {
+        if (p.x >= box.left && p.x <= box.right && p.y >= box.top && p.y <= box.bottom) hits.add(label);
+      }
+    }
+    if (hits.size) routeLabelOverlaps.push([name, [...hits]]);
+    const coords = checkTwins && edge.getAttribute('d').match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi).map(Number);
+    const at = (t) => {
+      const s = 1 - t;
+      const w = [s ** 3, 3 * s * s * t, 3 * s * t * t, t ** 3];
+      return [0, 1].map((axis) => w.reduce((sum, weight, i) => sum + weight * coords[2 * i + axis], 0));
+    };
+    return { name, mid: point(length / 2), points, at };
   });
-  const pairs = paths.flatMap(({ name, points }, i) => paths.slice(i + 1).map((other) => {
-    let gap = Infinity;
-    for (const a of points) for (const b of other.points) gap = Math.min(gap, Math.hypot(a.x - b.x, a.y - b.y));
-    return { name, other: other.name, gap };
-  }));
+  const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const segmentsMeet = (a, b, c, d) => Math.max(a.x, b.x) >= Math.min(c.x, d.x) &&
+    Math.max(c.x, d.x) >= Math.min(a.x, b.x) && Math.max(a.y, b.y) >= Math.min(c.y, d.y) &&
+    Math.max(c.y, d.y) >= Math.min(a.y, b.y) && cross(a, b, c) * cross(a, b, d) <= 0 &&
+    cross(c, d, a) * cross(c, d, b) <= 0;
+  const twins = [], twinCrossings = [], stationGaps = [];
+  for (const [i, path] of paths.entries()) for (const other of paths.slice(i + 1)) {
+    if (path.name.split(' → ').reverse().join(' → ') !== other.name) continue;
+    twins.push(Math.hypot(path.mid.x - other.mid.x, path.mid.y - other.mid.y));
+    if (!checkTwins) continue;
+    const [from, to] = path.name.split(' → ');
+    const a = centers.get(from), b = centers.get(to);
+    const dx = b.e - a.e, dy = b.f - a.f, length = Math.hypot(dx, dy);
+    stationGaps.push(Math.min(...[0.15, 0.5, 0.85].map((t) => {
+      const [x, y] = path.at(t), [u, v] = other.at(1 - t);
+      return (dx * (y - v) - dy * (x - u)) / length;
+    })));
+    // Compare whole polyline segments at independent positions on each path.
+    if (path.points.some((a, j) => j > 0 && other.points.some((b, k) =>
+      k > 0 && segmentsMeet(path.points[j - 1], a, other.points[k - 1], b)))) twinCrossings.push(path.name);
+  }
   const { width, height } = svg.viewBox.baseVal;
   return { width, height, actors: actors.length, capsules: capsules.length, directions: edges.length,
-    actorHits, capsuleHits, routeHits, pairs };
+    actorHits, capsuleHits, routeLabelHits: routeLabelOverlaps.length, routeLabelOverlaps, twins, twinCrossings, stationGaps };
+}
+
+async function measureDockFallback(page) {
+  const list = page.locator('#cito.cito-dock .cito-route-list');
+  await list.waitFor({ state: 'attached' });
+  const geometry = await list.evaluate((node) => {
+    const dock = node.closest('#cito');
+    const bounds = node.getBoundingClientRect();
+    const dockBounds = dock.getBoundingClientRect();
+    const visible = [...node.children].filter((row) => row.getClientRects().length);
+    const feed = dock.querySelector('.cito-signals');
+    const signals = [...feed.querySelectorAll('.cito-signal')].filter((row) => row.getClientRects().length);
+    const overflow = dock.querySelector('.topology-overflow');
+    const text = document.createRange();
+    text.selectNodeContents(overflow);
+    return { dockHeight: dockBounds.height, listHeight: bounds.height,
+      signals: signals.length, slicedSignals: signals.filter((row) => row.getBoundingClientRect().bottom > dockBounds.bottom).length,
+      feedOverflow: feed.scrollHeight - feed.clientHeight,
+      labelFits: overflow.scrollWidth <= overflow.clientWidth && [...text.getClientRects()].every(({ left, right, top, bottom }) =>
+        left >= dockBounds.left && right <= dockBounds.right && top >= dockBounds.top && bottom <= dockBounds.bottom),
+      labelBelowControls: [...dock.querySelector('.cito-head').children].filter((child) => child !== overflow).every((child) =>
+        child.getBoundingClientRect().bottom <= overflow.getBoundingClientRect().top),
+      total: node.children.length, shown: visible.length, clipped: visible.filter((row) => {
+      const { top, bottom } = row.getBoundingClientRect();
+      return top < Math.max(bounds.top, dockBounds.top) - 0.5 || bottom > Math.min(bounds.bottom, dockBounds.bottom) + 0.5;
+    }).length, listOverflow: node.scrollHeight - node.clientHeight, dockOverflow: dock.scrollHeight - dock.clientHeight,
+    aboveSignals: node.hidden || feed.hidden || bounds.bottom <= feed.getBoundingClientRect().top,
+    overflow: overflow.textContent };
+  });
+  const { total, shown, clipped, listOverflow, dockOverflow, aboveSignals, overflow } = geometry;
+  const { width, height } = page.viewportSize();
+  const stamp = `${width}×${height}: ${JSON.stringify(geometry)}`;
+  assert.ok(total > 0 && shown <= total, stamp);
+  assert.ok(clipped === 0 && listOverflow <= 0 && dockOverflow <= 0 && aboveSignals, stamp);
+  assert.ok(geometry.slicedSignals === 0 && geometry.feedOverflow <= 0, stamp);
+  return { total, shown, overflow, signals: geometry.signals, labelFits: geometry.labelFits,
+    labelBelowControls: geometry.labelBelowControls };
 }
 
 async function measureTvFallback(page, height) {
-  const list = page.locator('#cito .cito-route-list');
   await page.setViewportSize({ width: 1440, height });
   // An already-visible list can still contain the previous viewport's rows
   // until the resize event runs before the next animation frame.
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
-  await list.waitFor({ state: 'visible' });
-  const { total, shown, clipped, scrollOverflow, overflow } = await list.evaluate((node) => {
-    const bounds = node.getBoundingClientRect();
-    const visible = [...node.children].filter((row) => row.getClientRects().length);
-    return { total: node.children.length, shown: visible.length, clipped: visible.filter((row) => {
-      const { top, bottom } = row.getBoundingClientRect();
-      return top < bounds.top || bottom > bounds.bottom;
-    }).length, scrollOverflow: node.scrollHeight - node.clientHeight,
-    overflow: node.closest('#cito').querySelector('.topology-overflow').textContent };
-  });
-  assert.ok(shown > 0 && shown <= total, `${height}px shows ${shown} routes`);
-  assert.ok(clipped === 0 && scrollOverflow <= 0, `${height}px: ${clipped} clipped rows, ${scrollOverflow}px scroll overflow`);
-  return { total, shown, overflow };
+  return measureDockFallback(page);
 }
 
 test('Chromium retains the 1080p TV constellation and fits whole fallback routes at 1440×850', {
@@ -1723,12 +2243,22 @@ test('Chromium retains the 1080p TV constellation and fits whole fallback routes
       title.replace(/ · \d+ unread$/, '').replace(/λ /g, '')).sort(),
     ['@Human → Ophidia', 'Ophidia → @Human', 'Ophidia → Vector', 'Vector → Ophidia']);
     await assertBadgeSeparation(constellation.locator('.edge-unread-badge rect'));
-    await assertNoRouteCrossings(constellation, 'dense 1080p TV');
-    await assertNoRouteCrossings(constellation, 'dense 1080p TV opposing lanes', true);
+    await assertCubicRoutes(constellation);
     const retained = await constellation.evaluate((svg) => new Set([...svg.querySelectorAll('.edge title')].map((title) =>
       title.textContent.replace(/ · \d+ unread$/, '').split(' → ').sort().join(' / '))).size);
-    assert.ok(retained > 2 && retained < cito.edges.length, `${retained} rendered canonical routes`);
-    assert.ok((await constellation.getAttribute('aria-label')).includes(`+${cito.edges.length - retained} active/unread omitted`));
+    assert.equal(retained, cito.edges.length, 'cubic lanes retain the complete six-actor fixture');
+    const ink = await constellation.evaluate(measureCitoInk);
+    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.routeLabelHits], [0, 0, 0], JSON.stringify(ink));
+    assert.equal(ink.twins.length, 3);
+    assert.ok(ink.twins.every((gap) => gap >= 6), JSON.stringify(ink));
+    assert.doesNotMatch(await constellation.getAttribute('aria-label'), /active\/unread omitted/);
+    await assertDash(constellation, 'none'); // Reduced-motion context.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await assertDash(constellation, 'none');
+    await page.locator('#pause').click();
+    assert.equal(await page.locator('#pause').textContent(), 'Resume');
+    await assertDash(constellation, 'none');
+    await page.locator('#pause').click();
 
     assert.ok(cito.edges.every((edge) => edge.recent || edge.unread));
     const measureFallback = async (height) => {
@@ -1739,10 +2269,157 @@ test('Chromium retains the 1080p TV constellation and fits whole fallback routes
       return shown;
     };
     const compact = await measureFallback(850);
-    assert.ok(compact < cito.edges.length, 'The 850px fixture must exercise route omissions');
+    assert.ok(compact > 0 && compact < cito.edges.length, 'The 850px fixture must show some routes and omit others');
     assert.ok(await measureFallback(920) > compact, 'A taller fallback dock must re-admit cached rows');
     assert.equal(await measureFallback(850), compact);
   }))));
+
+test('Chromium routes reciprocal SQLite receipts around wide labels without crossing twins', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => withHub({ rich: true, releaseChecks: true }, ({ base, request, citoDb, updateInventory }) => withChromium((browser) =>
+  withPage(browser, viewports[1], async (page) => {
+    await updateInventory({ citoTx: [], panelMesh: null });
+    execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
+DELETE FROM local_signals;
+DELETE FROM local_listeners WHERE listener_id <> 'human';
+INSERT INTO local_listeners VALUES
+  ('work','p1','p1-public',NULL,NULL,'Build','ACTIVE',NULL,'pi'),
+  ('work','p2','p2-public',NULL,NULL,'Observability Reliability Readiness','ACTIVE',NULL,'pi'),
+  ('work','p3','p3-public',NULL,NULL,'Runtime Systems Validation Specialist','ACTIVE',NULL,'pi'),
+  ('work','p4','p4-public',NULL,NULL,'Infrastructure Routing Coordinator','ACTIVE',NULL,'pi'),
+  ('work','p5','p5-public',NULL,NULL,'Documentation Compliance Reviewer','ACTIVE',NULL,'pi');
+WITH pairs(i,a,b) AS (VALUES (1,'human','p1'), (2,'human','p2'), (3,'human','p3'), (4,'human','p4'),
+  (5,'human','p5'), (6,'p1','p3'), (7,'p2','p4'), (8,'p2','p5')),
+lanes(i,a,b) AS (SELECT i,a,b FROM pairs UNION ALL SELECT i,b,a FROM pairs)
+INSERT INTO local_signals SELECT 'work',a||'-'||b,b,a,title,'Release handoff',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now','-'||i||' seconds'),0,NULL,'RECEIVED',NULL
+  FROM lanes JOIN local_listeners ON listener_id = a;
+`], { timeout: 2_000 });
+    await openDashboard(page, base, true);
+    await page.locator('#cito .cito-title').getByText(/6 actors · 16 unread/).waitFor();
+    const mesh = page.locator('#cito svg.topology');
+    const { cito } = await (await request('/api/snapshot')).json();
+    assert.equal(cito.source, 'sqlite');
+    assert.equal(cito.edges.length, 8);
+    assert.ok(cito.edges.every(({ bidirectional }) => bidirectional));
+    const ink = await mesh.evaluate(measureCitoInk, true);
+    const actors = await mesh.locator('.cito-actor').evaluateAll((nodes) => nodes.map((node) => {
+      const { x, y, width, height } = node.querySelector('.cito-actor-name').getBBox();
+      return [node.querySelector('title').textContent, node.getAttribute('transform'), [x, y, width, height]];
+    }));
+    assert.deepEqual([ink.actors, ink.directions, ink.routeLabelHits, ink.twins.length], [6, 16, 0, 8],
+      JSON.stringify({ ink, actors, routes: await mesh.locator('.edge title').allTextContents() }));
+    assert.deepEqual(actors.filter(([label]) => /^(Infrastructure|Observability)/.test(label)).map(([, pos]) => pos),
+      ['translate(555 56)', 'translate(555 138)']);
+    assert.ok(ink.twins.every((gap) => gap >= 6), JSON.stringify(ink));
+    assert.match(await mesh.getAttribute('aria-label'), /^Cito constellation: 6 actors, 8 routes$/);
+    assert.equal(ink.width, 887);
+    assert.ok([275, 276].includes(ink.height), JSON.stringify(ink));
+    assert.deepEqual(ink.twinCrossings, []);
+    assert.ok(ink.stationGaps.every((gap) => gap >= 6), JSON.stringify(ink));
+    await assertCubicRoutes(mesh);
+
+    execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
+DELETE FROM local_signals;
+UPDATE local_listeners SET listener_id = 'peer-13-' || substr(listener_id, 2) WHERE listener_id <> 'human';
+WITH pairs(i,a,b) AS (VALUES (1,'human','peer-13-1'), (2,'peer-13-1','peer-13-2'),
+  (3,'peer-13-2','peer-13-3'), (4,'peer-13-3','peer-13-4'), (5,'peer-13-4','peer-13-5'), (6,'peer-13-5','human')),
+lanes(i,a,b) AS (SELECT i,a,b FROM pairs UNION ALL SELECT i,b,a FROM pairs)
+INSERT INTO local_signals SELECT 'work',a||'-'||b,b,a,title,'Release handoff',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now','-'||i||' seconds'),0,NULL,'RECEIVED',NULL
+  FROM lanes JOIN local_listeners ON listener_id = a;
+`], { timeout: 2_000 });
+    await withPage(browser, [1606, 835, true, 2], async (page) => {
+      await openDashboard(page, base, true);
+      await page.locator('#cito .cito-title').getByText(/6 actors · 12 unread/).waitFor();
+      const cycle = page.locator('#cito svg.topology');
+      const ink = await cycle.evaluate(measureCitoInk, true);
+      const stamp = JSON.stringify(ink);
+      assert.deepEqual([ink.width, ink.height], [750, 227], stamp);
+      assert.deepEqual([ink.actors, ink.directions, ink.twins.length, ink.routeLabelHits], [6, 12, 6, 0], stamp);
+      assert.deepEqual(ink.twinCrossings, []);
+      assert.ok([...ink.twins, ...ink.stationGaps].every((gap) => gap >= 6), stamp);
+      assert.match(await cycle.getAttribute('aria-label'), /^Cito constellation: 6 actors, 6 routes$/);
+      await assertCubicRoutes(cycle);
+    });
+  }))));
+
+test('Chromium shows all default selections in both states of the populated tablet touch masthead', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => withHub({ rich: true }, ({ base }) => withChromium(async (browser) => {
+  for (const viewport of [viewports[7], viewports[6]]) await withPage(browser, viewport, async (page) => {
+    await openDashboard(page, base, false);
+    const pause = page.locator('#pause');
+    const session = await page.context().newCDPSession(page);
+    try {
+      const { root } = await session.send('DOM.getDocument');
+      for (const label of ['Pause', 'Resume']) {
+        const stamp = `${viewport[0]}px ${label}`;
+        assert.equal(await pause.textContent(), label);
+        const geometry = await page.locator('.masthead').evaluate((header) => ({
+          counts: header.querySelector('#fleet-counts').children.length, height: header.getBoundingClientRect().height,
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          controls: [...header.querySelectorAll('select, button')].filter((node) => node.getClientRects().length).map((node) => {
+            const { width, height, top } = node.getBoundingClientRect();
+            return { id: node.id, width, height, top };
+          }),
+        }));
+        assert.ok(geometry.counts > 0 && geometry.height <= 48 && geometry.overflow <= 0, `${stamp}: ${JSON.stringify(geometry)}`);
+        assert.deepEqual(geometry.controls.map(({ id }) => id), ['group', 'filter', 'host-filter', 'pause']);
+        assert.ok(geometry.controls.every(({ width, height, top }) => width >= 44 && height >= 44 &&
+          top === geometry.controls[0].top), `${stamp}: ${JSON.stringify(geometry.controls)}`);
+        for (const [selector, expected] of [['#group', 'Persona'], ['#filter', 'All panels'], ['#host-filter', 'All hosts']]) {
+          const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+          const { node } = await session.send('DOM.describeNode', { nodeId, depth: -1, pierce: true });
+          const selectedText = node.shadowRoots[0].children.find(({ children }) =>
+            children?.some(({ nodeType, nodeValue }) => nodeType === 3 && nodeValue === expected));
+          assert.ok(selectedText, `${stamp}: ${selector} displays ${expected}`);
+          const { object } = await session.send('DOM.resolveNode', { backendNodeId: selectedText.backendNodeId });
+          const { result } = await session.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true,
+            functionDeclaration: 'function () { return [this.scrollWidth, this.clientWidth]; }' });
+          const [scroll, client] = result.value;
+          assert.ok(client > 0 && scroll <= client, `${stamp}: ${expected} clips: ${scroll}px of text in ${client}px; ${JSON.stringify(geometry)}`);
+        }
+        if (label === 'Pause') await pause.click();
+      }
+    } finally { await session.detach(); }
+  });
+})));
+
+test('Chromium breathes the live eco LED and freezes it on reduced motion or Pause', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => withHub({ rich: true }, ({ base, updateInventory }) => withChromium((browser) => withPage(browser, viewports[7], async (page) => {
+  await updateInventory({ eco: true });
+  const time = Date.now();
+  await page.clock.install({ time });
+  await page.clock.pauseAt(time + 1000);
+  await openDashboard(page, base, false);
+  const row = page.locator('.host-row').filter({ has: page.locator('.host-name[title="archive-node"] .load-level[data-level="eco"]') });
+  const rack = row.locator('.host-rack');
+  await rack.waitFor();
+  const pixel = () => rack.evaluate((canvas) => {
+    const zoom = Math.floor(canvas.width / 8);
+    const sample = document.createElement('canvas');
+    sample.width = sample.height = 1;
+    const ctx = sample.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(canvas, 4 * zoom, 9 * zoom, 1, 1, 0, 0, 1, 1);
+    return [...ctx.getImageData(0, 0, 1, 1).data];
+  });
+  const good = [29, 96, 64, 255], grid = [204, 197, 184, 255];
+  assert.deepEqual(await pixel(), good);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const nextPixel = async () => {
+    await page.clock.runFor(1000);
+    return pixel();
+  };
+  // Sample after scheduled heartbeat callbacks, not during the media-query change.
+  assert.deepEqual([await nextPixel(), await nextPixel()].sort(), [grid, good]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.deepEqual([await nextPixel(), await nextPixel()], [good, good]);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.locator('#pause').click();
+  assert.deepEqual([await nextPixel(), await nextPixel()], [good, good]);
+}))));
 
 test('Chromium reports clipped quiet routes separately in the 1440×850 TV fallback', {
   skip: !playwrightModule, timeout: 20_000,
@@ -1757,6 +2434,146 @@ test('Chromium reports clipped quiet routes separately in the 1440×850 TV fallb
     assert.equal(total, cito.edges.length);
     assert.ok(shown >= active && shown < total, `${shown} of ${total} shown, ${active} active routes`);
     assert.equal(overflow, `+${total - shown} quiet omitted`);
+  }))));
+
+test('Chromium shows all three TV Cito omission counts inside the dock header', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withHub({ rich: true, releaseChecks: true }, ({ base, citoDb, updateInventory }) => withChromium(async (browser) => {
+  await updateInventory({ citoTx: [] });
+  execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
+DELETE FROM local_signals;
+DELETE FROM local_listeners WHERE listener_id NOT IN ('human','alice');
+WITH RECURSIVE routes(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM routes WHERE i<16)
+INSERT INTO local_signals SELECT 'work','route-'||i,'human','peer-'||i,'Peer '||i,'Release handoff',
+  strftime('%Y-%m-%dT%H:%M:%fZ','now',CASE WHEN i<=9 THEN '-'||i||' seconds' ELSE '-2 hours' END),
+  0,NULL,'RECEIVED',CASE WHEN i<=9 THEN NULL ELSE 1 END FROM routes;
+`], { timeout: 2_000 });
+  for (const viewport of viewports.slice(0, 6)) {
+    const [width, height] = viewport;
+    const screen = `${width}×${height}`;
+    await withPage(browser, viewport, async (page) => {
+      await openDashboard(page, base, true);
+      const label = page.locator('#cito .cito-head > .topology-overflow');
+      await label.filter({ hasText: /quiet omitted/ }).waitFor();
+      const ink = await label.evaluate((node) => {
+        const header = node.parentElement;
+        const dock = header.closest('#cito');
+        const box = header.getBoundingClientRect();
+        const dockRect = dock.getBoundingClientRect();
+        const row = node.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const lines = [...range.getClientRects()];
+        return { text: node.textContent, drawable: dock.querySelector('svg.topology')?.viewBox.baseVal.height ?? 0,
+          fullRow: row.left === box.left && row.right === box.right && [...header.children].every((child) =>
+            child === node || child.getBoundingClientRect().bottom <= row.top),
+          fits: lines.length > 0 && lines.every((line) => line.width > 0 && line.left >= box.left && line.right <= box.right &&
+            line.top >= box.top && line.bottom <= Math.min(box.bottom, dockRect.bottom)),
+          labelOverflow: node.scrollWidth - node.clientWidth, dockOverflow: dock.scrollHeight - dock.clientHeight };
+      });
+      assert.ok(ink.fullRow && ink.fits && ink.labelOverflow <= 0 && ink.dockOverflow <= 0, `${screen}: ${JSON.stringify(ink)}`);
+      assert.match(ink.text, /^\+1 standby · \+\d+ active\/unread omitted · \+7 quiet omitted$/, screen);
+      if (width === 1920) {
+        assert.equal(ink.text, '+1 standby · +4 active/unread omitted · +7 quiet omitted');
+        assert.ok(ink.drawable >= 200, `${screen}: insufficient SVG height`);
+      }
+      if (width === 1440) {
+        assert.equal(ink.drawable, 0, `${screen}: expected fallback`);
+        assert.ok((await measureDockFallback(page)).shown > 0, `${screen}: expected whole routes`);
+      }
+    });
+  }
+})));
+
+test('Chromium keeps desktop Cito dock rows whole and omission counts readable', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withHub({ rich: true, releaseChecks: true, denseTvMesh: 'docked' }, ({ base, request }) => withChromium(async (browser) => {
+  const { cito } = await (await request('/api/snapshot')).json();
+  assert.equal(cito.edges.length, 12);
+  const active = cito.edges.filter((edge) => edge.recent || edge.unread).length;
+  assert.ok(active > 0 && active < cito.edges.length);
+  for (const viewport of viewports.slice(3, 6)) {
+    await withPage(browser, viewport, async (page) => {
+      await openDashboard(page, base, false);
+      const { total, shown, overflow, signals, labelFits, labelBelowControls } = await measureDockFallback(page);
+      assert.equal(total, cito.edges.length);
+      assert.equal(signals, viewport[0] === 1133 ? 1 : 2);
+      assert.ok(shown > 0 && shown < active && active < total, 'The fixture must omit both active and quiet routes');
+      assert.ok(labelFits && labelBelowControls, `${viewport[0]}: ${overflow}`);
+      assert.equal(overflow, `+1 standby · +${active - shown} active/unread omitted · +${total - active} quiet omitted`);
+    });
+  }
+})));
+
+test('Chromium Expand shows every reconstructed and quiet route in canonical fallback', {
+  skip: !playwrightModule, timeout: 20_000,
+}, () => withHub({ rich: true, releaseChecks: true, denseTvMesh: 'expanded' }, ({ base, request }) => withChromium((browser) =>
+  withPage(browser, viewports[3], async (page) => {
+    const { cito } = await (await request('/api/snapshot')).json();
+    const pair = ({ from, to }) => JSON.stringify([from, to].sort());
+    const all = new Set([...cito.edges, ...cito.signals].map(pair));
+    assert.ok(all.size > 12 && all.size > cito.edges.length);
+    assert.ok(cito.edges.some((edge) => !edge.recent && !edge.unread), 'The fixture must retain a quiet ranked route');
+    await openDashboard(page, base, false);
+    const expand = page.getByRole('button', { name: 'Expand', exact: true });
+    await expand.waitFor();
+    for (let i = 0; i < 100; i++) {
+      await page.keyboard.press('Tab');
+      if (await expand.evaluate((button) => button === document.activeElement)) break;
+    }
+    const focus = await expand.evaluate((button) => {
+      const css = getComputedStyle(button);
+      const buttonRect = button.getBoundingClientRect();
+      const dockRect = button.closest('#cito').getBoundingClientRect();
+      const outset = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
+      const outlineRect = { left: buttonRect.left - outset, right: buttonRect.right + outset,
+        top: buttonRect.top - outset, bottom: buttonRect.bottom + outset };
+      return { focused: button === document.activeElement && button.matches(':focus-visible'),
+        style: css.outlineStyle, width: css.outlineWidth, hit: [buttonRect.width, buttonRect.height],
+        inside: outlineRect.left > dockRect.left && outlineRect.right < dockRect.right &&
+          outlineRect.top > dockRect.top && outlineRect.bottom < dockRect.bottom };
+    });
+    assert.deepEqual([focus.focused, focus.style, focus.width, focus.inside], [true, 'solid', '3px', true], JSON.stringify(focus));
+    assert.ok(focus.hit.every((dimension) => dimension >= 44));
+    const initial = await measureDockFallback(page);
+    assert.equal(initial.signals, 2);
+    assert.match(initial.overflow, /^\+\d+ active\/unread omitted/);
+    // Each height fits the corresponding row without the omission line, but
+    // falls just short once the renderer reports the clipped canonical routes.
+    const ledgerFloors = await page.locator('#cito').evaluate((dock) => {
+      const css = getComputedStyle(dock);
+      const chrome = dock.querySelector('.cito-head').getBoundingClientRect().height +
+        parseFloat(css.rowGap) + parseFloat(css.borderTopWidth) + parseFloat(css.borderBottomWidth);
+      const feed = dock.querySelector('.cito-signals');
+      return [...feed.querySelectorAll('.cito-signal')].map((row) =>
+        chrome + row.getBoundingClientRect().bottom - feed.getBoundingClientRect().top);
+    });
+    const { width, height } = page.viewportSize();
+    const resize = async (height) => {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+    };
+    for (const [i, floor] of ledgerFloors.entries()) {
+      const limit = Math.floor(floor) - 1;
+      const constraint = await page.addStyleTag({ content: `#cito.cito-dock { min-height: ${limit}px; max-height: ${limit}px; }` });
+      await resize(height + i + 1);
+      const fitted = await measureDockFallback(page);
+      assert.equal(fitted.signals, i, `dock height limited to ${limit}px`);
+      assert.ok(fitted.shown > 0, 'whole routes can use the space freed by the clipped ledger');
+      await constraint.evaluate((node) => node.remove());
+    }
+    await resize(height);
+    assert.equal((await measureDockFallback(page)).signals, 2, 'both cached rows return when the dock grows');
+    await page.getByRole('button', { name: 'Expand', exact: true }).click();
+    assert.equal(await tab(page, 'Cito').getAttribute('aria-pressed'), 'true');
+    const expanded = page.locator('#workbench > #cito');
+    assert.equal(await expanded.locator('.topology-overflow').textContent(), '');
+    const list = expanded.getByRole('list', { name: 'Canonical Cito routes' });
+    const rows = list.locator('.cito-canonical-route:visible');
+    assert.equal(await rows.count(), all.size);
+    assert.equal(new Set(await rows.locator('.cito-route').evaluateAll((routes) => routes.map((route) =>
+      JSON.stringify([...route.querySelectorAll('.peer-handle')].map((handle) => handle.textContent).sort())))).size, all.size);
+    assert.equal(await expanded.locator('.cito-signal:visible').count(), cito.signals.length);
   }))));
 
 test('Chromium keeps release routes clear and the narrow Cito controls and handles intact', {
@@ -1775,20 +2592,20 @@ test('Chromium keeps release routes clear and the narrow Cito controls and handl
           range.selectNodeContents(button);
           const lines = [...range.getClientRects()];
           return { lines: lines.length, inkHeight: range.getBoundingClientRect().height, height: button.offsetHeight,
-            flexShrink: getComputedStyle(button).flexShrink, whiteSpace: getComputedStyle(button).whiteSpace };
+            width: button.offsetWidth, flexShrink: getComputedStyle(button).flexShrink, whiteSpace: getComputedStyle(button).whiteSpace };
         });
         assert.equal(metrics.lines, 1);
-        assert.ok(metrics.inkHeight > 0 && metrics.inkHeight < metrics.height);
+        assert.ok(metrics.width >= 44 && metrics.height >= 44 && metrics.inkHeight > 0 && metrics.inkHeight < metrics.height);
         assert.deepEqual([metrics.flexShrink, metrics.whiteSpace], ['0', 'nowrap']);
       }
       const mesh = page.locator('#cito svg.cito-constellation');
       if ([1133, 1210].includes(width)) {
         assert.equal(await mesh.locator('.edge.unread').count(), 4);
-        await assertNoRouteCrossings(mesh, `${width} unselected dock`);
+        await assertCubicRoutes(mesh);
         await page.locator('.agent-row[data-state="blocked"]').filter({ hasText: '2 release-checks:main' }).click();
         await mesh.locator('.edge.unread.focused').first().waitFor({ state: 'attached' });
         assert.equal(await mesh.locator('.edge.unread').count(), 4);
-        await assertNoRouteCrossings(mesh, `${width} selected dock`);
+        await assertCubicRoutes(mesh);
         if (!(await mesh.locator('.edge.recent.focused title').filter({ hasText: /Ophidia → Vector$/ }).count())) {
           assert.match(await mesh.getAttribute('aria-label'), /active\/unread omitted/);
         }
@@ -1813,57 +2630,128 @@ test('Chromium keeps release routes clear and the narrow Cito controls and handl
         assert.deepEqual(layout.overflow, [0, 0, 0]);
         return;
       }
-      const verifyGaps = ({ pairs }) => {
-        for (const { name, other, gap } of pairs) {
-          assert.ok(Number.isFinite(gap) && gap >= (width >= 3840 ? 10 : 6), `${width}: ${name} / ${other} gap ${gap}px`);
-        }
-      };
-      if ([1210, 1133].includes(width)) {
-        // Check the same compact shared-endpoint mesh in a real browser content box.
-        const compact = page.locator('#compact-route-fixture');
-        try {
-          await page.evaluate(async (width) => {
-            const { renderCito } = await import('/cito-graph.mjs');
-            const scope = (hub, id) => JSON.stringify(['listener', hub, id]);
-            const a = scope('a', 'shared'), b = scope('b', 'shared'), h = scope('a', 'owner');
-            const model = { rails: { local: [{ id: h, kind: 'human' }] }, panel_bindings: {
-              atlas: [{ hub: 'a', listener_id: 'shared' }], vector: [{ hub: 'b', listener_id: 'shared' }],
-            }, edges: [{ from: a, to: h, unread_count: 3, bidirectional: true },
-              { from: b, to: h, unread_count: 2, bidirectional: true }, { from: a, to: b, recent: true }] };
-            const panels = [{ panel_key: 'atlas', callsign: 'Atlas', repo_name: 'release-checks', mission_key: 'release' },
-              { panel_key: 'vector', callsign: 'Vector', mission_key: 'release' }];
-            const dock = document.createElement('section');
-            dock.id = 'compact-route-fixture';
-            dock.style.cssText = `position:absolute;top:0;left:0;width:${width}px;background:var(--ground)`;
-            document.body.append(dock);
-            renderCito(dock, model, false, true, { panels, width, height: 160, full: false });
-          }, width === 1210 ? 535 : 520);
-          const compactInk = await compact.locator('svg.topology').evaluate(measureCitoInk);
-          assert.ok(compactInk.pairs.some(({ name, other }) => name === '@Human → ◇ Vector' && other === '◇ Atlas → ◇ Vector'),
-            `${width}: missing adjacent route witnesses`);
-          assert.equal(compactInk.directions, 5);
-          verifyGaps(compactInk);
-        } finally { await compact.evaluateAll((nodes) => nodes.forEach((node) => node.remove())); }
-      }
       if (width === 1133) {
         // The uncapped ledger takes this expanded view below the SVG height floor.
         const routes = page.locator('#cito .cito-route-list');
         assert.ok(await routes.isVisible());
         assert.equal(await mesh.count(), 0);
-        assert.equal(await routes.getByText(/two-way · •4 unread/).count(), 2);
+        assert.equal(await routes.getByLabel(/both directions/).count(), 2);
+        assert.equal(await routes.getByText(/•4 unread/).count(), 2);
         assert.equal(await routes.getByLabel('λ Ophidia to Vector', { exact: true }).count(), 1);
         return;
       }
       await mesh.locator('.cito-actor-repo').getByText('release-checks', { exact: true }).waitFor({ state: 'attached' });
-      await assertNoRouteCrossings(mesh, `${width} ${tv ? 'TV dock' : 'expanded Cito'}`);
+      if (tv) {
+        assert.ok(await mesh.locator('.cito-actor').count() < 6);
+        const emptyLabel = await page.locator('#cito .topology-overflow').evaluate((node) => {
+          const header = node.parentElement;
+          const height = header.getBoundingClientRect().height;
+          const singleRow = Math.max(parseFloat(getComputedStyle(header).minHeight), ...[...header.children]
+            .filter((child) => child !== node).map((child) => child.getBoundingClientRect().height));
+          return { text: node.textContent, display: getComputedStyle(node).display, height: node.offsetHeight, extra: height - singleRow };
+        });
+        assert.deepEqual(emptyLabel, { text: '', display: 'none', height: 0, extra: 0 });
+      }
+      await assertCubicRoutes(mesh);
       const ink = await mesh.evaluate(measureCitoInk);
-      const paired = ink.pairs.filter(({ name, other }) => name.split(' → ').reverse().join(' → ') === other);
-      assert.equal(paired.length, 2, `${width}: two bidirectional routes`);
+      assert.equal(ink.twins.length, 2, `${width}: two bidirectional routes`);
+      assert.ok(ink.twins.every((gap) => gap >= 6), `${width}: overlapping opposing lanes: ${ink.twins}`);
       assert.ok(ink.directions >= 5 && ink.capsules >= 2, `${width}: ${JSON.stringify(ink)}`);
-      assert.deepEqual([ink.capsuleHits, ink.routeHits], [0, 0], `${width}: ${JSON.stringify(ink)}`);
-      verifyGaps(ink);
+      assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.routeLabelHits], [0, 0, 0], `${width}: ${JSON.stringify(ink)}`);
+      const badges = await mesh.locator('.edge-unread-badge').evaluateAll((nodes) => nodes.map((node) =>
+        [node.querySelector('text').textContent, node.getAttribute('aria-label')]));
+      assert.deepEqual(badges.map(([text]) => text), ['↔ •4', '↔ •4']);
+      assert.ok(badges.every(([, label]) => /4 unread across both directions$/.test(label)));
     });
   }
+})));
+
+test('Chromium wraps Cito titles in the mesh and keeps whole words in the responsive ledger', {
+  skip: !playwrightModule, timeout: 35_000,
+}, () => withHub({ rich: true, releaseChecks: true }, ({ base, citoDb }) => withChromium(async (browser) => {
+  const longHandle = 'ReleaseCoordinator'.repeat(2) + 'Lead';
+  const longTitle = 'ReleaseCoordinator VerificationDesk Western Region';
+  assert.equal(longHandle.length, 40);
+  execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
+UPDATE local_listeners SET title = 'FleetDashboard Architect' WHERE listener_id = 'vector';
+INSERT INTO local_listeners VALUES ('work','cyrus','cyrus-public',NULL,NULL,'Cyrus','ACTIVE',NULL,'pi'),
+  ('work','coordinator','coordinator-public',NULL,NULL,'${longHandle}','ACTIVE',NULL,'pi'),
+  ('work','verifier','verifier-public',NULL,NULL,'${longTitle}','ACTIVE',NULL,'pi');
+DELETE FROM local_signals;
+INSERT INTO local_signals VALUES
+  ('work','approval','human','vector','FleetDashboard Architect','Ready for approval',strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,NULL,'RECEIVED',NULL),
+  ('work','handoff','human','cyrus','Cyrus','Handoff complete',strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 seconds'),0,NULL,'RECEIVED',NULL),
+  ('work','schedule','human','coordinator','${longHandle}','Schedule confirmed',strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 seconds'),0,NULL,'RECEIVED',NULL),
+  ('work','verify','human','verifier','${longTitle}','Verification queued',strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 seconds'),0,NULL,'RECEIVED',NULL);
+`], { timeout: 2_000 });
+  for (const i of [0, 1, 2, 5, 6, 7, 8]) await withPage(browser, viewports[i], async (page) => {
+    const [width, height, tv] = viewports[i];
+    const screen = `${width}×${height}`;
+    await openDashboard(page, base, tv);
+    if (!tv) await tab(page, 'Cito').click();
+    const ledger = page.locator('#cito .cito-signal');
+    await ledger.getByText('FleetDashboard Architect', { exact: true }).waitFor();
+    for (const handle of ['@Human', 'Cyrus', 'FleetDashboard Architect']) {
+      const ink = await ledger.getByText(handle, { exact: true }).first().evaluate((node) => {
+        const text = node.firstChild;
+        const range = document.createRange();
+        const rail = node.closest('.cito-route').getBoundingClientRect();
+        const row = node.closest('.cito-signal');
+        const words = [...text.data.matchAll(/\S+/g)].map(({ 0: word, index }) => {
+          range.setStart(text, index);
+          range.setEnd(text, index + word.length);
+          const rects = range.getClientRects();
+          return rects.length === 1 && rects[0].left >= rail.left - 0.5 && rects[0].right <= rail.right + 0.5;
+        });
+        return { words, inline: row.getAttribute('style'), columns: getComputedStyle(row).gridTemplateColumns.split(' ').length };
+      });
+      assert.ok(ink.words.length > 0 && ink.words.every(Boolean), `${screen} ${handle}: ${JSON.stringify(ink)}`);
+      assert.deepEqual([ink.inline, ink.columns], [null, width <= 600 ? 2 : 3]);
+    }
+    if ([390, 820].includes(width)) {
+      const handle = ledger.getByText(longHandle, { exact: true });
+      assert.equal(await handle.textContent(), longHandle);
+      const ink = await handle.evaluate((node) => {
+        const route = node.closest('.cito-route');
+        const column = route.getBoundingClientRect();
+        const preview = route.nextElementSibling.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const lines = [...range.getClientRects()];
+        return { lines: lines.length, contained: lines.every((line) => line.left >= column.left && line.right <= column.right &&
+          (line.right <= preview.left || line.bottom <= preview.top)) };
+      });
+      assert.ok(ink.lines > 1 && ink.contained, `${screen}: ${JSON.stringify(ink)}`);
+      assert.equal(await ledger.locator('.cito-route').getByText(longHandle, { exact: true }).evaluate((node) =>
+        node.parentElement.getAttribute('aria-label')), `${longHandle} to @Human`);
+    }
+    if (![0, 1, 6, 7].includes(i)) return;
+    const mesh = page.locator('#cito svg.topology');
+    const name = mesh.locator('.cito-actor').filter({ has: page.locator('title', { hasText: /^FleetDashboard Architect$/ }) })
+      .locator('.cito-actor-name');
+    if (width === 1920) {
+      const verifier = mesh.locator('.cito-actor').filter({ has: page.locator('title', { hasText: 'VerificationDesk' }) });
+      assert.equal(await verifier.locator(':scope > title').textContent(), longTitle);
+      const lines = await verifier.locator('.cito-actor-name tspan').evaluateAll((nodes) => nodes.map((node) =>
+        [node.textContent, node.getComputedTextLength()]));
+      assert.equal(lines.length, 2);
+      assert.ok(lines.every(([, length]) => length > 0 && length <= 174), JSON.stringify(lines));
+      assert.match(lines[1][0], /…$/);
+      assert.doesNotMatch(lines[1][0], /Region/);
+    }
+    const lines = await name.evaluate((node) => {
+      const svg = node.ownerSVGElement;
+      const frame = svg.getBoundingClientRect();
+      const box = node.getBoundingClientRect();
+      return { text: [...node.querySelectorAll('tspan')].map((line) => line.textContent),
+        font: parseFloat(getComputedStyle(node).fontSize), inside: box.left >= frame.left && box.right <= frame.right &&
+          box.top >= frame.top && box.bottom <= frame.bottom };
+    });
+    assert.deepEqual(lines.text, ['FleetDashboard', 'Architect'], screen);
+    assert.ok(lines.font >= (i === 0 ? 24 : 16) && lines.inside, `${screen}: ${JSON.stringify(lines)}`);
+    const ink = await mesh.evaluate(measureCitoInk);
+    assert.ok(ink.capsules > 0 && !ink.capsuleHits && !ink.actorHits, `${screen}: ${JSON.stringify(ink)}`);
+  });
 })));
 
 test('Chromium admits dense bidirectional Cito routes in the tablet dock and expanded tab', {
@@ -1881,12 +2769,12 @@ test('Chromium admits dense bidirectional Cito routes in the tablet dock and exp
     assert.equal(await page.locator('#cito .cito-route-list').count(), 0, `${mode}: drawable mesh fell back to the list`);
     assert.ok(await mesh.isVisible(), `${mode}: expected a visible constellation`);
     const ink = await mesh.evaluate(measureCitoInk);
-    const twins = ink.pairs.filter(({ name, other }) => name.split(' → ').reverse().join(' → ') === other);
     assert.deepEqual([ink.width, ink.height], drawable, `${mode}: drawable dimensions`);
-    assert.deepEqual([ink.actors, ink.directions, ink.capsules, twins.length], [actors, actors * 2, actors, actors], mode);
-    assert.ok(twins.every(({ gap }) => Number.isFinite(gap) && gap > 0), `${mode}: opposing lanes retrace each other`);
-    await assertNoRouteCrossings(mesh, `${mode} opposing lanes`, true);
-    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.routeHits], [0, 0, 0], mode);
+    assert.deepEqual([ink.actors, ink.directions, ink.capsules, ink.twins.length], [actors, actors * 2, actors, actors],
+      `${mode}: ${JSON.stringify(ink)}`);
+    assert.ok(ink.twins.every((gap) => gap >= 6), `${mode}: overlapping opposing lanes: ${ink.twins}`);
+    await assertCubicRoutes(mesh);
+    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.routeLabelHits], [0, 0, 0], `${mode}: ${JSON.stringify(ink)}`);
     await assertBadgeSeparation(mesh.locator('.edge-unread-badge rect'));
     const underlays = mesh.locator('path.edge-underlay[stroke="var(--ground)"] + path.edge');
     assert.equal(await underlays.count(), ink.directions, mode);
@@ -1900,12 +2788,14 @@ test('Chromium admits dense bidirectional Cito routes in the tablet dock and exp
     for (const selected of [false, true]) {
       if (selected) await page.locator('.agent-row[data-state="blocked"]').filter({ hasText: '2 release-checks:main' }).click();
       const mode = selected ? 'blocked-selected dock' : 'unselected dock';
-      await assertMesh(page, dock, mode, 6, [563, 167]);
+      // The omission line takes 23px of the old 167px drawing budget.
+      await assertMesh(page, dock, mode, 6, [563, 144]);
+      assert.ok(await dock.evaluate((svg) => svg.parentNode.scrollHeight <= svg.parentNode.clientHeight), mode);
       assert.match(await dock.getAttribute('aria-label'), /\+2 active\/unread omitted/);
       assert.equal(await dock.locator('.edge.focused').count() > 0, selected, mode);
     }
   });
-  for (const [index, drawable] of [[4, [563, 380]], [5, null], [6, [796, 982]], [7, [720, 935]]]) {
+  for (const [index, drawable] of [[4, [563, 380]], [5, [526, 298]], [6, [796, 985]], [7, [720, 938]]]) {
     const viewport = viewports[index];
     const [width, height] = viewport;
     const mode = `${width}×${height} expanded`;
@@ -1952,6 +2842,217 @@ test('Chromium admits dense bidirectional Cito routes in the tablet dock and exp
     }
   }
 })));
+
+test('twelve-actor SQLite mesh across tight portrait, tablet, desktop, and TV', {
+  skip: !playwrightModule, timeout: 45_000,
+}, () => withHub({ rich: true, releaseChecks: true }, (fixture) =>
+  withChromium((browser) => verifyDenseCitoPacking(browser, fixture))));
+
+test('Chromium settles the boxed-in reciprocal Cito cycle without long tasks', {
+  skip: !playwrightModule, timeout: 20_000,
+}, (t) => withHub({ rich: true }, ({ base, request }) => withChromium(async (browser) => {
+  const cycles = [
+    ['Observability', (i) => `p${i} Observability Engineering Coordinator`, 16, 4],
+    ['ReleaseCoordinator', (i) => `ReleaseCoordinator Stage${i}`, 14, 5],
+  ];
+  for (const [cycle, label, strokes, omissions] of cycles) await withPage(browser, [744, 680, false, 2, true], async (page) => {
+    const nowMs = Date.now();
+    const nodes = Array.from({ length: 12 }, (_, i) => ({ id: i ? `peer-5-${i}` : 'human',
+      label: i ? label(i) : 'Human', hub: 'work', rail: i < 6 ? 'local' : 'remote', kind: i ? 'peer' : 'human' }));
+    const sqliteSignals = nodes.flatMap(({ id }, i) => {
+      const next = nodes[(i + 1) % nodes.length].id;
+      return [[id, next], [next, id]].map(([from, to], lane) => ({ id: `receipt-${i}-${lane}`, hub: 'work',
+        from, to, ts: nowMs - i * 1000, direction: 'inbound', unread: true, preview: 'Handoff received' }));
+    });
+    const cito = buildCitoModel({ nodes, sqliteSignals, nowMs, lifecycle: 'running', db_status: 'ok', source: 'sqlite', unreadCount: 24 });
+    assert.deepEqual([cito.rails.local.length, cito.rails.remote.length, cito.edges.length, cito.signals.length], [6, 6, 12, 24]);
+    const probe = `${base}/cito-timing-fixture`;
+    await page.route(probe, (route) => route.fulfill({ contentType: 'text/html',
+      body: '<!doctype html><link rel="stylesheet" href="/styles.css"><main>Cito timing fixture</main>' }));
+    await page.goto(probe);
+    const result = await page.evaluate(async (model) => {
+      const { renderCito } = await import('/cito-graph.mjs');
+      await document.fonts.ready;
+      const timings = [];
+      let viewBox, strokes, omissions;
+      for (let mount = 0; mount < 7; mount++) {
+        await new Promise(requestAnimationFrame);
+        const target = document.createElement('section');
+        target.style.cssText = 'position:fixed;top:0;left:0;width:710px';
+        document.body.append(target);
+        const measure = () => {
+          const start = performance.now();
+          renderCito(target, model, false, true, { full: true, width: 710, height: 310 });
+          target.getBoundingClientRect(); // Include terminal SVG/ledger layout.
+          return performance.now() - start;
+        };
+        const fresh = measure();
+        const svg = target.querySelector('svg.cito-constellation');
+        const firstStroke = svg.querySelector('.edge');
+        const cached = measure();
+        if (svg.querySelector('.edge') !== firstStroke || !firstStroke) throw new Error('Expected a same-geometry cache hit');
+        timings.push({ fresh, cached });
+        viewBox = svg.getAttribute('viewBox');
+        strokes = svg.querySelectorAll('.edge').length;
+        omissions = target.querySelectorAll('[aria-label="Omitted Cito routes"] > li').length;
+        target.remove();
+      }
+      return { timings, viewBox, strokes, omissions };
+    }, cito);
+    const [cold, ...warmed] = result.timings;
+    const ms = (value) => value.toFixed(1);
+    t.diagnostic(`${cycle} Cito ${result.strokes} strokes, ${result.omissions} omissions; render ms: ` +
+      `cold=${ms(cold.fresh)}; warmed=${warmed.map(({ fresh }) => ms(fresh)).join(', ')}; ` +
+      `cache hits=${result.timings.map(({ cached }) => ms(cached)).join(', ')}`);
+    assert.deepEqual([result.viewBox, result.strokes, result.omissions], ['0 0 710 310', strokes, omissions], cycle);
+    assert.ok(cold.fresh < 80 && warmed.every(({ fresh }) => fresh < 30) &&
+      result.timings.every(({ cached }) => cached < 5), `${cycle}: ${JSON.stringify(result.timings)}`);
+
+    // Hold the wire observation fixed while exercising the real resize and
+    // rendering path, with the full Workbench and dashboard styles mounted.
+    const snapshot = { ...await (await request('/api/snapshot')).json(), cito };
+    await page.route(`${base}/api/snapshot`, (route) => route.fulfill({ json: snapshot }));
+    await page.route(`${base}/api/stream`, (route) => route.fulfill({ contentType: 'text/event-stream',
+      body: `event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n` }));
+    await page.setViewportSize({ width: 734, height: 680 });
+    await page.goto(base);
+    await tab(page, 'Cito').click();
+    const mesh = page.locator('#workbench #cito .cito-constellation');
+    await mesh.locator('.cito-actor').nth(11).waitFor();
+    assert.match(await page.locator('#cito .cito-title').textContent(), /12 actors · 24 unread$/);
+    for (const width of [734, 735]) {
+      await page.setViewportSize({ width, height: 680 });
+      const before = await page.evaluate(async () => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const tasks = [];
+        const observer = new PerformanceObserver((list) => tasks.push(...list.getEntries()));
+        observer.observe({ type: 'longtask' });
+        window.citoResizeMeasurement = () => {
+          tasks.push(...observer.takeRecords());
+          observer.disconnect();
+          return tasks.map(({ duration }) => duration);
+        };
+        return document.querySelector('#cito svg.cito-constellation').getAttribute('viewBox');
+      });
+      await page.setViewportSize({ width: 744, height: 680 });
+      await page.waitForFunction((previous) => {
+        const box = document.querySelector('#cito svg.cito-constellation')?.getAttribute('viewBox');
+        return innerWidth === 744 && box && box !== previous;
+      }, before);
+      const tasks = await page.evaluate(async () => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const tasks = window.citoResizeMeasurement();
+        delete window.citoResizeMeasurement;
+        return tasks;
+      });
+      t.diagnostic(`${cycle} Cito ${width}→744 resize long-task durations ms: ${JSON.stringify(tasks)}`);
+      assert.ok(tasks.every((duration) => duration <= 50), `${cycle} ${width}→744: ${JSON.stringify(tasks)}`);
+    }
+  });
+})));
+
+async function verifyDenseCitoPacking(browser, { base, citoDb, request, updateInventory }) {
+  await updateInventory({ citoTx: [] });
+  execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
+DELETE FROM local_signals;
+DELETE FROM local_listeners WHERE listener_id <> 'human';
+-- Split peers across the two wire rails. Bind one local listener to
+-- the existing panel so its OSC badge does not take another local slot.
+WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<5)
+INSERT INTO local_listeners SELECT 'work','peer-'||i,'peer-public-'||i,CASE i WHEN 1 THEN 'alice-session' END,
+  NULL,'ReleaseCoordinator Stage'||i,'ACTIVE',NULL,'pi' FROM n;
+WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<11)
+INSERT INTO local_signals SELECT 'work','stage-'||i,'human','peer-'||i,'ReleaseCoordinator Stage'||i,'Handoff '||i,
+  strftime('%Y-%m-%dT%H:%M:%fZ','now','-'||i||' seconds'),0,NULL,'RECEIVED',NULL FROM n;
+WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<30)
+INSERT INTO local_signals SELECT 'work','burst-'||i,'human','peer-1','ReleaseCoordinator Stage1','Newest handoff '||i,
+  strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,NULL,'RECEIVED',NULL FROM n;
+`], { timeout: 2_000 });
+  for (const viewport of [viewports[0], viewports[1], viewports[6], viewports[7],
+    ...[[1280, 1080], [1440, 1180], [544, 620], [560, 665], [584, 665], [600, 635], [610, 620]]
+      .map(([w, h]) => [w, h, false, 2, true])]) {
+    await withPage(browser, viewport, async (page) => {
+      const [width, height, tv] = viewport;
+      const screen = `${width}×${height}`;
+      await openDashboard(page, base, tv);
+      if (!tv) await tab(page, 'Cito').click();
+      const mesh = page.locator('#cito svg.cito-constellation');
+      await page.locator('#cito .cito-signal .signal-preview').filter({ hasText: /Newest handoff/ }).first().waitFor().catch(async (error) => {
+        throw new Error(`${screen}: ${await page.locator('#cito').innerText()}`, { cause: error });
+      });
+      await mesh.waitFor().catch(async (error) => {
+        const geometry = await page.locator('#cito').evaluate((node) => ({ top: node.getBoundingClientRect().top,
+          chrome: [...node.children].map((child) => [child.className, child.getBoundingClientRect().height]),
+          navTop: document.getElementById('views').getBoundingClientRect().top }));
+        throw new Error(`${screen}: ${JSON.stringify(geometry)}`, { cause: error });
+      });
+      const ink = await mesh.evaluate(measureCitoInk);
+      const { cito } = await (await request('/api/snapshot')).json();
+      assert.equal(cito.edges.length, 11);
+      assert.equal(cito.signals.length, 30);
+      assert.equal(new Set(cito.signals.map(({ from, to }) => JSON.stringify([from, to]))).size, 1);
+      const stamp = `${screen}: ${JSON.stringify(ink)}`;
+      assert.deepEqual([ink.actorHits, ink.capsuleHits], [0, 0], stamp);
+      assert.ok(ink.capsules > 0, stamp);
+      await assertBadgeSeparation(mesh.locator('.edge-unread-badge rect'));
+      if (tv || width >= 744) assert.equal(ink.actors, tv ? 6 : 12, stamp);
+      else {
+        assert.ok(ink.actors >= 6 && await mesh.locator('.cito-actor-name tspan').count() > 0, stamp);
+        if (width === 544) assert.deepEqual([ink.width, ink.height, ink.actors], [520, 297, 8], stamp);
+      }
+      const omitted = cito.edges.length - ink.directions;
+      const overflow = [cito.standby_count ? `+${cito.standby_count} standby` : '',
+        omitted ? `+${omitted} active/unread omitted` : ''].filter(Boolean).join(' · ');
+      assert.equal(await page.locator('#cito .topology-overflow').textContent(), overflow, stamp);
+      const list = page.locator('#cito .cito-route-list');
+      if (tv || !omitted) assert.equal(await list.count(), 0, stamp);
+      if (!tv) assert.equal(await page.locator('#cito .cito-signal .signal-preview').filter({ hasText: /Newest handoff/ }).count(), 30, stamp);
+      if (width === 544) {
+        assert.equal(ink.routeLabelHits, 0, stamp);
+        const layers = await mesh.evaluate((svg) => ({
+          types: [...svg.children].map((group) => group.tagName),
+          leaders: svg.children[2].querySelectorAll(':scope > line[stroke-dasharray]').length,
+          badges: svg.children[3].querySelectorAll(':scope > .edge-unread-badge').length,
+          nestedLeaders: svg.querySelectorAll('.edge-unread-badge line').length,
+        }));
+        assert.deepEqual(layers.types, Array(5).fill('g'));
+        assert.ok(layers.leaders > 0 && layers.badges > 0, JSON.stringify(layers));
+        assert.equal(layers.nestedLeaders, 0);
+        assert.match(await page.locator('#cito .cito-title').textContent(), new RegExp(`12 actors · ${cito.unread_count} unread$`));
+        assert.equal(overflow, '+4 active/unread omitted');
+        assert.match(await mesh.getAttribute('aria-label'), /; \+4 active\/unread omitted$/);
+        assert.equal(await list.getAttribute('aria-label'), 'Omitted Cito routes');
+        const titles = await mesh.locator('.edge title').allTextContents();
+        const omittedRows = [8, 9, 10, 11].map((stage) => [[`ReleaseCoordinator Stage${stage}`, '@Human'], ' · •1 unread']);
+        assert.ok(omittedRows.every(([[from]]) => !titles.some((title) => title.startsWith(`${from} →`))));
+        assert.deepEqual(await list.locator('li:visible').evaluateAll((rows) => rows.map((row) => [
+          [...row.querySelectorAll('.peer-handle')].map((handle) => handle.textContent), row.querySelector('.signal-unread').textContent,
+        ])), omittedRows);
+        for (const row of await list.locator('li').all()) {
+          assert.ok(await row.evaluate((node) => {
+            node.scrollIntoView({ block: 'center' });
+            const { top, bottom, right } = node.getBoundingClientRect();
+            return top >= 0 && bottom <= document.getElementById('views').getBoundingClientRect().top &&
+              right <= document.documentElement.clientWidth;
+          }), 'Each omitted route must be reachable above the fixed tabs');
+        }
+        await page.setViewportSize({ width: 744, height: 1133 });
+        await mesh.filter({ has: page.locator('.edge title').getByText(/Stage11/) }).waitFor();
+        assert.equal(await mesh.locator('.cito-actor').count(), 12);
+        assert.equal(await list.count(), 0);
+      }
+      if (width === 1280) {
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        // Live covers Rex; the independently polled Cito ledger can still be stale.
+        await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
+        await assertDash(page.locator('#cito svg.cito-constellation:not(.stale)'), 'none');
+        await page.locator('#pause').click();
+        assert.equal(await page.locator('#connection').textContent(), 'Paused');
+        await assertDash(mesh, 'none');
+      }
+    });
+  }
+}
 
 test('Chromium separates Stage and Cito missions by repository when sharing a plan project without cwd', {
   skip: !playwrightModule, timeout: 20_000,
@@ -2041,7 +3142,7 @@ test('Chromium preserves SQLite Cito glob previews in both rows and tooltips', {
     }
   }))));
 
-test('Chromium keeps four SQLite local handoffs readable in both landscape tablet docks', {
+test('Chromium keeps four SQLite local handoffs readable through Expand at both landscape tablet sizes', {
   skip: !playwrightModule, timeout: 30_000,
 }, () => withHub({ rich: true, tabletHandoffs: true }, ({ base, request }) => withChromium(async (browser) => {
   const screenshots = await mkdtemp('/tmp/fleet-png-');
@@ -2058,7 +3159,13 @@ test('Chromium keeps four SQLite local handoffs readable in both landscape table
         assert.equal(unread.length, 4);
         assert.ok(unread.every(({ from, to }) => local.has(from) && local.has(to)));
 
-        const routes = page.locator('#cito .cito-canonical-route').filter({ hasText: /•1 unread/ });
+        const docked = page.locator('#cito.cito-dock .cito-canonical-route').filter({ hasText: /•1 unread/ });
+        assert.equal(await docked.count(), 4);
+        const { total, shown, overflow } = await measureDockFallback(page);
+        assert.ok(shown < 4, 'The long labels leave too little dock space for every unread handoff');
+        assert.equal(overflow, `+${total - shown} active/unread omitted`);
+        await page.locator('.cito-expand').click();
+        const routes = page.locator('#workbench #cito .cito-canonical-route:visible').filter({ hasText: /•1 unread/ });
         await routes.nth(3).waitFor();
         assert.equal(await routes.count(), 4);
         assert.ok((await routes.allTextContents()).some((route) => route.includes('Serpens')));
@@ -2095,9 +3202,10 @@ test('Chromium eases into verified idle and wakes immediately', {
         publish({ ...idle, summary: { ...idle.summary, reminders: i % 2 } });
         await reminders.filter({ hasText: new RegExp(`^${i % 2}$`) }).waitFor();
         if (i === 5) assert.equal(await page.locator('html.quiet-gallery').count(), 0);
+        if (i === 13) assert.equal(await page.locator('#gallery-dateline').textContent(), 'All 0 agents nominal · 1 reminder');
         if (i === 6) {
           await page.locator('html.quiet-gallery').waitFor({ state: 'attached' });
-          assert.equal(await page.locator('#gallery-dateline').textContent(), 'All 0 agents nominal · Next timer —');
+          assert.equal(await page.locator('#gallery-dateline').textContent(), 'All 0 agents nominal');
           assert.equal(await page.locator('html.gallery-dim').count(), 0);
           await page.keyboard.press('Escape');
           assert.equal(await page.locator('html.quiet-gallery, html.gallery-dim').count(), 0);
@@ -2148,6 +3256,37 @@ test('Chromium eases into verified idle and wakes immediately', {
       await page.locator('#empty-roster').filter({ hasText: /^No matching panels$/ }).waitFor();
       await page.keyboard.press('ArrowDown');
       await group.waitFor();
+
+      await page.setViewportSize({ width: 1440, height: 850 });
+      const hosts = ['workstation', 'runner', 'lab', 'vault'].map((host_id) => ({ host_id, reachable: true,
+        complete_inventory: true, load_level: host_id === 'workstation' ? 'elevated' : 'nominal' }));
+      const aged = Array.from({ length: 12 }, (_, i) => ({ panel_key: `aged-${i}`, host_id: 'workstation',
+        repo_name: `agent-${i}`, age_sec: 1200, effective_state: 'idle',
+        ...(i === 0 ? { stale: true, session_label: 'Long local session '.repeat(8) } : i === 1 ? { meta: { rem: 2 } } : {}) }));
+      publish({ ...idle, hosts, panels: aged, summary: { ...idle.summary, idle: aged.length, reminders: 2 } });
+      const strip = page.locator('#host-strip');
+      await strip.locator('.host-overflow').getByText('+1 hosts', { exact: true }).waitFor();
+      assert.equal(await strip.locator('button').count(), 0);
+      const host = strip.locator('.host-row').filter({ has: page.locator('.host-name[title="workstation"]') });
+      const counts = host.locator('.host-counts');
+      assert.equal(await counts.textContent(), '0/0/12');
+      assert.ok(await counts.evaluate((node) => node.scrollWidth <= node.clientWidth &&
+        node.getBoundingClientRect().right <= node.nextElementSibling.getBoundingClientRect().left));
+      for (const filter of ['Urgent', 'Working', 'All']) {
+        await page.locator('#chip-filter').click();
+        assert.equal(await page.locator('#chip-filter').textContent(), `Show: ${filter}`);
+      }
+      await page.locator('.idle-exception[aria-label="Reminders: 2"]').waitFor();
+      const stale = page.locator('.agent-row').filter({ has: page.locator('.idle-exception[aria-label="Stale"]') });
+      await stale.click();
+      assert.equal(await page.locator('.wb-stale').textContent(), 'STALE');
+      assert.ok(await page.locator('.wb-anchor').evaluate((node) => {
+        const [session, badge] = node.children;
+        const bounds = node.getBoundingClientRect();
+        const ink = badge.getBoundingClientRect();
+        return session.scrollWidth > session.clientWidth && badge.scrollWidth <= badge.clientWidth &&
+          ink.right <= bounds.right && ink.left >= session.getBoundingClientRect().right;
+      }), 'STALE remains readable beside an elided session');
     }));
   } finally { await hub.close(); }
 });
@@ -2230,6 +3369,7 @@ test('Chromium revokes gallery dim on Cito daemon loss and requires a fresh idle
     };
     await withChromium(async (browser) => {
       const onTv = (run) => withPage(browser, viewports[1], async (page) => {
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
         const time = Date.now();
         await page.clock.install({ time });
         await page.clock.pauseAt(time + 1000);
@@ -2244,20 +3384,30 @@ test('Chromium revokes gallery dim on Cito daemon loss and requires a fresh idle
             await page.locator(`[data-counter="reminders"][data-count="${reminders}"]`).waitFor();
           }
         };
-        await run({ advance, dim: page.locator('html.gallery-dim'), mesh: page.locator('#cito svg.topology'),
+        await run({ page, advance, dim: page.locator('html.gallery-dim'), mesh: page.locator('#cito svg.topology'),
           stale: page.locator('#cito .cito-status').getByText('STALE', { exact: true }) });
         assert.equal(await page.locator('#connection').textContent(), 'Live');
       });
-      await onTv(async ({ advance, dim, mesh, stale }) => {
+      await onTv(async ({ page, advance, dim, mesh, stale }) => {
         await mesh.waitFor();
+        // With the omission row, both long signal rows would put the mesh below its TV height floor.
+        assert.ok(await mesh.evaluate((svg) => svg.viewBox.baseVal.height >= 200 &&
+          svg.parentElement.scrollHeight <= svg.parentElement.clientHeight));
+        assert.equal(await page.locator('#cito .cito-signal:visible').count(), 1);
+        assert.match(await page.locator('#cito .topology-overflow').textContent(), /omitted/);
         await assertCitoState('running', 'ok', 'sqlite');
+        await assertDash(mesh, 'none');
         await advance(10);
         await dim.waitFor({ state: 'attached' });
+        await assertDash(mesh, '6px, 5px');
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await assertDash(mesh, '6px, 5px');
         daemonStatus = 503;
         await stale.waitFor({ state: 'visible' });
         assert.equal(await mesh.isVisible(), true);
         assert.match(await mesh.getAttribute('class'), /\bstale\b/);
         assert.equal(await dim.count(), 0, 'Cito loss must wake the TV without advancing the clock');
+        await assertDash(mesh, '6px, 5px');
         await assertCitoState('unloaded', 'ok', 'sqlite');
       });
       await onTv(async ({ advance, dim, mesh, stale }) => {
@@ -2293,6 +3443,38 @@ test('Chromium revokes gallery dim on Cito daemon loss and requires a fresh idle
     }
   }
 });
+
+test('Chromium paints visible CPU and RAM pixels for coincident isolated history samples', {
+  skip: !playwrightModule, timeout: 15_000,
+}, () => withHub({}, ({ base }) => withChromium(async (browser) => {
+  for (const dpr of [1, 2]) await withPage(browser, [1280, 800, false, dpr, false], async (page) => {
+    await openDashboard(page, base, false);
+    const readings = await page.evaluate(async () => {
+      const { paintHistory } = await import('/canvas-widgets.mjs');
+      const chart = document.createElement('canvas');
+      document.getElementById('host-strip').append(chart);
+      chart.style.width = '110px';
+      const ctx = chart.getContext('2d', { willReadFrequently: true });
+      const inks = ['--cpu', '--ram'].map((token) => getComputedStyle(chart).getPropertyValue(token).trim().slice(1, 7).toUpperCase());
+      return [22, 66].map((height) => {
+        chart.style.height = `${height}px`;
+        return [0, 50, 100].map((value) => {
+          paintHistory(chart, [null, { cpu_pct: value, mem_pct: value }, null]);
+          const pixels = ctx.getImageData(0, 0, chart.width, chart.height).data;
+          const counts = inks.map(() => 0);
+          for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i + 3] !== 255) continue;
+            const hex = ((pixels[i] << 16) + (pixels[i + 1] << 8) + pixels[i + 2]).toString(16).padStart(6, '0');
+            const ink = inks.indexOf(hex.toUpperCase());
+            if (ink >= 0) counts[ink]++;
+          }
+          return counts;
+        });
+      });
+    });
+    assert.ok(readings.flat(2).every((count) => count >= dpr ** 2), `DPR ${dpr}: ${JSON.stringify(readings)}`);
+  });
+})));
 
 test('Chromium persists the standalone TV theme without saving a URL override', {
   skip: !playwrightModule, timeout: 20_000,
@@ -2650,12 +3832,14 @@ test('Chromium boots the token-protected dashboard standalone and through Tizen 
         await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
         await page.locator('.agent-row').filter({ hasText: '2 service:main' }).click();
         const intent = page.locator('.intent-text').filter({ hasText: 'Check the signed release' });
-        assert.equal(await intent.innerText(), `请看：重要更新，以及次要说明！ Check the signed release ${literalHashes} ### literal`);
+        await intent.waitFor();
+        assert.equal(await page.locator('.task-intent h4').textContent(), 'Prompt preview');
+        assert.equal(await intent.innerText(), `请看：重要更新，以及次要说明！ ### Check the signed release ${literalHashes} ### literal`);
         assert.deepEqual(await intent.locator('strong, em, code').allTextContents(), ['重要更新', '次要说明', 'signed release', '### literal']);
         await tab(page, 'Cito').click();
         const line = page.locator('#cito .signal').filter({ hasText: 'Awaiting release' });
         await line.waitFor();
-        assert.ok((await line.innerText()).endsWith(`service blocked: Awaiting release ${literalHashes} ### literal`));
+        assert.ok((await line.innerText()).endsWith(`service blocked: ### Awaiting release ${literalHashes} ### literal`));
         assert.equal(await line.locator('strong').innerText(), 'release');
         assert.equal(await line.locator('code').innerText(), '### literal');
       } finally {

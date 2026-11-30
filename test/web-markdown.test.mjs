@@ -48,7 +48,7 @@ test('inline Markdown builds a fragment with nested code, strong, emphasis and s
   assert.equal(textContent(projected), stripMarkdown(source));
 });
 
-test('leading block markers, numbered lists and flattened joins disappear in both projections', (t) => {
+test('leading block markers and flattened list joins disappear without stripping interior hashes', (t) => {
   setupDom(t);
   for (const marker of ['#', '##', '###', '####', '#####', '######', '>', '-', '*', '1.', '23.']) {
     const source = `${marker} One - Two\r\n${marker} Three`;
@@ -57,10 +57,11 @@ test('leading block markers, numbered lists and flattened joins disappear in bot
   }
   const literal = 'issue #123, foo # bar, C#, F#, #tag, ####### literal';
   for (const [source, plain] of [
-    [`请看：**重要更新**，以及*次要说明*！ ### Check the **signed release** - ${literal} \`### literal\``,
+    [`请看：**重要更新**，以及*次要说明*！\n### Check the **signed release** - ${literal} \`### literal\``,
       `请看：重要更新，以及次要说明！ Check the signed release ${literal} ### literal`],
     ['请看：**重要更新**！\n# Check', '请看：重要更新！ Check'],
-    ...[2, 3, 4, 5, 6].map((size) => [`Intro\t${'#'.repeat(size)}\tHeading`, 'Intro Heading']),
+    ['build ## 2', 'build ## 2'],
+    ...[2, 3, 4, 5, 6].map((size) => [`Intro\t${'#'.repeat(size)}\tHeading`, `Intro\t${'#'.repeat(size)}\tHeading`]),
   ]) {
     assert.equal(textContent(renderMarkdownInline(source)), plain);
     assert.equal(stripMarkdown(source), plain);
@@ -68,6 +69,40 @@ test('leading block markers, numbered lists and flattened joins disappear in bot
   assert.equal(stripMarkdown('> ### **Title**'), 'Title');
   assert.equal(stripMarkdown(null), '');
   assert.deepEqual(renderMarkdownInline('').children, []);
+});
+
+test('inline LaTeX projects named symbols and wrappers without altering currency or code', (t) => {
+  setupDom(t);
+  const formula = String.raw`$x \le y \neq z \to 2 \times 3 \ge \dots \text{on }\mathcal{S}$`;
+  const mathText = 'x ≤ y ≠ z → 2 × 3 ≥ … on 𝒮';
+  const source = `Price $5.00–$10 and $20; **${formula}**; code \`${formula}\`.`;
+  const projected = renderMarkdownInline(source);
+  assert.deepEqual(shape(projected), ['#fragment', '', [
+    'Price $5.00–$10 and $20; ', ['strong', '', [mathText]], '; code ', ['code', 'md-code', [formula]], '.',
+  ]]);
+  assert.equal(stripMarkdown(source), `Price $5.00–$10 and $20; ${mathText}; code ${formula}.`);
+  for (const [input, expected] of [
+    [String.raw`结果：$2 \times 3$，$\le$。`, '结果：2 × 3，≤。'],
+    [String.raw`$5, then $x \to 2$; literal \$100 / $USD / $x$ / $\unknown$`,
+      String.raw`$5, then x → 2; literal \$100 / $USD / $x$ / $\unknown$`],
+    [String.raw`$5 and $10; src\text{logs}\*.mjs; build ## 2`, String.raw`$5 and $10; src\text{logs}\*.mjs; build ## 2`],
+  ]) {
+    assert.equal(stripMarkdown(input), expected);
+    assert.equal(textContent(renderMarkdownInline(input)), expected);
+  }
+});
+
+test('only leading decorative tool prefixes disappear, including next to CJK', (t) => {
+  setupDom(t);
+  const input = '### 📖查看：**更新**，src/**/*.mjs\n- ✍️ Editing *worker.[ch] – keep 🔧 inside';
+  const expected = '查看：更新，src/**/*.mjs Editing *worker.[ch] – keep 🔧 inside';
+  assert.equal(stripMarkdown(input), expected);
+  const rendered = renderMarkdownInline(input);
+  assert.equal(textContent(rendered), expected);
+  assert.deepEqual(emphasisNodes(rendered), [['strong', '更新']]);
+  assert.equal(stripMarkdown('📖 **/src `🔧`'), '**/src 🔧');
+  assert.equal(stripMarkdown('🔧tools/**/*.mjs'), '🔧tools/**/*.mjs');
+  assert.equal(stripMarkdown('🧑‍🔧 New tool'), '🧑‍🔧 New tool');
 });
 
 test('clipped edge markers disappear without modifying opaque interior bytes or path globs', (t) => {
@@ -271,7 +306,7 @@ test('Cito rows and tooltips agree on path emphasis, literal globs, and clipped 
     const target = new Element('section');
     renderCito(target, { lifecycle: 'running', now_ms: 1000,
       signals: [{ from_label: 'Alice', to_label: 'Bob', unread: true, ts: 0, text: source }],
-    }, false, true, { markdown });
+    }, false, true, { markdown, createStatusIcon });
     const [row] = target.children[0].children[1].children;
     const [age, route, body] = row.children;
     assert.deepEqual([age.textContent, route.textContent, body.textContent], ['1s ago', 'AliceBob', `● ${plain}`], source);
@@ -318,7 +353,22 @@ test('all 12 status icons have distinct monochrome 16×16 geometry and consisten
   assert.deepEqual(createStatusIcon('constructor').children, []);
 });
 
-test('persona monograms cover all eight text-only families and keep one ASCII separator in each label', () => {
+test('route icons are explicit and two-way geometry is distinct from the one-way arrow', (t) => {
+  setupDom(t);
+  assert.equal(Object.prototype.hasOwnProperty.call(globalThis, Symbol.for('fleet.createStatusIcon')), false);
+  const [right, both] = ['arrow_right', 'arrow_both'].map((name) => {
+    const wrapper = createStatusIcon(name, 'cito-arrow');
+    assert.equal(wrapper.className, 'ico cito-arrow');
+    const [svg] = wrapper.children;
+    const { viewBox, width, height, fill, 'aria-hidden': hidden } = svg.attributes;
+    assert.deepEqual([viewBox, width, height, fill, hidden], ['0 0 12 8', '12', '8', 'currentColor', 'true']);
+    return svg.children[0].attributes.d;
+  });
+  assert.notEqual(both, right);
+  assert.match(both, /^M0 4 4 0.*l4 4-4 4/); // Arrowheads at both tips of the telegraph bar.
+});
+
+test('persona monograms cover core role families and keep one ASCII separator in each label', () => {
   const examples = [
     ['orchestrator', '◈', 'orch'], ['architect', '△', 'arch'], ['vectl-planner', '△', 'plan'],
     ['uiux-auditor', '△', 'uiux'], ['advisory', '△', 'arch'],
@@ -328,6 +378,11 @@ test('persona monograms cover all eight text-only families and keep one ASCII se
     ['software-engineer', 'λ', 'eng'], ['python-engineer', 'λ', 'py'], ['unknown', 'λ', 'eng'],
     ['frontend-engineer', '◇', 'fe'], ['typescript', '◇', 'fe'],
     ['devops-engineer', '≡', 'ops'], ['infra', '≡', 'ops'], ['embedded-firmware-engineer', '≡', 'emb'],
+    ['golang', '≡', 'ops'], ['ios-engineer', '≡', 'ops'], ['homeassistant', '≡', 'ops'],
+    ['blind-tester', '⌖', 'audit'], ['arbiter', '⌖', 'audit'], ['scorer', '⌖', 'audit'],
+    ['turing', '△', 'arch'], ['cofounder', '△', 'arch'], ['system-arc', '△', 'arch'],
+    ['node-engineer', '◇', 'fe'], ['archimedes', 'λ', 'py'],
+    ['senior-python-engineer', 'λ', 'py'], ['advisor-reviewer', '⌖', 'rev'],
   ];
   for (const [persona, glyph, role] of examples) {
     assert.equal(personaMonogram(persona), glyph);

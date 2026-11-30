@@ -3,7 +3,7 @@ import { setMaxListeners } from 'node:events';
 import { posix } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { validHostSys } from '../core/host-sys.mjs';
-import { deltaEvents, effectivePanelState, normalizeFleetSnapshot } from '../core/normalize.mjs';
+import { deltaEvents, effectivePanelState, normalizeFleetSnapshot, subagentCount } from '../core/normalize.mjs';
 import { HostHistoryRing } from '../core/ring-buffer.mjs';
 import { createHostSysSampler } from './host-sys.mjs';
 
@@ -266,7 +266,7 @@ function exclusionIds(value) {
 
 // Enumeration supplies layout even when RPC payloads fail. Only confirmed
 // payloads can change a block's role or agent state.
-function reconcile(host, result, wallMs) {
+function reconcile(host, result, wallMs, retainStale) {
   if (!object(result)) return null;
   // Accept the old enumeration field from wrappers around Rex as well.
   const enumerationComplete = result.enumeration_complete === undefined ? result.complete_inventory : result.enumeration_complete;
@@ -307,8 +307,8 @@ function reconcile(host, result, wallMs) {
       complete = false;
       const previous = host.panels.get(id);
       if (!previous) continue;
-      const panel = { ...previous, companions: [], program_status_ok: row.program_status_ok,
-        process_ok: row.process_ok, stale: true };
+      const panel = retainStale(previous, { companions: [], program_status_ok: row.program_status_ok,
+        process_ok: row.process_ok });
       if (rowWin !== null) {
         const sameWindow = windowKey(previous) === rowWin;
         const window_label = 'window_label' in row ? row.window_label : sameWindow ? previous.window_label : undefined;
@@ -346,7 +346,7 @@ function reconcile(host, result, wallMs) {
   if (!enumerationComplete) {
     for (const [id, panel] of host.panels) {
       if (!panels.has(id) && !observedBlocks.has(id) && !confirmedAbsent(id, panel.session_id)) {
-        panels.set(id, { ...panel, companions: [], stale: true });
+        panels.set(id, retainStale(panel, { companions: [] }));
       }
     }
   }
@@ -500,6 +500,13 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     poll: null, stream: null, timers: new Map(), queued: false,
   }));
   const subscribers = new Set();
+  // Layout can move on a failed read; event baselines remain bound to the last admitted payload.
+  const observations = new WeakMap();
+  function retainStale(panel, layout) {
+    const stale = { ...panel, ...layout, stale: true };
+    observations.set(stale, observations.get(panel) ?? panel);
+    return stale;
+  }
   let mode = 'stopped';
   let clients = 0;
   let generation = null;
@@ -537,9 +544,12 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       // Both clocks look like epoch milliseconds, but they can diverge after sleep.
       const monoAge = now - sample.ts;
       const wallAge = wallMs - sample.ts;
-      const wall = Math.abs(wallAge) < Math.abs(monoAge);
+      const monoValid = monoAge >= -5_000 && monoAge <= 45_000;
+      const wallValid = wallAge >= -15_000 && wallAge <= 45_000;
+      if (!monoValid && !wallValid) continue;
+      const wall = wallValid && (!monoValid || Math.abs(wallAge) < Math.abs(monoAge));
       const age = wall ? wallAge : monoAge;
-      if (age < (wall ? -15_000 : -5_000) || age > 45_000 || (newest && age >= newest.age)) continue;
+      if (newest && age >= newest.age) continue;
       newest = { id: panel.block_id, sample, age, wall };
     }
     if (!newest) return null;
@@ -564,7 +574,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       const sys = explicitEco ? null : sampler ? localSys : remoteSys(host, producers, now, wallMs);
       host.eco = explicitEco || (host.complete && !sampler && !sys && producers.length > 0 && producers.every((p) => {
         const state = effectivePanelState(p);
-        return (state === 'idle' || state === 'done') && !(p.meta?.sub > 0);
+        return (state === 'idle' || state === 'done') && subagentCount(p) === 0;
       }));
       host.sys = validHostSys(sys) ? sys : null;
     }
@@ -595,7 +605,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       const wallMs = wallClock();
       let next = null;
       if (code === 0 && bytes <= MAX_OUTPUT_BYTES) {
-        try { next = reconcile(host, JSON.parse(Buffer.concat(chunks).toString('utf8')), wallMs); }
+        try { next = reconcile(host, JSON.parse(Buffer.concat(chunks).toString('utf8')), wallMs, retainStale); }
         catch { /* Invalid or truncated output is not an empty inventory. */ }
       }
       const now = clock();
@@ -616,7 +626,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       host.complete = next?.complete === true;
       if (next) {
         const before = [...host.panels.values()].filter((p) => next.observedBlocks.has(p.block_id) ||
-          next.confirmedAbsent(p.block_id, p.session_id));
+          next.confirmedAbsent(p.block_id, p.session_id)).map((p) => observations.get(p) ?? p);
         // Companion ownership can change without a terminal leaving the fleet.
         const departedCompanions = new Map();
         for (const panel of host.panels.values()) {
@@ -632,7 +642,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
           if (!host.panels.has(id)) host.remoteObservations.delete(id);
         }
       } else {
-        host.panels = new Map([...host.panels].map(([id, p]) => [id, { ...p, stale: true }]));
+        host.panels = new Map([...host.panels].map(([id, p]) => [id, retainStale(p)]));
       }
       updateHistory(host, now, wallMs, producers, explicitEco, localSys);
       publish();

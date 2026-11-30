@@ -159,12 +159,12 @@ function snapshotFrame(snapshot) {
       }
       if (frame.hosts.length || frame.panels.length) omitted.add('inventory');
       const { lifecycle, db_status, source, unread_count, citoAvailable, rails, edges, summary_lines,
-        panel_bindings, signals } = frame.cito;
+        panel_bindings, signals, now_ms } = frame.cito;
       if (rails.local.length || rails.remote.length || edges.length || summary_lines.length || signals.length ||
           Object.keys(panel_bindings).length) omitted.add('cito');
       json = encode({ ...frame, hosts: [], panels: [], events: [],
         summary: omitted.has('inventory') ? { ...frame.summary, complete_inventory: false } : frame.summary,
-        cito: { ...buildCitoModel({ lifecycle, db_status, source, unreadCount: unread_count }), citoAvailable } });
+        cito: { ...buildCitoModel({ lifecycle, db_status, source, unreadCount: unread_count, nowMs: now_ms }), citoAvailable } });
     }
   }
   return `id: ${snapshot.seq}\nevent: snapshot\ndata: ${json}\n\n`;
@@ -228,12 +228,9 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   function refreshCito() {
     if (!citoCollector || citoWork || closeWork) return;
     citoWork = Promise.resolve().then(() => citoCollector.observe())
-      .catch(() => ({ ...observation, db_status: 'degraded' }))
+      .catch(() => ({ hostId: observation?.hostId, db_status: 'degraded' }))
       .then((next) => {
         if (closeWork) return;
-        if (observation?.db && (next.db_status === 'degraded' || next.db_status === 'stale')) {
-          next = { ...next, db: next.db ?? observation.db, db_status: 'stale' };
-        }
         observation = next;
         publish();
       }).finally(() => { citoWork = undefined; });

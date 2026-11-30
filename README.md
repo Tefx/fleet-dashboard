@@ -2,11 +2,11 @@
 
 Fleet Dashboard monitors Pi coding agents in Rex terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves the same zero-build app on phones, tablets, desktops, and TV wallboards.
 
-## What's new in v0.6.0: Swiss Precision Lithography × Living Pixel Diorama
+## What's new in v0.7.0: Clearer telemetry, prose, and Cito routes
 
 Daylight Cotton Paper (`#F4F1EA`) is the default. Add `?theme=dark` to opt into Gallery Obsidian, or combine it with the wallboard layout using `?mode=tv&theme=dark`. The two-voice typography uses system sans-serif for controls, headings, and prose, and tabular monospace for telemetry and technical identifiers. No webfonts are downloaded.
 
-The zero-build ES2020 browser app uses `web/icons.mjs` for monochrome SVG instrument icons and `web/markdown-inline.mjs` for inline Markdown rendered as DOM nodes, not HTML strings. Full-width CJK punctuation can border emphasis without changing filenames, paths, or globs. See `docs/DESIGN.md` in the source checkout for the full layout and interaction specification. Dimensions below are CSS viewports; DPR is the device pixel ratio.
+The zero-build ES2020 browser app renders monochrome SVG instrument icons and projects inline Markdown into DOM nodes, not HTML strings. It turns supported inline LaTeX commands into readable Unicode (for example, `$x \le y$` becomes `x ≤ y`) without treating prices or code spans as math. Full-width CJK punctuation can border emphasis without changing filenames, paths, or globs. See `docs/DESIGN.md` in the source checkout for the full layout and interaction specification. Dimensions below are CSS viewports; DPR is the device pixel ratio.
 
 | Device | Reference viewport | Layout |
 | --- | --- | --- |
@@ -20,9 +20,10 @@ The zero-build ES2020 browser app uses `web/icons.mjs` for monochrome SVG instru
 
 - **Role-Scoped Plan Runway:** Orchestrators with a plan show active phase progress and what's left; advisors and engineers keep their context meter (`CTX %`). A completed plan can show its final phase during the done window. The web Plan tab is still available for any selected panel with plan telemetry.
 - **Companion Entourage:** Active agents keep their main pixel sprite in the Stage, with smaller sprites for observed subagents and pips or a count for the rest. The entourage fits inside the existing row.
-- **Mission Grouping and Standby Hangar:** Choose Mission to group related agents within a host and see a shared phase ribbon where an orchestrator reports progress. Long-idle agents without reminders or unread signals move to a sleep-sprite shelf at the foot of the Stage. On phones, use the disclosure button to open it.
-- **Host Telemetry and Workbench:** Pixel rack indicators sit next to host readings and 15-minute CPU/RAM sparklines; missing samples stay gaps. The TV Workbench combines Inspect with Plan details for orchestrators. It includes live subagents, the tool trail, and a Fleet Pulse barcode anchored to snapshot time. Desktop and landscape tablets use tabs on the right; portrait uses bottom tabs for Stage, Inspect, Plan, Cito, and Hosts.
-- **Kinetic Constellation Cito:** A persistent graph shows bound agents, `@Human`, and external peers. New signals can pulse along their route. When the dock is too small, the same actors appear in a single-column route list. The Telegraph Ledger shows age, route, and preview, with unread markers. Open the Cito tab for the full feed.
+- **Mission Grouping and Standby Hangar:** Choose Mission to group related agents within a host and see a shared phase ribbon where an orchestrator reports progress. Eligible long-idle agents move to a sleep-sprite shelf; idle rows outside it show at most one exception cue (unread Cito, then reminders, then stale status). On phones, use the disclosure button to open the Hangar.
+- **Host Telemetry:** Frameless four-rung LED meters sit beside host readings and 15-minute sparklines. The RAM trace is dashed so CPU stays visible when the two traces coincide. Missing samples stay gaps. Remote samples must pass clock bounds before they can compete for the host reading.
+- **Workbench and Fleet Pulse:** Inspect stacks full-width sections in one column. Graphical Vitals add context and cache gauges; Git shows a green `✓ clean` for a known-clean tree and an additions/deletions balance bar for nonzero line changes. Recognized skill or persona prompts show a short tag and distilled goal; other prompts are labeled **Prompt preview**. The TV Workbench adds Plan details for orchestrators. Fleet Pulse uses snapshot time, fences subagent and plan deltas by Rex session, and counts shared plan progress once across sibling panels.
+- **Kinetic Constellation Cito:** Smooth cubic Bézier curves cross over paper-colored bridge strokes between bound agents, a warm-gold and graphite `@Human` sprite, and external peers with readable titles. New signals can pulse along their route. When the dock is too small, a single-column route list uses the same actors. Open the Cito tab for the full Telegraph Ledger.
 - **Quiet Gallery:** TV mode frames the dashboard with an inset Passe-Partout mat and crop marks. After three minutes of verified idle, an unpinned wallboard shows the resting cast; after ten minutes, the palette dims without reducing the opacity of the page.
 
 ## Core requirements
@@ -35,7 +36,7 @@ From a local checkout, run `pi install ./` on an agent host. Open a Pi session i
 
 ## Optional integrations
 
-These integrations are not imported or required by the hub. Features appear automatically when the relevant OSC records or Cito SQLite state are observed; there is nothing to enable in the web app.
+These integrations are not imported or required by the hub. Features appear as the hub observes the relevant OSC records or Cito SQLite state; there is nothing to enable in the web app.
 
 | Integration | What appears when available | When absent |
 | --- | --- | --- |
@@ -44,7 +45,9 @@ These integrations are not imported or required by the hub. Features appear auto
 | `pi-nunc` | Working-memory slot summaries | No memory section |
 | `cito` | Peer topology and signal previews from OSC and, when available, local SQLite state | OSC-only if those records are present; otherwise no topology |
 
-In snapshots, `cito.db_status` describes SQLite availability: `disabled` (not used or unavailable), `ok` (read succeeded), `stale` (a consistent read could not be obtained), or `degraded` (read failed). `cito.source` describes the data source separately: `sqlite`, `osc_only`, or `disabled`. `/health` reports the SQLite status as `cito_db_status`.
+Set `FLEET_CITO_HUB` to a configured Cito hub name to opt into a passive identity lookup after the local daemon reports healthy. The hub runs `cito find --json` for that hub without a shell, at most once every 20 seconds, with one lookup in flight, a 2-second timeout, and a 256 KiB output cap. It uses only the hub-scoped link between `session_id` and `listener_id`/`public_id` to connect Rex panels to Cito actors. The lookup does not provide unread counts or previews, and missing results do not imply peers have left. Local SQLite is authoritative for local unread counts and previews; OSC can supply fallback observations. The CLI is not required.
+
+In snapshots, `cito.db_status` describes SQLite availability: `disabled` (not used or unavailable), `ok` (read succeeded), `stale` (an inconsistent read, or a failed read that reused the last good SQLite result), or `degraded` (read failed without a retained result). `cito.source` describes provenance separately: `sqlite`, `osc_only`, or `disabled`. `/health` reports SQLite status as `cito_db_status`. `cito.now_ms` exposes the observation timestamp when available and survives SSE topology shedding. A retained SQLite result keeps its original read timestamp.
 
 The main dashboard and TV view do not prompt you to install anything. The empty Plan and Cito tabs show muted status text when opened. `GET /health` reports quiet capability flags under `integrations: { larva, vectl, nunc, cito }`. They describe what the hub has observed, not which packages are installed. For optional local Cito database reads on a native hub, install the `sqlite3` CLI; the image includes it.
 
@@ -82,8 +85,8 @@ Open <http://localhost:4790/>. `--hosts` is a comma-separated `id=endpoint` stri
 | `--port <port>` | `port` | Hub HTTP port; defaults to `4790`. To use `3720`, set `--port 3720` explicitly. |
 | `--hosts <id=endpoint,...>` | `hosts` | Explicit Rex host list; defaults to `local=local`. |
 | `--config <path>` | — | Read a JSON configuration file. |
-| `--cito-db <auto\|off\|path>` | `citoDb` | Defaults to `auto` (`~/.cito/state.sqlite`). Use `off` to disable SQLite reads, or point to a local Cito state DB. |
-| `--cito-port <port>` | `citoPort` | Local Cito daemon health port; falls back to `CITO_DAEMON_PORT`, `daemonPort` in `~/.cito/config.json`, then `4290`. |
+| `--cito-db <auto\|off\|path>` | `citoDb` | Defaults to `auto` (the local daemon's default `state.sqlite`). Use `off` to disable SQLite reads, or point to a local Cito state DB. |
+| `--cito-port <port>` | `citoPort` | Local Cito daemon health port; falls back to `CITO_DAEMON_PORT`, `daemonPort` in the local Cito configuration, then `4290`. |
 | `--cito-host <id>` | `citoHost` | Rex host ID for local Cito PID matching; defaults to `local`. Set it if you renamed the local host ID. |
 | `--rex-bin <path>` | `rexBin` | Rex executable; defaults to `rex` on `PATH`. |
 | `--max-clients <1..64>` | `maxClients` | Maximum concurrent SSE streams; defaults to `16`. |
@@ -125,20 +128,19 @@ The shell and dashboard exchange `postMessage` events: the shell forwards `fleet
 
 The same `Dockerfile` builds on `linux/arm64` and `linux/amd64`, including 64-bit Raspberry Pi OS. The hub runs as a non-root user. Build on the target host and mount a **Linux** `rex` binary for the image architecture (not a macOS binary), plus the read-only directories Rex and Cito need.
 
-The example uses an existing local Rex Unix socket and optional Cito SQLite state. Replace `/run/user/1000/rex` and `rex.sock` with your socket directory and filename. Run as the non-root account that can access the socket and read the mounted files; adjust the source paths for your setup.
+The example uses an existing local Rex Unix socket and optional Cito SQLite state. Replace `/run/user/1000/rex` and `rex.sock` with your socket directory and filename, and set `CITO_STATE_DIR` to the directory containing `state.sqlite` on the host. Run as the non-root account that can access the socket and read the mounted files; supply any configuration your Rex endpoints require.
 
 ```sh
 docker build -t fleet-hub .
 docker run --rm --network host -e HOME=/tmp \
   --user "$(id -u):$(id -g)" \
   --mount type=bind,src=/usr/local/bin/rex,dst=/usr/local/bin/rex,readonly \
-  --mount "type=bind,src=$HOME/.config/rex,dst=/tmp/.config/rex,readonly" \
   --mount type=bind,src=/run/user/1000/rex,dst=/run/rex,readonly \
-  --mount "type=bind,src=$HOME/.cito,dst=/tmp/.cito,readonly" \
+  --mount "type=bind,src=${CITO_STATE_DIR},dst=/var/lib/cito,readonly" \
   fleet-hub --rex-bin /usr/local/bin/rex \
     --hosts 'workstation=unix:///run/rex/rex.sock,buildbox=https://rex.example.com' \
     --cito-host workstation \
-    --cito-db /tmp/.cito/state.sqlite --bind 127.0.0.1 --port 4790
+    --cito-db /var/lib/cito/state.sqlite --bind 127.0.0.1 --port 4790
 ```
 
 If you only use remote Rex endpoints, omit the socket mount and use an explicit remote host list. Without a local Cito DB, omit its mount and use `--cito-db off`; to read a live DB, mount the whole state directory so the adjacent `-wal` file is visible. The collector stages WAL-backed reads in a writable temporary directory without modifying the mounted files. For `--config`, mount the file read-only and use container-side paths in its JSON. Linux host networking shares the host port directly, so do not add `-p`; it does not automatically make Unix sockets or configuration files visible.

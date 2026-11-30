@@ -186,11 +186,11 @@ function scrubTokens(source) {
 
 // C7: sanitize the complete string before measuring or clipping any preview.
 // Tool arguments, tool error messages, and raw tool output are never used as previews.
-function preview(value, limit) {
+function preview(value, limit, format = (lines) => lines) {
   const lines = stripVTControlCharacters(text(value)).replace(/\r\n?/g, '\n')
     .replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ');
-  const clean = scrubTokens(scrubAssignments(scrubStructured(scrubJsonCredentials(lines)))).replace(/\n+/g, ' ').trim();
-  return clip(clean.toWellFormed(), limit);
+  const clean = scrubTokens(scrubAssignments(scrubStructured(scrubJsonCredentials(lines))));
+  return clip(format(clean).replace(/\n+/g, ' ').trim().toWellFormed(), limit);
 }
 
 // These identifiers participate in exact downstream joins: omit, never clip or rewrite.
@@ -491,23 +491,23 @@ export function summarizeToolCall(name, args) {
   const rec = object(args);
   if (low === 'bash') {
     return /pytest|cargo\s+test|npm\s+test|node\s+--test|vitest|jest/.test(text(rec.command))
-      ? '🧪 Running tests' : '🐚 Running shell command';
+      ? 'Running tests' : 'Running shell command';
   }
   if (['edit', 'write', 'read'].includes(low)) {
     const path = clip(preview(rec.path, Infinity).split(/[\\/]/).at(-1), 44);
-    return `${low === 'read' ? '📖 Reading' : '✍️ Editing'} ${path || 'file'}`;
+    return `${low === 'read' ? 'Reading' : 'Editing'} ${path || 'file'}`;
   }
-  if (low === 'grep' || low === 'find') return '🔎 Searching files';
-  if (low.includes('codegraph_explore')) return '🧭 Exploring CodeGraph';
+  if (low === 'grep' || low === 'find') return 'Searching files';
+  if (low.includes('codegraph_explore')) return 'Exploring CodeGraph';
   if (low === 'larva_subagent') {
     const target = identity(rec.persona_id, 36);
-    return `🚀 Dispatching ${target && /^[\w.-]+$/.test(target) ? target : 'subagent'}`;
+    return `Dispatching ${target && /^[\w.-]+$/.test(target) ? target : 'subagent'}`;
   }
-  if (low === 'larva_subagent_wait' || low === 'larva_subagent_select') return '📡 Waiting on subagents';
-  if (low.includes('vectl_claim')) return '📋 Claiming Vectl step';
-  if (low.includes('vectl_complete')) return '✅ Completing Vectl step';
-  if (low.includes('vectl_mutate')) return '📐 Updating Vectl plan';
-  return `🔧 ${clip(tool, 48)}`;
+  if (low === 'larva_subagent_wait' || low === 'larva_subagent_select') return 'Waiting on subagents';
+  if (low.includes('vectl_claim')) return 'Claiming Vectl step';
+  if (low.includes('vectl_complete')) return 'Completing Vectl step';
+  if (low.includes('vectl_mutate')) return 'Updating Vectl plan';
+  return clip(tool, 48);
 }
 
 // Only the two known receipt tools use this adapter. Results are never rendered as text.
@@ -533,6 +533,18 @@ function receipt(value, accepts) {
 
 function messageText(content) {
   return Array.isArray(content) ? content.filter((item) => item?.type === 'text').map((item) => text(item.text)).join('\n') : text(content);
+}
+
+function intentPreview(value) {
+  // Only treat line-framed attachments and explicit runtime events as wrappers.
+  const prompt = text(value).replace(/\r\n?/g, '\n').replace(
+    /^[ \t]*<(file|attachment|skill)(?:[ \t]+[^>\n]*)?>[ \t]*\n[\s\S]*?(?:^[ \t]*<\/\1>[ \t]*(?=\n|$)|(?![\s\S]))/gm, '\n').trim();
+  if (/^(?:\[(?:TIMER_EVENT|LARVA_SUBAGENT_RESULT)\]|<(?:timer-event|larva-subagent-result)>)(?=\s|$)/i.test(prompt)) return '';
+  return preview(prompt, 384);
+}
+
+function slotHead(value) {
+  return preview(value, 112, (lines) => lines.trimStart().replace(/^(#{1,6} +\S[^\n]*?) *\n\s*(?=\S)/, '$1 · '));
 }
 
 const count = (n) => Number.isFinite(n) && n >= 0 ? n : 0;
@@ -704,14 +716,21 @@ export default function rexStatusBridge(pi, {
       .map(({ id, name, summary, started_at }) => ({ id, name, summary, started_at }));
     const citoTx = [...s.citoTx];
     const subagents = children.slice(0, TRAIL_LIMIT);
-    const firstUser = branch.find((entry) => entry.type === 'message' && entry.message?.role === 'user');
+    let intent = s.intent ?? '';
+    if (!intent) {
+      for (const entry of branch) {
+        if (entry.type !== 'message' || entry.message?.role !== 'user') continue;
+        intent = intentPreview(messageText(entry.message.content));
+        if (intent) break;
+      }
+    }
     send(s, 'pi/detail', structured('pi/detail', 'pi', {
-      intent: s.intent ?? preview(messageText(firstUser?.message?.content), 384), tools, in_flight: inFlight,
+      intent, tools, in_flight: inFlight,
       cito_tx: citoTx, subagents, git: s.git,
       usage: { ...usage, ctx_tok: Number.isFinite(context?.tokens) ? count(context.tokens) : null, win_tok: winTok },
     }, [tools, subagents, citoTx, inFlight]));
     const slots = slotRows.slice(0, TRAIL_LIMIT).map((value) => ({
-      id: preview(object(value).id, 32), head: preview(object(value).text, 112),
+      id: preview(object(value).id, 32), head: slotHead(object(value).text),
     }));
     const nunc = { count: slotRows.length, get omitted() { return slotRows.length - slots.length; }, slots };
     send(s, 'pi/nunc', slots.length ? structured('pi/nunc', 'nunc', nunc, [slots], 'Nunc Memory') : undefined);
@@ -854,7 +873,11 @@ export default function rexStatusBridge(pi, {
   });
 
   pi.on('session_shutdown', stop);
-  pi.on('before_agent_start', (event) => { if (active) active.intent = preview(event.prompt, 384); });
+  pi.on('before_agent_start', (event) => {
+    if (!active) return;
+    const intent = intentPreview(event.prompt);
+    if (intent) active.intent = intent;
+  });
   pi.on('agent_start', () => {
     if (!active) return;
     active.run = 'working';
@@ -925,7 +948,6 @@ export default function rexStatusBridge(pi, {
     const summary = summarizeToolCall(event.toolName, event.args);
     active.inFlight.set(event.toolCallId, { id: identity(event.toolCallId, 128), name, summary, started_at: wallClock(),
       began: monotonicClock(), persona, nested: event.parentToolCallId !== undefined });
-    if (summary) active.last = summary;
     refreshTelemetry(active);
     publish(active);
   });
@@ -940,7 +962,6 @@ export default function rexStatusBridge(pi, {
       const summary = call?.summary ?? summarizeToolCall(event.toolName);
       const duration = Number.isFinite(event.durationMs) ? event.durationMs : call ? monotonicClock() - call.began : 0;
       s.tools = [{ name, summary, ms: Math.round(count(duration)), err: event.isError ? true : undefined }, ...s.tools].slice(0, TRAIL_LIMIT);
-      s.last = summary;
     }
     if (!event.isError && name === 'cito_send') {
       const data = receipt(event.result, (r) => typeof r.to === 'string' && typeof r.signal_id === 'string');

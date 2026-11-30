@@ -92,6 +92,53 @@ test('Fleet Pulse emits structured state and progress transitions from comparabl
   assert.deepEqual(deltaEvents([legacy(1, 0)], [legacy(2, 1)], [], 8), []);
 });
 
+test('session replacement resets progress and child baselines but preserves panel state transitions', () => {
+  const before = panel('workstation', 'agent', 'idle', { session_id: 'old', meta: { sub: 1 },
+    plan: { project: 'Build', done_steps: 1 } });
+  const moved = { ...before, session_id: 'new', state: 'working', meta: { sub: 3 }, plan: { ...before.plan, done_steps: 4 } };
+  const next = { ...moved, meta: { sub: 4 }, plan: { ...moved.plan, done_steps: 5 } };
+  const events = deltaEvents([before], [moved], [], 1);
+  assert.deepEqual(events.map(({ kind }) => kind), ['started_working']);
+  assert.deepEqual(deltaEvents([moved], [next], events, 2).slice(1).map(({ kind, text }) => [kind, text]), [
+    ['vectl_progress', 'Agent completed +1 Vectl step'], ['subagents_spawned', 'Agent spawned 1 subagent'],
+  ]);
+});
+
+test('same-plan sibling observers share a progress baseline without sharing child counts', () => {
+  const observe = (host, block, cwd, project, done_steps, sub = 0) => panel(host, block, 'working', {
+    cwd, session_id: block, plan: { project, done_steps }, meta: { sub },
+  });
+  const before = [observe('workstation', 'orch', '/work/build', 'Build', 1),
+    observe('workstation', 'peer', '/work/build', 'Build', 1), observe('workstation', 'other', '/scratch/build', 'Build', 1),
+    observe('workstation', 'deploy', '/work/build', 'Deploy', 1), observe('buildbox', 'remote', '/work/build', 'Build', 1)];
+  const after = before.map((p) => ({ ...p, plan: { ...p.plan, done_steps: 3 }, meta: { sub: 1 } }));
+  const keys = (events, kind) => events.filter((e) => e.kind === kind).map((e) => JSON.parse(e.panel_key)[1]);
+  const events = deltaEvents(before, after, [], 1);
+  assert.deepEqual(keys(events, 'vectl_progress'), ['orch', 'other', 'deploy', 'remote']);
+  assert.deepEqual(keys(events, 'subagents_spawned'), ['orch', 'peer', 'other', 'deploy', 'remote']);
+  const delayed = [after[0], before[1]];
+  assert.deepEqual(deltaEvents(delayed, after.slice(0, 2), [], 2).map(({ kind }) => kind), ['subagents_spawned']);
+  assert.deepEqual(deltaEvents(delayed, [after[0], { ...after[1], plan: { ...after[1].plan, done_steps: 4 } }], [], 3)
+    .filter(({ kind }) => kind === 'vectl_progress').map(({ text }) => text), ['Agent completed +1 Vectl step']);
+});
+
+for (const [label, location, advancingPanels] of [
+  ['missing cwd', {}, ['alice', 'bob']],
+  ['empty cwd', { cwd: '' }, ['alice', 'bob']],
+  ['shared cwd', { cwd: '/work/build' }, ['alice']],
+]) {
+  test(`same-host plans with the same project label: ${label}`, () => {
+    const before = ['alice', 'bob'].map((block) => panel('workstation', block, 'working', {
+      ...location, session_id: block, plan: { project: 'Build', done_steps: 1 },
+    }));
+    const after = before.map((entry) => ({ ...entry, plan: { ...entry.plan, done_steps: 2 } }));
+    assert.deepEqual(deltaEvents(before, after, [], 1), advancingPanels.map((block) => ({
+      kind: 'vectl_progress', panel_key: panelKey('workstation', block), ts: 1,
+      from: 'working', to: 'working', text: 'Agent completed +1 Vectl step',
+    })));
+  });
+}
+
 test('FleetSnapshot preserves collector status and derives a coherent summary and projection', () => {
   const hosts = [{ host_id: 'workstation', reachable: true, complete_inventory: true },
     { host_id: 'buildbox', reachable: false, complete_inventory: false }];
@@ -144,6 +191,8 @@ test('display waits use counts and detail without reclassifying legacy summary b
 
 for (const [label, state, extra, effective, display, subagents, reminders] of [
   ['explicit subagent wait without live children', 'working', { meta: { tool: 'larva_subagent_wait' } }, 'working', 'sub_wait', 0, 0],
+  ['explicit subagent select without live children', 'working', { detail: { in_flight: [{ name: 'larva_subagent_select' }] } },
+    'working', 'sub_wait', 0, 0],
   ['empty meta tool overrides fallback tools', 'working', { meta: { sub: 2, tool: ' ' }, tool: 'bash',
     detail: { in_flight: [{ name: 'read' }] } }, 'working', 'sub_wait', 2, 0],
   ['flat active tool overrides in-flight tool', 'working', { meta: { sub: 1 }, tool: 'read',
@@ -156,8 +205,14 @@ for (const [label, state, extra, effective, display, subagents, reminders] of [
   ['idle Vectl planner with reminders and claimed steps', 'idle', { meta: { persona: 'vectl-planner', sub: 0, rem: 1 },
     plan: { complete: false, rem_claimed_steps: 1 } }, 'idle', 'idle', 0, 1],
   ['error takes precedence over wait states', 'error', { meta: { sub: 1, rem: 1 } }, 'error', 'error', 1, 1],
-  ['unattended takes precedence over flat subagents', 'idle', { meta: { persona: 'orchestrator', sub: 0, rem: 0 },
-    plan: { complete: false, rem_claimed_steps: 1 }, subagents: [{}] }, 'unattended', 'unattended', 1, 0],
+  ['flat child evidence prevents unattended', 'idle', { meta: { persona: 'orchestrator', sub: 0, rem: 0 },
+    plan: { complete: false, rem_claimed_steps: 1 }, subagents: [{}] }, 'idle', 'sub_wait', 1, 0],
+  ['detail child evidence prevents unattended', 'done', { age_sec: 1, meta: { persona: 'orchestrator', sub: 0, rem: 0 },
+    plan: { complete: false, rem_claimed_steps: 1 }, detail: { subagents: [{}] } }, 'done', 'sub_wait', 1, 0],
+  ['advisor with reminders stays done during review window', 'done', { age_sec: 299, meta: { persona: 'architect', rem: 2 } },
+    'done', 'done', 0, 2],
+  ['advisor with reminders becomes idle at expiry', 'done', { age_sec: 300, meta: { persona: 'architect', rem: 2 } },
+    'idle', 'idle', 0, 2],
 ]) {
   test(`display state: ${label}`, () => {
     const { panels: [entry], summary } = normalizeFleetSnapshot({ panels: [panel('workstation', 'alice', state, extra)] });
@@ -167,5 +222,6 @@ for (const [label, state, extra, effective, display, subagents, reminders] of [
     assert.equal(summary.sub_wait, display === 'sub_wait' ? 1 : 0);
     assert.equal(summary.subagents, subagents);
     assert.equal(summary.reminders, reminders);
+    assert.equal(entry.meta?.rem, extra.meta?.rem);
   });
 }

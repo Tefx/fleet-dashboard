@@ -16,6 +16,7 @@ const paths = new Map(Object.entries({
   think: 'M8 1.5Q9.25 6.75 14.5 8 9.25 9.25 8 14.5 6.75 9.25 1.5 8 6.75 6.75 8 1.5Z',
   stale: 'M5.5 5H4a3 3 0 0 0 0 6h1.5 M10.5 5H12a3 3 0 0 1 0 6h-1.5 M6 10l4-4',
   arrow_right: 'M0 3h8V0l4 4-4 4V5H0Z',
+  arrow_both: 'M0 4 4 0v3h4V0l4 4-4 4V5H4v3Z',
   overloaded: `${circle} M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M8 8h.01`,
   locked: `${circle} M3.75 12.25l8.5-8.5`,
 }));
@@ -28,7 +29,7 @@ export function createStatusIcon(kind, className) {
   const data = paths.get(canonical);
   if (!data) return wrapper;
   const svg = document.createElementNS(SVG_NS, 'svg');
-  const route = canonical === 'arrow_right';
+  const route = canonical === 'arrow_right' || canonical === 'arrow_both';
   const width = route ? 12 : 16;
   const height = route ? 8 : 16;
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
@@ -49,33 +50,37 @@ export function createStatusIcon(kind, className) {
   return wrapper;
 }
 
-globalThis[Symbol.for('fleet.createStatusIcon')] = createStatusIcon;
-
-// Web chrome uses a different role vocabulary from the shared sprite badges.
+// Follow core persona strategy precedence. Keep this projection standalone:
+// a static import of /api/persona.mjs would drop the hub's token query.
 const roles = [
   [/orchestrator|^commander$/, '◈', 'orch'],
-  [/planner/, '△', 'plan'], [/uiux/, '△', 'uiux'],
-  [/architect|\barch\b|advisor|advisory/, '△', 'arch'],
-  [/principal/, '❖', 'prin'], [/senior/, '❖', 'sr-eng'], [/forgemaster/, '❖', 'forge'],
+  [/forgemaster/, '❖', 'forge'],
+  [/planner/, '△', 'plan'], [/architect|-arc$/, '△', 'arch'],
   [/executor/, '⬡', 'exec'], [/rust|^crab$/, '⬡', 'rust'],
-  [/reviewer/, '⌖', 'rev'], [/verifier/, '⌖', 'verif'], [/auditor|^detective$/, '⌖', 'audit'],
-  [/frontend|typescript/, '◇', 'fe'],
-  [/embedded/, '≡', 'emb'], [/infra|devops/, '≡', 'ops'],
-  [/python|^archimedes$/, 'λ', 'py'],
+  // The display gives this advisor a UI/UX monogram rather than the audit monogram.
+  [/^uiux-auditor$/, '△', 'uiux'],
+  [/reviewer/, '⌖', 'rev'], [/verifier/, '⌖', 'verif'], [/auditor|tester|arbiter|scorer|^detective$/, '⌖', 'audit'],
+  [/uiux/, '△', 'uiux'],
+  [/^software-engineer$/, 'λ', 'eng'], [/python|archimedes/, 'λ', 'py'],
+  [/node|typescript|frontend/, '◇', 'fe'],
+  [/embedded/, '≡', 'emb'], [/golang|devops|ios|homeassistant|^infra$/, '≡', 'ops'],
+  [/principal/, '❖', 'prin'], [/senior/, '❖', 'sr-eng'],
+  [/advisor|advisory|turing|cofounder|se-expert|guide|^arch$/, '△', 'arch'],
 ];
 const fallback = [null, 'λ', 'eng'];
+const roleName = (persona) => typeof persona === 'string' ? persona.trim() : '';
 
-function roleStyle(persona) {
-  const id = persona.toLowerCase();
+function roleStyle(name) {
+  const id = name.toLowerCase();
   return roles.find(([pattern]) => pattern.test(id)) ?? fallback;
 }
 
 export function personaMonogram(persona) {
-  return roleStyle(persona?.trim() ?? '')[1];
+  return roleStyle(roleName(persona))[1];
 }
 
 export function formatRoleLabel(persona, callsign, short = true) {
-  const name = persona?.trim() ?? '';
+  const name = roleName(persona);
   const [, monogram, abbreviation] = roleStyle(name);
   const role = short || !name ? abbreviation : name;
   const suffix = callsign?.trim();

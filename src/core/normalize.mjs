@@ -10,6 +10,8 @@ const DONE_WINDOW_SEC = 300;
  * @typedef {object} Panel
  * @property {string} host_id
  * @property {string} block_id
+ * @property {string} [session_id]
+ * @property {string} [cwd]
  * @property {string} [state] Raw state from the collector.
  * @property {number} [age_sec] Seconds since the raw state began.
  * @property {{persona?: string|null, sub?: number, rem?: number, tool?: string, last?: string}|null} [meta] pi/meta
@@ -31,9 +33,10 @@ export function panelKey(hostId, blockId) {
 }
 
 /** @param {Panel} panel @returns {PanelState} */
-export function effectivePanelState({ state, age_sec, meta, plan }) {
+export function effectivePanelState(panel) {
+  const { state, age_sec, meta, plan } = panel;
   if (state === 'blocked' || state === 'error' || state === 'working') return state;
-  if (meta && personaRoleClass(meta.persona) === 'orchestrator' && meta.sub === 0 && meta.rem === 0 &&
+  if (meta && personaRoleClass(meta.persona) === 'orchestrator' && subagentCount(panel) === 0 && meta.rem === 0 &&
     plan?.complete === false && Number.isSafeInteger(plan.rem_claimed_steps) && plan.rem_claimed_steps > 0) {
     return 'unattended';
   }
@@ -42,7 +45,8 @@ export function effectivePanelState({ state, age_sec, meta, plan }) {
 
 const count = (value) => Number.isSafeInteger(value) && value > 0 ? value : 0;
 const length = (list) => Array.isArray(list) ? list.length : 0;
-const subagentCount = (panel) => Math.max(count(panel.meta?.sub), length(panel.detail?.subagents), length(panel.subagents));
+/** @param {Panel} panel */
+export const subagentCount = (panel) => Math.max(count(panel.meta?.sub), length(panel.detail?.subagents), length(panel.subagents));
 
 /** @typedef {PanelState|'sub_wait'|'rem_wait'} DisplayState */
 /** @param {Panel} panel @param {PanelState} state @param {number} subagents @param {number} reminders @returns {DisplayState} */
@@ -52,10 +56,13 @@ function displayPanelState(panel, state, subagents, reminders) {
     const inFlight = panel.detail?.in_flight;
     const tool = panel.meta?.tool ?? panel.tool ?? (Array.isArray(inFlight) ? inFlight[0]?.name : undefined);
     const activeTool = typeof tool === 'string' ? tool.trim() : '';
-    return activeTool === 'larva_subagent_wait' || (subagents > 0 && !activeTool) ? 'sub_wait' : state;
+    return activeTool === 'larva_subagent_wait' || activeTool === 'larva_subagent_select' ||
+      (subagents > 0 && !activeTool) ? 'sub_wait' : state;
   }
   if (subagents > 0) return 'sub_wait';
-  if (reminders > 0 && (personaRoleClass(panel.meta?.persona) === 'orchestrator' || panel.state === 'done')) return 'rem_wait';
+  const role = personaRoleClass(panel.meta?.persona);
+  // An advisor's review remains done until its normal expiry, even with reminders.
+  if (reminders > 0 && (role === 'orchestrator' || (role !== 'advisor' && panel.state === 'done'))) return 'rem_wait';
   return state;
 }
 
@@ -69,13 +76,45 @@ function pulseLabel(...values) {
 }
 
 /** @param {Panel['plan']} before @param {Panel['plan']} after */
-function completedSteps(before, after) {
-  if (!before || !after || before.project !== after.project) return 0;
+function stepRange(before, after) {
+  if (!before || !after || before.project !== after.project) return null;
   const valid = (n) => Number.isSafeInteger(n) && n >= 0;
-  if (valid(before.done_steps) && valid(after.done_steps)) return after.done_steps - before.done_steps;
+  if (valid(before.done_steps) && valid(after.done_steps)) return { scope: [], from: before.done_steps, to: after.done_steps };
   // Old bridges only report remaining-phase totals, which reset on phase changes.
-  if (before.done_phases !== after.done_phases || before.rem_total_steps !== after.rem_total_steps) return 0;
-  return valid(before.rem_done_steps) && valid(after.rem_done_steps) ? after.rem_done_steps - before.rem_done_steps : 0;
+  if (before.done_phases !== after.done_phases || before.rem_total_steps !== after.rem_total_steps ||
+      !valid(before.rem_done_steps) || !valid(after.rem_done_steps)) return null;
+  return { scope: [after.done_phases, after.rem_total_steps], from: before.rem_done_steps, to: after.rem_done_steps };
+}
+
+function planProgress(previous, current) {
+  const plans = new Map();
+  for (const panel of current) {
+    const key = panelKey(panel.host_id, panel.block_id);
+    const before = previous.get(key);
+    if (!before || before.session_id !== panel.session_id) continue;
+    const range = stepRange(before.plan, panel.plan);
+    if (!range) continue;
+    const { cwd, plan: { project } } = panel;
+    const id = project && typeof cwd === 'string' && cwd.length > 0 && before.cwd === cwd
+      ? JSON.stringify([panel.host_id, cwd, project]) : key;
+    const plan = plans.get(id) ?? new Map();
+    plans.set(id, plan);
+    const scope = JSON.stringify(range.scope);
+    const progress = plan.get(scope);
+    if (!progress) plan.set(scope, { key, from: range.from, to: range.to });
+    else {
+      // The most advanced observation on each side is the shared plan baseline.
+      progress.from = Math.max(progress.from, range.from);
+      if (range.to > progress.to) Object.assign(progress, { key, to: range.to });
+    }
+  }
+  const changes = new Map();
+  for (const plan of plans.values()) {
+    // Prefer Vectl's lifetime counter when available, never add legacy deltas to it.
+    const progress = plan.get('[]') ?? (plan.size === 1 ? plan.values().next().value : null);
+    if (progress && progress.to > progress.from) changes.set(progress.key, progress.to - progress.from);
+  }
+  return changes;
 }
 
 /**
@@ -96,6 +135,7 @@ function completedSteps(before, after) {
 export function deltaEvents(previousPanels, currentPanels, events, atMs) {
   const ring = events.slice(-DELTA_EVENT_LIMIT);
   const previous = new Map(previousPanels.map((panel) => [panelKey(panel.host_id, panel.block_id), panel]));
+  const progress = planProgress(previous, currentPanels);
   /** @param {string} key @param {PanelState|null} from @param {PanelState|null} to @param {Panel} panel
    * @param {EventKind} kind @param {string} action */
   function record(key, from, to, panel, kind, action) {
@@ -120,8 +160,9 @@ export function deltaEvents(previousPanels, currentPanels, events, atMs) {
       else if (to === 'error') record(key, from, to, panel, 'error', `error: ${pulseLabel(panel.message, 'failed')}`);
       else record(key, from, to, panel, 'state_changed', `is ${to}`);
     }
-    const steps = completedSteps(before.plan, panel.plan);
-    if (steps > 0) record(key, from, to, panel, 'vectl_progress', `completed +${steps} Vectl step${steps === 1 ? '' : 's'}`);
+    if (before.session_id !== panel.session_id) continue;
+    const steps = progress.get(key);
+    if (steps) record(key, from, to, panel, 'vectl_progress', `completed +${steps} Vectl step${steps === 1 ? '' : 's'}`);
     const spawned = subagentCount(panel) - subagentCount(before);
     if (spawned > 0) record(key, from, to, panel, 'subagents_spawned', `spawned ${spawned} subagent${spawned === 1 ? '' : 's'}`);
   }

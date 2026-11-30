@@ -17,6 +17,7 @@ const svgNS = 'http://www.w3.org/2000/svg';
 const hostLevels = new Map([['overloaded', 'OVER'], ['elevated', 'BUSY'], ['nominal', 'OK'], ['eco', 'eco'],
   ['stale', 'STALE'], ['offline', 'OFFLINE'], ['unavailable', 'Warming up']]);
 const blockers = { blocked: 'Waiting for input', error: 'Agent run failed', unattended: 'Claimed plan steps need attention' };
+const blockerTags = new Map([['auth', 'Auth'], ['question', 'Question'], ['permission', 'Permission']]);
 const get = (id) => document.getElementById(id);
 const now = () => performance.now();
 const label = (panel) => panel.title || (panel.block_label && panel.block_label !== 'shell' ? panel.block_label : '') ||
@@ -130,11 +131,11 @@ function forwardHorizon(plan) {
   if (active && index < 0 && unlisted > 0) {
     const trail = records(plan.phases);
     const at = trail.findIndex(({ id }) => id === active.id);
-    if (at < 0) return { upcoming: [active], ahead: 0, other: Math.max(0, other - 1) };
+    if (at < 0) return { upcoming: [], ahead: 0, other: Math.max(0, other - 1) };
     const prior = trail.slice(0, at).filter(({ status }) => status !== 'done').length;
-    return { upcoming: [active], ahead: Math.max(0, other - prior - 1), other: Math.max(0, other - 1) };
+    return { upcoming: [], ahead: Math.max(0, other - prior - 1), other: Math.max(0, other - 1) };
   }
-  return { upcoming: [...(active ? [active] : []), ...pipeline.slice(index + 1)], ahead: unlisted, other };
+  return { upcoming: pipeline.slice(index + 1), ahead: unlisted, other };
 }
 
 function planProgress(plan, state) {
@@ -172,7 +173,7 @@ function previewHeading(heading, hidden) {
   return line;
 }
 
-function planContent(plan, compact = false) {
+function planContent(plan, compact = false, horizonLimit = Infinity) {
   const fragment = document.createDocumentFragment();
   const pipeline = records(plan.pipeline);
   const legacy = records(plan.phases);
@@ -191,7 +192,7 @@ function planContent(plan, compact = false) {
     const name = element('h4', plan.complete ? `${heading} ✓` :
       `${heading}${phase ? ` · ${phaseLabel(phase)}` : ''}${Number.isFinite(total) ? ` · ${amount(done)}/${total}` : ''}`);
     oneLine(name);
-    fragment.append(name, meter(done, phase?.claimed ?? plan.rem_claimed_steps, total), horizonContent(plan));
+    fragment.append(name, meter(done, phase?.claimed ?? plan.rem_claimed_steps, total), horizonContent(plan, horizonLimit));
     return fragment;
   }
   fragment.append(element('h3', heading), element('p', plan.complete ? 'Plan complete' :
@@ -212,20 +213,22 @@ function planContent(plan, compact = false) {
   return fragment;
 }
 
-function horizonContent(plan) {
+function horizonContent(plan, limit = Infinity) {
   const fragment = document.createDocumentFragment();
   const { upcoming, ahead } = plan.complete ? { upcoming: [], ahead: 0 } : forwardHorizon(plan);
-  if (upcoming.length || ahead > 0) {
+  const shown = upcoming.slice(0, limit);
+  const hidden = ahead + upcoming.length - shown.length;
+  if (shown.length || hidden > 0) {
     const strip = element('p', undefined, 'forward-horizon');
     strip.setAttribute('aria-label', 'Forward horizon');
-    upcoming.forEach((phase) => {
+    shown.forEach((phase) => {
       if (strip.children.length) strip.append(' → ');
-      strip.append(element('span', `${phase === plan.active ? '▶' : '○'} ${phase.id} · ${amount(phase.done)}/${amount(phase.total)}`));
+      strip.append(element('span', `○ ${phase.id} · ${amount(phase.done)}/${amount(phase.total)}`));
     });
-    if (ahead > 0) strip.append(`${strip.children.length ? ' · ' : ''}+${ahead} ahead`);
+    if (hidden > 0) strip.append(`${shown.length ? ' · ' : ''}+${hidden} ahead`);
     fragment.append(strip);
   }
-  if (plan.done_phases > 0) fragment.append(element('p', `${plan.done_phases} prior phases complete`, 'prior-phases muted'));
+  if (plan.done_phases > 0) fragment.append(element('p', `${plan.done_phases} ${plan.done_phases === 1 ? 'phase' : 'phases'} complete`, 'prior-phases muted'));
   return fragment;
 }
 
@@ -243,7 +246,9 @@ function planSteps(active, rows, showLocked, createStatusIcon, formatRoleLabel, 
       ['claimed', 'in_progress'].includes(step.status) ? '▶' : '○'));
     if (limit === Infinity) state.append(` ${status}`);
     else state.setAttribute('aria-label', status);
-    const id = element('strong', typeof step.id === 'string' ? preview(step.id, 18) : '—', 'step-id');
+    const chars = Array.from(string(step.id));
+    const id = element('strong', limit !== Infinity && chars.length > 18 ?
+      `…${chars.slice(-17).join('')}` : chars.join('') || '—', 'step-id');
     id.title = string(step.id);
     const name = element('span', string(step.name) || 'Unnamed step', 'step-title');
     if (limit !== Infinity) name.title = name.textContent;
@@ -257,27 +262,37 @@ function planSteps(active, rows, showLocked, createStatusIcon, formatRoleLabel, 
     list.append(row);
   }
   if (limit === Infinity) fragment.append(element('h4', `Steps · ${phaseLabel(active)}`));
-  fragment.append(list.children.length ? list : element('p', rows.length ? 'All reported steps are locked' : 'No active steps reported', 'muted'));
+  if (list.children.length) fragment.append(list);
+  else if (!eligible.length) fragment.append(element('p', rows.length ? 'All reported steps are locked' : 'No active steps reported', 'muted'));
   const hidden = amount(active.omitted_steps) + Math.max(0, eligible.length - limit);
   if (hidden) fragment.append(omitted(hidden));
   return fragment;
 }
 
-function memoryContent(nunc, prose, limit = Infinity) {
-  const section = element('section');
+function memoryContent(nunc, prose, limit = 8, compact = false) {
+  const section = element('section', undefined, 'nunc-memory');
   const list = element('ul');
   const slots = records(nunc.slots);
   section.append(element('h4', `Nunc memory${nunc.count != null ? ` · ${nunc.count}` : ''}`));
   for (const { id, head } of slots.slice(0, limit)) {
     const row = element('li');
-    row.append(element('span', string(id), 'slot-id'), prose('span', head));
-    if (limit !== Infinity) oneLine(row);
+    const text = prose('span', head, 'slot-head');
+    if (compact) oneLine(text);
+    row.append(element('span', string(id), 'slot-id'), text);
     list.append(row);
   }
-  if (slots.length) section.append(list);
+  if (list.children.length) section.append(list);
   const hidden = (nunc.omitted ?? Math.max(0, amount(nunc.count) - slots.length)) + Math.max(0, slots.length - limit);
   if (hidden > 0) section.append(omitted(hidden));
   return section;
+}
+
+function curateIntent(prompt) {
+  const wrapper = /^(?:Load and execute the\s+`?([\w-]+)`?\s+skill(?:\s*\([^\r\n]*?\))?|Execute bounded\s+[\s\S]*?\bfollowing the\s+`?([\w-]+)`?\s+contract)\s+for:\s*([\s\S]+)$/i.exec(prompt.trim());
+  const goal = wrapper ? wrapper[3].split(/(?:(?<=[.!?])\s+|\r?\n\s*)1[.)]\s+/, 1)[0].trim() : '';
+  const text = (goal || prompt).replace(/(^|[\s`('"\[])(?:[A-Za-z]:[\\/]|\/)(?!\/)([^\s`'"<>()[\]]+)/g,
+    (path, lead, rest) => `${lead}${rest.split(/[\\/]/).filter(Boolean).pop() || '…'}`);
+  return { tag: goal ? wrapper[1] || wrapper[2] : '', text };
 }
 
 function curateHeadline(panel) {
@@ -294,7 +309,7 @@ function curateHeadline(panel) {
 
 function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCitoUncertain },
   { bakeSprites, spriteDataUrl, paintSprite, paintCompanionStrip, paintHostRack, paintSeismograph, paintHistory, spritePose },
-  { hasCito, renderCito, normalizePanelBindings, updateCitoAges }, { personaArchetype, personaBadge, personaRoleClass },
+  { hasCito, renderCito, normalizePanelBindings, updateCitoAges }, { personaArchetype, personaCallsign, personaRoleClass },
   { createStatusIcon, personaMonogram, formatRoleLabel }, markdown) {
   const { renderMarkdownInline, stripMarkdown } = markdown;
   const prose = (tag, text, className) => {
@@ -371,6 +386,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   let retry;
   let focusTimer;
   let connection = 'Connecting…';
+  let pausedStreamLive;
   let spriteCache;
   let spriteRequest;
   let spriteAttempts = 0;
@@ -414,7 +430,9 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   let planKey;
   let pulseKey;
   let timedTools = [];
-  let ambientTrail;
+  let intentBlock, ticketBlock;
+  const intentSize = tv ? null : new ResizeObserver(() => intentBlock?.update());
+  const ticketSize = tv ? null : new ResizeObserver(() => ticketBlock?.update());
   let page = 0;
   let pageCount = 1;
   let hostOptions;
@@ -422,6 +440,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   let charts = new Map();
   let citoKey;
   let detailKey;
+  let ambientFit;
   const gallery = get('gallery-dateline');
   const shelfId = Symbol('standby');
   const hangar = element('div', undefined, 'standby-hangar');
@@ -483,8 +502,11 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   }
 
   const idleAge = (panel) => panel.age_sec - (panel.state === 'done' ? 300 : 0);
+  const idleException = (panel, unread = panelUnread(panel)) => unread > 0 ?
+    [unread, 'unread', 'unread_count', 'Unread'] : panel.meta?.rem > 0 ?
+      [panel.meta.rem, 'violet', 'rem_wait', 'Reminders'] : panel.stale ? ['', 'low-cache', 'stale', 'Stale'] : null;
   const canStandBy = (panel) => displayState(panel) === 'idle' && Number.isFinite(panel.age_sec) &&
-    idleAge(panel) > 900 && !panel.stale && !panel.meta?.rem && !wasOmitted(snapshot, 'cito') && !panelUnread(panel);
+    idleAge(panel) > 900 && !wasOmitted(snapshot, 'cito') && !idleException(panel);
 
   function missionKey(panel) {
     // A repo basename alone is not enough to identify a mission.
@@ -509,6 +531,35 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       if (!groups.has(id)) groups.set(id, { id, title, rows: [] });
       groups.get(id).rows.push(row);
     }
+    if (by === 'mission') {
+      const names = new Map();
+      for (const group of groups.values()) {
+        if (!names.has(group.title)) names.set(group.title, []);
+        names.get(group.title).push(group);
+      }
+      for (const peers of names.values()) {
+        if (peers.length < 2) continue;
+        const locations = peers.map(({ rows: [{ panel }] }) => ({ host: panel.host_id,
+          parents: panel.cwd ? panel.cwd.split('/').slice(0, -1).filter(Boolean) : [],
+          scope: panel.cwd || panel.plan?.project || session(panel) || panel.panel_key, panel }));
+        const crossHost = new Set(locations.map(({ host }) => host)).size > 1;
+        locations.forEach(({ host, parents, scope, panel }, i) => {
+          const sameHost = locations.filter((other, j) => i !== j && other.host === host);
+          let context = host;
+          if (sameHost.length) {
+            let depth = 1;
+            while (depth < parents.length && sameHost.some((other) =>
+              other.parents.slice(-depth).join('/') === parents.slice(-depth).join('/'))) depth++;
+            const suffix = parents.slice(-depth).join('/');
+            const local = suffix && !sameHost.some((other) => other.parents.slice(-depth).join('/') === suffix) ?
+              `${depth < parents.length ? '…/' : ''}${suffix}` : sameHost.some((other) => other.scope === scope) ?
+                `${scope} · ${panel.panel_key}` : scope;
+            context = crossHost ? `${local} · ${host}` : local;
+          }
+          peers[i].context = context;
+        });
+      }
+    }
     const ordered = [...groups.values()].sort((a, b) => by === 'urgency' ? a.id - b.id : a.title.localeCompare(b.title));
     if (by === 'mission') for (const group of ordered) {
       if (group.rows.length > 1) {
@@ -531,7 +582,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   const shownAge = (panel) => age(displayState(panel) === 'idle' && Number.isFinite(panel.age_sec) ? Math.max(0, idleAge(panel)) : panel.age_sec);
   const roleLabel = (panel) => {
     const persona = string(panel.meta?.persona);
-    return formatRoleLabel(persona, string(panel.callsign) || personaBadge(persona, repo(panel)).callsign);
+    return formatRoleLabel(persona, string(panel.callsign) || personaCallsign(persona, repo(panel)));
   };
   const titleLabel = (panel) => `${panel.window_index != null ? `${panel.window_index} ` : ''}${repoBranch(panel)}`;
   const matchesFilter = (panel) => {
@@ -620,11 +671,14 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
         } else {
           if (!groupNodes.has(id)) groupNodes.set(id, element('h3', undefined, 'group-divider'));
           const heading = groupNodes.get(id);
-          const stamp = JSON.stringify([title, group.counts, group.progress]);
+          const stamp = JSON.stringify([title, group.context, group.counts, group.progress]);
           if (heading.dataset.stamp !== stamp) {
             const name = element('span', title, 'divider-label');
-            name.title = title;
-            replace(heading, name, ...(group.counts ? [' ', element('span', group.counts, 'divider-counts')] : []),
+            const context = element('span', group.context, 'mission-context one-line');
+            name.title = group.context ? `${title} · ${group.context}` : title;
+            context.title = group.context || '';
+            replace(heading, name, ...(group.context ? [' ', context] : []),
+              ...(group.counts ? [' ', element('span', group.counts, 'divider-counts')] : []),
               ...(group.progress ? [progressContent(group.progress, 'row-progress')] : []));
             heading.dataset.stamp = stamp;
           }
@@ -696,6 +750,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     const sub = Math.max(amount(meta.sub), children.length);
     const unread = panelUnread(panel);
     const dirty = panel.detail?.git?.dirty;
+    const exception = idle && idleException(panel, unread);
     const badges = idle ? [] : [sub > 0 && [sub, 'cpu', 'subagents', 'Subagents'],
       meta.rem > 0 && [meta.rem, 'violet', 'rem_wait', 'Reminders'], unread > 0 && [unread, 'unread', 'unread_count', 'Unread'],
       Number.isFinite(meta.cache) && meta.cache < 25 && [numeric(meta.cache, 0, '%'), 'low-cache', 'cache', 'Cache'],
@@ -715,17 +770,24 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     entry.sub = sub;
     const quietCast = tv && root.classList.contains('quiet-gallery') && idle;
     button.classList.toggle('resting-row', quietCast && !standby);
-    const tightIdle = idle && !tv && (phone.matches || (wide.matches && window.innerWidth <= 1240));
-    const stamp = JSON.stringify([idle, standby, quietCast, sub, tightIdle, pressed, heading, role, host, stateText, progress,
-      activity, badges, spriteSize, Boolean(group.mission), standby && idleAge(panel), spriteCache !== undefined]);
-    if (idle) button.title += ` · ${stateText} · ${progress[3]}`;
+    const stamp = JSON.stringify([idle, standby, quietCast, sub, pressed, heading, role, host, stateText, progress,
+      activity, badges, exception, spriteSize, Boolean(group.mission), spriteCache !== undefined]);
+    if (idle) button.title += ` · ${stateText} · ${progress[3]}${exception ? ` · ${exception[3]}` : ''}`;
     if (entry.stamp === stamp) return;
     entry.stamp = stamp;
     const identity = element('span', undefined, 'row-identity');
     const repoCol = repoCellFor(panel, pressed, group.mission && Boolean(panel.window_index ?? panel.meta?.branch));
     const repoCell = idle ? element('span', undefined, 'idle-repo') : repoCol;
     const text = progress[3];
-    if (idle) repoCell.append(repoCol, marked(state, ` ${tightIdle ? elapsed || 'Idle' : stateText} · ${text}`, 'idle-metrics'));
+    if (idle) {
+      repoCell.append(repoCol, element('span', `${stateText} · ${text}`, 'idle-metrics'));
+      if (exception && !standby) {
+        const [value, tone, kind, caption] = exception;
+        const cue = marked(kind, value, `idle-exception ${tone}`);
+        cue.setAttribute('aria-label', value ? `${caption}: ${value}` : caption);
+        repoCell.append(cue);
+      }
+    }
     identity.append(repoCell, element('span', role, 'role-col'), element('span', host, 'host-col'));
     entry.companion = undefined;
     entry.paintKey = undefined;
@@ -747,7 +809,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     if (standby) {
       const copy = element('span', undefined, 'standby-copy');
       copy.append(element('span', repo(panel), 'repo-col'), element('span', role, 'role-col'),
-        element('span', `Idle ${age(idleAge(panel))}`, 'idle-metrics'));
+        element('span', `Idle ${shownAge(panel)}`, 'idle-metrics'));
       replace(button, dock, copy);
       return;
     }
@@ -775,13 +837,15 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     replace(button, dock, copy);
   }
 
-  function renderInspect(panel) {
+  const ownsPlan = (panel) => record(panel?.plan) && personaRoleClass(panel.meta?.persona) === 'orchestrator';
+
+  function renderInspect(panel, limits) {
     const detail = get('detail');
-    const clipped = tv && !isPinned();
+    const clipped = Boolean(limits);
+    const { memory: memoryLimit = 8, children: childLimit = Infinity,
+      trail: trailLimit = Infinity, steps: stepLimit = Infinity, horizon: horizonLimit = Infinity } = limits ?? {};
     const meta = panel?.meta ?? {};
     const { model, think, ctx, win, cache, cost: panelCost, blocked_kind, mesh, sub } = meta;
-    const rowLimit = compactTV() ? 2 : 3;
-    const trailLimit = clipped && window.innerHeight < 1440 ? 2 : rowLimit;
     const links = normalizePanelBindings(snapshot?.cito, panel?.panel_key);
     const { usage, git, intent } = panel?.detail ?? {};
     const children = subagents(panel);
@@ -793,20 +857,37 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     const key = JSON.stringify(panel ? [panel.panel_key, titleLabel(panel), roleLabel(panel), panel.host_id, session(panel), panel.companions,
       panel.stale, panel.cwd, displayState(panel), panel.message, model, think, ctx, win, cache, panelCost, blocked_kind, mesh, sub,
       usage, git, intent, children, activeTools.map(({ name, summary }) => [name, summary]), completed, panel.nunc,
-      tv ? panel.plan : null, panel.meta?.persona, spriteCache !== undefined, detailOmitted, nuncOmitted, citoOmitted, links, clipped, rowLimit, trailLimit] :
+      tv ? panel.plan : null, panel.meta?.persona, spriteCache !== undefined, detailOmitted, nuncOmitted, citoOmitted, links, clipped, childLimit, memoryLimit, trailLimit, stepLimit, horizonLimit, compactTV()] :
       [snapshot?.bootstrapping, selectionNote]);
-    if (detailKey === key) return;
+    if (detailKey === key) return false;
     const samePanel = currentPanel?.panel_key === panel?.panel_key;
     detailKey = key;
     timedTools = [];
-    ambientTrail = undefined;
+    const keepIntent = samePanel && intent === intentBlock?.prompt;
+    const intentFocused = keepIntent && document.activeElement === intentBlock?.toggle;
+    if (!keepIntent) {
+      intentSize?.disconnect();
+      intentBlock = typeof intent === 'string' && intent ? buildIntent(intent) : undefined;
+    }
     const scroll = samePanel ? workbench.scrollTop : 0;
+    const state = panel && displayState(panel);
+    const fallback = blockers[state];
+    const reasons = fallback ? [...new Set([panel.message !== fallback && panel.message,
+      !blockerTags.has(blocked_kind) && blocked_kind, fallback].filter(Boolean))] : [];
+    const ticket = state === 'unattended' ? 'Unattended claim' : state === 'error' ? 'Error' :
+      blockerTags.get(blocked_kind) ?? 'Question';
+    const ticketKey = !tv && fallback ? JSON.stringify([state, ticket, reasons]) : undefined;
+    const keepTicket = samePanel && ticketKey === ticketBlock?.key;
+    const ticketFocused = keepTicket && document.activeElement === ticketBlock?.toggle;
+    if (!keepTicket) {
+      ticketSize?.disconnect();
+      ticketBlock = ticketKey ? buildTicket(state, ticket, reasons, false, ticketKey) : undefined;
+    }
     if (!panel) {
       replace(detail, element('p', selectionNote || (!snapshot || snapshot.bootstrapping ? 'Waiting for fleet data…' :
         tv ? 'No active panels' : 'Select a panel to inspect'), 'muted'));
-      return;
+      return true;
     }
-    const state = displayState(panel);
     const heading = element('div', undefined, 'wb-head');
     const identity = element('div', undefined, 'repo-col');
     const title = element('h3');
@@ -815,92 +896,85 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     title.append(repoTitle);
     oneLine(title);
     identity.append(title);
-    heading.append(identity, element('span', roleLabel(panel), 'role-col'),
-      element('span', [panel.host_id, session(panel), panel.stale && 'STALE'].filter(Boolean).join(' · '), 'host-col'),
+    const anchor = element('span', undefined, 'wb-anchor');
+    anchor.append(element('span', [panel.host_id, session(panel)].filter(Boolean).join(' · '), 'host-col'));
+    if (panel.stale) anchor.append(element('span', 'STALE', 'wb-stale'));
+    heading.append(identity, element('span', roleLabel(panel), 'role-col'), anchor,
       element('span', [model, think].filter(Boolean).join(' • '), 'wb-model muted'));
     heading.title = [...Array.from(heading.children, (node) => node.textContent),
       ...records(panel.companions).map(({ kind, label }) => `[${label || kind}]`)].filter(Boolean).join(' · ');
     const vitals = element('dl', undefined, 'vitals-strip');
-    const gitStatus = git ? `±${numeric(git.dirty)} +${numeric(git.ins)}/−${numeric(git.del)}${git.wt === true ? ' wt' : ''}` : '';
-    for (const [title, value] of [
-      ['CTX', `${tokens(usage?.ctx_tok)} / ${Number.isFinite(usage?.win_tok) ? tokens(usage.win_tok) : win || '—'} · ${numeric(ctx, 0, '%')}`],
-      ['Turns · I/C/O', `${numeric(usage?.turns)} · ${tokens(usage?.in_tok)} / ${numeric(cache, 0, '%')} / ${tokens(usage?.out_tok)}`],
-      ['Cost', cost(panelCost)], ['Git / cwd', panel.cwd || gitStatus || '—'],
-    ]) {
+    const gauge = (percent, context) => {
+      const node = element('span', undefined, 'vital-gauge');
+      if (Number.isFinite(percent)) node.append(meter(percent, 0, 100, context));
+      node.append(element('strong', numeric(percent, 0, '%')));
+      return node;
+    };
+    const ctxReading = element('dd', undefined, 'vital-usage');
+    ctxReading.append(gauge(ctx, true), ' ', element('span',
+      `${tokens(usage?.ctx_tok)} / ${Number.isFinite(usage?.win_tok) ? tokens(usage.win_tok) : win || '—'}`));
+    const cacheReading = element('dd', undefined, 'vital-usage');
+    const activity = element('span', `↑${tokens(usage?.in_tok)} ↓${tokens(usage?.out_tok)} · ${numeric(usage?.turns)}t`);
+    activity.title = `${tokens(usage?.in_tok)} input tokens · ${tokens(usage?.out_tok)} output tokens · ${numeric(usage?.turns)} turns`;
+    cacheReading.append(gauge(cache, false), ' ', activity);
+    if (Number.isFinite(usage?.cache_tok)) cacheReading.title = `${tokens(usage.cache_tok)} cached tokens`;
+    const clean = git?.dirty === 0 && git.ins === 0 && git.del === 0;
+    const diff = [git?.dirty, git?.ins, git?.del].some(Number.isFinite);
+    const gitStatus = clean ? '✓ clean' : diff ?
+      `±${numeric(git.dirty)} +${numeric(git.ins)}/−${numeric(git.del)}${git.wt === true ? ' wt' : ''}` : '—';
+    const gitReading = element('dd', undefined, 'git-cwd');
+    gitReading.title = [gitStatus, panel.cwd].filter(Boolean).join(' · ');
+    const status = element('span', gitStatus, clean ? 'git-status git-clean' : 'git-status');
+    if (diff && !clean) {
+      const balance = element('span', undefined, 'git-balance');
+      balance.setAttribute('aria-hidden', 'true');
+      const total = amount(git.ins) + amount(git.del);
+      if (total > 0) {
+        const additions = element('span');
+        additions.style.width = `${amount(git.ins) / total * 100}%`;
+        balance.classList.add('has-diff');
+        balance.append(additions);
+      }
+      status.append(balance);
+    }
+    gitReading.append(status);
+    if (panel.cwd) {
+      const tail = element('span', undefined, 'cwd-tail');
+      const path = element('bdi', formatCwdTail(panel.cwd));
+      path.dir = 'ltr';
+      tail.append(path);
+      gitReading.append(tail);
+    }
+    for (const [title, reading] of [['CTX', ctxReading], ['Cache · Tokens', cacheReading],
+      ['Cost', element('dd', cost(panelCost), 'vital-cost')], ['Git / cwd', gitReading]]) {
       const cell = element('div');
-      const reading = element('dd', value, title === 'Cost' ? 'vital-cost' : undefined);
-      reading.title = value;
-      if (title === 'Git / cwd' && (panel.cwd || gitStatus)) {
-        reading.title = [gitStatus, panel.cwd].filter(Boolean).join(' · ');
-        reading.className = 'git-cwd';
-        const status = element('span', gitStatus, 'git-status');
-        replace(reading, status);
-        if (Number.isFinite(git?.ins) && Number.isFinite(git?.del) && git.ins + git.del > 0) {
-          const balance = element('span', undefined, 'git-balance');
-          balance.setAttribute('aria-hidden', 'true');
-          const additions = element('span');
-          additions.style.width = `${git.ins / (git.ins + git.del) * 100}%`;
-          balance.append(additions);
-          status.append(balance);
-        }
-        if (panel.cwd) {
-          const tail = element('span', undefined, 'cwd-tail');
-          const path = element('bdi', formatCwdTail(panel.cwd));
-          path.dir = 'ltr';
-          tail.append(path);
-          reading.append(tail);
-        }
-      } else if (clipped && title !== 'Cost') oneLine(reading);
-      if (title.startsWith('Turns') && Number.isFinite(usage?.cache_tok)) reading.title += ` · ${tokens(usage.cache_tok)} cached tokens`;
       cell.append(element('dt', title), reading);
       vitals.append(cell);
     }
     const content = [heading];
-    if (blockers[state]) {
-      const reasons = [...new Set([blockers[state], blocked_kind, panel.message].filter(Boolean))];
-      const callout = element('p', undefined, 'callout action-ticket');
-      callout.dataset.state = state;
-      const ticket = state === 'unattended' ? 'Unattended claim' : state === 'error' ? 'Error' :
-        blocked_kind === 'permission' ? 'Permission' : 'Question';
-      callout.append(element('strong', ticket), ' ');
-      reasons.forEach((reason, i) => {
-        if (i) callout.append(' · ');
-        callout.append(renderMarkdownInline(reason));
-      });
-      if (clipped) oneLine(callout);
-      callout.title = reasons.map(stripMarkdown).join(' · ');
-      content.push(callout);
-    }
+    if (fallback) content.push(tv ? buildTicket(state, ticket, reasons, clipped).callout : ticketBlock.callout);
     content.push(vitals);
     const primary = element('div', undefined, 'detail-stack');
-    const secondary = clipped ? element('div', undefined, 'detail-stack') : primary;
-    if (record(panel.plan) && tv && personaRoleClass(meta.persona) === 'orchestrator') {
+    if (intentBlock) primary.append(intentBlock.section);
+    if (tv && ownsPlan(panel)) {
       const section = element('section');
       if (clipped) section.className = 'spotlight-plan';
-      section.append(planContent(panel.plan, clipped));
+      section.append(planContent(panel.plan, clipped, horizonLimit));
       const active = panel.plan.active;
       if (record(active)) section.append(planSteps(active, records(active.steps), !clipped, createStatusIcon, formatRoleLabel,
-        clipped ? rowLimit + 1 : Infinity));
-      if (clipped) primary.append(section);
-      else content.push(section);
-    }
-    if (typeof intent === 'string' && intent) {
-      const section = element('section');
-      const text = prose('p', intent, 'intent-text');
-      if (clipped) oneLine(text);
-      section.append(element('h4', 'Task intent'), text);
+        stepLimit));
       primary.append(section);
     }
     const childCount = Math.max(amount(sub), children.length);
     if (childCount) {
       const pending = Math.max(0, amount(sub) - children.length);
-      const shown = clipped ? children.slice(0, rowLimit - Number(pending > 0)) : children;
+      const showPending = pending > 0 && childLimit > 0;
+      const shown = children.slice(0, Math.max(Number(childLimit > 0 && children.length > 0), childLimit - Number(showPending)));
       const table = element('table', undefined, clipped ? 'subagents compact' : 'subagents');
       const header = element('tr');
       for (const title of ['Persona', 'Run', 'Activity', 'Age']) {
         const th = element('th', title);
         th.scope = 'col';
-        if (clipped) oneLine(th);
         header.append(th);
       }
       const thead = element('thead');
@@ -924,11 +998,16 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
         row.append(roleCell, id,
           element('td', [child.active_tool, child.thinking && 'Thinking'].filter(Boolean).join(' · ') || cleanStatus(child.status)),
           element('td', age(child.age_s) || '—'));
-        if (clipped) Array.from(row.children).forEach(oneLine);
+        if (clipped) [roleCell, row.children[2]].forEach((cell) => {
+          const text = element('span');
+          text.append(...cell.childNodes);
+          oneLine(text);
+          cell.append(text);
+        });
         id.title = child.id || '';
         body.append(row);
       }
-      if (pending > 0) {
+      if (showPending) {
         const row = element('tr');
         const count = element('td', `${pending} active subagent ${pending === 1 ? 'run' : 'runs'} in flight`, 'muted');
         count.colSpan = 4;
@@ -938,9 +1017,12 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       }
       table.append(thead, body);
       const section = element('section');
-      section.append(previewHeading(element('h4', `Live subagents · ${childCount}`), children.length - shown.length), table);
-      secondary.append(section);
+      section.append(previewHeading(element('h4', `Live subagents · ${childCount}`), childCount - shown.length - (showPending ? pending : 0)));
+      if (body.children.length) section.append(table);
+      primary.append(section);
     }
+    if (record(panel.nunc)) primary.append(memoryContent(panel.nunc, prose, memoryLimit, clipped));
+    else if (nuncOmitted) primary.append(unavailable('Nunc memory'));
     if (!clipped && (links.length || mesh)) {
       const list = element('ul');
       const lines = links.map(({ hub, public_id, listener_id, unread_count }) => [hub,
@@ -948,9 +1030,9 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       for (const text of links.length ? lines : [mesh]) list.append(element('li', text));
       const section = element('section');
       section.append(element('h4', 'Cito bindings'), list);
-      secondary.append(section);
+      primary.append(section);
     }
-    if (!clipped && citoOmitted) secondary.append(unavailable('Cito bindings'));
+    if (!clipped && citoOmitted) primary.append(unavailable('Cito bindings'));
     const tools = [...activeTools, ...completed];
     if (tools.length) {
       const list = element('ul', undefined, 'tool-trail');
@@ -961,55 +1043,103 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
         const row = element('li');
         const elapsed = element('span', !running && Number.isFinite(ms) ? duration(ms) : '', 'tool-time');
         if (running) timedTools.push(elapsed);
-        row.append(element('span', name || 'Tool', 'tool-name'));
-        if (running) row.append(' (running)');
-        else if (toolFailed(tool)) row.append(' (error)');
+        const toolName = element('span', name || 'Tool', 'tool-name');
+        if (clipped) oneLine(toolName);
+        row.append(toolName);
+        if (running || toolFailed(tool)) row.append(element('span', running ? ' (running)' : ' (error)', 'tool-status'));
         row.append(elapsed);
-        if (typeof summary === 'string' && summary && summary !== name) row.append(' · ', prose('span', summary, 'muted'));
-        if (clipped) oneLine(row);
+        if (typeof summary === 'string' && summary && summary !== name) {
+          const copy = prose('span', summary, 'tool-summary muted');
+          if (clipped) oneLine(copy);
+          row.append(copy);
+        }
         list.append(row);
       }
       const trail = element('section', undefined, 'trail');
       const heading = element('h4', 'Recent tool trail');
-      if (clipped) {
-        // Keep the heading geometry stable while the omission count changes.
-        oneLine(heading);
-        const preview = previewHeading(heading, tools.length);
-        ambientTrail = { list, badge: preview.lastElementChild, total: tools.length };
-        trail.append(preview, list);
-      } else trail.append(heading, list);
+      trail.append(previewHeading(heading, tools.length - shown.length));
+      if (list.children.length) trail.append(list);
       primary.append(trail);
     }
-    if (record(panel.nunc)) secondary.append(memoryContent(panel.nunc, prose, clipped ? rowLimit : 8));
-    else if (nuncOmitted) secondary.append(unavailable('Nunc memory'));
-    if (clipped) {
-      const columns = element('div', undefined, 'spotlight-columns');
-      columns.append(primary, secondary);
-      content.push(columns);
-    } else if (primary.children.length) content.push(primary);
+    if (primary.children.length) content.push(primary);
     if (detailOmitted) content.push(unavailable('Detail'));
     replace(detail, ...content);
-    workbench.scrollTop = scroll;
+    intentBlock?.update();
+    ticketBlock?.update();
+    if (intentFocused && intentBlock?.toggle && !intentBlock.toggle.hidden) focusAt(intentBlock.toggle);
+    if (ticketFocused && !ticketBlock.toggle.hidden) focusAt(ticketBlock.toggle);
+    if (workbench.scrollTop !== scroll) workbench.scrollTop = scroll;
+    return true;
   }
 
-  function fitAmbientTrail() {
-    if (!ambientTrail) return;
-    const { list, badge, total } = ambientTrail;
-    const { top, width } = list.getBoundingClientRect();
-    // The detail flex track already excludes Pulse. The list starts after the
-    // heading, vitals, Plan and Intent; Subagents and Nunc share its column height.
-    const bottom = wide.matches ? get('detail').getBoundingClientRect().bottom : Infinity;
-    const key = `${bottom - top}/${width}/${window.innerHeight}`;
-    if (ambientTrail.key === key) return;
-    ambientTrail.key = key;
-    const rows = Array.from(list.children);
-    rows.forEach((row) => { row.hidden = false; });
-    const firstClipped = rows.findIndex((row) => row.getBoundingClientRect().bottom > bottom);
-    const shown = firstClipped < 0 ? rows.length : firstClipped;
-    rows.slice(shown).forEach((row) => { row.hidden = true; });
-    const hidden = total - shown;
-    setText(badge, `+${hidden} omitted`);
-    badge.hidden = hidden === 0;
+  function buildTicket(state, label, reasons, clipped, key) {
+    const callout = element('p', undefined, 'callout action-ticket');
+    callout.dataset.state = state;
+    const copy = tv ? callout : element('span', undefined, 'action-ticket-copy');
+    copy.append(element('strong', label), ' ');
+    reasons.forEach((reason, i) => {
+      if (i) copy.append(' · ');
+      copy.append(renderMarkdownInline(reason));
+    });
+    if (clipped) oneLine(callout);
+    callout.title = reasons.map(stripMarkdown).join(' · ');
+    if (tv) return { callout };
+    copy.id = 'action-ticket-copy';
+    const toggle = element('button', 'More', 'action-ticket-toggle');
+    toggle.type = 'button';
+    toggle.hidden = true;
+    toggle.setAttribute('aria-controls', copy.id);
+    toggle.setAttribute('aria-expanded', 'false');
+    const update = () => {
+      if (toggle.getAttribute('aria-expanded') === 'true' || !copy.clientHeight) return;
+      // Measure without reserving toggle space, even after a resize or collapse.
+      // Taking it out of flow (rather than hiding it) keeps keyboard focus.
+      if (!toggle.hidden) toggle.style.position = 'absolute';
+      const overflow = copy.scrollHeight > copy.clientHeight + 1;
+      toggle.style.position = '';
+      toggle.hidden = !overflow;
+    };
+    toggle.onclick = () => {
+      const expanded = toggle.getAttribute('aria-expanded') === 'false';
+      toggle.setAttribute('aria-expanded', String(expanded));
+      copy.classList.toggle('action-ticket-expanded', expanded);
+      setText(toggle, expanded ? 'Less' : 'More');
+      update();
+    };
+    callout.append(copy, toggle);
+    ticketSize.observe(copy);
+    return { key, callout, toggle, update };
+  }
+
+  function buildIntent(prompt) {
+    const { tag, text } = curateIntent(prompt);
+    const section = element('section', undefined, 'task-intent');
+    const copy = element('p', undefined, 'intent-text');
+    copy.id = 'task-intent-text';
+    if (tag) copy.append(element('span', tag, 'intent-tag mono'), ' ');
+    copy.append(renderMarkdownInline(text));
+    section.append(element('h4', tag ? 'Task intent' : 'Prompt preview'), copy);
+    const toggle = tv ? null : element('button', 'More', 'intent-toggle');
+    const update = () => {
+      if (toggle && copy.clientHeight) toggle.hidden = toggle.getAttribute('aria-expanded') !== 'true' &&
+        copy.scrollHeight <= copy.clientHeight + 1;
+    };
+    if (toggle) {
+      toggle.type = 'button';
+      toggle.hidden = true;
+      toggle.setAttribute('aria-controls', copy.id);
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.onclick = () => {
+        const expanded = toggle.getAttribute('aria-expanded') === 'false';
+        toggle.setAttribute('aria-expanded', String(expanded));
+        copy.classList.toggle('intent-expanded', expanded);
+        setText(toggle, expanded ? 'Less' : 'More');
+        update();
+      };
+      section.append(toggle);
+      intentSize.observe(copy);
+    }
+    return { prompt, section, toggle, update };
   }
 
   const project = element('div');
@@ -1026,7 +1156,10 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   const seismograph = element('canvas', undefined, 'seismograph');
   seismograph.height = 16;
   seismograph.setAttribute('role', 'img');
-  pulse.append(element('h4', 'Fleet Pulse'), seismograph, timeline, emptyPulse);
+  const pulseHead = element('div', undefined, 'section-head');
+  const pulseOmitted = omitted(0);
+  pulseHead.append(element('h4', 'Fleet Pulse'), pulseOmitted, element('span', '15m · coverage unknown', 'pulse-caption muted'));
+  pulse.append(pulseHead, seismograph, timeline, emptyPulse);
   let seismographKey;
   let pulseEvents;
   get('plan').append(project, locked, steps, memory);
@@ -1051,18 +1184,18 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     replace(memory, ...(record(panel?.nunc) ? [memoryContent(panel.nunc, prose, 8)] : nuncOmitted ? [unavailable('Nunc memory')] : []));
   }
 
-  function renderPulse(panelKey) {
-    const limit = tv && !isPinned() ? (compactTV() ? 4 : 5) : Infinity;
+  function renderPulse(panelKey, limit = Infinity) {
+    const ambient = limit !== Infinity;
     const shed = wasOmitted(snapshot, 'events');
     const all = shed ? [] : records(snapshot?.events);
     const events = all.slice().reverse().slice(0, limit);
     const key = JSON.stringify([panelKey, all, limit, shed]);
-    if (pulseKey === key) return;
+    if (pulseKey === key) return false;
     pulseKey = key;
     pulseEvents = all;
     seismographKey = undefined;
     seismograph.setAttribute('aria-label', shed ? 'Fleet Pulse history omitted' : 'Fleet Pulse, last 15 minutes. Continuous coverage unknown.');
-    timeline.classList.toggle('compact', limit === 4);
+    timeline.classList.toggle('compact', ambient);
     const rows = events.map(({ ts, text, panel_key, from, to, kind }) => {
       const row = element('li');
       const date = new Date(ts);
@@ -1084,8 +1217,51 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     });
     replace(timeline, ...rows);
     timeline.hidden = rows.length === 0;
-    emptyPulse.hidden = !timeline.hidden;
+    emptyPulse.hidden = all.length > 0;
+    pulseOmitted.hidden = !ambient || events.length === all.length;
+    setText(pulseOmitted, `+${all.length - events.length} omitted`);
     setText(emptyPulse, shed ? 'Fleet transitions omitted from this update' : 'No transitions yet');
+    return true;
+  }
+
+  function renderAmbient(inspect, panelKey, panel) {
+    // Start with the normal preview caps. Wrapped prose, omission badges and
+    // the Cito dock can all change the actual space left for this column.
+    const short = window.innerHeight < 1440;
+    const plan = ownsPlan(panel);
+    const limits = { memory: short ? 2 : 3, children: short ? 1 : 3,
+      trail: short ? plan ? 1 : 2 : 3, steps: short ? 3 : 4,
+      pulse: plan && short ? 2 : compactTV() ? 4 : 5,
+      horizon: plan && !panel.plan.complete ? forwardHorizon(panel.plan).upcoming.length : 0 };
+    workbench.scrollTop = 0;
+    const { width, top } = workbench.getBoundingClientRect();
+    const height = workbench.clientHeight;
+    const geometry = JSON.stringify([width, height, selection.offsetHeight, limits]);
+    if (ambientFit?.geometry === geometry) {
+      const detailChanged = renderInspect(panel, ambientFit.limits);
+      const pulseChanged = renderPulse(panelKey, ambientFit.limits.pulse);
+      if (!detailChanged && !pulseChanged) return;
+    }
+    renderInspect(panel, limits);
+    renderPulse(panelKey, limits.pulse);
+    const overflows = () => inspect.getBoundingClientRect().bottom > top + height + 0.5;
+    ambientFit = { geometry, limits };
+    // Fall back to headings and counts when necessary, but keep a live
+    // child row (or the summary-only in-flight row) in the spotlight.
+    for (const [minimum, priority] of [
+      [1, ['horizon', 'trail', 'memory', 'pulse', 'steps']],
+      [0, ['horizon', 'memory', 'trail', 'steps', 'pulse']],
+      [1, ['children']],
+    ]) {
+      for (const name of priority) {
+        while (limits[name] > minimum && overflows()) {
+          limits[name]--;
+          if (name === 'pulse') renderPulse(panelKey, limits.pulse);
+          else renderInspect(panel, limits);
+        }
+        if (!overflows()) return;
+      }
+    }
   }
 
   function renderHosts(hosts, panels) {
@@ -1101,11 +1277,12 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       if (state === 'idle') counts.idle++;
     }
     const shed = wasOmitted(snapshot, 'inventory');
+    const live = pausedStreamLive ?? streamLive();
     const key = JSON.stringify([hosts.map(({ host_id, reachable, complete_inventory, load_level, stale, eco, sys, history }) =>
       [host_id, reachable, complete_inventory, load_level, stale, eco,
         sys && [sys.cpu_pct, sys.mem_pct, sys.mem_used_bytes, sys.mem_total_bytes, sys.load1 ?? sys.load_avg?.[0], sys.swap_gb, sys.pressure],
         Array.isArray(history) ? history.map((sample) => [sample?.cpu_pct, sample?.mem_pct]) : []]),
-    [...byHost], cap, streamLive(), snapshot?.bootstrapping, shed]);
+    [...byHost], cap, live, snapshot?.bootstrapping, shed]);
     if (hostKey === key) return;
     hostKey = key;
     hostStrip.hidden = hosts.length === 0 && !shed;
@@ -1119,13 +1296,16 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     const head = element('div', undefined, 'section-head');
     head.append(element('h2', 'Host Telemetry · 15m'), legend);
     const hadFocus = hostStrip.contains(document.activeElement);
-    if (!tv && hosts.length > cap) {
-      const more = element('button', `+${hosts.length - cap} hosts →`);
-      more.type = 'button';
-      more.onclick = () => {
-        changeView('hosts');
-        viewButton('hosts').focus({ preventScroll: true });
-      };
+    if (hosts.length > cap) {
+      const text = `+${hosts.length - cap} hosts`;
+      const more = tv ? element('span', text, 'host-overflow') : element('button', `${text} →`);
+      if (!tv) {
+        more.type = 'button';
+        more.onclick = () => {
+          changeView('hosts');
+          viewButton('hosts').focus({ preventScroll: true });
+        };
+      }
       head.append(more);
     }
     const previousCharts = charts;
@@ -1139,12 +1319,12 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       const liveData = [sys.cpu_pct, sys.mem_pct, sys.mem_used_bytes, loadValue, sys.swap_gb].some(Number.isFinite) ||
         ['warn', 'critical', 'normal'].includes(sys.pressure);
       let level = snapshot.bootstrapping && !host.reachable ? 'unavailable' : !host.reachable ? 'offline' :
-        !streamLive() || host.stale === true ? 'stale' : host.load_level ??
+        !live || host.stale === true ? 'stale' : host.load_level ??
         (host.eco ? 'eco' : liveData ? 'nominal' : 'unavailable');
       if (level === 'unavailable' && series.some(Boolean)) level = 'stale';
       const state = hostLevels.get(level);
       const counts = byHost.get(host.host_id);
-      const known = streamLive() && host.reachable && host.complete_inventory === true;
+      const known = live && host.reachable && host.complete_inventory === true;
       const stat = (field) => known ? counts?.[field] ?? 0 : '—';
       const makeCanvas = (inline) => {
         const key = JSON.stringify([host.host_id, inline]);
@@ -1219,21 +1399,31 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       [shed ? unavailable('Host inventory') : element('p', 'Host telemetry unavailable', 'muted')]));
   }
 
-  function drawCharts() {
+  function activityFrame(tick, dim) {
+    return motion.matches || dim || root.classList.contains('quiet-gallery') || toolClockPausedAt !== undefined ?
+      0 : Math.floor(tick / 1000) % 2;
+  }
+
+  function drawRack(rack, frame, dim, dark) {
+    if (!rack) return;
+    const { canvas, host, level } = rack;
+    const size = canvas.clientWidth;
+    if (!size) return;
+    const key = JSON.stringify([size, dim, dark, level, host.sys?.cpu_pct, host.sys?.mem_pct, level === 'eco' ? frame : 0]);
+    if (rack.key === key) return;
+    canvas.width = size;
+    canvas.height = size * 1.5;
+    paintHostRack(canvas, host, { level, frame });
+    rack.key = key;
+  }
+
+  function drawCharts(tick = now()) {
     const dim = root.classList.contains('gallery-dim');
     const dark = root.classList.contains('theme-dark');
+    const frame = activityFrame(tick, dim);
     for (const chart of charts.values()) {
       const { canvas, series, inline, rack } = chart;
-      if (rack) {
-        const size = rack.canvas.clientWidth;
-        const key = JSON.stringify([size, dim, dark, rack.level, rack.host.sys?.cpu_pct, rack.host.sys?.mem_pct]);
-        if (size && rack.key !== key) {
-          rack.canvas.width = size;
-          rack.canvas.height = size * 1.5;
-          paintHostRack(rack.canvas, rack.host, { level: rack.level });
-          rack.key = key;
-        }
-      }
+      drawRack(rack, frame, dim, dark);
       const { width, height } = canvas.getBoundingClientRect();
       if (!width || !height) continue;
       const key = JSON.stringify([width, height, window.devicePixelRatio, dim, dark,
@@ -1244,12 +1434,11 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     }
   }
 
-  function drawActivity() {
-    const tick = now();
+  function drawActivity(tick = now()) {
     const dim = root.classList.contains('gallery-dim');
     const dark = root.classList.contains('theme-dark');
-    const quiet = root.classList.contains('quiet-gallery');
-    const frame = motion.matches || dim || quiet || toolClockPausedAt !== undefined ? 0 : Math.floor(tick / 1000) % 2;
+    const frame = activityFrame(tick, dim);
+    for (const { rack } of charts.values()) if (rack?.level === 'eco') drawRack(rack, frame, dim, dark);
     if (!stage.hidden) for (const entry of cardNodes.values()) {
       const { canvas, companion, panel, standby, children, sub } = entry;
       if (!canvas || (standby && hangar.hidden)) continue;
@@ -1316,14 +1505,19 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     right.classList.toggle('view-hosts', current === 'hosts');
     views.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === current)));
     const destination = !inspect.hidden ? inspect : !plan.hidden ? plan : null;
-    if (!inspect.hidden) { renderInspect(panel); currentPanel = panel; }
     if (!plan.hidden) renderPlan(panel);
     if (destination) {
       if (selection.parentElement !== destination) destination.prepend(selection);
       selection.hidden = !panel || !selectionNote;
       setText(selection, panel ? selectionNote : '');
       if (pulse.parentElement !== destination) destination.append(pulse);
-      renderPulse(selectedPanelKey);
+      if (tv && !isPinned()) renderAmbient(inspect, selectedPanelKey, panel);
+      else {
+        ambientFit = undefined;
+        if (!inspect.hidden) renderInspect(panel);
+        renderPulse(selectedPanelKey);
+      }
+      if (!inspect.hidden) currentPanel = panel;
     } else {
       pulse.remove();
       selection.remove();
@@ -1332,7 +1526,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     const collapsed = wide.matches && window.innerHeight < 620 && !expanded;
     cito.classList.toggle('collapsed', collapsed);
     if (!cito.hidden) {
-      const degraded = !streamLive() || snapshot?.stale === true;
+      const degraded = !(pausedStreamLive ?? streamLive()) || snapshot?.stale === true;
       const dim = root.classList.contains('gallery-dim');
       const quiet = root.classList.contains('quiet-gallery');
       const dockWidth = collapsed ? undefined : Math.floor(cito.getBoundingClientRect().width);
@@ -1348,6 +1542,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
           renderCito(cito, model, degraded, staticGraph, { tv, compact, full: expanded, signalFeed: false, nowMs: Date.now(),
             citoUncertain, collapsed, width: dockWidth, dim, quiet, selectedPanelKey, markdown, panels: joined,
             spriteCache, spriteDataUrl, createStatusIcon, personaArchetype, personaMonogram,
+            spritePose: (display_state) => spritePose({ display_state }, isUrgentState),
             onExpand: !tv && !expanded ? () => {
               changeView('cito');
               viewButton('cito').focus({ preventScroll: true });
@@ -1358,7 +1553,6 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
         citoKey = key;
       }
     } else citoKey = undefined;
-    fitAmbientTrail();
   }
 
   function refresh(action, repaint = true) {
@@ -1383,7 +1577,10 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     const quietChanged = root.classList.contains('quiet-gallery') !== quiet;
     root.classList.toggle('quiet-gallery', quiet);
     gallery.hidden = !quiet;
-    if (quiet) setText(gallery, `All ${snapshot.panels.length} agents nominal · Next timer —`);
+    if (quiet) {
+      const reminders = amount(snapshot.summary.reminders);
+      setText(gallery, `All ${snapshot.panels.length} agents nominal${reminders ? ` · ${reminders} ${reminders === 1 ? 'reminder' : 'reminders'}` : ''}`);
+    }
     const dimChanged = root.classList.contains('gallery-dim') !== dim;
     root.classList.toggle('gallery-dim', dim);
     if (dimChanged) post('fleet:power-state', { dim });
@@ -1414,8 +1611,9 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
         renderChips();
         syncOverflow();
       }
-      drawCharts();
-      drawActivity();
+      const tick = now();
+      drawCharts(tick);
+      drawActivity(tick);
       const status = streamLive() ? (snapshot.bootstrapping ? 'Warming up…' : snapshot.stale ? 'Stale inventory' : 'Live') : connection;
       setText(connectionLabel, `${status}${snapshot?.frame_truncated ? ' · Update truncated' : ''}`);
     }
@@ -1644,6 +1842,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   } else {
     pause.onclick = () => {
       const paused = pause.getAttribute('aria-pressed') !== 'true';
+      // A deliberate freeze preserves the freshness of the last observation.
+      pausedStreamLive = paused ? streamLive() : undefined;
       pause.setAttribute('aria-pressed', String(paused));
       setText(pause, paused ? 'Resume' : 'Pause');
       connect();
@@ -1653,39 +1853,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     window.addEventListener('scroll', () => {
       if (!landscape && !wide.matches) portraitScroll.set(view, window.scrollY);
     }, { passive: true });
-    let pulseSettleTimer;
     workbench.addEventListener('scroll', () => {
-      if (!landscape || !wide.matches || workbench.hidden) return;
-      const viewAtScroll = activeView();
-      const offset = workbench.scrollTop;
-      workbenchScroll.set(viewAtScroll, offset);
-      clearTimeout(pulseSettleTimer);
-      if (!pulse.isConnected || timeline.hidden) return;
-      const settle = () => {
-        if (!wide.matches || workbench.hidden || activeView() !== viewAtScroll ||
-            workbench.scrollTop !== offset || !pulse.isConnected || timeline.hidden) return;
-        const { top, bottom } = workbench.getBoundingClientRect();
-        const remaining = bottom - timeline.getBoundingClientRect().bottom;
-        if (remaining < 0) return;
-        // The native scroll limit can land inside the first visible Pulse row.
-        // Spend the tail padding to reveal that row without hiding the last one.
-        for (const row of timeline.children) {
-          const bounds = row.getBoundingClientRect();
-          if (bounds.bottom <= top) continue;
-          const reveal = Math.ceil(top - bounds.top);
-          const hide = Math.ceil(bounds.bottom - top);
-          // A tiny remnant can be scrolled into the next gap without moving
-          // the whole row back into view, if the native scroll range allows it.
-          if (reveal > 0 && hide <= 2 && offset + hide <= workbench.scrollHeight - workbench.clientHeight) {
-            workbench.scrollTop = offset + hide;
-          } else if (reveal > 0 && reveal <= remaining) {
-            workbench.scrollTop = offset - reveal;
-          }
-          break;
-        }
-      };
-      if (offset + workbench.clientHeight >= workbench.scrollHeight - 1) settle();
-      else pulseSettleTimer = setTimeout(settle, 120);
+      if (landscape && wide.matches && !workbench.hidden) workbenchScroll.set(activeView(), workbench.scrollTop);
     }, { passive: true });
   }
   window.addEventListener('resize', () => {

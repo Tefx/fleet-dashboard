@@ -40,8 +40,8 @@ export function bindCitoListeners(panel, listeners, citoHostId) {
 
 function previewLine(preview) {
   if (typeof preview !== 'string') return '';
-  const line = preview.replace(/(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)/g, '')
-    .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, '')
+  const line = preview.replace(/(?:\x1b\]|\x9d)(?:[^\x07\x1b\x9c]|\x1b(?!\\))*(?:\x07|\x1b\\|\x9c|$)/g, '')
+    .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*(?:[@-~]|$)/g, '')
     .replace(/[\p{Cc}\p{Bidi_Control}\s]+/gu, ' ').trim();
   const chars = [];
   for (const ch of line) {
@@ -76,9 +76,14 @@ function signalEnvelopes(sqliteSignals, txHints, nodes) {
       if (id !== null) ids.add(key);
       if (route !== null) routes.add(route);
       const ts = typeof row.ts === 'number' ? row.ts : Date.parse(row.ts);
+      const origin = nodes.get(from);
+      const destination = nodes.get(to);
+      // Keep evidence on the feed even when layout cannot admit either endpoint.
       signals.push({ id, hub, from, to,
-        from_label: nodes.get(from)?.label || previewLine(row.from_label ?? from) || null,
-        to_label: row.to_label == null ? nodes.get(to)?.label || previewLine(to) || null : previewLine(row.to_label) || '@Human',
+        from_label: origin?.label || previewLine(row.from_label ?? from) || null,
+        to_label: destination?.label || (row.to_label == null ? previewLine(to) || null : previewLine(row.to_label) || '@Human'),
+        ...(origin?.kind !== undefined && { from_kind: origin.kind }),
+        ...(destination?.kind !== undefined && { to_kind: destination.kind }),
         direction, ts: Number.isFinite(ts) ? ts : null,
         unread: source === 'sqlite' && row.unread === true,
         acknowledged: source === 'sqlite' && row.acknowledged === true,
@@ -117,12 +122,13 @@ function rankEdges(edges, signals, nodes, now) {
     .sort((a, b) => b.weight - a.weight || Number(b.recent) - Number(a.recent) || byNewest(a, b));
 }
 
-function layout(nodes, rankedEdges, now) {
+function layout(nodes, rankedEdges) {
   const connected = new Set();
   for (const { from, to } of rankedEdges) {
     connected.add(from);
     connected.add(to);
   }
+  // Count canonical scoped endpoints before rail or feed admission drops evidence.
   const standby_count = nodes.size - connected.size;
   const rails = { local: [], remote: [] };
   const retained = new Set();
@@ -162,7 +168,7 @@ function layout(nodes, rankedEdges, now) {
     }
   }
   return { rails, edges, standby_count,
-    ...(omitted_active_routes > 0 && { omitted_active_routes, ...(Number.isFinite(now) && { now_ms: now }) }) };
+    ...(omitted_active_routes > 0 && { omitted_active_routes }) };
 }
 
 /** Build the read-only Cito view. IDs are opaque; the collector scopes them before calling. */
@@ -182,6 +188,7 @@ export function buildCitoModel({ lifecycle = 'unloaded', db_status = 'absent', s
   const summary_lines = summaryLines(envelopes);
   envelopes.sort(byNewest);
   return { lifecycle, db_status, source, unread_count: count(unreadCount) ? unreadCount : 0,
-    ...layout(index, rankEdges(edges, envelopes, index, nowMs), nowMs), summary_lines,
+    ...layout(index, rankEdges(edges, envelopes, index, nowMs)), summary_lines,
+    ...(Number.isFinite(nowMs) && { now_ms: nowMs }),
     panel_bindings: panelBindings, signals: envelopes.slice(0, SIGNAL_LIMIT) };
 }

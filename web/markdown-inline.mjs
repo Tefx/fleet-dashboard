@@ -1,5 +1,17 @@
 // This is a prose projection, not a Markdown document renderer. Links lose their destination.
-const syntax = /^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+|`([^`\r\n]+)`|\[([^\[\]\r\n]+)\]\((?:[^()\s]|\([^()\s]*\))*\)|([\t ]+(?:(?:-|#{2,6})[\t ]+)+|[\r\n]+)|\*+|`+/gm;
+// Strip block markers and the status bridge's decorative tool prefixes only at line starts.
+const linePrefix = /^(?:[\t ]*(?:(?:#{1,6}|>|[-*]|\d+\.)[\t ]+|(?:🧪|🐚|📖|✍|🔎|🔍|🧭|🚀|📡|📋|✅|📐|🔧|🛠)[\uFE0E\uFE0F]?[\u{1F3FB}-\u{1F3FF}]?(?![\u200D\uFE0E\uFE0F\u{1F3FB}-\u{1F3FF}])(?=$|[\t ]|[^\x00-\x7F])[\t ]*))+/gmu;
+const mathSymbols = new Map([['le', '≤'], ['ge', '≥'], ['times', '×'], ['dots', '…'], ['to', '→'], ['neq', '≠']]);
+const scriptLetters = Array.from('𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵');
+const mathCommand = String.raw`\\(?:(${[...mathSymbols.keys()].join('|')})(?![A-Za-z])|(text|mathcal)\{([^{}$\r\n]*)\})`;
+const projectMath = new RegExp(mathCommand, 'g');
+// Require a recognized LaTeX command. A number immediately after the opener
+// must be followed by a math operator or command, not ordinary price prose.
+const mathBody = '[^$`\\r\\n]';
+const inlineMath = String.raw`(?<![\\$])\$(?!\s)(?:(?!\d)|(?=\d+(?:[.,]\d+)*[\t ]*(?:[=+*/^<>-]|\\)))` +
+  String.raw`(?=${mathBody}*?${mathCommand})(?<math>${mathBody}+)(?<!\s)\$(?![\d$])`;
+const syntax = new RegExp(/`([^`\r\n]+)`|\[([^\[\]\r\n]+)\]\((?:[^()\s]|\([^()\s]*\))*\)|([\t ]+(?:-[\t ]+)+|[\r\n]+)/.source +
+  '|' + inlineMath + '|\\*+|`+', 'g');
 const openBoundary = /[\s([{<"'“‘—]/;
 const cjkOpenBoundary = /[：，。、；！？（【「《]/;
 const closeBoundary = /[\s.,!?;:)\]}>"'”’…—：，。、；！？）】」》]/;
@@ -87,7 +99,7 @@ function hasUnpairedCloser(text, start) {
 }
 
 function inlineParts(input) {
-  const text = String(input ?? '').trim();
+  const text = String(input ?? '').trim().replace(linePrefix, '');
   const parts = [];
   const openers = [];
   let globEnd = 0;
@@ -105,7 +117,13 @@ function inlineParts(input) {
     if (code !== undefined) parts.push({ tag: 'code', text: code });
     else if (label !== undefined) parts.push({ text: label });
     else if (separator) parts.push({ text: ' ' });
-    else if (/^[*`]+$/.test(raw)) {
+    else if (match.groups.math !== undefined) {
+      const projected = match.groups.math.replace(projectMath, (_, operator, wrapper, body) => {
+        if (operator) return mathSymbols.get(operator);
+        return wrapper === 'mathcal' ? body.replace(/[A-Z]/g, (letter) => scriptLetters[letter.charCodeAt(0) - 65]) : body;
+      });
+      parts.push({ text: projected });
+    } else if (/^[*`]+$/.test(raw)) {
       const before = text[at - 1] ?? '';
       const after = text[cursor] ?? '';
       const em = raw === '*' || raw === '**';

@@ -59,7 +59,7 @@ test('SQLite inbound origin wins a conflicting cito_tx hint, while valid hints r
 test('default Cito model preserves the empty wire shape and adds empty bindings and signals', () => {
   assert.deepEqual(buildCitoModel(), { lifecycle: 'unloaded', db_status: 'absent', source: 'disabled', unread_count: 0,
     rails: { local: [], remote: [] }, edges: [], standby_count: 0, summary_lines: [], panel_bindings: {}, signals: [] });
-  assert.equal(JSON.stringify(buildCitoModel({ nowMs: 4_000_000 })), JSON.stringify(buildCitoModel()));
+  assert.deepEqual(buildCitoModel({ nowMs: 4_000_000 }), { ...buildCitoModel(), now_ms: 4_000_000 });
 });
 
 test('weighted admission keeps focused, bound and unread routes ahead of quiet edges at both caps', () => {
@@ -83,7 +83,7 @@ test('weighted admission keeps focused, bound and unread routes ahead of quiet e
   assert.equal(model.summary_lines.length, 2);
   assert.equal(model.unread_count, 80);
   assert.ok(!Object.hasOwn(model, 'omitted_active_routes')); // Only quiet routes were clipped.
-  assert.ok(!Object.hasOwn(model, 'now_ms'));
+  assert.equal(model.now_ms, 3000);
 });
 
 test('edge admission reserves space for distinct missing endpoints before changing either rail', () => {
@@ -120,7 +120,7 @@ test('rail order stays in strongest-pair admission order even when fan-out route
 test('standby counts zero-degree nodes before caps, not omitted unread endpoints', () => {
   const panel_key = JSON.stringify(['workstation', 'build']);
   const focus = Array.from({ length: 6 }, (_, i) => ({ id: `local-${i}`, rail: 'local' }));
-  const omitted = { id: 'unread-local', rail: 'local' };
+  const omitted = { id: '["listener","work","unread-local"]', rail: 'local', kind: 'agent', label: '\x1b[31mReview desk\x1b[0m' };
   const agent = { ...focus[0], label: 'Build', kind: 'agent', panel_key, hub: 'work' };
   const human = { id: 'human', rail: 'remote', label: '@Human', kind: 'human', panel_key: null, hub: 'work' };
   const peer = { id: 'quiet-peer', rail: 'remote', label: 'Quiet', kind: 'peer', panel_key: null, hub: null };
@@ -133,7 +133,8 @@ test('standby counts zero-degree nodes before caps, not omitted unread endpoints
   assert.equal(model.rails.local.length, 6);
   assert.ok(!model.rails.local.some(({ id }) => id === omitted.id || id === 'quiet-local'));
   assert.deepEqual(model.edges.map(({ from, to }) => ({ from, to })), [{ from: agent.id, to: human.id }]);
-  assert.equal(model.signals[0].to, omitted.id);
+  assert.deepEqual(model.signals.map(({ from, from_kind, from_label, to, to_kind, to_label }) =>
+    [from, from_kind, from_label, to, to_kind, to_label]), [[human.id, 'human', '@Human', omitted.id, 'agent', 'Review desk']]);
   assert.equal(model.unread_count, 1);
   assert.equal(model.standby_count, 7); // Five focused standbys plus the two quiet nodes.
   assert.equal(model.omitted_active_routes, 1);
@@ -171,7 +172,7 @@ for (const newerCount of [29, 30]) {
 
     const later = buildCitoModel({ ...input, nowMs: nowMs + 2 });
     assert.ok(!Object.hasOwn(later, 'omitted_active_routes'));
-    assert.ok(!Object.hasOwn(later, 'now_ms'));
+    assert.equal(later.now_ms, nowMs + 2);
   });
 }
 
@@ -193,5 +194,5 @@ test('feed is newest-first and bounded, while full-envelope edge counts and SQLi
   assert.deepEqual(model.summary_lines.map(({ id }) => id), ['message-0', 'message-1']);
   assert.deepEqual(model.edges[0], { from: 'alice', to: 'bob', unread: true, unread_count: 32, bidirectional: true, recent: true });
   assert.ok(model.edges.slice(1).every(({ unread, recent }) => !unread && !recent));
-  assert.ok(!Object.hasOwn(model, 'now_ms'));
+  assert.equal(model.now_ms, nowMs);
 });

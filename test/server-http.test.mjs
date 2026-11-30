@@ -397,24 +397,24 @@ test('health reads cached observations without waking idle; snapshots delegate w
       remote: [{ id: to, label: '@Human', rail: 'remote', kind: 'peer', panel_key: null, hub: null }],
     },
     edges: [{ from, to, unread: false, unread_count: 0, bidirectional: false, recent: true }],
-    standby_count: 0,
+    standby_count: 0, now_ms: now,
     summary_lines: [{ id: 'signal-1', from, to, direction: 'outbound', source: 'osc', text: '' }],
     panel_bindings: { '["workstation","alice"]': [{ hub: null, listener_id: from, public_id: null, unread_count: 2 }] },
-    signals: [{ id: 'signal-1', hub: null, from, to, from_label: 'Altair I', to_label: '@Human',
+    signals: [{ id: 'signal-1', hub: null, from, to, from_label: 'Altair I', to_label: '@Human', from_kind: 'agent', to_kind: 'peer',
       direction: 'outbound', ts: now, unread: false, acknowledged: false, source: 'osc', text: '' }],
   });
 });
 
-test('Cito refresh retains last-good DB topology on failure and rebinds it to each Rex generation', async (t) => {
+test('Cito refresh publishes collector-owned stale topology and rebinds it to each Rex generation', async (t) => {
   const listener = { hub: 'local', listener_id: 'alice', public_id: 'alice', session_id: 'session-alice', unread_count: 2 };
-  const good = { daemon: true, db_status: 'ok', hostId: host.host_id, db: { listeners: [listener], unread: 2 } };
+  const good = { daemon: true, db_status: 'ok', hostId: host.host_id, nowMs: 123, db: { listeners: [listener], unread: 2 } };
   const reread = deferred();
   t.after(() => reread.resolve());
   let reads = 0;
   const citoCollector = { async observe() {
     if (++reads === 1) return good;
     await reread.promise;
-    throw new Error('Cito observation failed');
+    return { ...good, db_status: 'stale' };
   } };
   const boundPanel = (id) => panel(id, { meta: { sid: listener.session_id } });
   const telemetry = source({ panels: [boundPanel('old')] });
@@ -442,6 +442,32 @@ test('Cito refresh retains last-good DB topology on failure and rebinds it to ea
   assert.deepEqual(after.cito, { ...before.cito, db_status: 'stale', lifecycle: 'stale' });
   assert.equal((await health()).cito_db_status, 'stale');
 });
+
+for (const rejected of [false, true]) {
+  test(`HTTP does not resurrect previous DB state after ${rejected ? 'a rejected' : 'a degraded'} observation`, async (t) => {
+    const reread = deferred();
+    t.after(reread.resolve);
+    let reads = 0;
+    const citoCollector = { async observe() {
+      if (++reads === 1) return { daemon: true, db_status: 'ok', hostId: host.host_id, nowMs: 123, db: { unread: 7 } };
+      await reread.promise;
+      if (rejected) throw new Error('Cito observation failed');
+      return { daemon: true, db_status: 'degraded', hostId: host.host_id, nowMs: 456 };
+    } };
+    const telemetry = source({ panels: [panel('remote', { host_id: 'buildbox', meta: { mesh: 'remote (2)' } })] });
+    const { call } = await fixture(t, telemetry, { citoCollector, citoPollMs: 25 });
+    const health = async () => JSON.parse((await call('/health')).body);
+    await until(async () => (await health()).cito_db_status === 'ok' && reads >= 2);
+    const snapshot = async () => JSON.parse((await call('/api/snapshot')).body).cito;
+    const before = await snapshot();
+    assert.deepEqual([before.source, before.unread_count, before.now_ms], ['sqlite', 9, 123]);
+    reread.resolve();
+    await until(async () => (await health()).cito_lifecycle === 'degraded');
+    const after = await snapshot();
+    assert.deepEqual([after.source, after.db_status, after.unread_count, after.now_ms],
+      ['osc_only', 'degraded', 2, rejected ? undefined : 456]);
+  });
+}
 
 test('snapshot HEAD does not wake Rex; GET serves the state available after collector wake', async (t) => {
   const telemetry = source({ collector_mode: 'idle_sleep', bootstrapping: true });
@@ -547,7 +573,7 @@ test('SSE marks an oversized base inventory incomplete rather than violating the
   const key = '["workstation","working-0"]';
   const telemetry = source({ panels: roster(180, 'working', { state: 'working', message: 'x'.repeat(1_600),
     meta: { sid: 'session-alice' } }) });
-  const citoCollector = { observe: async () => ({ daemon: true, db_status: 'ok', db: { unread: 2,
+  const citoCollector = { observe: async () => ({ daemon: true, db_status: 'ok', nowMs: 345, db: { unread: 2,
     listeners: [{ hub: 'local', session_id: 'session-alice', listener_id: 'alice', public_id: 'alice', unread_count: 2 }] } }) };
   const { stream, call } = await fixture(t, telemetry, { citoCollector });
   await until(async () => JSON.parse((await call('/health')).body).cito_db_status === 'ok');
@@ -559,6 +585,7 @@ test('SSE marks an oversized base inventory incomplete rather than violating the
   assert.equal(model.summary.working, 180);
   assert.equal(model.cito.unread_count, 2);
   assert.equal(model.cito.lifecycle, 'running');
+  assert.equal(model.cito.now_ms, 345);
   assert.deepEqual(model.cito.panel_bindings, {});
   const full = JSON.parse((await call('/api/snapshot')).body);
   assert.deepEqual(full.cito.panel_bindings[key], [{ hub: 'local', listener_id: 'alice', public_id: 'alice', unread_count: 2 }]);

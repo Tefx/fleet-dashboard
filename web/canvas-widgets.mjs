@@ -93,37 +93,37 @@ export function paintCompanionStrip(canvas, { cache, subagents = [], total = 0, 
 /** Paint inside an 8×12 logical grid; backing size controls the default integer scale. */
 export function paintHostRack(canvas, host, {
   level = host.load_level ?? (host.reachable === false ? 'offline' : host.eco ? 'eco' : undefined),
-  scale = Math.floor(Math.min(canvas.width / 8, canvas.height / 12)) } = {}) {
+  scale = Math.floor(Math.min(canvas.width / 8, canvas.height / 12)), frame = 0 } = {}) {
   const ctx = pixelContext(canvas);
   if (!ctx || scale < 1) return;
   const zoom = Math.floor(scale);
   const style = getComputedStyle(canvas);
   const pixel = (x, y, w, h) => ctx.fillRect(x * zoom, y * zoom, w * zoom, h * zoom);
-  ctx.fillStyle = style.getPropertyValue('--meter-track').trim();
-  pixel(0, 0, 8, 1);
-  pixel(0, 11, 8, 1);
-  pixel(0, 1, 1, 10);
-  pixel(7, 1, 1, 10);
+  const ink = (name) => style.getPropertyValue(name).trim();
   if (level === 'offline') {
-    ctx.fillStyle = style.getPropertyValue('--muted').trim();
+    ctx.fillStyle = ink('--muted');
     for (let i = 0; i < 4; i++) {
       pixel(2 + i, 4 + i, 1, 1);
       pixel(5 - i, 4 + i, 1, 1);
     }
+  } else if (level === 'stale' || host.stale) {
+    ctx.fillStyle = ink('--warning');
+    pixel(1, 5, 2, 1);
+    pixel(5, 5, 2, 1);
   } else if (level === 'eco') {
-    ctx.fillStyle = style.getPropertyValue('--good').trim();
+    ctx.fillStyle = ink(frame % 2 === 0 ? '--good' : '--chart-grid');
     pixel(4, 9, 1, 1);
-  } else if (!host.stale && level !== 'stale' && level !== 'unavailable') {
+  } else if (level !== 'unavailable') {
+    const unlit = ink('--chart-grid');
     const metrics = [[host.sys?.cpu_pct, '--cpu'], [host.sys?.mem_pct, '--ram']];
     metrics.forEach(([value, color], i) => {
+      // No column means no sample; four unlit rungs mean a measured zero.
       if (!Number.isFinite(value)) return;
-      const x = 1 + i * 4;
-      ctx.fillStyle = style.getPropertyValue('--chart-grid').trim();
-      pixel(x, 3, 2, 4);
+      const lit = ink(color);
       const bars = Math.ceil(Math.min(100, Math.max(0, value)) / 25);
-      if (bars) {
-        ctx.fillStyle = style.getPropertyValue(color).trim();
-        pixel(x, 7 - bars, 2, bars);
+      for (let rung = 0; rung < 4; rung++) {
+        ctx.fillStyle = rung < bars ? lit : unlit;
+        pixel(1 + i * 4, 9 - rung * 2, 2, 1);
       }
     });
   }
@@ -191,7 +191,8 @@ export function paintHistory(canvas, series, options = {}) {
   canvas.height = Math.round(height * dpr);
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.scale(canvas.width / width, canvas.height / height);
+  const scaleX = canvas.width / width, scaleY = canvas.height / height;
+  ctx.scale(scaleX, scaleY);
   // Resolve inherited theme ink on every paint; canvas pixels do not follow CSS changes.
   const style = getComputedStyle(canvas);
   const inline = options.inline ?? (canvas.clientHeight <= 44);
@@ -218,9 +219,12 @@ export function paintHistory(canvas, series, options = {}) {
   const points = series.slice(-60);
   const traceWidth = inline ? 1 : 2;
   const dataLeft = inline ? 0.5 : left;
-  for (const [field, color] of [['cpu_pct', '--cpu'], ['mem_pct', '--ram']]) {
+  // The solid CPU stroke remains visible in the gaps of the overlaid RAM stroke.
+  for (const [field, color, dash] of [['cpu_pct', '--cpu', []], ['mem_pct', '--ram', [2, 2]]]) {
     ctx.strokeStyle = ctx.fillStyle = style.getPropertyValue(color).trim();
     ctx.lineWidth = traceWidth;
+    ctx.setLineDash(dash);
+    ctx.lineDashOffset = dash.length ? 1 : 0;
     ctx.beginPath();
     let previous = false;
     points.forEach((sample, i) => {
@@ -231,7 +235,18 @@ export function paintHistory(canvas, series, options = {}) {
       if (previous) ctx.lineTo(x, y);
       else {
         ctx.moveTo(x, y);
-        ctx.fillRect(x - traceWidth / 2, y - traceWidth / 2, traceWidth, traceWidth);
+        let left = x - traceWidth / 2, top = y - traceWidth / 2;
+        const coincidentDots = sample.cpu_pct === sample.mem_pct && [-1, 1].every((offset) => {
+          const neighbor = points[i + offset];
+          return !Number.isFinite(neighbor?.cpu_pct) && !Number.isFinite(neighbor?.mem_pct);
+        });
+        if (coincidentDots) {
+          // Adjacent device-aligned marks keep both inks visible, even at DPR 1.
+          if (dash.length) left += x > (dataLeft + right) / 2 ? -traceWidth : traceWidth;
+          left = Math.round(left * scaleX) / scaleX;
+          top = Math.round(top * scaleY) / scaleY;
+        }
+        ctx.fillRect(left, top, traceWidth, traceWidth);
       }
       previous = true;
     });

@@ -69,8 +69,21 @@ function assertFrozenPair(frames, size, label) {
   assert.notDeepEqual(frames[0], frames[1], `${label} has two distinct frames`);
 }
 
-test('human has two frozen 20×20 frames using the shared palette', () => {
+test('human has two frozen warm-gold and graphite bust frames, distinct from the commander in silhouette', () => {
   assertFrozenPair(human, 20, 'human');
+  const mask = (frame) => [...frame.join('')].map((key) => palette[key] !== null);
+  for (const frame of human) {
+    const pixels = frame.join('');
+    assert.doesNotMatch(pixels, /[NndBb]/, 'no blue cloak or cyan accents');
+    assert.ok((pixels.match(/[GgY]/g) ?? []).length >= 25, 'gold diadem, shoulders and base');
+    assert.ok((pixels.match(/s/g) ?? []).length >= 15, 'graphite folds');
+    const silhouette = mask(frame);
+    for (const commander of Object.values(sprites.commander).flat()) {
+      const other = mask(commander);
+      assert.ok(silhouette.filter((opaque, i) => opaque !== other[i]).length >= 50,
+        'silhouettes differ even with the palette removed');
+    }
+  }
 });
 
 test('each archetype has two frozen 8×8 companion frames using the shared palette', () => {
@@ -93,6 +106,8 @@ test('sprite payload preserves its original content and hashes both additive ass
   assert.equal(createHash('sha256').update(JSON.stringify({ v, width, height, palette, sprites })).digest('hex'),
     'a96e346a7a6ccd413665ef1b51dc5440303f579fb6c84b381f687a643754cd2a');
   assert.equal(payloadTag, etag);
+  assert.notEqual(payloadTag, '66c168a4750d3a74eea24bdbb770d5953444a2e551e6449d657a745b6ddf6aad',
+    'clients holding the blue-cloaked human sprite must revalidate');
   assert.equal(payloadTag, createHash('sha256').update(JSON.stringify(content)).digest('hex'));
   assert.strictEqual(getSpritePayload(), payload);
   assert.ok(Object.isFrozen(payload));

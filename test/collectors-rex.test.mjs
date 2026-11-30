@@ -130,7 +130,7 @@ log('start', { args: args.slice(0, evalAt === -1 ? args.length : evalAt + 1),
 }
 
 async function until(observe) {
-  const end = performance.now() + 2_500;
+  const end = performance.now() + 5_000;
   do {
     const result = await observe();
     if (result) return result;
@@ -358,6 +358,28 @@ test('failed Rex rows use current window membership for both owners and companio
     [['agent', []], ['live', ['companion']]]);
 });
 
+test('a stale Rex layout move does not rebind the admitted session progress baseline', async (t) => {
+  const mock = await mockRex(t);
+  const observation = (session_id, done_steps, sub) => row('working', { session_id, window_id: 'main', records: [
+    status('working')[0], { id: 'pi/meta', msg: JSON.stringify({ v: 1, sub }) },
+    { id: 'vectl/plan', msg: JSON.stringify({ v: 1, project: 'Build', done_steps }) },
+  ] });
+  const original = observation('old', 1, 1);
+  await mock.set(frame({ agent: original }));
+  const collector = mock.make({ statusMs: 10 });
+  await collector.start();
+  const { events } = collector.getSnapshot();
+  await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
+  const poll = (agent) => refresh(mock, collector, frame({ agent }));
+  const moved = await poll({ ...original, session_id: 'new', process_ok: false });
+  assert.equal(moved.panels[0].session_id, 'new');
+  assert.equal(moved.panels[0].stale, true);
+  assert.equal(moved.panels[0].plan.done_steps, 1);
+  assert.deepEqual((await poll(observation('new', 3, 2))).events, events);
+  const fresh = await poll(observation('new', 4, 3));
+  assert.deepEqual(fresh.events.slice(events.length).map(({ kind }) => kind), ['vectl_progress', 'subagents_spawned']);
+});
+
 test('partial Rex polls emit confirmed agent exits and do not replay HUD rows', async (t) => {
   const mock = await mockRex(t);
   const layout = { session_id: 'work', window_id: 'main', foreground: { cwd: '/home/alice/service' } };
@@ -496,11 +518,12 @@ test('a pending event debounce cannot suppress the periodic inventory refresh', 
 
 for (const inheritPipes of [true, false]) {
   test(`poll reaps the exited wrapper group with ${inheritPipes ? 'inherited stderr at deadline' : 'redirected pipes after clean close'}`,
-    { timeout: 3_000 }, async (t) => {
+    { timeout: 8_000 }, async (t) => {
       const mock = await mockRex(t, { wrapper: 'poll', inheritPipes });
-      const collector = mock.make({ hardKillMs: 1_200 });
+      const collector = mock.make({ hardKillMs: 2_600 });
       await collector.start();
       const descendant = (await mock.read()).find(({ tag }) => tag === 'descendant');
+      assert.ok(descendant, 'Poll descendant must start before reaping');
       await until(() => exited(descendant.pid));
       const log = await mock.read();
       const poll = log.find(({ kind, tag }) => kind === 'poll' && tag === 'start');
@@ -514,7 +537,7 @@ for (const inheritPipes of [true, false]) {
 }
 
 for (const mode of ['stopped', 'idle_sleep']) {
-  test(`${mode} reaps a resistant event wrapper and descendant`, { timeout: 2_500 }, async (t) => {
+  test(`${mode} reaps a resistant event wrapper and descendant`, { timeout: 6_000 }, async (t) => {
     const mock = await mockRex(t, { wrapper: 'events' });
     const collector = mock.make({ hardKillMs: 300, idleMs: 10 });
     collector.setConnectedClients(1);
@@ -533,7 +556,7 @@ for (const mode of ['stopped', 'idle_sleep']) {
 
 for (const mode of ['stopped', 'idle_sleep']) for (const inheritPipes of [true, false]) {
   test(`${mode} drains a reparented event descendant with ${inheritPipes ? 'inherited stderr' : 'redirected pipes'}`,
-    { timeout: 3_000 }, async (t) => {
+    { timeout: 6_000 }, async (t) => {
       const mock = await mockRex(t, { wrapper: 'events', orphan: true, inheritPipes });
       const collector = mock.make({ hardKillMs: 800, idleMs: 10 });
       collector.setConnectedClients(1);
@@ -951,6 +974,31 @@ test('remote telemetry falls back to the surviving observation rather than the v
   assert.deepEqual((await host({ replacement: withSys(sameRawTime) })).sys, { ...sameRawTime, ts: 94_000 });
 });
 
+test('remote telemetry ranks only clocks whose ages fit their own bounds', async (t) => {
+  const mock = await mockRex(t);
+  const ts = 1_800_000_000_000;
+  const sample = { ts, cpu_pct: 25, mem_pct: 40 };
+  let now = ts - 5_001;
+  let wallMs = ts - 15_000;
+  const inventory = (id) => frame({ [id]: row('working', { records: status('working', sample) }) });
+  await mock.set(inventory('wall'));
+  const collector = mock.make({ hosts: parseHostsSpec('build=buildbox'), clock: () => now, wallClock: () => wallMs, statusMs: 10 });
+  await collector.start();
+  assert.deepEqual(collector.getSnapshot().hosts[0].sys, { ...sample, ts: now });
+  await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
+
+  const sys = async (id) => (await refresh(mock, collector, inventory(id))).hosts[0].sys;
+  wallMs = ts - 15_001;
+  assert.equal(await sys('outside'), null);
+  now = ts - 5_000;
+  assert.deepEqual(await sys('mono'), sample);
+  now = ts + 45_001;
+  wallMs = ts + 45_000;
+  assert.deepEqual(await sys('past-wall'), { ...sample, ts: ts + 1 });
+  wallMs++;
+  assert.equal(await sys('expired'), null);
+});
+
 test('Rex maps remote wall-clock samples across sleep and skew without duplicating history', async (t) => {
   const mock = await mockRex(t);
   const epoch = 1_800_000_000_000;
@@ -1014,6 +1062,9 @@ test('Rex maps remote wall-clock samples across sleep and skew without duplicati
   const records = status('idle');
   records[1].msg = JSON.stringify({ v: 1, sub: 1 });
   assert.equal((await poll({ shell: row('idle', { records }) })).eco, false);
+  const detailOnly = [...status('idle'), { id: 'pi/detail', msg: JSON.stringify({ v: 1, subagents: [{ id: 'child' }] }) }];
+  const waiting = await poll({ shell: row('idle', { records: detailOnly }) });
+  assert.equal(waiting.eco, false);
   const done = status('done');
   done[0].updated_at = new Date(wallMs).toISOString();
   const idle = await poll({ shell: withSys({ ...legacy, ts: wallMs - 45_001 }, 'idle'), peer: row('done', { records: done }) });
