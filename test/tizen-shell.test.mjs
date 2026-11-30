@@ -607,30 +607,28 @@ test('401 on current health returns to manual setup without scanning; missing Sa
   assertAnonymous(hub.calls);
 });
 
-test('shipped PNG assets are opaque RGBA with the specified geometry and colors', () => {
-  for (const [name, width, height] of [['icon', 512, 512], ['splash', 1920, 1080]]) {
-    const png = readFileSync(join(root, 'assets', `${name}.png`));
-    assert.equal(png.subarray(0, 16).toString('hex'), '89504e470d0a1a0a0000000d49484452');
-    assert.equal(png.readUInt32BE(16), width);
-    assert.equal(png.readUInt32BE(20), height);
-    assert.deepEqual([...png.subarray(24, 29)], [8, 6, 0, 0, 0]);
-    assert.equal(png.toString('ascii', 37, 41), 'IDAT');
-    const rows = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
-    const stride = width * 4 + 1;
-    assert.equal(rows.length, height * stride);
-    const pixel = (x, y) => rows.subarray(y * stride + x * 4 + 1, y * stride + x * 4 + 5).toString('hex');
-    assert.equal(pixel(0, 0), 'f4f1eaff');
-    assert.equal(pixel(width - 1, height - 1), 'f4f1eaff');
-    for (let y = 0; y < height; y++) {
-      assert.equal(rows[y * stride], 0);
-      for (let i = y * stride + 4; i < (y + 1) * stride; i += 4) assert.equal(rows[i], 255);
-    }
-    if (name === 'icon') {
-      assert.equal(pixel(28, 28), 'd8d2c6ff');
-      assert.equal(pixel(38, 38), '1c537aff');
-      assert.ok(Array.from({ length: 20 }, (_, y) => pixel(256, 136 + y * 12)).some(color => color !== 'f4f1eaff'));
-    }
-  }
+test('asset generation preserves the approved icon and reproduces the opaque paper splash', t => {
+  const temp = mkdtempSync(join(tmpdir(), 'fleet-assets-test-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  execFileSync(process.execPath, [join(root, 'gen-assets.mjs'), temp]);
+  const icon = readFileSync(join(temp, 'icon.png'));
+  assert.deepEqual(icon, readFileSync(join(root, 'assets', 'icon.png')));
+  assert.equal(icon.subarray(0, 16).toString('hex'), '89504e470d0a1a0a0000000d49484452');
+  assert.deepEqual([icon.readUInt32BE(16), icon.readUInt32BE(20), icon[24], icon[25]], [512, 512, 8, 6]);
+  const png = readFileSync(join(temp, 'splash.png'));
+  const [width, height] = [1920, 1080];
+  assert.equal(png.subarray(0, 16).toString('hex'), '89504e470d0a1a0a0000000d49484452');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height]);
+  assert.deepEqual([...png.subarray(24, 29)], [8, 6, 0, 0, 0]);
+  assert.equal(png.toString('ascii', 37, 41), 'IDAT');
+  const rows = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+  const shipped = readFileSync(join(root, 'assets', 'splash.png'));
+  assert.deepEqual(rows, inflateSync(shipped.subarray(41, 41 + shipped.readUInt32BE(33))));
+  const stride = width * 4 + 1;
+  const expected = Buffer.alloc(stride);
+  expected.fill(Buffer.from('f4f1eaff', 'hex'), 1);
+  assert.equal(rows.length, height * stride);
+  for (let y = 0; y < height; y++) assert.ok(rows.subarray(y * stride, (y + 1) * stride).equals(expected));
 });
 
 test('package check validates staged manifest, privileges, classic scripts and isolated seed', t => {
@@ -646,6 +644,7 @@ test('package check validates staged manifest, privileges, classic scripts and i
   build('--default-hub', `${saved}/`, '--output-dir', temp);
   const zip = join(temp, 'FleetDashboard.zip');
   assert.equal(unzip('-p', zip, 'seed.js'), `window.FLEET_TIZEN_SEED = "${saved}";\n`);
+  assert.deepEqual(execFileSync('unzip', ['-p', zip, 'assets/icon.png']), readFileSync(join(root, 'assets', 'icon.png')));
   const manifest = unzip('-p', zip, 'config.xml');
   assert.match(manifest, /required_version="6\.5"/);
   assert.match(manifest, /name="tv-samsung"/);

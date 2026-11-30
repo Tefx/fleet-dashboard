@@ -185,11 +185,21 @@ test('every zero-build web asset passes the ES2020 / TV compatibility policy', a
   const web = new URL('../web/', import.meta.url);
   const names = (await readdir(web)).sort();
   const required = ['app.mjs', 'canvas-widgets.mjs', 'cito-graph.mjs', 'focus-controller.mjs', 'index.html', 'styles.css'];
-  const canonical = new Set([...required, 'icons.mjs', 'markdown-inline.mjs']);
-  assert.deepEqual(required.filter((name) => !names.includes(name)), [], 'missing baseline web assets');
-  assert.deepEqual(names.filter((name) => !canonical.has(name)), [], 'unexpected web assets');
+  const pngSizes = new Map([['apple-touch-icon.png', 180], ['favicon.png', 64]]);
+  const canonical = [...required, 'icons.mjs', 'markdown-inline.mjs', ...pngSizes.keys()].sort();
+  assert.deepEqual(names, canonical, 'unexpected or missing web assets');
   for (const name of names) {
-    const source = await readFile(new URL(name, web), 'utf8');
+    const url = new URL(name, web);
+    if (pngSizes.has(name)) {
+      const size = pngSizes.get(name);
+      const png = await readFile(url);
+      assert.ok(png.length > 45, name);
+      assert.equal(png.subarray(0, 16).toString('hex'), '89504e470d0a1a0a0000000d49484452', name);
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20), png[24], png[25]], [size, size, 8, 6], name);
+      assert.equal(png.subarray(-12).toString('hex'), '0000000049454e44ae426082', name);
+      continue;
+    }
+    const source = await readFile(url, 'utf8');
     assert.deepEqual(assetViolations(name, source), [], name);
     if (name === 'styles.css') {
       for (const property of ['height', 'min-height']) {

@@ -49,11 +49,12 @@ async function fixture(t, source, options = {}) {
   const { port } = server.address();
   const start = (path, opts = {}) => request({ host: '127.0.0.1', port, path, agent: false,
     signal: AbortSignal.timeout(4_000), ...opts }).end();
-  async function call(path, opts) {
+  async function call(path, opts, encoding = 'utf8') {
     const [res] = await once(start(path, opts), 'response');
     const chunks = [];
     for await (const chunk of res) chunks.push(chunk);
-    return { status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() };
+    const body = Buffer.concat(chunks);
+    return { status: res.statusCode, headers: res.headers, body: encoding ? body.toString(encoding) : body };
   }
   async function raw(line) {
     const socket = connect({ host: '127.0.0.1', port });
@@ -241,7 +242,8 @@ test('closed static routes and content ETags; sprites enforce their own cache po
     const asset = await call(route);
     assert.equal(asset.status, 200, route);
     assert.equal(asset.body, file === 'index.html' ? 'fleet' : file);
-    if (file.endsWith('.mjs')) assert.equal(asset.headers['content-type'], 'text/javascript; charset=utf-8');
+    const type = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' }[file.split('.').pop()];
+    assert.equal(asset.headers['content-type'], `${type}; charset=utf-8`);
     const reply = await call(route, { headers: { 'if-none-match': `"other", W/${asset.headers.etag}` } });
     assert.equal(reply.status, 304, route);
     assert.equal(reply.headers.etag, asset.headers.etag);
@@ -267,6 +269,44 @@ test('closed static routes and content ETags; sprites enforce their own cache po
   assert.equal(unchanged.status, 304);
   assert.equal(unchanged.body, '');
   assert.equal(unchanged.headers['cache-control'], sprites.headers['cache-control']);
+});
+
+test('app icons serve exact PNG bytes with cache validators and token gating', async (t) => {
+  const { call: publicCall } = await fixture(t, source());
+  const token = 'fixture+token';
+  const { call: privateCall } = await fixture(t, source(), { authToken: token });
+  for (const name of ['apple-touch-icon.png', 'favicon.png']) {
+    const route = `/${name}`;
+    const expected = await readFile(new URL(`../web/${name}`, import.meta.url));
+    const publicIcon = await publicCall(route, {}, null);
+    assert.equal(publicIcon.status, 200, name);
+    assert.equal(publicIcon.headers['content-type'], 'image/png');
+    assert.equal(publicIcon.headers['cache-control'], 'no-cache');
+    assert.deepEqual(publicIcon.body, expected);
+    const { etag } = publicIcon.headers;
+    assert.match(etag, /^"[a-f\d]{64}"$/);
+    const headers = { 'if-none-match': etag };
+    const publicCached = await publicCall(route, { headers });
+    assert.deepEqual([publicCached.status, publicCached.headers.etag, publicCached.body], [304, etag, '']);
+    const authorized = `${route}?${new URLSearchParams({ token })}`;
+    const icon = await privateCall(authorized, {}, null);
+    assert.equal(icon.status, 200);
+    assert.equal(icon.headers['content-type'], 'image/png');
+    assert.equal(icon.headers['cache-control'], 'private, no-cache');
+    assert.equal(icon.headers.etag, etag);
+    assert.deepEqual(icon.body, expected);
+    for (const method of ['GET', 'HEAD']) {
+      const denied = await privateCall(route, { method, headers });
+      assert.equal(denied.status, 401);
+      assert.equal(denied.headers.etag, undefined);
+      assert.equal(denied.body, '');
+      const cached = await privateCall(authorized, { method, headers });
+      assert.equal(cached.status, 304);
+      assert.equal(cached.headers.etag, etag);
+      assert.equal(cached.headers['cache-control'], 'private, no-cache');
+      assert.equal(cached.body, '');
+    }
+  }
 });
 
 test('persona module uses canonical bytes independent of webDir and respects auth and ETags', async (t) => {

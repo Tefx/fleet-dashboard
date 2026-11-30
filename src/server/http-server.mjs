@@ -18,8 +18,10 @@ const ASSETS = new Map([
   ['/app.mjs', 'app.mjs'], ['/focus-controller.mjs', 'focus-controller.mjs'],
   ['/canvas-widgets.mjs', 'canvas-widgets.mjs'], ['/cito-graph.mjs', 'cito-graph.mjs'],
   ['/markdown-inline.mjs', 'markdown-inline.mjs'], ['/icons.mjs', 'icons.mjs'],
+  ['/apple-touch-icon.png', 'apple-touch-icon.png'], ['/favicon.png', 'favicon.png'],
 ]);
-const MIME = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
+const MIME = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
+  mjs: 'text/javascript; charset=utf-8', png: 'image/png' };
 const FRAME_BYTES = 262_144;
 const FRAME_MS = 1_000;
 const JSON_TYPE = 'application/json; charset=utf-8';
@@ -103,7 +105,7 @@ async function serveAsset(req, res, path, asset, auth) {
     if (!(await file.stat()).isFile()) return send(req, res, 404, NO_STORE);
     const body = await file.readFile();
     const etag = `"${digest(body).toString('hex')}"`;
-    const type = `${MIME[asset.split('.').pop()]}; charset=utf-8`;
+    const type = MIME[asset.split('.').pop()];
     if (!res.destroyed) cached(req, res, body, etag, auth ? 'private, no-cache' : 'no-cache', type);
   } catch (error) {
     if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;

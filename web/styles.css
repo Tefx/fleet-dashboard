@@ -254,6 +254,9 @@ canvas, svg { max-width: 100%; }
 #focus-mode { color: var(--muted); }
 #tv-chips, #chip-setup,
 :root.tv .masthead select, :root.tv #pagination button { display: none; }
+@media (pointer: coarse) {
+  :root.tv #pagination button { display: block; min-width: 44px; min-height: 44px; }
+}
 :root.tv #tv-chips { display: flex; flex: none; gap: 6px; }
 :root.tv #tv-chips button, :root.tv #pause { font-variant-numeric: tabular-nums; }
 :root.tv.embed-tizen #chip-setup { display: block; }
@@ -871,6 +874,12 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   .tv .vitals-strip dd:not(.vital-cost) { letter-spacing: -.025em; }
 }
 
+@media (min-width: 1024px) and (max-height: 780px) {
+  :root.tv { --padding-x: 12px; --padding-y: 8px; }
+  .tv body::before { border-width: 6px; }
+  .tv body::after { top: 2px; right: 2px; bottom: 2px; left: 2px; }
+}
+
 /* Leave more room for the tool trail inside the 1080p bezel budget. */
 @media (min-width: 1024px) and (min-height: 921px) and (max-width: 2559px) {
   .tv .wall:not(.pinned) .spotlight-plan .dag li { padding: 1px 0; }
@@ -946,18 +955,19 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
 
 /* Stack identity above readings without increasing the docked row height. */
 @media (min-width: 1024px) and (max-width: 1360px) {
-  :root:not(.tv) .host-row {
+  .host-row {
     grid-template-columns: var(--rack) minmax(0, 1fr) var(--host-count-track) var(--spark-width);
     grid-template-rows: repeat(2, minmax(0, 1fr));
     grid-template-areas: 'rack name counts spark' 'rack readings readings spark';
     row-gap: 0;
-    line-height: 1;
+    line-height: .95;
   }
-  :root:not(.tv) .host-row .host-rack { grid-area: rack; }
-  :root:not(.tv) .host-row .host-name { grid-area: name; }
-  :root:not(.tv) .host-row .host-counts { grid-area: counts; }
-  :root:not(.tv) .host-row .sparkline { grid-area: spark; }
-  :root:not(.tv) .host-row .host-readings { grid-area: readings; }
+  .host-row .ico { height: .95em; vertical-align: top; }
+  .host-row .host-rack { grid-area: rack; }
+  .host-row .host-name { grid-area: name; }
+  .host-row .host-counts { grid-area: counts; }
+  .host-row .sparkline { grid-area: spark; }
+  .host-row .host-readings { grid-area: readings; }
 }
 
 /* M85 has no container queries. Leave extra room for Git status and the

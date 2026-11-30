@@ -341,6 +341,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   const roster = get('roster');
   const hostStrip = get('host-strip');
   const pagination = get('pagination');
+  const previousPage = get('previous');
+  const nextPage = get('next');
   const banner = get('urgent');
   const right = workbench.parentElement;
   const views = [...get('views').querySelectorAll('button')];
@@ -647,6 +649,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       visible = pages[page];
       const remaining = pages.slice(page + 1).reduce((sum, rows) => sum + rows.length, 0);
       setText(get('page'), `Page ${page + 1}/${pageCount} · +${remaining} more`);
+      previousPage.disabled = page === 0;
+      nextPage.disabled = page === pageCount - 1;
     }
     const activeElement = document.activeElement;
     const hadFocus = roster.contains(activeElement);
@@ -1690,6 +1694,12 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     }
   }
 
+  function setTheme(dark) {
+    root.classList.toggle('theme-dark', dark);
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#121211' : '#F4F1EA';
+    drawCharts();
+  }
+
   const keyCodes = { 13: 'Enter', 19: 'MediaPlayPause', 37: 'ArrowLeft',
     38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown', 113: 'Setup', 415: 'MediaPlayPause',
     427: 'ChannelUp', 428: 'ChannelDown', 10135: 'Setup', 10252: 'MediaPlayPause' };
@@ -1720,9 +1730,9 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       case 't': case 'T': {
         if (embedTizen) return;
         refresh({ type: 'activity' }, false);
-        const dark = root.classList.toggle('theme-dark');
+        const dark = !root.classList.contains('theme-dark');
+        setTheme(dark);
         try { localStorage.setItem('fleet.tv.theme', dark ? 'dark' : 'light'); } catch (_) { /* Storage may be disabled. */ }
-        drawCharts();
         break;
       }
       case 'Setup':
@@ -1738,6 +1748,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
         changePage(command === 'ChannelDown' ? 1 : -1);
         break;
       case 'Enter':
+        if (nativeEvent && pagination.contains(active)) return; // Use the focused button's native click.
         if (row >= 0) refresh({ type: 'pause' });
         else if (chip >= 0) active.click();
         else if (!inWorkbench) wakeToStage();
@@ -1797,6 +1808,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     get('focus-mode').hidden = false;
     workbench.tabIndex = -1;
     pause.onclick = () => refresh({ type: 'pause' });
+    previousPage.onclick = () => changePage(-1);
+    nextPage.onclick = () => changePage(1);
     for (const [chip, control, , values] of cycles) chip.onclick = () => {
       const options = values ?? [...control.options].map((option) => option.value);
       control.value = options[(options.indexOf(control.value) + 1) % options.length];
@@ -1829,8 +1842,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
           setOverlay(false);
           handleTvKey(data);
         } else if (data.type === 'fleet:set-theme' && (data.theme === 'light' || data.theme === 'dark')) {
-          root.classList.toggle('theme-dark', data.theme === 'dark');
-          drawCharts();
+          setTheme(data.theme === 'dark');
         }
       });
     }

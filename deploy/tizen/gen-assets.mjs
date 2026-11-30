@@ -1,10 +1,10 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { palette, sprites, width as spriteWidth, height as spriteHeight } from '../../src/core/sprites.mjs';
 
-const directory = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL('assets/', import.meta.url));
+const assets = fileURLToPath(new URL('assets', import.meta.url));
+const directory = process.argv[2] ? resolve(process.argv[2]) : assets;
 const ground = '#F4F1EA';
 
 function chunk(type, bytes) {
@@ -21,15 +21,11 @@ function chunk(type, bytes) {
   return result;
 }
 
-function png(name, width, height, paint) {
+function png(name, width, height) {
   const stride = width * 4 + 1;
   const rows = Buffer.alloc(stride * height);
-  function rect(x, y, w, h, color) {
-    const pixel = Buffer.from(`${color.slice(1)}FF`, 'hex');
-    for (let row = y; row < y + h; row++) rows.fill(pixel, row * stride + 1 + x * 4, row * stride + 1 + (x + w) * 4);
-  }
-  rect(0, 0, width, height, ground);
-  if (paint) paint(rect);
+  const pixel = Buffer.from(`${ground.slice(1)}FF`, 'hex');
+  for (let row = 0; row < height; row++) rows.fill(pixel, row * stride + 1, (row + 1) * stride);
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -42,16 +38,5 @@ function png(name, width, height, paint) {
 }
 
 mkdirSync(directory, { recursive: true });
-png('icon.png', 512, 512, rect => {
-  rect(28, 28, 456, 456, '#D8D2C6');
-  rect(31, 31, 450, 450, '#1C537A');
-  rect(45, 45, 422, 422, '#D8D2C6');
-  rect(73, 73, 366, 366, ground);
-  const scale = 12;
-  const left = (512 - spriteWidth * scale) / 2;
-  const top = (512 - spriteHeight * scale) / 2;
-  sprites.commander.working[0].forEach((row, y) => [...row].forEach((key, x) => {
-    if (palette[key]) rect(left + x * scale, top + y * scale, scale, scale, palette[key]);
-  }));
-});
+if (directory !== assets) copyFileSync(join(assets, 'icon.png'), join(directory, 'icon.png'));
 png('splash.png', 1920, 1080);

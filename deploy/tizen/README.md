@@ -23,4 +23,4 @@ This Tizen 6.5+ shell displays a Fleet Hub that supports the `embed=tizen` ifram
 
 Use the remote arrows and Select to operate the shell. **Theme** stays with the TV across hub changes. **Screen Awake** defaults to **Smart**, which lets the system screensaver run when the dashboard dims. **Back** closes shell overlays; from the dashboard root it shows **Stay** and **Exit to TV**. The remote's dedicated Exit key remains under system control.
 
-To regenerate the two checked-in PNGs, run `node deploy/tizen/gen-assets.mjs` from the repository root.
+To regenerate the paper splash, run `node deploy/tizen/gen-assets.mjs` from the repository root. Pass an output directory to generate the splash there and copy the checked-in Light Diorama icon alongside it.

@@ -426,13 +426,14 @@ test('fleet hub serves dense telemetry and settles a live SSE client on shutdown
         assert.match(body, /<title>Fleet Dashboard<\/title>/);
         assert.doesNotMatch(body, installNag);
       }
-      const contentTypes = { html: /^text\/html\b/, css: /^text\/css\b/, mjs: /^text\/javascript\b/ };
+      const contentTypes = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
+        mjs: 'text/javascript; charset=utf-8', png: 'image/png' };
       const assets = (await readdir(web)).map((asset) => [`/${asset}`, new URL(asset, web)]);
       assets.push(['/api/persona.mjs', new URL('src/core/persona.mjs', root)]);
       for (const [asset, source] of assets) {
         const response = await request(asset);
         assert.equal(response.status, 200, asset);
-        assert.match(response.headers.get('content-type'), contentTypes[asset.split('.').pop()], asset);
+        assert.equal(response.headers.get('content-type'), contentTypes[asset.split('.').pop()], asset);
         assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(source), asset);
         const etag = response.headers.get('etag');
         assert.match(etag, /^"[a-f0-9]{64}"$/, asset);
@@ -1064,6 +1065,118 @@ test('Chromium reaches the final Pulse event with native Workbench scrolling at 
     });
   }
 })));
+
+test('Chromium fits the TV roster and host strip at short landscape sizes, with touch-only paging', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => withHub({ rich: true }, ({ base }) => withChromium(async (browser) => {
+  for (const [width, height, touch] of [[1133, 744, true], [1133, 660, true], [1280, 720, false]]) {
+    await withPage(browser, [width, height, true, 2, touch], async (page) => {
+      await page.clock.install();
+      await openDashboard(page, base, true);
+      const assertStage = async () => {
+        const geometry = await page.evaluate(() => {
+          const box = (node) => node.getBoundingClientRect();
+          const roster = document.getElementById('roster');
+          const strip = document.getElementById('host-strip');
+          const stage = box(document.getElementById('stage'));
+          const rows = [...strip.querySelectorAll('.host-row')];
+          const wall = getComputedStyle(document.getElementById('wall'));
+          return {
+            coarse: matchMedia('(pointer: coarse)').matches,
+            mat: [getComputedStyle(document.body, '::before').borderTopWidth,
+              getComputedStyle(document.body, '::after').top, wall.paddingTop, wall.paddingLeft],
+            fits: document.documentElement.scrollWidth === innerWidth && document.documentElement.scrollHeight === innerHeight &&
+              box(roster).bottom <= box(document.getElementById('pagination')).top &&
+              box(document.getElementById('pagination')).bottom <= box(strip).top &&
+              box(strip).bottom <= stage.bottom && roster.scrollHeight <= roster.clientHeight,
+            hosts: rows.map((row, i) => {
+              const [rack, name, counts, readings, chart] = [...row.children].map(box);
+              const rect = box(row);
+              const issues = [];
+              if (row.querySelector('.host-name').scrollWidth > name.width + 0.5) issues.push('clipped name');
+              if ((i && box(rows[i - 1]).bottom > rect.top) || rect.bottom > box(strip).bottom) issues.push('overlapping rows');
+              const top = Math.min(rack.top, name.top, counts.top, chart.top) - rect.top;
+              const bottom = rect.bottom - Math.max(rack.bottom, readings.bottom, chart.bottom);
+              if (top < 0 || bottom < 0) issues.push(`content outside row: ${top}px above / ${bottom}px below`);
+              if (Math.max(name.bottom, counts.bottom) > readings.top + 0.5) {
+                issues.push(`identity and readings overlap by ${Math.max(name.bottom, counts.bottom) - readings.top}px`);
+              }
+              if (rack.right > readings.left || readings.right > chart.left || chart.right > stage.right - 8) issues.push('horizontal track overlap');
+              return { height: rect.height, issues };
+            }),
+          };
+        });
+        assert.deepEqual(geometry, { coarse: touch, mat: ['6px', '2px', '8px', '12px'], fits: true,
+          hosts: Array.from({ length: 3 }, () => ({ height: 27, issues: [] })) }, `${width}×${height}`);
+      };
+      const current = page.locator('#page');
+      await assertStage();
+      const previous = page.getByRole('button', { name: 'Previous roster page', includeHidden: true });
+      const next = page.getByRole('button', { name: 'Next roster page', includeHidden: true });
+      assert.equal(await previous.isVisible(), touch);
+      assert.equal(await next.isVisible(), touch);
+      if (!touch) {
+        const channel = (key) => page.locator('body').dispatchEvent('keydown', { key, bubbles: true });
+        await channel('ChannelUp');
+        assert.match(await current.textContent(), /^Page 1\//);
+        await channel('ChannelDown');
+        assert.match(await current.textContent(), /^Page 2\//);
+        await assertStage();
+        return;
+      }
+      for (const button of [previous, next]) {
+        const rect = await button.boundingBox();
+        assert.ok(rect.width >= 44 && rect.height >= 44);
+      }
+      // The shorter viewport can initially follow the spotlight onto page two.
+      if (height === 660 && await previous.isEnabled()) await previous.tap();
+      assert.match(await current.textContent(), /^Page 1\/[2-9]\b/);
+      assert.equal(await previous.isDisabled(), true);
+      await next.tap();
+      assert.match(await current.textContent(), /^Page 2\//);
+      await assertStage();
+      await previous.tap();
+      assert.match(await current.textContent(), /^Page 1\//);
+      await next.focus();
+      await page.keyboard.press('Enter');
+      assert.match(await current.textContent(), /^Page 2\//);
+    });
+  }
+})));
+
+test('Chromium exposes standalone app metadata and resolves public and token-authenticated icons', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withChromium(async (browser) => {
+  for (const authToken of [undefined, 'fixture+token']) await withHub({ authToken }, ({ base }) =>
+    withPage(browser, [1133, 744, true, 2, true], async (page) => {
+      const query = authToken ? '?' + new URLSearchParams({ token: authToken }) : '';
+      const params = new URLSearchParams({ mode: 'tv', ...(authToken && { token: authToken, theme: 'dark' }) });
+      assert.equal((await page.goto(`${base}/?${params}`)).status(), 200);
+      await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
+      const meta = (name) => page.locator(`meta[name="${name}"]`).getAttribute('content');
+      for (const [name, content] of [['apple-mobile-web-app-capable', 'yes'], ['mobile-web-app-capable', 'yes'],
+        ['apple-mobile-web-app-status-bar-style', 'default'], ['apple-mobile-web-app-title', 'Fleet'],
+        ['theme-color', authToken ? '#121211' : '#F4F1EA']]) assert.equal(await meta(name), content, name);
+      for (const [rel, path, size] of [['icon', '/favicon.png', 64], ['apple-touch-icon', '/apple-touch-icon.png', 180]]) {
+        const link = page.locator(`link[rel="${rel}"]`);
+        assert.equal(await link.getAttribute('href'), path + query);
+        assert.equal(await link.getAttribute('sizes'), `${size}x${size}`);
+        if (rel === 'icon') assert.equal(await link.getAttribute('type'), 'image/png');
+        assert.deepEqual(await link.evaluate(async ({ href }) => {
+          const icon = new Image();
+          icon.src = href;
+          await icon.decode();
+          return [icon.naturalWidth, icon.naturalHeight];
+        }), [size, size]);
+      }
+      await page.keyboard.press('t');
+      assert.equal(await meta('theme-color'), authToken ? '#F4F1EA' : '#121211');
+      if (!authToken) {
+        await page.reload();
+        assert.equal(await meta('theme-color'), '#121211', 'bootstrap restores the saved TV theme');
+      }
+    }));
+}));
 
 test('Chromium renders the rich fleet fixture across every wallboard and web breakpoint', {
   skip: !playwrightModule, timeout: 100_000,
