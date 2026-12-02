@@ -215,56 +215,56 @@ async function peerCwd(pid, signal) {
 // operand looking for a familiar path. Eval, preload, and wrapper modes fail closed.
 const nodeFlags = new Set(['--no-warnings', '--enable-source-maps', '--trace-warnings', '--trace-uncaught']);
 
-// macOS ps flattens argv with spaces, so its display cannot verify an
-// entrypoint. Read the kernel's NUL-delimited argv via the system Ruby's FFI;
-// never emit the environment following argv. If unavailable, handover fails closed.
-const darwinArgv = String.raw`
-  sysctl = Fiddle::Function.new(Fiddle::Handle::DEFAULT['sysctl'],
-    [Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP, Fiddle::TYPE_VOIDP,
-     Fiddle::TYPE_VOIDP, Fiddle::TYPE_SIZE_T], Fiddle::TYPE_INT)
-  mib = [1, 49, Integer(ARGV.fetch(0))].pack('i!*') # CTL_KERN, KERN_PROCARGS2, pid
-  size = [0].pack('J')
-  exit 1 unless sysctl.call(mib, 3, nil, size, nil, 0) == 0
-  capacity = size.unpack1('J')
-  exit 1 unless capacity.between?(4, 2 * 1024 * 1024)
-  data = "\0" * capacity
-  exit 1 unless sysctl.call(mib, 3, data, size, nil, 0) == 0
-  data = data.byteslice(0, size.unpack1('J'))
-  argc = data.unpack1('i!')
-  exe, tail = data.byteslice(4..-1).split("\0", 2)
-  exit 1 unless argc && argc >= 2 && exe && tail
-  args = tail.sub(/\A\x00+/, '').split("\0", argc + 1)
-  exit 1 unless args.length > argc
-  STDOUT.binmode
-  STDOUT.write(([exe] + args.first(argc)).join("\0") + "\0")
-`;
+const isNode = (name) => ['node', 'nodejs'].includes(basename(name ?? ''));
+
+function darwinEntrypoint(command) {
+  const invocation = /^(\S+) ([^\x00-\x1f\x7f]+)\n?$/.exec(command);
+  if (!invocation || !isNode(invocation[1])) return null;
+  let args = invocation[2];
+  while (args.startsWith('-')) {
+    const end = args.indexOf(' ');
+    if (end === -1) return null;
+    const flag = args.slice(0, end);
+    args = args.slice(end + 1);
+    if (flag === '--') break;
+    if (!nodeFlags.has(flag)) return null;
+  }
+  // ps flattens argv. Treat the leading path through the first entrypoint
+  // suffix as a candidate, preserving spaces for the on-disk package check.
+  return /^((?:.*?\/)?bin\/fleet-hub\.mjs)(?= |$)/.exec(args)?.[1] ?? null;
+}
 
 async function sameUidProcess(pid, signal) {
   if (!Number.isInteger(pid) || pid <= 1 || pid > 2_147_483_647 || pid === process.pid) return false;
   const darwin = process.platform === 'darwin';
   if (!darwin && process.platform !== 'linux') return false;
-  const node = (name) => ['node', 'nodejs'].includes(basename(name ?? ''));
-  const args = ['-ww', '-p', String(pid), '-o', 'uid='];
-  if (darwin) args.push('-o', 'ucomm=');
+  const args = ['-ww', '-p', String(pid), '-o', darwin ? 'uid=,ucomm=' : 'uid='];
   const options = { encoding: 'utf8', killSignal: 'SIGKILL', signal };
   const { stdout } = await runFile('/bin/ps', args, options);
   const [uid, comm] = stdout.trim().split(/\s+/);
-  if (!/^\d+$/.test(uid) || Number(uid) !== process.getuid() || (darwin && !node(comm))) return false;
-  const proc = `/proc/${pid}`;
-  const command = darwin
-    ? (await runFile('/usr/bin/ruby', ['-rfiddle', '-e', darwinArgv, String(pid)], { ...options, env: {} })).stdout
-    : `${await readlink(`${proc}/exe`)}\0${await readFile(`${proc}/cmdline`, { encoding: 'utf8', signal })}`;
-  if (!command.endsWith('\0')) return false;
-  const [executable, argv0, ...argv] = command.slice(0, -1).split('\0');
-  if (!node(executable) || !node(argv0)) return false;
-  let i = 0;
-  while (nodeFlags.has(argv[i])) i++;
-  if (argv[i] === '--') i++;
-  const script = argv[i];
+  if (!/^\d+$/.test(uid) || Number(uid) !== process.getuid() || (darwin && !isNode(comm))) return false;
+  let script;
+  if (darwin) {
+    const { stdout: command } = await runFile('/bin/ps', ['-ww', '-p', String(pid), '-o', 'command='], options);
+    script = darwinEntrypoint(command);
+  } else {
+    const proc = `/proc/${pid}`;
+    const command = `${await readlink(`${proc}/exe`)}\0${await readFile(`${proc}/cmdline`, { encoding: 'utf8', signal })}`;
+    if (!command.endsWith('\0')) return false;
+    const [executable, argv0, ...argv] = command.slice(0, -1).split('\0');
+    if (!isNode(executable) || !isNode(argv0)) return false;
+    let i = 0;
+    while (nodeFlags.has(argv[i])) i++;
+    if (argv[i] === '--') i++;
+    script = argv[i];
+  }
   if (!script || script.startsWith('-')) return false;
   const cwd = isAbsolute(script) ? null : await peerCwd(pid, signal);
   if (!isAbsolute(script) && (!cwd || !isAbsolute(cwd))) return false;
-  const entry = realpathSync(cwd === null ? script : resolve(cwd, script));
+  // On Darwin, let the filesystem resolve every component of the candidate;
+  // lexical normalization could erase a misread argv prefix before checking it.
+  const entry = darwin ? realpathSync.native(cwd === null ? script : `${cwd}/${script}`) :
+    realpathSync(cwd === null ? script : resolve(cwd, script));
   if (!entry.endsWith('/bin/fleet-hub.mjs') || !(await stat(entry)).isFile()) return false;
   const root = dirname(dirname(entry));
   const manifest = await open(join(root, 'package.json'), constants.O_RDONLY | constants.O_NONBLOCK);
