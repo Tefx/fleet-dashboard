@@ -17165,19 +17165,19 @@ phases:
 - id: v11
   name: 'v0.9.0: Native-Substrate Sub-Engine Elimination & O(1) Envelope De-Bloat'
   status: in_progress
-  gate: 'All v11 steps (v11.1..v11.10, v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2,
-    v11.gate) DONE; all five diagnosed higher-order sub-engines are deleted by name
-    (relax, fitText, getComputedTextLength, getBBox, dockBadge, overlaps, reconcileReceipts,
-    previousReceipts, receiptIdentity, receipt_aliases, provisional_id, createCitoProjection,
-    summaryLines, top-level rails/edges/summary_lines, hasUnpairedCloser, filenameGlobEnd,
-    globTailEnd, plainStem, mathSymbols, scriptLetters, mathCommand, projectMath,
-    inlineMath, darwinArgv, /usr/bin/ruby); package.json is at 0.9.0 with dependencies:
-    {}; docs/ARCHITECTURE.md, docs/DESIGN.md, and README.md match v0.9.0; unfiltered
-    node --test --test-concurrency=1 passes on both Node 26.x and Node 20.11.0; npm
-    pack --dry-run, deploy/tizen/build-wgt.sh --check, and Dockerfile non-root /health
-    smoke pass; v11.uiux passes all 9 viewports and 4 theme/dim states under Law I
-    native-substrate calibration; v11.gate emits schema-valid gate.report.v2 PASS
-    bound to main HEAD.'
+  gate: 'All v11 steps (v11.1..v11.11, v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2,
+    v11.verify-delta-3, v11.gate) DONE; all five diagnosed higher-order sub-engines
+    are deleted by name (relax, fitText, getComputedTextLength, getBBox, dockBadge,
+    overlaps, reconcileReceipts, previousReceipts, receiptIdentity, receipt_aliases,
+    provisional_id, createCitoProjection, summaryLines, top-level rails/edges/summary_lines,
+    hasUnpairedCloser, filenameGlobEnd, globTailEnd, plainStem, mathSymbols, scriptLetters,
+    mathCommand, projectMath, inlineMath, darwinArgv, /usr/bin/ruby); package.json
+    is at 0.9.0 with dependencies: {}; docs/ARCHITECTURE.md, docs/DESIGN.md, and README.md
+    match v0.9.0; unfiltered node --test --test-concurrency=1 passes on both Node
+    26.x and Node 20.11.0; npm pack --dry-run, deploy/tizen/build-wgt.sh --check,
+    and Dockerfile non-root /health smoke pass; v11.uiux passes all 9 viewports and
+    4 theme/dim states under Law I native-substrate calibration; v11.gate emits schema-valid
+    gate.report.v2 PASS bound to main HEAD.'
   context: Consumes the converged 5fb63c5 Native-Substrate De-Bloat Audit Ledger pinned
     at HEAD ead1391ee0fecf568e1ae7125079ff87357f4797 (v0.8.0). Eliminates five accreted
     higher-order sub-engines (Pi_down-01..05) across 4 strictly file-disjoint Wave
@@ -17918,8 +17918,9 @@ phases:
 
       Deliver:
 
-      - Audit v11.uiux, v11.verify, v11.verify-delta-1, and v11.verify-delta-2 verifier.report.v2
-      receipts and inspect git diff ead1391..HEAD across all v11 changes.
+      - Audit v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2, and v11.verify-delta-3
+      verifier.report.v2 receipts and inspect git diff ead1391..HEAD across all v11
+      changes.
 
       - Verify complete removal by name of all five higher-order sub-engines (relax,
       fitText, getComputedTextLength, getBBox, dockBadge, overlaps, reconcileReceipts,
@@ -17938,7 +17939,7 @@ phases:
       aesthetic oracles when opaque paint-order backing and .cito-route-list fallback
       hold, or contrived unescaped multi-currency + unclosed-dollar prose combinations
       in web/markdown-inline.mjs where all characters remain readable once V11-D02
-      witnesses pass.
+      and V11-D03 witnesses pass.
 
       - Emit schema-valid gate.report.v2 validated by /Users/tefx/.pi/agent/scripts/review_report_validator.py
       --kind gate bound to main HEAD.
@@ -17989,6 +17990,8 @@ phases:
     - v11.verify
     - v11.verify-delta-1
     - v11.verify-delta-2
+    - v11.11
+    - v11.verify-delta-3
     agent: gate-reviewer
   - id: v11.6
     name: web/cito-graph.mjs Single-Check Dock Header Height Re-Measure After Admission
@@ -18661,3 +18664,164 @@ phases:
 
       - DELTA2-DOCKER-NONROOT-HEALTH-SMOKE (PROVEN): Docker build + non-root PID 1
       UID 1000 /health (ok: true, pid: 1, version: 0.9.0) + / and /app.mjs byte-matched.'
+  - id: v11.11
+    name: web/markdown-inline.mjs Emphasis-Wrapped Dollar Formula Delimiter-Seam Alignment
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V11-D03] web/markdown-inline.mjs:token — Keep closeBoundary unchanged (do
+      NOT add bare * to closeBoundary), and update only the dollar-branch trailing
+      lookahead so a closing $ or $$ accepts an optional *{1,2} (* or **) immediately
+      preceding end-of-line/input ($) or closeBoundary, aligning the emphasis/dollar
+      delimiter seam without altering non-star closeBoundary guards.
+
+      - [Invariants] web/markdown-inline.mjs — Preserve ''gmu'' compilation (ES2020/M85,
+      zero /v or /d), textContent-only DOM construction (zero innerHTML), single-pass
+      O(n) performance, and zero reintroduction of deleted v11.3 symbols (hasUnpairedCloser,
+      filenameGlobEnd, globTailEnd, plainStem, mathSymbols, scriptLetters, mathCommand,
+      projectMath, inlineMath).
+
+      - [Tests] test/web-markdown.test.mjs — Extend with discriminating renderMarkdownInline
+      DOM shape and stripMarkdown assertions for **$x - y$**, *$x - y$*, **$$x - y$$**,
+      **$2x - y$**, **$2θ - y$**, （**$x - y$**）, 请看：**$x - y$**！, **see *$x - y$*
+      here**, *see $x$*, **$5k - estimate**, Budget $5k - **$estimate**, *$5k* - ($*a*
+      - b$), plus existing V11-D02 witnesses (Budget $5k - **estimate**; compare ($x
+      - y$)., Cost $5k - refund $10k - **net** $0, Cost $$5k - **estimate** $$pending,
+      $2x - y$, $2θ - y$, $x$) and a 50 KB O(n) runtime bound.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Inspect web/markdown-inline.mjs from entry to exit (closeBoundary, token,
+      inlineParts, stripMarkdown, renderMarkdownInline). Only the dollar-branch trailing
+      lookahead in token changes so optional *{1,2} is permitted before $ or closeBoundary.
+
+      - Verify closeBoundary remains untouched so closing emphasis markers never relax
+      against bare *.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: repository implementation inside allowed_paths;
+      material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: ["web/markdown-inline.mjs", "test/web-markdown.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: live port 4790 hub and live Rex sessions untouched.
+
+
+      Admit:
+
+      - node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs test/web-widgets.test.mjs
+      passes with 0 failures.
+
+      - closeBoundary is unchanged (no bare * added); zero reintroduced v11.3 symbols;
+      ES2020/M85 ''gmu'' and textContent-only DOM invariants hold.
+
+      - Consumers: v11.verify-delta-3, v11.gate.
+
+
+      Recovery:
+
+      - Fix failing markdown, ES2020 lint, or widget assertions within allowed_paths;
+      stop and report if any consumer outside allowed_paths requires edits.'
+    verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs
+    refs:
+    - web/markdown-inline.mjs
+    - test/web-markdown.test.mjs
+    - test/web-es2020-lint.test.mjs
+    - test/web-widgets.test.mjs
+    depends_on:
+    - v11.10
+    agent: frontend-engineer
+  - id: v11.verify-delta-3
+    name: Delta 3 Dual-Node Verification, Chromium Emphasis-Wrapped Formula Smoke
+      & Packaging Check
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Run dual-Node (v26.13.1 + v20.11.0) node --test test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs test/web-widgets.test.mjs (0 failed/cancelled).
+
+      - Run targeted Chromium node --test test/live-smoke.test.mjs plus a real SQLite-to-Chromium
+      Cito preview and native title tooltip probe verifying **$x - y$**, *$x - y$*,
+      **$$x - y$$**, **$2θ - y$**, and Budget $5k - **estimate**; compare ($x - y$).
+      with 0 console/page errors.
+
+      - Confirm npm pack --dry-run (fleet-dashboard-0.9.0.tgz, dependencies: {}) and
+      deploy/tizen/build-wgt.sh --check exit 0.
+
+      - Emit schema-valid verifier.report.v2 bound to post-v11.11 main HEAD validated
+      by review_report_validator.py --kind verifier.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Reuse v11.verify, v11.verify-delta-1, and v11.verify-delta-2 evidence for
+      untouched suites and CLI/Docker checks; run only the targeted web/markdown-inline.mjs
+      delta cone plus packaging/Tizen check.
+
+      - Use ephemeral high ports only and clean up temporary processes/files in finally;
+      never touch live port 4790 or live Rex sessions.
+
+
+      Boundary:
+
+      - owner: integration-verifier; authority: read-only test/browser/packaging execution
+      and report emission; no repository edits.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: repository working tree, live port 4790 hub, and live Rex
+      sessions untouched.
+
+
+      Admit:
+
+      - Valid verifier.report.v2 passing review_report_validator.py --kind verifier
+      bound to post-v11.11 main HEAD with 0 failed/cancelled tests on Node v26.13.1
+      and v20.11.0, passing Chromium Cito preview and native title tooltip probe (0
+      console/page errors), and exit 0 for npm pack --dry-run (fleet-dashboard-0.9.0.tgz,
+      dependencies: {}) and deploy/tizen/build-wgt.sh --check.
+
+      - Consumers: v11.gate.
+
+
+      Recovery:
+
+      - If Playwright/Chromium or Node v20.11.0 binary is absent, or if any check
+      fails, report exact blocker/failure witnesses without silently skipping checks
+      or editing repository files.'
+    verification: Dual-Node (v26.13.1 + v20.11.0) node --test test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs test/web-widgets.test.mjs, targeted Chromium test/live-smoke.test.mjs
+      + SQLite-to-Chromium Cito preview/tooltip probe, npm pack --dry-run, and deploy/tizen/build-wgt.sh
+      --check emitting verifier.report.v2 validated via review_report_validator.py
+      --kind verifier.
+    refs:
+    - web/markdown-inline.mjs
+    - test/web-markdown.test.mjs
+    - test/web-es2020-lint.test.mjs
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    - package.json
+    - deploy/tizen/build-wgt.sh
+    depends_on:
+    - v11.11
+    agent: integration-verifier
