@@ -17164,7 +17164,7 @@ phases:
       from `v10.uiux-delta-5`).'
 - id: v11
   name: 'v0.9.0: Native-Substrate Sub-Engine Elimination & O(1) Envelope De-Bloat'
-  status: in_progress
+  status: done
   gate: 'All v11 steps (v11.1..v11.16, v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2,
     v11.verify-delta-3, v11.verify-delta-4, v11.verify-delta-5, v11.verify-delta-6,
     v11.verify-delta-7, v11.verify-delta-8, v11.gate) DONE; all five diagnosed higher-order
@@ -17911,7 +17911,7 @@ phases:
       removed.'
   - id: v11.gate
     name: Phase v11 Terminal FULL Gate & ead1391..HEAD Pi_down De-Bloat Verification
-    status: claimed
+    status: done
     description: 'step_type: gate
 
       repo_change_policy: no_repo_change
@@ -18028,6 +18028,24 @@ phases:
     agent: gate-reviewer
     claimed_by: gate-reviewer
     claimed_at: '2026-12-02T23:10:37.838854Z'
+    done_at: '2026-12-02T23:12:10.656373+00:00'
+    evidence: "## Gate Receipt (v11.gate DELTA PASS)\n- Report: /tmp/fleet-v11-verify/v11.gate.report.v11.json\
+      \ (bound git:f290deff047962efb2befe247e8bbf4414201e7d, valid: true, binding_checked:\
+      \ true, evidence_disposition: POSITIVE_GATE_EVIDENCE, exit 0)\n- Requirements\
+      \ (5/5 PROVEN):\n  - v11-five-subengines-deleted-and-net-pi-down: PROVEN (all\
+      \ 5 higher-order sub-engines + v11.19 citation regex deleted; net production\
+      \ simplification across ead1391..f290deff)\n  - v11-zero-deps-es2020-readonly-api-and-hygiene:\
+      \ PROVEN (dependencies: {}, zero innerHTML, zero personal paths/hostnames, strict\
+      \ ES2020/M85, read-only GET/HEAD API)\n  - v11-uiux-9-viewports-4-themes-law1-calibrated:\
+      \ PROVEN (36/36 viewport x theme/dim cells, O(1) Cito graph + opaque pills +\
+      \ .cito-route-list, V11-D02..V11-D09 all closed under Law I SCOPE_BOUNDARY_CLOSE)\n\
+      \  - v11-verify-dual-node-telemetry-and-packaging: PROVEN (v11.verify + v11.verify-delta-1..10\
+      \ POSITIVE_EVIDENCE; Node v26.13.1 & v20.11.0 73/0/0 with 0.08..26.13 ms linear\
+      \ timings, 20/20 SQLite-to-Chromium .cito-signals DOM/tooltip probes with 0\
+      \ errors, npm pack 0.9.0, deploy/tizen/build-wgt.sh --check exit 0, Docker non-root\
+      \ /health 0.9.0)\n  - v11-docs-manifest-and-history-integrity: PROVEN (README.md,\
+      \ docs/ARCHITECTURE.md, docs/DESIGN.md, package.json 0.9.0, pre-v11 plan history\
+      \ intact)"
   - id: v11.6
     name: web/cito-graph.mjs Single-Check Dock Header Height Re-Measure After Admission
       Overflow
