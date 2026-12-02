@@ -13550,7 +13550,7 @@ phases:
   - id: v10.1
     name: Core Canonical C7 Redaction, Unified Persona Strategy, Canonical Cito Topology
       Projection & Structured Delta Events
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -13650,6 +13650,17 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T07:17:50.866508Z'
+    done_at: '2026-12-02T07:32:46.358041+00:00'
+    evidence: 'Implemented and integrated v10.1 at commit 412cf2037ba303a18a52a37eaaad1826129d28b3:
+      added canonical src/core/c7-redact.mjs (preview, clipUtf8, previewIdentity,
+      stripLegacyToolEmoji), unified personaMonogram/formatRoleLabel in src/core/persona.mjs
+      from single strategy() precedence, added canonical actors/routes/signals/topology_counts
+      + nullable unread_count to src/core/cito-model.mjs:buildCitoModel, added structured
+      { actor, action, reason } on deltaEvents and 8-state disjoint display_summary
+      in src/core/normalize.mjs, and consolidated CITO_CONFIG_PATH/port resolution
+      in bin/fleet-hub.mjs. Targeted core/CLI tests (55 passed, 0 failed) and non-browser
+      suite (276 passed, 0 failed, 0 skipped) passed on Node v26.13.1; removed v10.1
+      worktree.'
   - id: v10.2
     name: Cito Graph O(1) Parametric Bezier Contraction, Icon Deduplication & Tizen
       seed.js Archive Closure
