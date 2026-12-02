@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -66,9 +66,9 @@ async function freePort() {
 
 async function peer(t, { app = 'fleet-hub', oldVersion = '0.0.1', pid = null, authToken, healthDelay = 0,
   entrypoint = 'fleet-hub.mjs', packageName = 'fleet-dashboard', bin = { 'fleet-hub': './bin/fleet-hub.mjs' },
-  relative = false, npmLink = false, nodeFlags = [], scriptArgs = [] } = {}) {
-  const prefix = await dir(t, 'fleet CLI install-');
-  const root = npmLink ? join(prefix, 'lib', 'node_modules', 'fleet-dashboard') : prefix;
+  relative = false, npmLink, prefix, installPath = '', nodeFlags = [], scriptArgs = [] } = {}) {
+  prefix ??= await dir(t, 'fleet CLI install-');
+  const root = npmLink ? join(prefix, 'lib', 'node_modules', 'fleet-dashboard') : join(prefix, installPath);
   const script = join('bin', entrypoint);
   await mkdir(join(root, 'bin'), { recursive: true });
   if (packageName !== null) {
@@ -98,13 +98,13 @@ async function peer(t, { app = 'fleet-hub', oldVersion = '0.0.1', pid = null, au
     server.listen(0, bind, () => console.log(server.address().port));
     process.on('SIGTERM', () => server.close(() => process.exit(0)));
   `);
-  let entry = relative ? script : join(root, script);
+  let entry = relative ? join(installPath, script) : join(root, script);
   if (npmLink) {
-    await mkdir(join(prefix, 'bin'));
-    entry = join(prefix, 'bin', 'fleet-hub');
+    await mkdir(join(prefix, npmLink));
+    entry = join(prefix, npmLink, 'fleet-hub');
     await symlink(`../lib/node_modules/fleet-dashboard/${script}`, entry);
   }
-  const listener = child(t, [...nodeFlags, entry, ...scriptArgs], process.env, root);
+  const listener = child(t, [...nodeFlags, entry, ...scriptArgs], process.env, prefix);
   const port = Number(await until(() => /^(\d+)\n/.exec(listener.out())?.[1]));
   return { ...listener, port, bind: loopback };
 }
@@ -222,20 +222,58 @@ test('native same-UID version handover replaces the CLI listener from an absolut
   assert.equal((await old.result).code, 0);
 });
 
-test('macOS version handover replaces a CLI listener launched through an npm bin symlink with spaces',
-  { skip: process.platform !== 'darwin', timeout: 8_000 }, async (t) => {
-    const old = await peer(t, { npmLink: true, nodeFlags: ['--no-warnings', '--'], scriptArgs: ['--bind', loopback] });
-    assert.notEqual(version, '0.0.1');
-    assert.equal((await health(old.port))?.pid, old.proc.pid);
-    const fresh = child(t, [hub, '--port', String(old.port), '--cito-db', 'off', '--cito-port', '1', '--rex-bin', '/nonexistent/rex']);
-    const current = await until(async () => {
-      const value = await health(old.port);
-      return value?.pid === fresh.proc.pid && value;
+for (const npmLink of ['bin', '.bin']) {
+  test(`macOS version handover replaces a CLI listener launched through ${npmLink}/fleet-hub with spaces`,
+    { skip: process.platform !== 'darwin', timeout: 8_000 }, async (t) => {
+      // The trailing argument yields a longer candidate that does not exist.
+      const old = await peer(t, { npmLink, nodeFlags: ['--no-warnings', '--'], scriptArgs: ['--bind', loopback, hub] });
+      assert.notEqual(version, '0.0.1');
+      assert.equal((await health(old.port))?.pid, old.proc.pid);
+      const fresh = child(t, [hub, '--port', String(old.port), '--cito-db', 'off', '--cito-port', '1', '--rex-bin', '/nonexistent/rex']);
+      const current = await until(async () => {
+        const value = await health(old.port);
+        return value?.pid === fresh.proc.pid && value;
+      });
+      assert.equal(current.version, version);
+      assert.deepEqual(await old.result, { code: 0, signal: null, stdout: `${old.port}\n`, stderr: '' });
+      fresh.proc.kill('SIGTERM');
+      assert.equal((await fresh.result).code, 0);
     });
-    assert.equal(current.version, version);
-    assert.deepEqual(await old.result, { code: 0, signal: null, stdout: `${old.port}\n`, stderr: '' });
-    fresh.proc.kill('SIGTERM');
-    assert.equal((await fresh.result).code, 0);
+}
+
+for (const earlier of ['absent', 'directory', 'file']) {
+  test(`macOS version handover resolves the full spaced entrypoint with an earlier suffix (${earlier})`,
+    { skip: process.platform !== 'darwin', timeout: 8_000 }, async (t) => {
+      const prefix = await dir(t);
+      const short = join(prefix, 'tools/bin/fleet-hub');
+      if (earlier === 'directory') await mkdir(short, { recursive: true });
+      if (earlier === 'file') {
+        await mkdir(join(prefix, 'tools/bin'), { recursive: true });
+        await writeFile(short, '');
+      }
+      const old = await peer(t, { prefix, relative: true, installPath: 'tools/bin/fleet-hub sandbox/install' });
+      const server = replacement(t);
+      await listenWithHandover(server, old, { container: false });
+      assert.equal(server.address().port, old.port);
+      assert.deepEqual(await old.result, { code: 0, signal: null, stdout: `${old.port}\n`, stderr: '' });
+    });
+}
+
+test('macOS authenticated handover rejects an unrelated script followed by a real hub argument (ENOTDIR)',
+  { skip: process.platform !== 'darwin', timeout: 8_000 }, async (t) => {
+    const authToken = 'example-token';
+    const prefix = await dir(t);
+    const evil = join(prefix, 'bin/evil.mjs');
+    const old = await peer(t, { prefix, authToken, entrypoint: 'evil.mjs', scriptArgs: [hub] });
+    // ps inserts a space before the absolute argument. Make that joined path
+    // traverse a file, so native resolution hits ENOTDIR rather than ENOENT.
+    await writeFile(`${evil} `, '');
+    assert.throws(() => realpathSync.native(`${evil} ${hub}`), { code: 'ENOTDIR' });
+    const server = replacement(t);
+    await assert.rejects(listenWithHandover(server, { ...old, authToken }, { container: false }), { code: 'EADDRINUSE' });
+    assert.equal(server.listening, false);
+    assert.equal(old.out(), `${old.port}\n`);
+    assert.equal((await health(old.port, { headers: { authorization: `Bearer ${authToken}` } }))?.pid, old.proc.pid);
   });
 
 test('authenticated native handover accepts slow health within the shared deadline and fails closed after it', { timeout: 8_000 }, async (t) => {
@@ -292,9 +330,9 @@ test('authenticated handover does not send a token to an unverified process', { 
   for (const identity of [{ entrypoint: 'unrelated.mjs', bin: { 'fleet-hub': hub }, scriptArgs: [hub] },
     { packageName: null }, { packageName: 'unrelated' }, { bin: null },
     { relative: true, bin: { 'fleet-hub': './package.json' } }, { nodeFlags: ['--trace-exit'] },
-    { npmLink: true, entrypoint: 'unrelated.mjs', bin: { 'fleet-hub': './bin/unrelated.mjs' } },
-    { npmLink: true, packageName: 'unrelated' }, { npmLink: true, bin: { 'fleet-hub': './package.json' } },
-    { npmLink: true, nodeFlags: ['--trace-exit'] }]) {
+    { npmLink: 'bin', entrypoint: 'unrelated.mjs', bin: { 'fleet-hub': './bin/unrelated.mjs' } },
+    { npmLink: 'bin', packageName: 'unrelated' }, { npmLink: 'bin', bin: { 'fleet-hub': './package.json' } },
+    { npmLink: 'bin', nodeFlags: ['--trace-exit'] }]) {
     const old = await peer(t, { ...identity, authToken });
     const server = replacement(t);
     await assert.rejects(listenWithHandover(server, { ...old, authToken }, { container: false }), (error) => {

@@ -217,21 +217,22 @@ const nodeFlags = new Set(['--no-warnings', '--enable-source-maps', '--trace-war
 
 const isNode = (name) => ['node', 'nodejs'].includes(basename(name ?? ''));
 
-function darwinEntrypoint(command) {
+function darwinEntrypoints(command) {
   const invocation = /^(\S+) ([^\x00-\x1f\x7f]+)\n?$/.exec(command);
-  if (!invocation || !isNode(invocation[1])) return null;
+  if (!invocation || !isNode(invocation[1])) return [];
   let args = invocation[2];
   while (args.startsWith('-')) {
     const end = args.indexOf(' ');
-    if (end === -1) return null;
+    if (end === -1) return [];
     const flag = args.slice(0, end);
     args = args.slice(end + 1);
     if (flag === '--') break;
-    if (!nodeFlags.has(flag)) return null;
+    if (!nodeFlags.has(flag)) return [];
   }
-  // ps flattens argv. Keep spaces through the first entrypoint suffix, which
-  // may be the npm bin symlink. The resolved target must still pass the package check.
-  return /^((?:.*?\/)?bin\/fleet-hub(?:\.mjs)?)(?= |$)/.exec(args)?.[1] ?? null;
+  // ps flattens argv: a suffix followed by a space can still be part of a path.
+  const matches = Array.from(args.matchAll(/(?:^|\/)(?:bin\/|\.bin\/)?fleet-hub(?:\.mjs)?(?= |$)/g),
+    (match) => args.slice(0, match.index + match[0].length));
+  return matches.reverse();
 }
 
 async function sameUidProcess(pid, signal) {
@@ -243,10 +244,10 @@ async function sameUidProcess(pid, signal) {
   const { stdout } = await runFile('/bin/ps', args, options);
   const [uid, comm] = stdout.trim().split(/\s+/);
   if (!/^\d+$/.test(uid) || Number(uid) !== process.getuid() || (darwin && !isNode(comm))) return false;
-  let script;
+  let scripts;
   if (darwin) {
     const { stdout: command } = await runFile('/bin/ps', ['-ww', '-p', String(pid), '-o', 'command='], options);
-    script = darwinEntrypoint(command);
+    scripts = darwinEntrypoints(command);
   } else {
     const proc = `/proc/${pid}`;
     const command = `${await readlink(`${proc}/exe`)}\0${await readFile(`${proc}/cmdline`, { encoding: 'utf8', signal })}`;
@@ -256,15 +257,30 @@ async function sameUidProcess(pid, signal) {
     let i = 0;
     while (nodeFlags.has(argv[i])) i++;
     if (argv[i] === '--') i++;
-    script = argv[i];
+    scripts = [argv[i]];
   }
-  if (!script || script.startsWith('-')) return false;
-  const cwd = isAbsolute(script) ? null : await peerCwd(pid, signal);
-  if (!isAbsolute(script) && (!cwd || !isAbsolute(cwd))) return false;
-  // On Darwin, let the filesystem resolve every component of the candidate;
-  // lexical normalization could erase a misread argv prefix before checking it.
-  const entry = darwin ? realpathSync.native(cwd === null ? script : `${cwd}/${script}`) :
-    realpathSync(cwd === null ? script : resolve(cwd, script));
+  let cwd;
+  for (const script of scripts) {
+    signal.throwIfAborted();
+    if (!script || script.startsWith('-')) continue;
+    let path = script;
+    if (!isAbsolute(script)) {
+      cwd ??= await peerCwd(pid, signal);
+      if (!cwd || !isAbsolute(cwd)) return false;
+      // On Darwin, lexical normalization could erase a misread argv prefix.
+      path = darwin ? `${cwd}/${script}` : resolve(cwd, script);
+    }
+    try {
+      if (await matchesHubEntrypoint(path, darwin, signal)) return true;
+    } catch (error) {
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    }
+  }
+  return false;
+}
+
+async function matchesHubEntrypoint(path, darwin, signal) {
+  const entry = darwin ? realpathSync.native(path) : realpathSync(path);
   if (!entry.endsWith('/bin/fleet-hub.mjs') || !(await stat(entry)).isFile()) return false;
   const root = dirname(dirname(entry));
   const manifest = await open(join(root, 'package.json'), constants.O_RDONLY | constants.O_NONBLOCK);
