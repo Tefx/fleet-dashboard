@@ -18666,7 +18666,7 @@ phases:
       UID 1000 /health (ok: true, pid: 1, version: 0.9.0) + / and /app.mjs byte-matched.'
   - id: v11.11
     name: web/markdown-inline.mjs Emphasis-Wrapped Dollar Formula Delimiter-Seam Alignment
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -18744,6 +18744,8 @@ phases:
     depends_on:
     - v11.10
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T20:37:09.846987Z'
   - id: v11.verify-delta-3
     name: Delta 3 Dual-Node Verification, Chromium Emphasis-Wrapped Formula Smoke
       & Packaging Check
