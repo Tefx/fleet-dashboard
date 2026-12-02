@@ -19814,7 +19814,7 @@ phases:
   - id: v11.verify-delta-8
     name: 'Post-v11.16 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
       & Packaging'
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -19897,6 +19897,8 @@ phases:
     - v11.16
     - v11.17
     agent: integration-verifier
+    claimed_by: integration-verifier
+    claimed_at: '2026-12-02T22:36:33.351727Z'
   - id: v11.17
     name: Calibrate test/web-markdown.test.mjs Timing Guards for Non-Realtime JIT
       Variance (AGENTS.md Law I)
