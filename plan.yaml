@@ -17165,7 +17165,7 @@ phases:
 - id: v11
   name: 'v0.9.0: Native-Substrate Sub-Engine Elimination & O(1) Envelope De-Bloat'
   status: in_progress
-  gate: 'All v11 steps (v11.1..v11.5, v11.uiux, v11.verify, v11.gate) DONE; all five
+  gate: 'All v11 steps (v11.1..v11.6, v11.uiux, v11.verify, v11.gate) DONE; all five
     diagnosed higher-order sub-engines are deleted by name (relax, fitText, getComputedTextLength,
     getBBox, dockBadge, overlaps, reconcileReceipts, previousReceipts, receiptIdentity,
     receipt_aliases, provisional_id, createCitoProjection, summaryLines, top-level
@@ -17775,6 +17775,7 @@ phases:
     - web/styles.css
     depends_on:
     - v11.5
+    - v11.6
     agent: uiux-auditor
   - id: v11.verify
     name: Dual-Node Full Suite, Closed-Loop <hub>:sig_ Telemetry & Packaging/Container
@@ -17847,6 +17848,7 @@ phases:
     - deploy/tizen/build-wgt.sh
     depends_on:
     - v11.5
+    - v11.6
     agent: integration-verifier
   - id: v11.gate
     name: Phase v11 Terminal FULL Gate & ead1391..HEAD Pi_down De-Bloat Verification
@@ -17926,3 +17928,88 @@ phases:
     - v11.uiux
     - v11.verify
     agent: gate-reviewer
+  - id: v11.6
+    name: web/cito-graph.mjs Single-Check Dock Header Height Re-Measure After Admission
+      Overflow
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [Dock Header-Wrap Re-Measure] web/cito-graph.mjs:renderCito — When fitDock
+      is active, if setOverflow(omitted, quietOmitted) increases .cito-header height
+      after initial fitConstellation() + admit(), re-measure once via fitConstellation()
+      (falling back to fallback() if below minimum drawable bounds), re-admit once
+      against the updated capacity, and update overflow text and size so the rendered
+      SVG viewBox height and inline height match the post-overflow drawable container
+      height—with NO while (true) loop and NO re-introduction of relax, fitText, getComputedTextLength,
+      getBBox, dockBadge, or overlaps.
+
+      - [Unit Regression] test/web-widgets.test.mjs — Verify that when setOverflow(omitted,
+      quietOmitted) grows .cito-header in fitDock mode, renderCito re-measures drawable
+      once so the SVG viewBox height matches the post-overflow container height, and
+      falls back to .cito-route-list when post-overflow height drops below minimum
+      drawable bounds.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Analogous to fallback()''s existing single header-growth check (web/cito-graph.mjs:610-614):
+      capture const headerHeight = fitDock ? scene.header.getBoundingClientRect().height
+      : 0 before setOverflow(omitted, quietOmitted); if fitDock && scene.header.getBoundingClientRect().height
+      > headerHeight afterward, run const nextSize = fitConstellation(); if (!nextSize)
+      return fallback(); re-run admit(resolved, nextSize.cap), update setOverflow(omitted,
+      quietOmitted), and assign size = nextSize.
+
+      - Keep strict ES2020/M85 compatibility and textContent-only DOM updates.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: repository implementation inside allowed_paths;
+      rollback: git revert.
+
+      - scope.allowed_paths: ["web/cito-graph.mjs", "test/web-widgets.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json", "bin/**"]
+
+      - protected_state: live port 4790 hub and live Rex sessions untouched.
+
+
+      Admit:
+
+      - node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs passes
+      with 0 failures.
+
+      - FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=<playwright-module-path> node
+      --test --test-concurrency=1 test/live-smoke.test.mjs passes with 0 failures
+      (including 1133x744 compact Cito constellation >= 12px text floor).
+
+      - Grep confirms zero definitions or calls for while (true), relax, fitText,
+      getComputedTextLength, getBBox, dockBadge, or overlaps in web/cito-graph.mjs.
+
+
+      Recovery:
+
+      - Fix failing layout/test assertions within allowed_paths; do not modify test/live-smoke.test.mjs
+      or weaken the 12px text floor assertion—stop and report if another viewport
+      or file outside allowed_paths fails.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+      && FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=<playwright-module-path>
+      node --test --test-concurrency=1 test/live-smoke.test.mjs
+    evidence_template: Header-wrap single re-measure diff in web/cito-graph.mjs, new
+      dock header-growth unit regression in test/web-widgets.test.mjs, and 0-failure
+      outputs for web-widgets, web-es2020-lint, and live-smoke (including 1133x744
+      >= 12px Cito text floor).
+    refs:
+    - web/cito-graph.mjs
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v11.5
+    agent: frontend-engineer
