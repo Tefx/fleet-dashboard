@@ -16971,7 +16971,7 @@ phases:
       \ `bin/**`, `package.json`, `Dockerfile`, and `deploy/tizen/**` untouched"
   - id: v10.uiux-delta-5
     name: Post-v10.22 DELTA Chromium Sent-Canonical, Cold-Start Fallback & TV Audit
-    status: pending
+    status: claimed
     description: "step_type: verification\nrepo_change_policy: no_repo_change\n\n\
       Deliver:\n- Run a strictly read-only Chromium DELTA audit on ephemeral local\
       \ test servers (never touching port 4790 or live Rex sessions) over post-`v10.22`\
@@ -17014,9 +17014,11 @@ phases:
     depends_on:
     - v10.22
     agent: uiux-auditor
+    claimed_by: uiux-auditor
+    claimed_at: '2026-12-02T14:41:45.317806Z'
   - id: v10.verify-delta-6
     name: Post-v10.22 Dual-Node Full-Suite Verification & Unchanged Packaging Check
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -17085,3 +17087,5 @@ phases:
     depends_on:
     - v10.22
     agent: integration-verifier
+    claimed_by: integration-verifier
+    claimed_at: '2026-12-02T14:41:45.317950Z'
