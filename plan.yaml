@@ -15221,7 +15221,7 @@ phases:
   - id: v10.14
     name: Close V10-GATE-02 Legacy Tool-Emoji Stripping & V10-GATE-04 Single-Flight
       Cito Wake Latch
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15300,9 +15300,11 @@ phases:
     - test/collectors-rex.test.mjs
     - test/server-http.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T10:07:35.857469Z'
   - id: v10.15
     name: Close V10-GATE-03 Bidirectional SQLite <-> OSC Cito Arrival Identity Correlation
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15378,6 +15380,8 @@ phases:
     - test/collectors-cito.test.mjs
     - test/core-cito-model.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T10:07:35.857617Z'
   - id: v10.16
     name: Close V10-GATE-01 Canonical-Only Cito Graph, V10-GATE-05 Short Landscape
       TV Route List & E2E Arrival Smoke
