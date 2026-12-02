@@ -17165,10 +17165,10 @@ phases:
 - id: v11
   name: 'v0.9.0: Native-Substrate Sub-Engine Elimination & O(1) Envelope De-Bloat'
   status: in_progress
-  gate: 'All v11 steps (v11.1..v11.11, v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2,
-    v11.verify-delta-3, v11.gate) DONE; all five diagnosed higher-order sub-engines
-    are deleted by name (relax, fitText, getComputedTextLength, getBBox, dockBadge,
-    overlaps, reconcileReceipts, previousReceipts, receiptIdentity, receipt_aliases,
+  gate: 'All v11 steps (v11.1..v11.12, v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2,
+    v11.verify-delta-3, v11.verify-delta-4, v11.gate) DONE; all five diagnosed higher-order
+    sub-engines are deleted by name (relax, fitText, getComputedTextLength, getBBox,
+    dockBadge, overlaps, reconcileReceipts, previousReceipts, receiptIdentity, receipt_aliases,
     provisional_id, createCitoProjection, summaryLines, top-level rails/edges/summary_lines,
     hasUnpairedCloser, filenameGlobEnd, globTailEnd, plainStem, mathSymbols, scriptLetters,
     mathCommand, projectMath, inlineMath, darwinArgv, /usr/bin/ruby); package.json
@@ -17918,9 +17918,9 @@ phases:
 
       Deliver:
 
-      - Audit v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2, and v11.verify-delta-3
-      verifier.report.v2 receipts and inspect git diff ead1391..HEAD across all v11
-      changes.
+      - Audit v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2, v11.verify-delta-3,
+      and v11.verify-delta-4 verifier.report.v2 receipts and inspect git diff ead1391..HEAD
+      across all v11 changes (including v11.12).
 
       - Verify complete removal by name of all five higher-order sub-engines (relax,
       fitText, getComputedTextLength, getBBox, dockBadge, overlaps, reconcileReceipts,
@@ -17938,8 +17938,8 @@ phases:
       on contrived non-UUID receipt collisions, NP-hard global curve/badge collision-free
       aesthetic oracles when opaque paint-order backing and .cito-route-list fallback
       hold, or contrived unescaped multi-currency + unclosed-dollar prose combinations
-      in web/markdown-inline.mjs where all characters remain readable once V11-D02
-      and V11-D03 witnesses pass.
+      in web/markdown-inline.mjs where all characters remain readable once V11-D02,
+      V11-D03, V11-D04, and V11-D05 witnesses pass.
 
       - Emit schema-valid gate.report.v2 validated by /Users/tefx/.pi/agent/scripts/review_report_validator.py
       --kind gate bound to main HEAD.
@@ -17992,6 +17992,8 @@ phases:
     - v11.verify-delta-2
     - v11.11
     - v11.verify-delta-3
+    - v11.12
+    - v11.verify-delta-4
     agent: gate-reviewer
   - id: v11.6
     name: web/cito-graph.mjs Single-Check Dock Header Height Re-Measure After Admission
@@ -18866,3 +18868,142 @@ phases:
 
       - DELTA3-NPM-PACK-AND-TIZEN-CHECK (PROVEN): npm pack --dry-run (fleet-dashboard-0.9.0.tgz,
       28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
+  - id: v11.12
+    name: web/markdown-inline.mjs Linear Theta(n) Math Scanner & Context-Aware Closing
+      Emphasis Check
+    status: pending
+    description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
+      \ contract-and-simplicity]\n\nDeliver:\n- [V11-D04] web/markdown-inline.mjs:inlineParts\
+      \ — Replace the monolithic regex math branch with deterministic Theta(n) linear\
+      \ math-span scanning (zero superlinear backtracking or interior rescanning;\
+      \ '$' + '1'.repeat(50_000) + 'x$', '$1 '.repeat(17_000), and '$1 + '.repeat(17_000)\
+      \ each complete in < 50 ms).\n- [V11-D05] web/markdown-inline.mjs:inlineParts\
+      \ — Enforce context-aware closing checks on unescaped $ / $$ spans (reject trailing\
+      \ $, empty/$-containing $$ interiors, or whitespace/opening-punctuation before\
+      \ close) and allow trailing *{1,2} after close ONLY when matching an active\
+      \ open emphasis marker before end-of-input or closeBoundary; keep closeBoundary\
+      \ unchanged so Budget $5k - **estimate**; compare ($* - b$). preserves <strong>estimate</strong>\
+      \ and literal ($* - b$), while *Budget $5k - compare ($* - b$)*, **$x - y$**,\
+      \ *$x - y$*, **$$x - y$$**, and **$2θ - y$** render emphasis and math spans\
+      \ verbatim.\n- [Invariants] web/markdown-inline.mjs — Preserve ES2020/M85 'gmu'/'uy'\
+      \ compatibility (no /v or /d), textContent-only DOM (zero innerHTML), and zero\
+      \ reintroduced v11.3 deleted symbols.\n- [Tests] test/web-markdown.test.mjs\
+      \ — Add DOM-shape and stripMarkdown regressions for Budget $5k - **estimate**;\
+      \ compare ($* - b$)., *Budget $5k - compare ($* - b$)*, **$x - y$** and *$2θ\
+      \ - y$*, plus the three 50 KB/< 50 ms Theta(n) linear guards.\n\nImplementation\
+      \ Notes (Non-Binding):\n- Replace the monolithic regex math branch in token\
+      \ with (?<dollar>\\$+) and drive inlineParts with token.exec(text) (resetting\
+      \ token.lastIndex = 0 per call) instead of text.matchAll(token) so accepted\
+      \ math spans advance token.lastIndex = mathEnd directly without rescanning interior\
+      \ tokens.\n- Implement a deterministic Theta(n) findMathEnd(at, width) helper\
+      \ inside inlineParts:\n  - Pairwise-disjoint sticky numeric head: const numMathHead\
+      \ = /\\d+(?:[.,]\\d+)*(?:[\\p{L}_^\\\\{}][\\p{L}\\p{N}_^\\\\{}]*)?[\\t ]*[=+*/^<>\\\
+      \\-]/uy; (first character after digits is strictly non-ASCII-digit so \\d+ and\
+      \ \\p{N}* never overlap -> O(n) zero backtracking).\n  - Monotonic lineStop\
+      \ cursor updated via indexOf('\\n', at) / indexOf('\\r', at) only when lineStop\
+      \ < at.\n  - Context-aware closing delimiter check (O(1) amortized per $ via\
+      \ single indexOf(delim, bodyStart) within lineStop): only width === 1 ($) or\
+      \ width === 2 ($$) not preceded by '\\\\' can open; reject if text[closeIdx\
+      \ + width] === '$', if width === 2 interior is empty or contains '$', or if\
+      \ text[closeIdx - 1] is whitespace or /[([{\"'“‘（【「《\\\\]/; after afterClose\
+      \ = closeIdx + width, accept if !next || closeBoundary.test(next), or if next\
+      \ === '*' ONLY when the 1..2 star run matches an active open emphasis marker\
+      \ in openers (openers.some((o) => o.width === stars) || stars === openTotal)\
+      \ AND the character after those stars is end-of-input or closeBoundary.\n- Keep\
+      \ deleted v11.3 symbols absent (hasUnpairedCloser, filenameGlobEnd, globTailEnd,\
+      \ plainStem, mathSymbols, scriptLetters, mathCommand, projectMath, inlineMath).\n\
+      \nBoundary:\n- owner: frontend-engineer; authority: repository implementation\
+      \ inside allowed_paths; material effects: repo files only; rollback: git revert.\n\
+      - scope.allowed_paths: [\"web/markdown-inline.mjs\", \"test/web-markdown.test.mjs\"\
+      ]\n- scope.blocked_paths: [\"plan.yaml\", \".env\", \".env.*\"]\n- protected_state:\
+      \ live port 4790 hub and live Rex sessions untouched.\n\nAdmit:\n- node --test\
+      \ test/web-markdown.test.mjs test/web-es2020-lint.test.mjs test/web-widgets.test.mjs\
+      \ passes with 0 failures.\n- All three 50 KB Theta(n) linear guards complete\
+      \ in < 50 ms; V11-D05 currency/emphasis/math witnesses and existing V11-D02/V11-D03\
+      \ witnesses pass; closeBoundary unchanged; zero reintroduced v11.3 symbols;\
+      \ ES2020/M85 'gmu'/'uy' and textContent-only DOM invariants hold.\n- Consumers:\
+      \ v11.verify-delta-4, v11.gate.\n\nRecovery:\n- Fix failing markdown, ES2020\
+      \ lint, or widget assertions within allowed_paths; stop and report if any consumer\
+      \ outside allowed_paths requires edits."
+    verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs
+    depends_on:
+    - v11.11
+    agent: frontend-engineer
+  - id: v11.verify-delta-4
+    name: Delta 4 Dual-Node Verification, Chromium Linear Math/Emphasis Probe & Packaging
+      Check
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Run dual-Node (v26.13.1 + v20.11.0) node --test test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs test/web-widgets.test.mjs (0 failed/cancelled),
+      including the 50 KB Theta(n) linear-time checks (< 50 ms).
+
+      - Run targeted Chromium node --test test/live-smoke.test.mjs plus a real SQLite-to-Chromium
+      .cito-signals DOM and native title tooltip probe verifying Budget $5k - **estimate**;
+      compare ($* - b$)., *Budget $5k - compare ($* - b$)*, **$x - y$**, *$x - y$*,
+      **$$x - y$$**, **$2θ - y$**, and Budget $5k - **estimate**; compare ($x - y$).
+      with 0 console/page errors.
+
+      - Confirm npm pack --dry-run (fleet-dashboard-0.9.0.tgz, dependencies: {}) and
+      deploy/tizen/build-wgt.sh --check exit 0.
+
+      - Emit schema-valid verifier.report.v2 bound to post-v11.12 main HEAD validated
+      by review_report_validator.py --kind verifier.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Reuse v11.verify and v11.verify-delta-1..3 evidence for untouched suites and
+      CLI/Docker checks; run only the targeted web/markdown-inline.mjs delta cone,
+      Chromium probe, linear-time check, and packaging/Tizen checks.
+
+      - Use ephemeral high ports only and clean up temporary processes/files in finally;
+      never touch live port 4790 or live Rex sessions.
+
+
+      Boundary:
+
+      - owner: integration-verifier; authority: read-only test/browser/packaging execution
+      and report emission; no repository edits.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: repository working tree, live port 4790 hub, and live Rex
+      sessions untouched.
+
+
+      Admit:
+
+      - Valid verifier.report.v2 passing review_report_validator.py --kind verifier
+      bound to post-v11.12 main HEAD with 0 failed/cancelled tests on Node v26.13.1
+      and v20.11.0, passing 50 KB linear-time check, passing Chromium .cito-signals
+      DOM and native title tooltip probe (0 console/page errors), and exit 0 for npm
+      pack --dry-run (fleet-dashboard-0.9.0.tgz, dependencies: {}) and deploy/tizen/build-wgt.sh
+      --check.
+
+      - Consumers: v11.gate.
+
+
+      Recovery:
+
+      - If Playwright/Chromium or Node v20.11.0 binary is absent, or if any check
+      fails, report exact blocker/failure witnesses without silently skipping checks
+      or editing repository files.'
+    verification: Dual-Node (v26.13.1 + v20.11.0) node --test test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs test/web-widgets.test.mjs + 50 KB linear-time
+      check, targeted Chromium test/live-smoke.test.mjs + SQLite-to-Chromium .cito-signals
+      DOM/tooltip probe, npm pack --dry-run, and deploy/tizen/build-wgt.sh --check
+      emitting verifier.report.v2 validated via review_report_validator.py --kind
+      verifier.
+    depends_on:
+    - v11.12
+    agent: integration-verifier
