@@ -3,7 +3,7 @@
 // In particular, an invalid link cannot retry its destination from a nested '['.
 const closeBoundary = /[\s.,!?;:)\]>}"'”’…—：，。、；！？）】」》]/;
 const wordOrDigit = /[\p{L}\p{N}]/u;
-const dotContinue = /[\p{L}\p{N}*_]/u;
+const citation = /\[\^?\d{1,4}\]/y;
 const token = new RegExp([
   /(?<prefix>^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+)/.source,
   /(?<!`)`(?<code>[^`\r\n]+)`(?!`)/.source,
@@ -35,8 +35,11 @@ function inlineParts(input) {
 
   const markerCloseBoundary = (at) => {
     const after = text[at];
-    return !after || (closeBoundary.test(after) &&
-      (after !== '.' || !text[at + 1] || !dotContinue.test(text[at + 1])));
+    if (!after) return true;
+    if (!closeBoundary.test(after)) return false;
+    if (after !== '.' || !text[at + 1] || closeBoundary.test(text[at + 1])) return true;
+    citation.lastIndex = at + 1;
+    return citation.test(text);
   };
   const findMathEnd = (at, width) => {
     if (width > 2 || text[at - 1] === '\\') return -1;

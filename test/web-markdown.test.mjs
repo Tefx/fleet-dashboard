@@ -87,6 +87,7 @@ test('bare paths, globs and unmatched delimiters stay literal', (t) => {
     '*.mjs **/src README.* src/**/foo*',
     'Match *worker.mjs and *worker_[ab].log or *worker_{build*,test*}.log',
     '备注：*测试*.脚本…', '*file*.*', 'Artifacts: release*.tar.gz*…',
+    'Match *file*.[ch] now.', '*test*.[a-z]', '*test*.[0-9]', '*file*.{c,h}', '*file*.[12345]',
     String.raw`*Review src\*.mjs*`, '**Review src/*.mjs**', '*see [ab]*', '**see {a,b}**',
     'src/[abc](pattern)', '*Clipped', '**unfinished…', 'end*', 'Clipped`', '`src/…',
     'build_123*opaque node**id run`id foo/bar_baz',
@@ -212,6 +213,8 @@ test('periods before citations close formulas and emphasis without consuming the
     ['Use **$x - y$**.[1]', ['Use ', ['strong', '', ['$x - y$']], '.[1]'], 'Use $x - y$.[1]'],
     ['*Use $x - y$.*', [['em', '', ['Use $x - y$.']]], 'Use $x - y$.'],
     ['Use **note**.[1]', ['Use ', ['strong', '', ['note']], '.[1]'], 'Use note.[1]'],
+    ['Use **note**.[^12]', ['Use ', ['strong', '', ['note']], '.[^12]'], 'Use note.[^12]'],
+    ['Use **note**.[1234]', ['Use ', ['strong', '', ['note']], '.[1234]'], 'Use note.[1234]'],
   ]) {
     const fragment = renderMarkdownInline(source);
     assert.deepEqual(shape(fragment), ['#fragment', '', children], source);
@@ -255,11 +258,13 @@ test('large dollar runs preserve projection within the runtime budget', (t) => {
   }
 });
 
-test('50 KB dollar inputs preserve plain text and DOM within the linear runtime budget', (t) => {
+test('50 KB dollar and citation inputs preserve plain text and DOM within the linear runtime budget', (t) => {
   setupDom(t);
-  for (const [label, source, budgetMs = 250] of [
+  const unclosedCitation = '*a*.[' + '1'.repeat(50_000);
+  for (const [label, source, budgetMs = 250, children] of [
     ['ASCII digit run', '$' + '1'.repeat(50_000), 50],
     ['ASCII quote run', '$5 - ' + '"'.repeat(50_000) + '$', 50],
+    ['unclosed citation bracket', unclosedCitation, 50, ['*', unclosedCitation.slice(1)]],
     ['long numeric head without an operator', '$' + '1'.repeat(50_000) + 'x$'],
     ['repeated prices', '$1 '.repeat(17_000)],
     ['repeated numeric heads with operators', '$1 + '.repeat(17_000)],
@@ -267,7 +272,7 @@ test('50 KB dollar inputs preserve plain text and DOM within the linear runtime 
     const plain = source.trimEnd();
     const { fragment, stripped, elapsed } = measureProjection(source);
     assert.equal(stripped, plain);
-    assert.deepEqual(shape(fragment), ['#fragment', '', [plain]]);
+    assert.deepEqual(shape(fragment), ['#fragment', '', children ?? [plain]]);
     const timing = `${label} (${source.length} bytes): ${elapsed.toFixed(2)} ms`;
     assert.ok(elapsed <= budgetMs, timing);
     t.diagnostic(timing);
