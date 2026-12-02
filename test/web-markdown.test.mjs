@@ -157,9 +157,22 @@ test('dollar formula closers cannot consume the opening dollar of a word or pric
   }
 });
 
-test('ASCII closing quotes and apostrophes stay literal inside dollar formulas', (t) => {
+test('ASCII closing quotes and primes stay literal inside dollar formulas', (t) => {
   setupDom(t);
-  for (const formula of ['$s = "A - B"$', "$s = 'A - B'$", "$f' - g'$"]) assertLiteral(formula);
+  for (const source of [
+    '$s = "A - B"$', "$s = 'A - B'$", "$f' - g'$",
+    "Compare ($f'' - g''$).", '$s = "A - B "$',
+    "Compare ($$f'' - g''$$).", '$$s = "A - B "$$',
+    String.raw`$s = "A - B \" "$`, String.raw`$s = "A - B \\\" "$`,
+  ]) {
+    assert.deepEqual(shape(renderMarkdownInline(source)), ['#fragment', '', [source]], source);
+    assert.equal(stripMarkdown(source), source);
+  }
+
+  const evenBackslashes = String.raw`$s = "A - B \\" "$`;
+  const children = ['$s = "A', ' ', String.raw`B \\" "$`];
+  assert.deepEqual(shape(renderMarkdownInline(evenBackslashes)), ['#fragment', '', children]);
+  assert.equal(stripMarkdown(evenBackslashes), children.join(''));
 });
 
 test('dollar formulas stay literal inside strong and emphasis delimiters', (t) => {
@@ -177,6 +190,8 @@ test('dollar formulas stay literal inside strong and emphasis delimiters', (t) =
     ['**$2² - y$**', [['strong', '', ['$2² - y$']]], '$2² - y$'],
     ['*$2₁ - y$*', [['em', '', ['$2₁ - y$']]], '$2₁ - y$'],
     ['**$s = "A - B"$**', [['strong', '', ['$s = "A - B"$']]], '$s = "A - B"$'],
+    ["**Compare ($f'' - g''$).**", [['strong', '', ["Compare ($f'' - g''$)."]]], "Compare ($f'' - g''$)."],
+    ['**$s = "A - B "$**', [['strong', '', ['$s = "A - B "$']]], '$s = "A - B "$'],
     ['**compare $[$ now**', [['strong', '', ['compare $[$ now']]], 'compare $[$ now'],
     ['（**$x - y$**）', ['（', ['strong', '', ['$x - y$']], '）'], '（$x - y$）'],
     ['请看：**$x - y$**！', ['请看：', ['strong', '', ['$x - y$']], '！'], '请看：$x - y$！'],
@@ -207,7 +222,7 @@ test('large dollar runs preserve projection within the runtime budget', (t) => {
     assert.equal(stripped, plain);
     assert.equal(fragment.textContent, plain);
     assert.deepEqual(shape(fragment.children[fragment.children.length - 1]), last);
-    assert.ok(elapsed < 1000, `Projection of ${source.length} bytes took ${elapsed.toFixed(1)} ms`);
+    assert.ok(elapsed < 50, `Projection of ${source.length} bytes took ${elapsed.toFixed(1)} ms`);
   }
 });
 
@@ -215,6 +230,7 @@ test('50 KB dollar inputs preserve plain text and DOM in under 50 ms each', (t) 
   setupDom(t);
   for (const [label, source, budgetMs = 50] of [
     ['ASCII digit run', '$' + '1'.repeat(50_000), 5],
+    ['ASCII quote run', '$5 - ' + '"'.repeat(50_000) + '$', 5],
     ['long numeric head without an operator', '$' + '1'.repeat(50_000) + 'x$'],
     ['repeated prices', '$1 '.repeat(17_000)],
     ['repeated numeric heads with operators', '$1 + '.repeat(17_000)],

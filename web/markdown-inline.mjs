@@ -61,7 +61,16 @@ function inlineParts(input) {
       if (mathClosePrefix.test(before)) return -1;
       if (before === '"' || before === "'") {
         const beforeQuote = text[close - 2];
-        if (!beforeQuote || openBoundary.test(beforeQuote) || mathClosePrefix.test(beforeQuote)) return -1;
+        if (!beforeQuote || openBoundary.test(beforeQuote) || mathClosePrefix.test(beforeQuote)) {
+          // Scan only this dollar gap. Consuming escape pairs leaves quotes after even backslash runs visible.
+          let odd = false;
+          for (let i = start; i < close; i++) {
+            const char = text[i];
+            if (char === '\\') i++;
+            else if (char === before) odd = !odd;
+          }
+          if (odd) return -1;
+        }
       }
     }
 
