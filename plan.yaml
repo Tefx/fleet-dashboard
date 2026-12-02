@@ -17045,7 +17045,7 @@ phases:
       and `v10.uiux-delta-4` (`7d1068f`) for unchanged surfaces.'
   - id: v10.verify-delta-6
     name: Post-v10.22 Dual-Node Full-Suite Verification & Unchanged Packaging Check
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -17116,3 +17116,27 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T14:41:45.317950Z'
+    done_at: '2026-12-02T15:02:26.932415+00:00'
+    evidence: '## Verification Receipt (`v10.verify-delta-6`)
+
+      - Validator: `review_report_validator.py --kind verifier --binding /tmp/fleet-v10-verify/v10.verify-delta-6.binding.json
+      /tmp/fleet-v10-verify/v10.verify-delta-6.report.json` (`exit 0`, `valid: true`,
+      `binding_checked: true`, `evidence_disposition: POSITIVE_EVIDENCE`, bound `git:22dd6e25617e42f6daa4d0c7bd36e4d0e24d9ad9`)
+
+      - `DELTA6-NODE26-FULL-SUITE` (`PROVEN`): unfiltered `node --test --test-concurrency=1
+      test/*.test.mjs` on Node `v26.13.1` (`FLEET_SMOKE_LIVE_HOST=0`, `<playwright-module-path>`)
+      passed `424/0/1` (total `425`, only documented live-Rex skip), exit `0`.
+
+      - `DELTA6-NODE20-FULL-SUITE` (`PROVEN`): unfiltered `node --test --test-concurrency=1
+      test/*.test.mjs` on Node `v20.11.0` passed `423/0/2` (total `425`, only documented
+      live-Rex + Node `>=22.6` TS-loader skips), exit `0`.
+
+      - `DELTA6-PACKAGING-UNCHANGED` (`PROVEN`): `git diff --name-only daabec9fa41ac017add67dca4ad1792d21fe5627..22dd6e25617e42f6daa4d0c7bd36e4d0e24d9ad9
+      -- extensions/ bin/ package.json Dockerfile deploy/tizen/` empty; prior `v10.verify`
+      (`daabec9`) `npm pack`, `build-wgt.sh`, and Docker `/health` receipts reused
+      for unchanged delivery mechanics.
+
+      - `DELTA6-V10-22-CLOSURE` (`PROVEN`): all `v10.22` collector, core, widget,
+      ES2020 lint, and Chromium `sent`-canonical / cold-start / 4-stage regressions
+      passed on both Node versions; `main` advanced only by `plan.yaml` (`d79f646`
+      from `v10.uiux-delta-5`).'
