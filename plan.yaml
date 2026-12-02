@@ -13996,7 +13996,7 @@ phases:
   - id: v10.5
     name: Rex Collector Native Root C7 Scrubbing, Fixed Ingress Projection, Wake Freshness
       & Closed-Loop Tests
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14093,6 +14093,18 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T08:00:23.789027Z'
+    done_at: '2026-12-02T08:16:32.973436+00:00'
+    evidence: 'Implemented and integrated v10.5 at commit 42e3bd0ce59ddbd086a1efd39da8bb1d84356173:
+      scrubbed native OSC 7501 root.title, root.msg, and ingress free text via src/core/c7-redact.mjs
+      (stripping legacy tool-prefix emojis only on tool/last fields) and projected
+      pi/meta, pi/detail, vectl/plan, and pi/nunc onto closed minimal allowlists in
+      src/collectors/rex-collector.mjs; reset host.complete = false, host.sys = null,
+      and host.panels stale = true on deactivate(''idle_sleep''|''stopped'') and committed
+      deltaEvents in monotonic observation timestamp order; enforced strict legacy
+      vectl/plan completion inference and cwd-scoped planProgress baselines in src/core/normalize.mjs;
+      added real rex-status-bridge.mjs -> rex-collector.mjs closed-loop test in test/collectors-rex.test.mjs
+      and unconditional wrong-platform reader recording in test/collectors-host-sys.test.mjs.
+      Verified 119/119 passed on rebased Node v26.13.1; removed v10.5 worktree.'
   - id: v10.6
     name: Cito Unread/Degraded Authority, HTTP idle_sleep Quiescence, CLI Auth/Handover
       & Tizen Recovery Closure
