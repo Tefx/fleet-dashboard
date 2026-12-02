@@ -688,6 +688,14 @@ canvas, svg { max-width: 100%; }
 #workbench #cito .cito-route-list { overflow-y: visible; }
 svg.topology { display: block; width: 100%; height: auto; }
 svg.topology text { fill: var(--muted); font: 500 var(--telemetry-font)/1.2 var(--font-mono); }
+svg.topology .cito-actor-name, svg.topology .cito-actor-repo {
+  font-family: var(--font-sans);
+  paint-order: stroke;
+  stroke: var(--ground);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+svg.topology .cito-actor-name { fill: var(--text, currentColor); }
 .topology .edge-underlay { stroke: var(--ground); stroke-width: var(--edge-underlay); fill: none; }
 .topology .quiet { --route-ink: var(--subtle); }
 .topology .recent { --route-ink: var(--cpu); }

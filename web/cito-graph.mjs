@@ -4,7 +4,6 @@ const SIGNAL_HISTORY_LIMIT = 4096;
 const scenes = new WeakMap();
 const identifier = (value) => typeof value === 'string' && value.length > 0;
 const direction = (from, to) => JSON.stringify([from, to]);
-const pair = (from, to) => from < to ? direction(from, to) : direction(to, from);
 
 function svgElement(name, attributes = {}, text) {
   const node = document.createElementNS(NS, name);
@@ -32,12 +31,6 @@ export function normalizePanelBindings(model, panelKey) {
   const value = bindings[panelKey];
   return (Array.isArray(value) ? value : [value])
     .filter((row) => row != null && typeof row === 'object' && !Array.isArray(row));
-}
-
-function hash(text) {
-  let value = 2166136261;
-  for (let i = 0; i < text.length; i++) value = Math.imul(value ^ text.charCodeAt(i), 16777619);
-  return value >>> 0;
 }
 
 function joinPanel(actor, panel, panelKey, options) {
@@ -233,137 +226,69 @@ function drawable(scene, options, full) {
       px(css.paddingBottom) - heightOf(header) - ledger - 2 * px(css.rowGap));
   }
   // An explicit height is a drawable budget, e.g. for standalone hosts that
-  // measure their own chrome. Still respect a known zero-width (hidden) mount.
+  // provide their own chrome budget. Still respect a zero-width (hidden) mount.
   const height = Math.floor(options.height ?? available);
   const large = options.tv && viewport?.innerWidth >= 2560 && viewport.innerHeight >= 1400;
   const portrait = viewport?.innerWidth < 1024;
   const standardTv = options.tv && (portrait || (width >= 700 && height >= 200));
   const fullWeb = full && !options.tv;
-  const [minW, minH, sprite, font, label, clearance, cap] = large ? [1040, 300, 60, 24, 232, 18, 10] :
-    standardTv ? [700, 200, 40, 16, 174, 12, 6] :
-      [480, fullWeb ? 272 : 132, 20, portrait ? 16 : 12, portrait ? 174 : 112, 12, fullWeb ? 12 : 6];
-  if (width >= minW && height >= minH) return { width, height, sprite, font, label, clearance, cap };
+  const [minW, minH, sprite, font, label, limit] = large ? [1040, 300, 60, 24, 232, 10] :
+    standardTv ? [700, 200, 40, 16, 174, 6] :
+      [480, fullWeb ? 272 : 132, 20, portrait ? 16 : 12, portrait ? 174 : 112, fullWeb ? 12 : 6];
+  if (!(width >= minW && height >= minH)) return;
+  const columns = Math.floor(width / (label + 8));
+  const rows = Math.floor(height / (sprite + 2 * font + 10));
+  return { width, height, sprite, font, label, columns, rows, cap: Math.min(limit, columns * rows) };
 }
 
 function admit({ actors, routes, omittedActive }, cap) {
   const human = actors.find(({ kind }) => kind === 'human');
   const ids = new Set(human ? [human.id] : []);
-  const links = [];
+  const links = [], omittedRoutes = [];
+  let omitted = omittedActive, quietOmitted = 0;
   for (const route of routes) {
-    if (Number.isFinite(cap) && links.length === ROUTE_LIMIT) break;
-    const missing = new Set([route.from, route.to].filter((id) => !ids.has(id)));
-    if (ids.size + missing.size > cap) continue;
-    for (const id of missing) ids.add(id);
-    links.push(route);
+    const { from, to, activity } = route;
+    const missing = Number(!ids.has(from)) + Number(to !== from && !ids.has(to));
+    if (links.length === ROUTE_LIMIT || ids.size + missing > cap) {
+      omittedRoutes.push(route);
+      if (activity) omitted++;
+      else quietOmitted++;
+    } else {
+      ids.add(from);
+      ids.add(to);
+      links.push(route);
+    }
   }
-  const hidden = routes.length - links.length;
-  const hiddenActive = routes.filter(({ activity }) => activity).length - links.filter(({ activity }) => activity).length;
   return { actors: actors.filter(({ id }) => ids.has(id)).sort((a, b) => a.id < b.id ? -1 : 1), links,
-    omitted: omittedActive + hiddenActive, quietOmitted: hidden - hiddenActive };
+    omittedRoutes, omitted, quietOmitted };
 }
 
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-
-function lattice(actors, { width, height, sprite, font, label, clearance }, extraLabelHeight) {
-  const x0 = width * 0.42, y0 = height * 0.5;
-  const left = label / 2 + clearance, top = sprite / 2 + 2;
-  const bottom = height - sprite / 2 - font * 2 - extraLabelHeight - 5;
-  // Give clustered project actors' ports room below the preceding label row when the dock can spare it.
-  const projects = new Set();
-  const clustered = actors.some(({ projectKey }) => {
-    if (!projectKey) return false;
-    if (projects.has(projectKey)) return true;
-    projects.add(projectKey);
-    return false;
-  });
-  const row = sprite + font * 2 + extraLabelHeight + 6;
-  const pitchX = label + 8, pitchY = clustered && bottom - top >= 2 * (row + clearance) ? row + clearance : row;
-  const fitAxis = (anchor, low, high, pitch, slide) => {
-    const slotsIn = (span) => Math.floor(span / pitch) + 1;
-    const count = slotsIn(high - low);
-    const index = slide ? clamp(Math.round((anchor - low) / pitch), 0, count - 1) : slotsIn(anchor - low) - 1;
-    const first = slide ? clamp(anchor - index * pitch, low, high - (count - 1) * pitch) : anchor - index * pitch;
-    return { first, index, count: slide ? count : slotsIn(high - first) };
-  };
-  let x = fitAxis(x0, left, width - left, pitchX, false);
-  let y = fitAxis(y0, top, bottom, pitchY, false);
-  // Keep the human at the focal well unless moving the lattice recovers slots.
-  if (x.count * y.count < actors.length) {
-    y = fitAxis(y0, top, bottom, pitchY, true);
-    if (x.count * y.count < actors.length) x = fitAxis(x0, left, width - left, pitchX, true);
-  }
-  return { x, y, x0, y0, left, top, bottom, pitchX, pitchY };
+function gridPositions(actors, size) {
+  const count = actors.length;
+  if (!count) return new Map();
+  const { width, height, font, label, sprite } = size;
+  const columns = Math.min(size.columns, Math.max(Math.ceil(Math.sqrt(count)), Math.ceil(count / size.rows)));
+  const rows = Math.ceil(count / columns);
+  const cellWidth = width / columns, cellHeight = height / rows;
+  const human = actors.find(({ kind }) => kind === 'human');
+  // Reserve a middle cell and place the human as close to the center as that cell allows.
+  const anchor = Math.floor((rows - 1) / 2) * columns + Math.floor((columns - 1) / 2);
+  const toward = (mid, center, slack) => Math.max(mid - slack, Math.min(center, mid + slack));
+  let next = 0;
+  return new Map(actors.map(({ id }) => {
+    const focal = id === human?.id;
+    if (!focal && human && next === anchor) next++;
+    const slot = focal ? anchor : next++;
+    let x = (slot % columns + 0.5) * cellWidth;
+    let y = (Math.floor(slot / columns) + 0.5) * cellHeight - (rows === 1 ? 0 : font);
+    if (focal) {
+      x = toward(x, width / 2, (cellWidth - label - 8) / 2);
+      if (rows > 1) y = toward(y, height / 2, (cellHeight - sprite - 2 * font - 10) / 2);
+    }
+    return [id, { x: Math.round(x), y: Math.round(y) }];
+  }));
 }
 
-function relax(actors, links, { width, height }, packing) {
-  const { x, y, x0, y0, left, top, bottom, pitchX, pitchY } = packing;
-  const humanIndex = actors.findIndex(({ kind }) => kind === 'human');
-  const pts = actors.map(({ id }, i) => {
-    const angle = hash(id) / 4294967296 * 2 * Math.PI;
-    return i === humanIndex ? { x: x0, y: y0, vx: 0, vy: 0 } : {
-      x: clamp(x0 + Math.cos(angle) * width * 0.34, left, width - left),
-      y: clamp(y0 + Math.sin(angle) * height * 0.37, top, bottom), vx: 0, vy: 0,
-    };
-  });
-  const routed = new Set(links.map(({ key }) => key));
-  const count = pts.length;
-  const springs = new Float64Array(count * (count - 1) / 2);
-  let k = 0;
-  for (let i = 0; i < count; i++) for (let j = i + 1; j < count; j++) {
-    const key = actors[i].projectKey;
-    const project = key && key === actors[j].projectKey;
-    springs[k++] = project ? 0.014 : routed.has(pair(actors[i].id, actors[j].id)) ? 0.004 : 0;
-  }
-  for (let step = 0; step < 35; step++) {
-    k = 0;
-    for (let i = 0; i < count; i++) {
-      const a = pts[i];
-      for (let j = i + 1; j < count; j++) {
-        const b = pts[j];
-        const dx = (b.x - a.x) / pitchX, dy = (b.y - a.y) / pitchY;
-        const gap = dx * dx + dy * dy;
-        const force = springs[k++] - 0.11 * Math.max(0, 2 - gap);
-        if (force === 0) continue;
-        const fx = (dx || (gap === 0 ? 0.1 : 0)) * force * pitchX, fy = dy * force * pitchY;
-        a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy;
-      }
-    }
-    for (let i = 0; i < count; i++) {
-      if (i === humanIndex) continue;
-      const p = pts[i];
-      p.vx = (p.vx + (x0 - p.x) * 0.002) * 0.65;
-      p.vy = (p.vy + (y0 - p.y) * 0.002) * 0.65;
-      p.x = clamp(p.x + p.vx, left, width - left);
-      p.y = clamp(p.y + p.vy, top, bottom);
-    }
-  }
-  // Admission has reserved a distinct legal slot for every actor.
-  const crowded = pts.some((a, i) => pts.some((b, j) => i < j && Math.abs(a.x - b.x) < pitchX && Math.abs(a.y - b.y) < pitchY));
-  if (crowded) {
-    const slots = [];
-    for (let row = 0; row < y.count; row++) {
-      for (let col = 0; col < x.count; col++) {
-        const slot = { x: x.first + col * pitchX, y: y.first + row * pitchY };
-        if (humanIndex >= 0 && col === x.index && row === y.index) Object.assign(pts[humanIndex], slot);
-        else slots.push(slot);
-      }
-    }
-    pts.forEach((p, i) => {
-      if (i === humanIndex) return;
-      let best = 0, distance = Infinity;
-      slots.forEach(({ x, y }, j) => {
-        const d = ((x - p.x) / pitchX) ** 2 + ((y - p.y) / pitchY) ** 2;
-        if (d < distance) { best = j; distance = d; }
-      });
-      Object.assign(p, slots.splice(best, 1)[0]);
-    });
-  }
-  return new Map(actors.map(({ id }, i) => [id, { x: Math.round(pts[i].x), y: Math.round(pts[i].y) }]));
-}
-
-const ACTOR_PAD = 5;
-const rect = (x, y, w, h, pad = 0) => ({ left: x - pad, top: y - pad, right: x + w + pad, bottom: y + h + pad });
-const overlaps = (a, b) => a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom;
 function cubicPoint([a, b, c, d], t) {
   const s = 1 - t;
   const axis = (k) => s ** 3 * a[k] + 3 * s * s * t * b[k] + 3 * s * t * t * c[k] + t ** 3 * d[k];
@@ -379,9 +304,9 @@ function cubic(points) {
 
 // Construct each lane directly from its endpoints. Crossings with other
 // routes and actor labels are resolved by SVG paint order, not by rerouting.
-function curves(from, to, positions, { sprite, width, height }, twin) {
+function curves(from, to, positions, { sprite, width, height, font }, twin) {
   const a = positions.get(from), b = positions.get(to);
-  const r = sprite / 2, dock = r + 7, inset = 5;
+  const r = sprite / 2, dock = r + 7, inset = (font + 4) / 2 + 1;
   const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
   if (from === to) {
     const up = a.y >= 2 * dock + inset;
@@ -407,52 +332,23 @@ function curves(from, to, positions, { sprite, width, height }, twin) {
     cubic([shift(end, -lane), shift(second, -spread), shift(first, -spread), shift(start, -lane)])];
 }
 
-function fitText(node, text, width, measure, lineStep = 0) {
-  const fits = (copy) => measure(node, copy) <= width;
-  const ellipsize = (word) => {
-    const chars = Array.from(word);
-    const prefix = (n) => chars.slice(0, n).join('') + '…';
-    let lo = 0, hi = chars.length - 1;
-    while (lo < hi) {
-      const mid = Math.ceil((lo + hi) / 2);
-      if (fits(prefix(mid))) lo = mid;
-      else hi = mid - 1;
-    }
-    return prefix(lo);
-  };
-  if (!lineStep) {
-    node.textContent = ellipsize(text);
-    return;
+function truncateLabel(text, limit) {
+  let count = 0, end = 0, previous = 0;
+  for (const char of text) {
+    if (count === limit) return `${text.slice(0, previous)}…`;
+    previous = end;
+    end += char.length;
+    count++;
   }
-  const lines = [];
-  let line = '';
-  for (const token of text.trim().split(/\s+/)) {
-    const next = line ? `${line} ${token}` : token;
-    if (fits(next)) line = next;
-    else {
-      if (line) lines.push(line);
-      if (lines.length === 2) {
-        const last = lines[1];
-        if (!last.endsWith('…')) lines[1] = fits(last + '…') ? last + '…' : ellipsize(last);
-        line = '';
-        break;
-      }
-      line = fits(token) ? token : ellipsize(token);
-    }
-  }
-  if (line) lines.push(line);
-  node.textContent = '';
-  if (lines.length === 1) node.textContent = lines[0];
-  else lines.forEach((copy, i) => node.append(svgElement('tspan', { x: 0, dy: i ? lineStep : 0 }, copy)));
+  return text;
 }
 
 function paintActors(scene, actors, size, options) {
   const { names, nodes } = scene;
-  const pending = [];
-  const radius = size.sprite / 2, lineStep = size.font + 2, baseline = radius + size.font - 2;
-  const halo = 'paint-order:stroke;stroke:var(--ground);stroke-width:3px;stroke-linejoin:round';
-  const labelFont = `${size.font}px var(--font-sans,sans-serif)`;
-  const repoY = radius + size.font * 2 - 4;
+  const radius = size.sprite / 2, baseline = radius + size.font - 2;
+  // Budget one em per code point, including wide glyphs, plus room for the halo.
+  const labelLimit = Math.floor((size.label - 6) / size.font);
+  const repoY = baseline + size.font;
   const ids = new Set(actors.map(({ id }) => id));
   for (const [id, { group }] of nodes) if (!ids.has(id)) { group.remove(); nodes.delete(id); }
   for (const actor of actors) {
@@ -487,86 +383,25 @@ function paintActors(scene, actors, size, options) {
         style: 'image-rendering:pixelated' }));
     } else group.append(svgElement('text', { 'text-anchor': 'middle', 'dominant-baseline': 'central',
       style: `font-size:${size.font}px;fill:${ink}` }, monogram));
-    const name = svgElement('text', { 'text-anchor': 'middle', class: 'cito-actor-name', y: baseline,
-      style: `font:500 ${labelFont};fill:var(--text,currentColor);${halo}` }, label);
-    group.append(name);
-    const repo = repo_name && svgElement('text', { 'text-anchor': 'middle', class: 'cito-actor-repo', y: repoY,
-      style: `font:${labelFont};${halo}` }, repo_name);
-    if (repo) group.append(repo);
-    pending.push({ record, name, repo, label, repo_name, wrapHeight: 0 });
-  }
-  // Batch the initial ink reads and final obstacle measurements, so mounting
-  // a fresh lattice does not force layout for each actor's writes.
-  // Scope font metrics to this paint: subsequent paints may see new fonts.
-  const measure = () => {
-    const lengths = new Map();
-    return (node, text) => {
-      if (!lengths.has(text)) {
-        if (node.textContent !== text) node.textContent = text;
-        lengths.set(text, node.getComputedTextLength?.() ?? 0);
-      }
-      return lengths.get(text);
-    };
-  };
-  const nameLength = measure(), repoLength = measure();
-  const overflow = pending.flatMap((entry) => {
-    const nameFits = nameLength(entry.name, entry.label) <= size.label;
-    const repoFits = !entry.repo || repoLength(entry.repo, entry.repo_name) <= size.label;
-    return nameFits && repoFits ? [] : [{ entry, nameFits, repoFits }];
-  });
-  for (const { entry, nameFits, repoFits } of overflow) {
-    const { name, repo, label, repo_name } = entry;
-    if (!nameFits) fitText(name, label, size.label, nameLength, lineStep);
-    if (name.children.length > 1) entry.wrapHeight = lineStep;
-    if (repo) {
-      if (!repoFits) fitText(repo, repo_name, size.label, repoLength);
-      if (entry.wrapHeight) repo.setAttribute('y', repoY + entry.wrapHeight);
-    }
-  }
-  const bounds = (node, y, extra = 0) => {
-    const box = node.getBBox?.();
-    if (box?.width && box.height) return rect(box.x, box.y, box.width, box.height, ACTOR_PAD);
-    const width = Math.min(node.getComputedTextLength?.() || size.label, size.label);
-    return rect(-width / 2, y - size.font, width, size.font * 1.25 + extra, ACTOR_PAD);
-  };
-  for (const { record, name, repo, wrapHeight } of pending) {
-    record.obstacles = [rect(-radius, -radius, size.sprite, size.sprite, 5), bounds(name, baseline, wrapHeight)];
-    // A wrapped name without a repository still has a lower second baseline
-    // than the unwrapped name/repository pair used by the layout budget.
-    record.extraLabelHeight = wrapHeight && (repo ? wrapHeight : 4);
-    if (repo) record.obstacles.push(bounds(repo, repoY + wrapHeight));
+    const appendLabel = (className, y, text) => group.append(svgElement('text', {
+      'text-anchor': 'middle', class: className, y, style: `font-size:${size.font}px`,
+    }, truncateLabel(text, labelLimit)));
+    appendLabel('cito-actor-name', baseline, label);
+    if (repo_name) appendLabel('cito-actor-repo', repoY, repo_name);
   }
 }
 
-function dockBadge(point, w, h, size, placed) {
-  const { width, height } = size;
-  const x0 = clamp(point.x, w / 2, width - w / 2), y0 = clamp(point.y, h / 2, height - h / 2);
-  const candidate = (x, y) => {
-    const box = rect(x - w / 2, y - h / 2, w, h);
-    return box.left >= 0 && box.top >= 0 && box.right <= width && box.bottom <= height &&
-      placed.every((other) => !overlaps(box, other));
-  };
-  // Try the exact dock first, then search a bounded grid nearest the route.
-  if (candidate(x0, y0)) { placed.push(rect(x0 - w / 2, y0 - h / 2, w, h, 2)); return { x: x0, y: y0 }; }
-  let closest = Infinity, dock;
-  for (let y = h / 2; y <= height - h / 2; y += h / 2) {
-    for (let x = w / 2; x <= width - w / 2; x += w / 2) {
-      const d = (x - x0) ** 2 + (y - y0) ** 2;
-      if (d < closest && candidate(x, y)) { closest = d; dock = { x, y }; }
-    }
-  }
-  if (dock) placed.push(rect(dock.x - w / 2, dock.y - h / 2, w, h, 2));
-  return dock;
+function unreadBadge({ x, y }, font, text, title) {
+  const h = font + 4, w = text.length * font * 0.65 + 8;
+  const badge = svgElement('g', { class: 'edge-unread-badge', 'aria-label': title });
+  badge.append(svgElement('rect', { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: h / 2 }),
+    svgElement('text', { x, y, 'text-anchor': 'middle', 'dominant-baseline': 'central', style: `font-size:${font}px` }, text));
+  return badge;
 }
 
 function paintRoutes(scene, actors, links, size) {
-  const { routes, projects, leaders, badges, positions } = scene;
-  projects.textContent = routes.textContent = leaders.textContent = badges.textContent = '';
-  const placed = actors.flatMap(({ id }) => {
-    const { x, y } = positions.get(id);
-    return scene.nodes.get(id).obstacles.map(({ left, top, right, bottom }) =>
-      ({ left: left + x, right: right + x, top: top + y, bottom: bottom + y }));
-  });
+  const { routes, projects, badges, positions } = scene;
+  projects.textContent = routes.textContent = badges.textContent = '';
   const previous = new Map();
   for (const { id, projectKey } of actors) {
     if (!projectKey) continue;
@@ -578,44 +413,30 @@ function paintRoutes(scene, actors, links, size) {
   }
   scene.curves = new Map();
   const labels = new Map(actors.map(({ id, label }) => [id, label]));
-  for (const { from, to, unread, laneUnread, pairUnread, recent, focused, bidirectional } of links) {
+  for (const { from, to, laneUnread, pairUnread, recent, focused, bidirectional } of links) {
     const arcs = curves(from, to, positions, size, bidirectional);
     const group = svgElement('g', { role: 'group', 'aria-label': routeSummary(labels.get(from), labels.get(to),
       { bidirectional, laneUnread, pairUnread }) });
     routes.append(group);
-    const pairTotal = pairUnread > 0;
+    if (pairUnread) {
+      const title = `${labels.get(from)} ↔ ${labels.get(to)} · ${pairUnread} unread across both directions`;
+      badges.append(unreadBadge(arcs[0].point(0.5), size.font, `↔ •${pairUnread}`, title));
+    }
     for (const [i, arc] of arcs.entries()) {
       const [a, b] = i ? [to, from] : [from, to];
       scene.curves.set(direction(a, b), arc);
-      const badgeCount = pairTotal ? (i ? 0 : unread) : laneUnread[i];
-      const tone = (pairTotal || badgeCount) ? 'unread' : recent ? 'recent' : 'quiet';
+      const badgeCount = laneUnread[i];
+      const tone = (pairUnread || badgeCount) ? 'unread' : recent ? 'recent' : 'quiet';
       const edge = svgElement('path', { class: `edge ${tone}${focused ? ' focused' : ''}`, d: arc.d });
       const laneTitle = `${labels.get(a)} → ${labels.get(b)}`;
-      const badgeTitle = pairTotal ? `${labels.get(from)} ↔ ${labels.get(to)} · ${unread} unread across both directions` :
-        `${laneTitle} · ${badgeCount} unread`;
-      edge.append(svgElement('title', {}, !pairTotal && badgeCount ? badgeTitle : laneTitle));
+      const badgeTitle = `${laneTitle} · ${badgeCount} unread`;
+      edge.append(svgElement('title', {}, badgeCount ? badgeTitle : laneTitle));
       group.append(svgElement('path', { class: 'edge-underlay', d: arc.d }), edge);
       const tip = arc.endPos, base = arc.tipFrom;
       const angle = Math.atan2(tip.y - base.y, tip.x - base.x) * 180 / Math.PI;
       group.append(svgElement('path', { class: `cito-route-tip ${tone}`, d: 'M0 0 L-7 -4 L-7 4 Z', fill: 'var(--route-ink)',
         transform: `translate(${tip.x} ${tip.y}) rotate(${angle})` }));
-      if (!badgeCount) continue;
-      const text = `${pairTotal ? '↔ ' : ''}•${badgeCount}`;
-      const h = size.font + 4, w = text.length * size.font * 0.65 + 8;
-      const point = arc.point(pairTotal ? 0.5 : 0.78);
-      const dock = dockBadge(point, w, h, size, placed);
-      if (!dock) {
-        if (pairTotal) edge.append(svgElement('desc', {}, badgeTitle));
-        continue;
-      }
-      const { x, y } = dock;
-      const badge = svgElement('g', { class: 'edge-unread-badge', 'aria-label': badgeTitle });
-      if (x !== point.x || y !== point.y) leaders.append(svgElement('line', { x1: point.x, y1: point.y, x2: x, y2: y,
-        stroke: 'var(--violet)', 'stroke-dasharray': '2 2' }));
-      badge.append(svgElement('rect', { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: h / 2 }),
-        svgElement('text', { x, y, 'text-anchor': 'middle', 'dominant-baseline': 'central',
-          style: `font-size:${size.font}px` }, text));
-      badges.append(badge);
+      if (badgeCount) badges.append(unreadBadge(arc.point(0.72), size.font, `•${badgeCount}`, badgeTitle));
     }
   }
 }
@@ -629,26 +450,17 @@ function stopPulse(scene) {
   pulse.dot.remove();
 }
 
-// Order by observation, not producer time: clocks can disagree and receipts
-// can arrive late. Aliases are exact prior envelope IDs, not parsed addresses.
-function observeSignals(scene, signals) {
+// Observe IDs in arrival order; repeated IDs do not refresh their FIFO position.
+export function observeSignals(history, signals) {
+  const { seen, observed } = history;
   const arrivals = [];
   for (const signal of signals) {
-    if (!identifier(signal.id)) continue;
-    const aliases = (signal.receipt_aliases ?? []).filter(identifier);
-    const known = scene.seen.has(signal.id) || aliases.some((alias) => scene.seen.has(alias));
-    if (!known && scene.observed) arrivals.push(signal);
-
-    // OSC can report either orientation. Free provisional keys so distinct
-    // SQLite deliveries can use them later, even after a cold fallback join.
-    const inverted = signal.provisional_id === true && aliases.length > 0;
-    const canonicalIds = inverted ? aliases : [signal.id];
-    const provisionalIds = inverted ? [signal.id] : aliases;
-    for (const id of provisionalIds) if (!canonicalIds.includes(id)) scene.seen.delete(id);
-    for (const id of canonicalIds) scene.seen.add(id);
+    if (!identifier(signal.id) || seen.has(signal.id)) continue;
+    seen.add(signal.id);
+    if (seen.size > SIGNAL_HISTORY_LIMIT) seen.delete(seen.values().next().value);
+    if (observed) arrivals.push(signal);
   }
-  while (scene.seen.size > SIGNAL_HISTORY_LIMIT) scene.seen.delete(scene.seen.values().next().value);
-  scene.observed = true;
+  history.observed = true;
   return arrivals;
 }
 
@@ -788,13 +600,12 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
     stopPulse(scene);
     scene.svg?.remove();
     scene.geometry = undefined;
-    const { links, omitted, quietOmitted } = admit(resolved, Infinity);
     const fitFallback = () => {
       fitLedger(scene, fitDock);
-      const { hiddenActive, hiddenQuiet } = showRoutes(scene, links, resolved, options, full);
-      setOverflow(omitted + hiddenActive, quietOmitted + hiddenQuiet);
+      const { hiddenActive, hiddenQuiet } = showRoutes(scene, resolved.routes, resolved, options, full);
+      setOverflow(resolved.omittedActive + hiddenActive, hiddenQuiet);
     };
-    setOverflow(omitted, quietOmitted);
+    setOverflow(resolved.omittedActive);
     const height = fitDock ? scene.header.getBoundingClientRect().height : 0;
     fitFallback();
     // Dock omissions can add a header line, reducing both budgets.
@@ -811,75 +622,48 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
     return measured;
   };
   setOverflow(resolved.omittedActive);
-  let size = resolved.actors.length ? fitConstellation() : undefined;
+  const size = resolved.actors.length ? fitConstellation() : undefined;
   if (!size) return fallback();
+  const { actors, links, omittedRoutes, omitted, quietOmitted } = admit(resolved, size.cap);
+  const overflow = setOverflow(omitted, quietOmitted);
   if (!scene.svg) {
     scene.svg = svgElement('svg', { role: 'group' });
     scene.projects = svgElement('g');
     scene.routes = svgElement('g');
     scene.packets = svgElement('g', { 'aria-hidden': 'true' });
-    scene.leaders = svgElement('g');
     scene.badges = svgElement('g');
     scene.names = svgElement('g');
-    scene.svg.append(scene.projects, scene.routes, scene.packets, scene.leaders, scene.badges, scene.names);
+    scene.svg.append(scene.projects, scene.routes, scene.packets, scene.badges, scene.names);
   }
   const { svg } = scene;
   const className = `topology cito-constellation${stale ? ' stale' : ''}`;
   if (svg.getAttribute('class') !== className) svg.setAttribute('class', className);
   if (svg.parentNode !== container) container.insertBefore(svg, scene.list ?? scene.feed);
-  let admitted = admit(resolved, size.cap);
-  const shrinkTo = (measured) => {
-    if (measured.height >= size.height) return false;
-    size = measured;
-    if (admitted.actors.length > size.cap) admitted = admit(resolved, size.cap);
-    return true;
-  };
-  while (true) {
-    paintActors(scene, admitted.actors, size, options);
-    const { actors, links } = admitted;
-    const extraLabelHeight = Math.max(0, ...actors.map(({ id }) => scene.nodes.get(id).extraLabelHeight));
-    const height = fitDock ? scene.header.getBoundingClientRect().height : 0;
-    const overflow = setOverflow(admitted.omitted, admitted.quietOmitted);
-    if (fitDock && scene.header.getBoundingClientRect().height > height) {
-      const measured = fitConstellation();
-      if (!measured) return fallback();
-      if (shrinkTo(measured)) continue;
-    }
-    const packing = lattice(actors, size, extraLabelHeight);
-    if (actors.length > packing.x.count * packing.y.count) {
-      // Refit after each reduction: losing a wrapped label can recover a row.
-      admitted = admit(resolved, actors.length - 1);
-      continue;
-    }
-    const geometry = JSON.stringify([size, extraLabelHeight, actors.map(({ id, projectKey }) => [id, projectKey]),
-      links.map(({ key }) => key).sort()]);
-    if (scene.geometry !== geometry) {
-      stopPulse(scene);
-      scene.geometry = geometry;
-      scene.positions = relax(actors, links, size, packing);
-      scene.routeKey = undefined;
-      svg.setAttribute('viewBox', `0 0 ${size.width} ${size.height}`);
-      svg.setAttribute('style', `display:block;width:100%;height:${size.height}px;margin:0;flex:none`);
-    }
-    for (const { id } of actors) {
-      const { x, y } = scene.positions.get(id);
-      const { group } = scene.nodes.get(id);
-      const transform = `translate(${x} ${y})`;
-      if (group.getAttribute('transform') !== transform) group.setAttribute('transform', transform);
-    }
-    const routeKey = JSON.stringify([links, actors.map(({ label, repo_name }) => [label, repo_name])]);
-    if (routeKey !== scene.routeKey) {
-      paintRoutes(scene, actors, links, size);
-      scene.routeKey = routeKey;
-    }
-    const label = `Cito constellation: ${actors.length} actors, ${links.length} routes${overflow ? `; ${overflow}` : ''}`;
-    if (svg.getAttribute('aria-label') !== label) svg.setAttribute('aria-label', label);
-    if (full && !options.tv && links.length < resolved.routes.length) {
-      const admittedKeys = new Set(links.map(({ key }) => key));
-      showRoutes(scene, resolved.routes.filter(({ key }) => !admittedKeys.has(key)), resolved, options, full);
-    } else clearRoutes(scene);
-    break;
+  paintActors(scene, actors, size, options);
+  const geometry = JSON.stringify([size, actors.map(({ id, kind }) => [id, kind])]);
+  if (scene.geometry !== geometry) {
+    stopPulse(scene);
+    scene.geometry = geometry;
+    scene.positions = gridPositions(actors, size);
+    scene.routeKey = undefined;
+    svg.setAttribute('viewBox', `0 0 ${size.width} ${size.height}`);
+    svg.setAttribute('style', `height:${size.height}px;margin:0`);
   }
+  for (const { id } of actors) {
+    const { x, y } = scene.positions.get(id);
+    const { group } = scene.nodes.get(id);
+    const transform = `translate(${x} ${y})`;
+    if (group.getAttribute('transform') !== transform) group.setAttribute('transform', transform);
+  }
+  const routeKey = JSON.stringify([links, actors.map(({ label, projectKey }) => [label, projectKey])]);
+  if (routeKey !== scene.routeKey) {
+    paintRoutes(scene, actors, links, size);
+    scene.routeKey = routeKey;
+  }
+  const label = `Cito constellation: ${actors.length} actors, ${links.length} routes${overflow ? `; ${overflow}` : ''}`;
+  if (svg.getAttribute('aria-label') !== label) svg.setAttribute('aria-label', label);
+  if (full && !options.tv && omittedRoutes.length) showRoutes(scene, omittedRoutes, resolved, options, full);
+  else clearRoutes(scene);
   if (paused || model.lifecycle !== 'running') stopPulse(scene);
   else pulseAlong(scene, arrivals.map(({ fromActor, toActor }) => scene.curves.get(direction(fromActor, toActor))).find(Boolean));
 }
