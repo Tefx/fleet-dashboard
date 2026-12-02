@@ -15406,7 +15406,7 @@ phases:
   - id: v10.16
     name: Close V10-GATE-01 Canonical-Only Cito Graph, V10-GATE-05 Short Landscape
       TV Route List & E2E Arrival Smoke
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15496,6 +15496,8 @@ phases:
     depends_on:
     - v10.15
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T10:13:53.943350Z'
   - id: v10.uiux-delta
     name: Post-Repair DELTA UI/UX, Short Landscape TV & Canonical Cito Multimodal
       Audit
