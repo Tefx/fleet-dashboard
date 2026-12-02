@@ -19814,7 +19814,7 @@ phases:
   - id: v11.verify-delta-8
     name: 'Post-v11.16 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
       & Packaging'
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -19899,6 +19899,31 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T22:36:33.351727Z'
+    done_at: '2026-12-02T22:39:45.105058+00:00'
+    evidence: '## Verification Receipt (v11.verify-delta-8)
+
+      - Validator: review_report_validator.py --kind verifier --binding /tmp/fleet-v11-verify/v11.verify-delta-8.binding.json
+      /tmp/fleet-v11-verify/v11.verify-delta-8.report.json (exit 0, valid: true, binding_checked:
+      true, evidence_disposition: POSITIVE_EVIDENCE, bound git:e294f58206d30d4a09f0770d6af009947947174d)
+
+      - DELTA8-DUAL-NODE-MARKDOWN-ES2020-WIDGETS-AND-THETA-N (PROVEN): node --test
+      test/web-markdown.test.mjs test/web-es2020-lint.test.mjs test/web-widgets.test.mjs
+      passed 73/0/0 on both Node v26.13.1 and Node v20.11.0; all 7 calibrated 40-85
+      KB Theta(n) timing guards passed on both runtimes (50K digit 1.02/1.02 ms, 50K
+      quote 0.07/0.07 ms, repeated tokens 10.79..21.77 ms <= 250 ms).
+
+      - DELTA8-CHROMIUM-CITO-SIGNALS-LEDGER-PROBES (PROVEN, reused from 07c10614 with
+      zero production/web/server changes): targeted Chromium test/live-smoke.test.mjs
+      (--test-name-pattern=''live'', FLEET_SMOKE_LIVE_HOST=0) passed 3/0/0; real SQLite-to-Chromium
+      .cito-signals ledger DOM & hovered native title tooltips verified all 15 cases
+      (Use $x - y$.[1], Use $$x - y$$.[1], Use $x - y$.[^1], Use **$x - y$**.[1],
+      *Use $x - y$.*, Use **note**.[1], Budget $5k - don''t **compare** ''$.5 - x$''.,
+      $f'' - g''''$, $f'''' - g''$, **$f'' - g''''$**, Compare ($f'''' - g''''$).,
+      $s = "A - B "$, $2² - y$, Budget $5k - **estimate**; compare ($* - b$)., $2₁
+      - y$) with 0 console/page/transport/HTTP errors.
+
+      - DELTA8-NPM-PACK-AND-TIZEN-CHECK (PROVEN): npm pack --dry-run (fleet-dashboard-0.9.0.tgz,
+      28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
   - id: v11.17
     name: Calibrate test/web-markdown.test.mjs Timing Guards for Non-Realtime JIT
       Variance (AGENTS.md Law I)
