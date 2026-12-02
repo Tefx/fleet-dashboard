@@ -18376,7 +18376,7 @@ phases:
       `/app.mjs` byte-match passed; container/image/temp dirs removed.'
   - id: v11.9
     name: bin/fleet-hub.mjs Longest-to-Shortest Darwin Entrypoint Candidate Resolution
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -18446,6 +18446,24 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T20:07:58.560211Z'
+    done_at: '2026-12-02T20:11:21.056652+00:00'
+    evidence: '## Implementation Receipt (v11.9)
+
+      - Commit: 3f177b783d6b55bc15fa5fcb61416a25f626a743 (rebased & fast-forward merged
+      onto main; worktree removed)
+
+      - bin/fleet-hub.mjs: replaced darwinEntrypoint with darwinEntrypoints(command)
+      returning all candidate prefixes ending at (?:^|\/)(?:bin\/|\.bin\/)?fleet-hub(?:\.mjs)?(?=
+      |$) ordered longest-to-shortest; sameUidProcess tests candidates in order (reusing
+      one peerCwd lookup), catching only ENOENT/ENOTDIR per candidate and verifying
+      realpathSync.native, stat, and sibling package.json.
+
+      - test/cli-hub.test.mjs: added spaced paths with earlier bin/fleet-hub file/dir,
+      both npm symlink layouts, and evil.mjs ENOTDIR negative control without sending
+      auth token.
+
+      - Checks: node --test test/cli-hub.test.mjs (15/0/0); git diff --check exit
+      0.'
   - id: v11.10
     name: web/markdown-inline.mjs gmu Dollar Close-Boundary & Unicode Coefficient
       Preservation
