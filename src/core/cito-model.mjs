@@ -2,6 +2,7 @@ const NODE_LIMIT = 6;
 const EDGE_LIMIT = 12;
 const LINE_LIMIT = 2;
 const SIGNAL_LIMIT = 30;
+const RECEIPT_ALIAS_LIMIT = 8;
 const RECENT_MS = 30 * 60_000;
 const FOCUSED = 8;
 const BOUND = 2;
@@ -79,8 +80,15 @@ function signalEnvelopes(sqliteSignals, txHints, nodes) {
       const ts = typeof row.ts === 'number' ? row.ts : Date.parse(row.ts);
       const origin = nodes.get(from);
       const destination = nodes.get(to);
+      const aliases = new Set();
+      if (Array.isArray(row.receipt_aliases)) {
+        for (const alias of row.receipt_aliases) {
+          if (identifier(alias) && alias !== id) aliases.add(alias);
+          if (aliases.size === RECEIPT_ALIAS_LIMIT) break;
+        }
+      }
       // Keep evidence on the feed even when layout cannot admit either endpoint.
-      signals.push({ id, hub, from, to,
+      signals.push({ id, ...(aliases.size && { receipt_aliases: [...aliases] }), hub, from, to,
         from_label: origin?.label || previewLine(row.from_label ?? from) || null,
         to_label: destination?.label || (row.to_label == null ? previewLine(to) || null : previewLine(row.to_label) || '@Human'),
         ...(origin?.kind !== undefined && { from_kind: origin.kind }),

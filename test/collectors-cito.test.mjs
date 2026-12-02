@@ -13,7 +13,7 @@ const liveHealth = async () => Response.json({ ok: true });
 const oscPanel = { host_id: 'workstation', block_id: 'build', pid: 74, meta: { sid: 'alice-session', mesh: 'alice (3)' },
   detail: { cito_tx: [{ to: 'bob', sig: 'sent-1', preview: 'Build ready' }] } };
 const oscId = (host, block) => JSON.stringify(['osc', host, block]);
-const oscReceipt = (raw) => JSON.stringify(['osc-receipt', '["workstation","build"]', raw]);
+const oscReceipt = (raw, block = 'build') => JSON.stringify(['osc-receipt', JSON.stringify(['workstation', block]), raw]);
 const oscBinding = (host, block, unread_count) =>
   [{ hub: null, listener_id: oscId(host, block), public_id: null, unread_count }];
 const schema = `
@@ -160,10 +160,72 @@ test('hubless receipt IDs are independent per panel and survive unambiguous SQLi
     const matching = sqlite.signals.filter(({ id }) => id === osc.signals[0].id);
     assert.equal(matching.length, 1);
     assert.equal(matching[0].source, 'sqlite');
+    assert.deepEqual(matching[0].receipt_aliases, ['["work","fresh"]']);
     assert.equal(matching[0].unread, true);
     assert.ok(!sqlite.signals.some(({ source }) => source === 'osc'));
     const withoutHint = await collector.collect([{ ...sender, detail: {} }]);
     assert.deepEqual(withoutHint.signals.find(({ id }) => id === matching[0].id), matching[0]);
+  });
+
+test('SQLite-first correlation survives OSC-only fallback, isolates other panels and expires when both sources drop it',
+  { skip: !hasSqlite && 'sqlite3 missing' }, async (t) => {
+    const path = join(await fixture(t), 'state.sqlite');
+    try {
+      const seed = () => execFileSync('sqlite3', [path, schema]);
+      seed();
+      const collector = createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth, citoHostId: 'workstation' });
+      const sqliteId = '["work","fresh"]';
+      const sender = { ...oscPanel, detail: { cito_tx: [{ sig: 'fresh', to: 'bob', ts: '2026-01-02' }] } };
+      const other = { ...sender, block_id: 'other', pid: 75, meta: {} };
+      const senderId = oscReceipt('fresh');
+      const otherId = oscReceipt('fresh', 'other');
+      const receipts = (model) => model.signals.filter(({ id }) => [sqliteId, senderId, otherId].includes(id))
+        .map(({ id, receipt_aliases, source }) => [id, receipt_aliases, source]);
+      const independent = projectCitoForPanels(await collector.observe(), [other, sender]);
+      assert.deepEqual(receipts(independent),
+        [[sqliteId, undefined, 'sqlite'], [otherId, undefined, 'osc'], [senderId, undefined, 'osc']]);
+      assert.deepEqual(receipts(await collector.collect()), [[sqliteId, undefined, 'sqlite']]);
+      assert.deepEqual(receipts(await collector.collect([sender])), [[sqliteId, [senderId], 'sqlite']]);
+      assert.deepEqual(receipts(await collector.collect([other, sender])),
+        [[sqliteId, [senderId], 'sqlite'], [otherId, undefined, 'osc']]);
+      assert.deepEqual(receipts(await collector.collect([other])),
+        [[sqliteId, [senderId], 'sqlite'], [otherId, undefined, 'osc']]);
+      await rm(path);
+      const fallback = await collector.collect([sender, other]);
+      assert.equal(fallback.source, 'osc_only');
+      assert.deepEqual(receipts(fallback), [[senderId, [sqliteId], 'osc'], [otherId, undefined, 'osc']]);
+      assert.deepEqual(receipts(await collector.collect([sender])), [[senderId, [sqliteId], 'osc']]);
+      seed();
+      assert.deepEqual(receipts(await collector.collect([sender])), [[sqliteId, [senderId], 'sqlite']]);
+      await rm(path);
+      assert.deepEqual(receipts(await collector.collect([other])), [[otherId, undefined, 'osc']]);
+      assert.deepEqual(receipts(await collector.collect([sender])), [[senderId, undefined, 'osc']]);
+    } finally {
+      await rm(path, { force: true });
+    }
+  });
+
+test('a retained OSC alias cannot claim a different delivery’s canonical SQLite ID',
+  { skip: !hasSqlite && 'sqlite3 missing' }, async (t) => {
+    const path = join(await fixture(t), 'state.sqlite');
+    try {
+      const panels = [{ ...oscPanel, detail: { cito_tx: { hub: 'work', sig: 'work:fresh', to: 'bob' } } }];
+      const key = '["work","fresh"]';
+      const reusedId = '["work","work:fresh"]';
+      const collector = createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth, citoHostId: 'workstation' });
+      assert.equal((await collector.collect(panels)).signals[0].id, reusedId);
+      execFileSync('sqlite3', [path, schema]);
+      const correlated = (await collector.collect(panels)).signals[0];
+      assert.deepEqual([correlated.id, correlated.receipt_aliases], [reusedId, [key]]);
+      execFileSync('sqlite3', [path, `INSERT INTO local_signals VALUES
+        ('work','work:fresh','alice','bob','Bob','Distinct delivery','2026-01-03',0,'local://','RECEIVED',NULL);`]);
+      const { signals } = await collector.collect(panels);
+      const deliveries = signals.filter(({ id }) => id === key || id === reusedId)
+        .map(({ id, text, receipt_aliases }) => [id, text, receipt_aliases]);
+      assert.deepEqual(deliveries, [[reusedId, 'Distinct delivery', undefined], [key, 'Ready for review', undefined]]);
+    } finally {
+      await rm(path, { force: true });
+    }
   });
 
 test('SQLite immutable URI or private WAL pair, excludes SHM, cleanup also on query failure', async (t) => {
@@ -373,7 +435,8 @@ UPDATE local_signals SET acknowledged_at_ms=NULL, created_at='2025-12-31' WHERE 
       { id: id('home', 'fresh'), hub: 'home', from: key('home', 'alice'), to: key('home', 'carol') },
       { id: id('work', 'pending'), hub: 'work', from: key('work', 'alice'), to: key('work', 'provisional') },
     ]);
-    assert.deepEqual(outgoing[0], { id: id('work', 'sent:1'), hub: 'work', from: key('work', 'alice'), to: key('work', 'bob'),
+    assert.deepEqual(outgoing[0], { id: id('work', 'sent:1'), receipt_aliases: [oscReceipt('work:sent:1')],
+      hub: 'work', from: key('work', 'alice'), to: key('work', 'bob'),
       fromActor: key('work', 'alice'), toActor: key('work', 'bob'), from_label: 'Alice', to_label: 'Bob', from_kind: 'agent', to_kind: 'peer', direction: 'outbound', ts: Date.UTC(2026, 0, 3), unread: false,
       acknowledged: false, source: 'osc', text: 'Build ready' });
     for (const { fromActor, toActor } of outgoing.filter(({ hub }) => hub === null)) {

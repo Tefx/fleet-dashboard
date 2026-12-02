@@ -58,6 +58,17 @@ test('SQLite inbound origin wins a conflicting cito_tx hint, while valid hints r
   assert.equal(summarize('a'.repeat(120)), 'a'.repeat(120));
 });
 
+test('signal envelopes keep only the first eight distinct non-primary receipt aliases from either source', () => {
+  const aliases = Array.from({ length: 10 }, (_, i) => `alias-${i}`);
+  const row = (id) => ({ id, direction: 'inbound', receipt_aliases: [id, '', null, 42, {}, aliases[0], ...aliases] });
+  const model = buildCitoModel({ sqliteSignals: [row('sqlite-id')], txHints: [row('osc-id'),
+    { id: 'invalid-list', receipt_aliases: 'not-an-array' }, { id: 'self-only', receipt_aliases: ['self-only'] }] });
+  assert.deepEqual(model.signals.map(({ id, source, receipt_aliases }) => [id, source, receipt_aliases]), [
+    ['sqlite-id', 'sqlite', aliases.slice(0, 8)], ['osc-id', 'osc', aliases.slice(0, 8)],
+    ['invalid-list', 'osc', undefined], ['self-only', 'osc', undefined],
+  ]);
+});
+
 test('default Cito model retains the empty legacy fields and distinguishes unavailable unread from zero', () => {
   assert.deepEqual(buildCitoModel(), { lifecycle: 'unloaded', db_status: 'absent', source: 'disabled', unread_count: 0,
     rails: { local: [], remote: [] }, edges: [], standby_count: 0, summary_lines: [], panel_bindings: {}, signals: [],
