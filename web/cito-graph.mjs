@@ -412,10 +412,11 @@ function drawable(scene, options, full) {
   const height = Math.floor(options.height ?? available);
   const large = options.tv && viewport?.innerWidth >= 2560 && viewport.innerHeight >= 1400;
   const portrait = viewport?.innerWidth < 1024;
-  const fullTv = options.tv && width >= 700 && height >= 200;
+  const standardTv = options.tv && (portrait || (width >= 700 && height >= 200));
+  const fullWeb = full && !options.tv;
   const [minW, minH, sprite, font, label, clearance, cap] = large ? [1040, 300, 60, 24, 232, 18, 10] :
-    fullTv ? [700, 200, 40, 16, 174, 12, 6] :
-      [480, full ? 272 : 132, 20, portrait ? 16 : 12, portrait ? 174 : 112, 12, full && !options.tv ? 12 : 6];
+    standardTv ? [700, 200, 40, 16, 174, 12, 6] :
+      [480, fullWeb ? 272 : 132, 20, portrait ? 16 : 12, portrait ? 174 : 112, 12, fullWeb ? 12 : 6];
   if (width >= minW && height >= minH) return { width, height, sprite, font, label, clearance, cap };
 }
 

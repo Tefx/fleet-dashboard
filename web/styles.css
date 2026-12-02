@@ -997,6 +997,25 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
 /* Portrait tablet and phone share document scrolling and fixed navigation. */
 @media not all and (min-width: 1024px) {
   :root { --padding-x: 12px; --controls: 44px; --tabs: 44px; }
+  /* Clip the wall at the auto-height body; keep scrolling on the root. */
+  :root.tv { overflow-y: auto; }
+  :root.tv body { overflow: hidden; }
+  /* Keep the document scroll cues outside the shifted wall. */
+  :root.tv[data-overflow-top="true"]::before,
+  :root.tv[data-overflow-bottom="true"]::after {
+    position: fixed;
+    right: 12px;
+    z-index: 2;
+    padding: 2px 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--accent);
+    font-weight: 600;
+    pointer-events: none;
+  }
+  :root.tv[data-overflow-top="true"]::before { content: '↑'; top: 12px; }
+  :root.tv[data-overflow-bottom="true"]::after { content: '↓'; bottom: 12px; }
   .wall { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
   .masthead {
     display: grid;
@@ -1012,6 +1031,8 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   #connection { overflow: visible; white-space: normal; overflow-wrap: break-word; }
   .host-strip { margin-top: 8px; }
   .right.view-hosts > .cito-dock { display: none; }
+  /* A stacked TV dock needs a height budget before the graph is mounted. */
+  :root.tv .cito-dock { min-height: 280px; }
   .cito-dock svg.topology { min-height: var(--topology-min); }
   .git-cwd { flex-direction: column; gap: 5px; }
   .cwd-tail { flex: 0 0 auto; }

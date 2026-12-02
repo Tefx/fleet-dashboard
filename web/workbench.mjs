@@ -1,3 +1,11 @@
+export function curateIntent(prompt) {
+  const wrapper = /^(?:Load and execute the\s+`?([\w-]+)`?\s+skill(?:\s*\([^\r\n]*?\))?|Execute bounded\s+[\s\S]*?\bfollowing the\s+`?([\w-]+)`?\s+contract)\s+for:\s*([\s\S]+)$/i.exec(prompt.trim());
+  const goal = wrapper ? wrapper[3].split(/(?:(?<=[.!?])\s+|(?<=[。！？])\s*|\r?\n\s*)1[.)]\s+/, 1)[0].trim() : '';
+  const text = (goal || prompt).replace(/(^|[\s`('"\[])(?:[A-Za-z]:[\\/]|\/)(?!\/)([^\s`'"<>()[\]]+)/g,
+    (path, lead, rest) => `${lead}${rest.split(/[\\/]/).filter(Boolean).pop() || '…'}`);
+  return { tag: goal ? wrapper[1] || wrapper[2] : '', text };
+}
+
 // Inspect, Plan and Pulse share one Workbench and retain their own render state.
 export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canvasWidgets,
   createStatusIcon, normalizePanelBindings, focusAt, viewButton, onChange }) {
@@ -240,14 +248,6 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
     const hidden = (nunc.omitted ?? Math.max(0, amount(nunc.count) - slots.length)) + Math.max(0, slots.length - limit);
     if (hidden > 0) section.append(omitted(hidden));
     return section;
-  }
-
-  function curateIntent(prompt) {
-    const wrapper = /^(?:Load and execute the\s+`?([\w-]+)`?\s+skill(?:\s*\([^\r\n]*?\))?|Execute bounded\s+[\s\S]*?\bfollowing the\s+`?([\w-]+)`?\s+contract)\s+for:\s*([\s\S]+)$/i.exec(prompt.trim());
-    const goal = wrapper ? wrapper[3].split(/(?:(?<=[.!?])\s+|\r?\n\s*)1[.)]\s+/, 1)[0].trim() : '';
-    const text = (goal || prompt).replace(/(^|[\s`('"\[])(?:[A-Za-z]:[\\/]|\/)(?!\/)([^\s`'"<>()[\]]+)/g,
-      (path, lead, rest) => `${lead}${rest.split(/[\\/]/).filter(Boolean).pop() || '…'}`);
-    return { tag: goal ? wrapper[1] || wrapper[2] : '', text };
   }
 
   const ownsPlan = (panel) => record(panel?.plan) && personaRoleClass(panel.meta?.persona) === 'orchestrator';

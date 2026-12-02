@@ -349,18 +349,20 @@ function assertInventory(snapshot) {
   assert.equal(panel.callsign, 'Serpens');
   const { elapsed_ms, ...running } = panel.detail.in_flight[0];
   assert.ok(Number.isFinite(elapsed_ms) && elapsed_ms >= 12_400, `collector elapsed_ms: ${elapsed_ms}`);
-  assert.deepEqual({ ...panel.detail, in_flight: [running] }, { v: 1, ...detail });
+  assert.deepEqual({ ...panel.detail, in_flight: [running] },
+    { v: 1, ...detail, intent: `Load and execute the release-check skill (/home/alice/skills/release-check/SKILL.md) for: ${goal} 1. Load the local playbook.` });
   assert.deepEqual(panel.plan, { v: 1, ...plan, complete: false });
   assert.deepEqual(panel.nunc.slots, slots);
   const { cito } = snapshot;
   assert.equal(cito.unread_count, 1);
   assert.deepEqual(cito.rails.local.map(({ label }) => label), ['Serpens']);
-  assert.deepEqual(cito.rails.remote.map(({ label }) => label), ['@Human']);
+  // This SQLite-free fixture only observes an OSC hint to an unresolved peer.
+  assert.deepEqual(cito.rails.remote.map(({ label }) => label), ['Peer']);
   assert.equal(cito.edges.length, 1);
   assert.equal(cito.edges[0].recent, true);
   assert.equal(cito.panel_bindings[panelKey][0].unread_count, 1);
   assert.deepEqual(cito.signals.map(({ from_label, to_label, unread, acknowledged, text }) =>
-    [from_label, to_label, unread, acknowledged, text]), [['Serpens', '@Human', false, false, 'Build ready']]);
+    [from_label, to_label, unread, acknowledged, text]), [['Serpens', 'Peer', false, false, 'Build ready']]);
   assert.ok(snapshot.events.some(({ panel_key, from, to, kind, text }) => panel_key === panelKey &&
     from === null && to === 'working' && kind === 'joined' && text === 'service joined'));
 }
@@ -1125,6 +1127,82 @@ test('Chromium fits the TV roster and host strip at short landscape sizes, with 
     });
   }
 })));
+
+test('Chromium keeps stacked TV Cito drawable at 820px and uses one route column at 600px', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withHub({ rich: true, releaseChecks: true }, ({ base }) => withChromium((browser) =>
+  withPage(browser, [820, 1180, true, 2, true], async (page) => {
+    await openDashboard(page, base, true);
+    const mesh = page.locator('#cito svg.topology');
+    await mesh.waitFor();
+    const [width, height] = await mesh.evaluate((svg) => [svg.viewBox.baseVal.width, svg.viewBox.baseVal.height]);
+    assert.ok(width >= 700 && height >= 200, `stacked TV drawable: ${width}×${height}`);
+    await page.setViewportSize({ width: 600, height: 844 });
+    const list = page.locator('#cito .cito-route-list');
+    await list.waitFor();
+    assert.equal(await mesh.count(), 0);
+    const rows = await list.locator('li:visible').evaluateAll((nodes) =>
+      nodes.map((row) => { const { left, top } = row.getBoundingClientRect(); return { left, top }; }));
+    assert.ok(rows.length >= 2 && rows.every(({ left, top }, i) => left === rows[0].left && (!i || top > rows[i - 1].top)),
+      `expected a single column of routes: ${JSON.stringify(rows)}`);
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await mesh.waitFor();
+    assert.equal(await list.count(), 0);
+  }))));
+
+test('Chromium clips the stacked TV orbiter and reaches the Fleet Pulse tail with the D-pad', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withHub({ rich: true }, ({ base }) => withChromium((browser) =>
+  withPage(browser, [820, 1180, true, 2, true], async (page) => {
+    const time = Date.now();
+    await page.clock.install({ time });
+    await page.clock.pauseAt(time + 1_000);
+    await openDashboard(page, base, true);
+    await page.clock.fastForward(180_100);
+    // Keep the real orbiter transform; toggle only the two gallery styles.
+    const widths = await page.locator('#wall[data-shift-x="2"]').evaluate((wall) => {
+      const root = document.documentElement;
+      const classes = root.className;
+      try {
+        root.classList.add('quiet-gallery');
+        root.classList.remove('gallery-dim');
+        return [false, true].map((dim) => {
+          root.classList.toggle('gallery-dim', dim);
+          return [root.scrollWidth <= root.clientWidth, new DOMMatrix(getComputedStyle(wall).transform).e];
+        });
+      } finally { root.className = classes; }
+    });
+    assert.deepEqual(widths, [[true, 2], [true, 2]]);
+
+    for (const key of ['Enter', 'ArrowRight']) await page.keyboard.press(key);
+    const port = page.locator('#workbench:focus');
+    await port.waitFor();
+    assert.equal(await port.evaluate((node) => getComputedStyle(node).overflowY), 'visible');
+    const tail = port.locator('#pulse li').last();
+    assert.ok(await tail.evaluate((row) => row.getBoundingClientRect().top >= innerHeight), 'Pulse tail begins below the fold');
+    const root = page.locator('html');
+    const cue = (pseudo) => root.evaluate((node, edge) => getComputedStyle(node, edge).content, pseudo);
+    assert.equal(await cue('::after'), '"↓"');
+    const scrollEnd = await page.evaluate(() => document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight);
+    const steps = Math.ceil(scrollEnd / 120);
+    let visible = false;
+    for (let i = 0; i < steps; i++) {
+      await page.keyboard.press('ArrowDown');
+      visible ||= await tail.evaluate((row) => {
+        const { top, bottom } = row.getBoundingClientRect();
+        return top >= 10 && bottom <= innerHeight - 10;
+      });
+    }
+    assert.ok(visible, 'ArrowDown reveals the complete final Pulse row');
+    await page.locator('html[data-overflow-top="true"][data-overflow-bottom="false"]').waitFor({ state: 'attached' });
+    assert.equal(await cue('::before'), '"↑"');
+    assert.equal(await cue('::after'), 'none');
+    assert.deepEqual(await port.evaluate((node) => [window.scrollY, document.scrollingElement.scrollTop, node.scrollTop]),
+      [scrollEnd, scrollEnd, 0]);
+    for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowUp');
+    await page.locator('html[data-overflow-top="false"][data-overflow-bottom="true"]').waitFor({ state: 'attached' });
+    assert.equal(await page.evaluate(() => window.scrollY), 0);
+  }))));
 
 test('Chromium exposes standalone app metadata and resolves public and token-authenticated icons', {
   skip: !playwrightModule, timeout: 25_000,
@@ -2767,7 +2845,7 @@ test('Chromium renders release routes and keeps the narrow Cito controls and han
         assert.equal(await mesh.count(), 0);
         assert.equal(await routes.getByLabel(/both directions/).count(), 2);
         assert.equal(await routes.getByText(/•4 unread/).count(), 2);
-        assert.equal(await routes.getByLabel('λ Ophidia to Vector', { exact: true }).count(), 1);
+        assert.equal(await routes.getByLabel('λ Ophidia to Vector; 0 unread', { exact: true }).count(), 1);
         return;
       }
       await mesh.locator('.cito-actor-repo').getByText('release-checks', { exact: true }).waitFor({ state: 'attached' });
@@ -3249,11 +3327,11 @@ INSERT INTO local_signals SELECT 'work','burst-'||i,'human','peer-1','ReleaseCoo
       if (width === 544) {
         const layers = await mesh.evaluate((svg) => ({
           types: [...svg.children].map((group) => group.tagName),
-          leaders: svg.children[2].querySelectorAll(':scope > line[stroke-dasharray]').length,
-          badges: svg.children[3].querySelectorAll(':scope > .edge-unread-badge').length,
+          leaders: svg.children[3].querySelectorAll(':scope > line[stroke-dasharray]').length,
+          badges: svg.children[4].querySelectorAll(':scope > .edge-unread-badge').length,
           nestedLeaders: svg.querySelectorAll('.edge-unread-badge line').length,
         }));
-        assert.deepEqual(layers.types, Array(5).fill('g'));
+        assert.deepEqual(layers.types, Array(6).fill('g'));
         assert.ok(layers.leaders > 0 && layers.badges > 0, JSON.stringify(layers));
         assert.equal(layers.nestedLeaders, 0);
         assert.match(await page.locator('#cito .cito-title').textContent(), new RegExp(`12 actors · ${cito.unread_count} unread$`));

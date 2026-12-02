@@ -8,6 +8,25 @@ import { createStatusIcon } from '../web/icons.mjs';
 import { hasCito, normalizePanelBindings, renderCito, resolveCitoActors, updateCitoAges } from '../web/cito-graph.mjs';
 import * as markdown from '../web/markdown-inline.mjs';
 import { isCitoUncertain, isUrgentState } from '../web/focus-controller.mjs';
+import { curateIntent } from '../web/workbench.mjs';
+
+test('Task Intent retains the final sentence and removes numbered wrapper boilerplate', () => {
+  const wrapper = 'Load and execute the `release-check` skill for: ';
+  for (const punctuation of ['。', '！', '？']) {
+    for (const space of ['', ' ']) {
+      const text = `检查发布${punctuation}`;
+      assert.deepEqual(curateIntent(`${wrapper}${text}${space}1. Load the local playbook.`), { tag: 'release-check', text });
+    }
+  }
+  for (const punctuation of ['.', '!', '?']) {
+    const text = `Check the release${punctuation}`;
+    assert.deepEqual(curateIntent(`${wrapper}${text} 1) Load the local playbook.`), { tag: 'release-check', text });
+  }
+  assert.deepEqual(curateIntent(`${wrapper}Check the release\n1. Load the local playbook.`),
+    { tag: 'release-check', text: 'Check the release' });
+  assert.deepEqual(curateIntent('检查发布。1. Keep this unwrapped instruction.'),
+    { tag: '', text: '检查发布。1. Keep this unwrapped instruction.' });
+});
 
 class Element {
   children = [];
@@ -825,7 +844,7 @@ test('Cito measures drawable space after chrome at each tier and reuses the SVG 
   const { model, options } = mesh();
   for (const [screen, tv, full, width, height, font] of [
     [[3840, 2160], true, false, 1040, 300, 24], [[1920, 1080], true, false, 700, 200, 16],
-    [[1133, 744], true, false, 480, 132, 12],
+    [[820, 1180], true, false, 700, 200, 16], [[1133, 744], true, false, 480, 132, 12],
     [[1280, 900], false, false, 480, 132, 12], [[1280, 900], false, true, 480, 272, 12],
   ]) {
     [viewport.innerWidth, viewport.innerHeight] = screen;
@@ -835,12 +854,13 @@ test('Cito measures drawable space after chrome at each tier and reuses the SVG 
     renderCito(target, model, false, false, opts);
     const svg = target.querySelector('.topology');
     assert.equal(svg.getAttribute('viewBox'), `0 0 ${width} ${height}`);
+    assert.equal(withClass(svg, 'edge').length, 3, 'both reciprocal lanes and the unidirectional lane are drawn');
     assert.match(svg.querySelector('.cito-actor-name').getAttribute('style'), new RegExp(`${font}px`));
     for (const [w, h] of [[width - 1, height + 70], [width, height + 69]]) {
       target.clientWidth = w;
       target.clientHeight = h;
       renderCito(target, model, false, false, opts);
-      if (font === 16) {
+      if (font === 16 && viewport.innerWidth >= 1024) {
         assert.match(target.querySelector('.cito-actor-name').getAttribute('style'), /12px/, 'TV falls through to its compact tier');
         continue;
       }
@@ -854,7 +874,7 @@ test('Cito measures drawable space after chrome at each tier and reuses the SVG 
     assert.equal(target.querySelector('.cito-route-list'), undefined);
   }
   for (const [screenW, screenH, width, height, tv] of [[1440, 850, 479, 290, true], [1280, 619, 600, 214, false],
-    [390, 844, 370, 340, false]]) {
+    [600, 844, 576, 290, true], [390, 844, 370, 340, false]]) {
     Object.assign(viewport, { innerWidth: screenW, innerHeight: screenH });
     Object.assign(target, { clientWidth: width, clientHeight: height });
     renderCito(target, model, false, false, { ...options, tv });

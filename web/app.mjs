@@ -611,10 +611,16 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       (stage.contains(target) || workbench.contains(target) || mastheadControls().includes(target))));
   }
 
+  function tvScrollOwner() {
+    return workbench.scrollHeight > workbench.clientHeight + 1 && getComputedStyle(workbench).overflowY !== 'visible'
+      ? workbench : document.scrollingElement || root;
+  }
+
   function syncOverflow() {
-    const { scrollTop, clientHeight, scrollHeight } = workbench;
-    workbench.dataset.overflowTop = String(scrollTop > 2);
-    workbench.dataset.overflowBottom = String(scrollTop + clientHeight < scrollHeight - 2);
+    const { scrollTop, clientHeight, scrollHeight } = tvScrollOwner();
+    const cue = landscape ? workbench : root;
+    cue.dataset.overflowTop = String(isPinned() && scrollTop > 2);
+    cue.dataset.overflowBottom = String(isPinned() && scrollTop + clientHeight < scrollHeight - 2);
   }
 
   function focusAt(node) {
@@ -731,9 +737,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
           else {
             refresh({ type: 'pin' }, false);
             if (vertical) {
-              const top = Math.max(0, Math.min(workbench.scrollHeight - workbench.clientHeight,
-                workbench.scrollTop + delta * (window.innerWidth >= 2560 ? 240 : 120)));
-              workbench.scrollTo({ top, behavior: motion.matches ? 'auto' : 'smooth' });
+              tvScrollOwner().scrollBy({ top: delta * (window.innerWidth >= 2560 ? 240 : 120),
+                behavior: motion.matches ? 'auto' : 'smooth' });
             }
           }
         } else if (chip >= 0) {
@@ -785,6 +790,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     };
     if (embedTizen) setup.onclick = () => post('fleet:open-hub-setup');
     workbench.addEventListener('scroll', syncOverflow, { passive: true });
+    window.addEventListener('scroll', syncOverflow, { passive: true });
     wall.addEventListener('focusin', (event) => syncTvActive(event.target));
     wall.addEventListener('focusout', (event) => syncTvActive(event.relatedTarget));
     document.addEventListener('keydown', (event) => handleTvKey(event, event));
