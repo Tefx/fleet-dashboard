@@ -2,8 +2,10 @@ import { spawn } from 'node:child_process';
 import { setMaxListeners } from 'node:events';
 import { posix } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { stripVTControlCharacters } from 'node:util';
+import { preview, stripLegacyToolEmoji } from '../core/c7-redact.mjs';
 import { validHostSys } from '../core/host-sys.mjs';
-import { deltaEvents, effectivePanelState, normalizeFleetSnapshot, subagentCount } from '../core/normalize.mjs';
+import { deltaEvents, effectivePanelState, normalizeFleetSnapshot, normalizePlan, subagentCount } from '../core/normalize.mjs';
 import { HostHistoryRing } from '../core/ring-buffer.mjs';
 import { createHostSysSampler } from './host-sys.mjs';
 
@@ -146,22 +148,68 @@ end
 return out
 `;
 
-function metadata(record) {
+function metadata(record, project) {
   if (typeof record?.msg !== 'string' || Buffer.byteLength(record.msg) > 1_800) return null;
-  try {
-    const payload = JSON.parse(record.msg);
-    return object(payload) && payload.v === 1 ? payload : null;
-  } catch { return null; }
+  let payload;
+  try { payload = JSON.parse(record.msg); } catch { return null; }
+  if (!object(payload) || payload.v !== 1) return null;
+  const fields = project(payload);
+  return fields ? { v: 1, ...fields } : null;
 }
 
-const optional = (value, valid) => value == null || valid(value);
-const listOf = (valid) => (value) => Array.isArray(value) && value.every(valid);
-const text = (value) => typeof value === 'string';
-const bool = (value) => typeof value === 'boolean';
+const clean = (value) => typeof value === 'string' ? preview(stripVTControlCharacters(value)) : undefined;
+const activity = (value) => {
+  const text = clean(value);
+  return text === undefined ? undefined : stripLegacyToolEmoji(text);
+};
+// IDs used for joins must survive sanitization unchanged, not coalesce into a redacted ID.
+const identity = (value) => identifier(value) && clean(value) === value ? value : undefined;
+const number = (value) => Number.isFinite(value) ? value : undefined;
+const bool = (value) => typeof value === 'boolean' ? value : undefined;
+
+// Only declared keys are read. Failed conversions reject an atomic row; independent
+// optional fields (e.g. a meta badge or a detail section) can instead be omitted.
+function pick(value, schema, loose = false) {
+  if (!object(value)) return null;
+  const result = {};
+  for (const [key, convert] of Object.entries(schema)) {
+    if (!Object.hasOwn(value, key)) continue;
+    const raw = value[key];
+    const projected = raw === null ? null : convert(raw);
+    if (projected === undefined) {
+      if (!loose) return null;
+    } else result[key] = projected;
+  }
+  return result;
+}
+
+const rowOf = (schema) => (value) => pick(value, schema) ?? undefined;
+const rowsOf = (convert) => (value) => {
+  if (!Array.isArray(value)) return undefined;
+  const rows = value.map(convert);
+  return rows.includes(undefined) ? undefined : rows;
+};
+const filterRows = (convert) => (value) => Array.isArray(value)
+  ? value.map(convert).filter((row) => row !== undefined) : undefined;
+
+const sysFields = { ts: number, cpu_pct: number, mem_pct: number, mem_used_bytes: number, mem_total_bytes: number,
+  load_avg: rowsOf(number), load1: number, cores: number, swap_gb: number, pressure: clean, eco: bool,
+  cpu: number, ram_pct: number, ram_used_gb: number, ram_total_gb: number };
+const metaFields = { sid: identity, sid_truncated: bool, blocked_kind: clean, persona: clean, larva: bool,
+  sub: number, rem: number, mesh: clean, sys: rowOf(sysFields), nunc: clean, nunc_count: number,
+  ctx: number, win: clean, cache: number, cost: number, model: clean, provider: clean, think: clean,
+  branch: clean, tool: activity, last: activity };
+
+function projectMeta(value) {
+  const meta = pick(value, metaFields, true);
+  if (typeof meta.mesh !== 'string') delete meta.mesh;
+  if (identifier(value.sid) && meta.sid === undefined) meta.sid_truncated = true;
+  return meta;
+}
 const ISO_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 
 function startedAt(value) {
-  if (!text(value)) return value;
+  if (typeof value !== 'string') return value;
   const match = ISO_TIME.exec(value);
   if (!match) return NaN;
   const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
@@ -172,79 +220,65 @@ function startedAt(value) {
       date.getUTCHours() !== hour || date.getUTCMinutes() !== minute || date.getUTCSeconds() !== second) return NaN;
   return Date.parse(value);
 }
-const textFields = (record, ...keys) => keys.every((key) => optional(record[key], text));
-const numericFields = (record, ...keys) => keys.every((key) => optional(record[key], Number.isFinite));
+const time = (value) => Number.isFinite(startedAt(value)) ? value : undefined;
+const toolFields = { id: identity, name: clean, summary: clean, ms: number, err: bool, is_error: bool };
+const citoHint = rowOf({ to: identity, sig: identity, id: identity, hub: identity, preview: clean, ts: time });
+const citoHints = filterRows(citoHint);
+const detailFields = {
+  intent: clean,
+  git: rowOf({ dirty: number, ins: number, del: number, branch: clean, wt: bool }),
+  usage: rowOf({ turns: number, ctx_tok: number, win_tok: number, in_tok: number, out_tok: number, cache_tok: number,
+    input: number, output: number, cacheRead: number, cacheWrite: number, ctx: number, win: number, cache: number, cost: number }),
+  tools: filterRows(rowOf(toolFields)),
+  in_flight: filterRows(rowOf({ ...toolFields, started_at: time })),
+  subagents: filterRows(rowOf({ id: identity, persona: clean, status: clean, active_tool: clean, age_s: number, thinking: bool })),
+  // Older Cito producers emitted a single hint instead of an array.
+  cito_tx: (value) => Array.isArray(value) ? citoHints(value) : citoHint(value),
+};
 
-const validTime = (value) => Number.isFinite(startedAt(value));
-const validTool = (tool) => object(tool) && textFields(tool, 'id', 'name', 'summary') && numericFields(tool, 'ms') &&
-  optional(tool.err, bool) && optional(tool.is_error, bool);
-const validInFlight = (tool) => validTool(tool) && optional(tool.started_at, validTime);
-const validSubagent = (run) => object(run) && textFields(run, 'id', 'persona', 'status', 'active_tool') &&
-  numericFields(run, 'age_s') && optional(run.thinking, bool);
-const validCitoHint = (hint) => object(hint) && textFields(hint, 'to', 'sig', 'id', 'hub', 'preview') &&
-  optional(hint.ts, validTime);
-const validGit = (git) => object(git) && numericFields(git, 'dirty', 'ins', 'del') &&
-  textFields(git, 'branch') && optional(git.wt, bool);
-const validUsage = (usage) => object(usage) && numericFields(usage, 'turns', 'ctx_tok', 'win_tok', 'in_tok', 'out_tok', 'cache_tok',
-  'input', 'output', 'cacheRead', 'cacheWrite', 'ctx', 'win', 'cache', 'cost');
-
-function detailAt(detail, wallMs) {
-  if (!detail || !textFields(detail, 'intent')) return null;
-  for (const [key, valid] of [['git', validGit], ['usage', validUsage]]) {
-    if (!optional(detail[key], valid)) delete detail[key];
-  }
-  for (const [key, valid] of [['tools', validTool], ['subagents', validSubagent], ['in_flight', validInFlight], ['cito_tx', validCitoHint]]) {
-    const value = detail[key];
-    if (Array.isArray(value)) detail[key] = value.filter(valid);
-    // Older Cito producers emitted a single hint instead of an array.
-    else if (value != null && (key !== 'cito_tx' || !valid(value))) delete detail[key];
-  }
+function detailAt(value, wallMs) {
+  if (value.intent != null && typeof value.intent !== 'string') return null;
+  const detail = pick(value, detailFields, true);
   for (const tool of detail.in_flight ?? []) {
     tool.elapsed_ms = tool.started_at == null ? null : Math.max(0, wallMs - startedAt(tool.started_at));
   }
   return detail;
 }
 
-const validPhase = (phase) => object(phase) && textFields(phase, 'id', 'name', 'status') &&
-  numericFields(phase, 'done', 'claimed', 'total', 'done_steps', 'total_steps', 'omitted_steps');
-const validStep = (step) => object(step) && textFields(step, 'id', 'name', 'status', 'agent') &&
-  optional(step.locked, bool) && (step.depends_on === undefined || listOf(text)(step.depends_on));
+const phaseFields = { id: identity, name: clean, status: clean, done: number, claimed: number, total: number,
+  done_steps: number, total_steps: number, omitted_steps: number };
+const step = rowOf({ id: identity, name: clean, status: clean, agent: clean, locked: bool, depends_on: rowsOf(identity) });
+const projectPlan = rowOf({ project: clean, complete: bool, done_steps: number, total_steps: number,
+  done_phases: number, total_phases: number, more_phases: number, omitted: number,
+  rem_done_steps: number, rem_total_steps: number, rem_claimed_steps: number,
+  phases: rowsOf(rowOf(phaseFields)), pipeline: rowsOf(rowOf(phaseFields)), last_phase: rowOf(phaseFields),
+  active: rowOf({ ...phaseFields, steps: rowsOf((value) => value?.depends_on === null ? undefined : step(value)) }),
+});
+const projectNunc = rowOf({ count: number, omitted: number, slots: rowsOf(rowOf({ id: identity, head: clean })) });
 
-function validPlan(plan) {
-  return plan && textFields(plan, 'project') && optional(plan.complete, bool) &&
-    numericFields(plan, 'done_steps', 'total_steps', 'done_phases', 'total_phases', 'more_phases', 'omitted',
-      'rem_done_steps', 'rem_total_steps', 'rem_claimed_steps') &&
-    optional(plan.phases, listOf(validPhase)) && optional(plan.pipeline, listOf(validPhase)) &&
-    optional(plan.last_phase, validPhase) &&
-    optional(plan.active, (active) => validPhase(active) && optional(active.steps, listOf(validStep)));
-}
-
-const validNunc = (nunc) => nunc && numericFields(nunc, 'count', 'omitted') &&
-  optional(nunc.slots, listOf((slot) => object(slot) && textFields(slot, 'id', 'head')));
-
-const repoName = (cwd, windowLabel) => posix.basename(cwd) || (identifier(windowLabel) ? windowLabel : '');
+const repoName = (cwd, windowLabel) => clean(posix.basename(cwd)) || windowLabel || '';
 
 function panelFrom(hostId, blockId, row, pi, wallMs) {
   const records = Array.isArray(row.records) ? row.records.filter(object) : [];
   const root = records.find((r) => !r.id && r.app === 'pi');
-  const meta = metadata(records.find((r) => r.id === 'pi/meta'));
+  const meta = metadata(records.find((r) => r.id === 'pi/meta'), projectMeta);
   if (!root && !meta) return null;
   const updated = Date.parse(root?.updated_at);
-  const plan = metadata(records.find((r) => r.id === 'vectl/plan'));
-  const nunc = metadata(records.find((r) => r.id === 'pi/nunc'));
-  const { session_id, session_label, window_id, window_label, window_index, block_label, focused } = row;
+  const { session_id, window_id, window_index, focused } = row;
+  const window_label = clean(row.window_label);
   const cwd = identifier(pi?.cwd) ? pi.cwd : identifier(row.foreground?.cwd) ? row.foreground.cwd : '';
-  return { host_id: hostId, block_id: blockId, session_id, session_label, window_id, window_label, block_label,
+  return { host_id: hostId, block_id: blockId, session_id: identifier(session_id) ? session_id : undefined,
+    session_label: clean(row.session_label), window_id: identifier(window_id) ? window_id : undefined,
+    window_label, block_label: clean(row.block_label),
     cwd, repo_name: repoName(cwd, window_label), companions: [],
     window_index: Number.isSafeInteger(window_index) && window_index > 0 ? window_index : null,
     focused: focused === true, pid: [root?.owner?.pid, pi?.pid, row.foreground?.pid, row.pid]
       .find((value) => Number.isSafeInteger(value) && value > 0) ?? null,
-    state: root?.state ?? 'idle', age_sec: Number.isFinite(updated) ? Math.max(0, (wallMs - updated) / 1_000) : null,
-    title: root?.title, message: root?.msg, kind: root?.kind, progress: root?.progress, meta,
-    detail: detailAt(metadata(records.find((r) => r.id === 'pi/detail')), wallMs),
-    nunc: validNunc(nunc) ? nunc : null,
-    plan: validPlan(plan) ? { ...plan, complete: plan.complete ?? (Number.isSafeInteger(plan.rem_total_steps) &&
-      plan.rem_done_steps === plan.rem_total_steps) } : null,
+    state: clean(root?.state) ?? 'idle', age_sec: Number.isFinite(updated) ? Math.max(0, (wallMs - updated) / 1_000) : null,
+    title: clean(root?.title), message: clean(root?.msg), kind: clean(root?.kind), progress: number(root?.progress), meta,
+    detail: metadata(records.find((r) => r.id === 'pi/detail'), (value) => detailAt(value, wallMs)),
+    nunc: metadata(records.find((r) => r.id === 'pi/nunc'), projectNunc),
+    plan: normalizePlan(metadata(records.find((r) => r.id === 'vectl/plan'), projectPlan)),
     program_status_ok: true, process_ok: true, stale: false };
 }
 
@@ -311,14 +345,14 @@ function reconcile(host, result, wallMs, retainStale) {
         process_ok: row.process_ok });
       if (rowWin !== null) {
         const sameWindow = windowKey(previous) === rowWin;
-        const window_label = 'window_label' in row ? row.window_label : sameWindow ? previous.window_label : undefined;
+        const window_label = 'window_label' in row ? clean(row.window_label) : sameWindow ? previous.window_label : undefined;
         Object.assign(panel, {
           session_id: row.session_id, window_id: row.window_id,
-          session_label: typeof row.session_label === 'string' ? row.session_label : previous.session_label,
+          session_label: clean(row.session_label) ?? previous.session_label,
           window_label,
           window_index: Number.isSafeInteger(row.window_index) && row.window_index > 0 ? row.window_index :
             sameWindow ? previous.window_index : null,
-          block_label: typeof row.block_label === 'string' ? row.block_label : previous.block_label,
+          block_label: clean(row.block_label) ?? previous.block_label,
           focused: typeof row.focused === 'boolean' ? row.focused : sameWindow ? previous.focused : false,
           repo_name: repoName(previous.cwd, window_label),
         });
@@ -335,7 +369,7 @@ function reconcile(host, result, wallMs, retainStale) {
         if (!window) continue;
         const cwd = identifier(foreground?.cwd) ? foreground.cwd : '';
         const vectl = foreground?.script_name === 'vectl' || (typeof title === 'string' && title.includes('vectl top'));
-        const shell = [foreground?.name, row.block_label].find(identifier) ?? 'shell';
+        const shell = clean([foreground?.name, row.block_label].find(identifier)) || 'shell';
         window.companions.push({ block_id: id, cwd, kind: vectl ? 'vectl-top' : 'shell', label: vectl ? 'vectl top' : shell });
       }
     }
@@ -527,9 +561,8 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       bootstrapping: entries.some((host) => host.cliAvailable === null), collector_mode: mode,
       stale: mode !== 'active' || entries.some((host) => !host.complete), events,
       hosts: entries.map(({ host_id, reachable, complete, history, sys, eco }) => ({ host_id, reachable,
-        complete_inventory: mode === 'active' && complete, sys: mode === 'active' ? sys : null,
-        eco: mode === 'active' && eco, history: history.series(now) })),
-      panels: entries.flatMap(({ panels }) => [...panels.values()].map((p) => mode === 'active' ? p : { ...p, stale: true })),
+        complete_inventory: complete, sys, eco, history: history.series(now) })),
+      panels: entries.flatMap(({ panels }) => [...panels.values()]),
     });
     for (const listener of subscribers) {
       try { listener(snapshot); } catch { /* A viewer cannot break collection. */ }
@@ -636,7 +669,11 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
             }
           }
         }
-        events = deltaEvents([...before, ...departedCompanions.values()], producers, events, now);
+        const current = [...next.panels.values()].map((panel) => {
+          const admitted = observations.get(panel);
+          return admitted ? { ...admitted, stale: true } : panel;
+        });
+        events = deltaEvents([...before, ...departedCompanions.values()], current, events, now);
         host.panels = next.panels;
         for (const id of host.remoteObservations.keys()) {
           if (!host.panels.has(id)) host.remoteObservations.delete(id);
@@ -695,6 +732,12 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       for (const timer of host.timers.values()) clearTimeout(timer);
       host.timers.clear();
       host.queued = false;
+      host.complete = false;
+      host.sys = null;
+      host.eco = false;
+      for (const [id, panel] of host.panels) {
+        if (!panel.stale) host.panels.set(id, retainStale(panel));
+      }
       host.history.markGap('sleep', clock());
       return [host.poll, host.stream];
     })]).then(() => {});

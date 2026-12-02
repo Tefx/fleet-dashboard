@@ -23,13 +23,22 @@ const DONE_WINDOW_SEC = 300;
  * @property {string} [title]
  * @property {string} [message]
  * @property {string} [kind]
- * @property {{complete: boolean, rem_claimed_steps: number, project?: string, done_phases?: number,
- * done_steps?: number, rem_done_steps?: number, rem_total_steps?: number}|null} [plan] Projected vectl/plan.
+ * @property {boolean} [stale]
+ * @property {{complete?: boolean|null, rem_claimed_steps?: number, project?: string, done_phases?: number,
+ * total_phases?: number, active?: object|null, done_steps?: number, rem_done_steps?: number,
+ * rem_total_steps?: number}|null} [plan] Projected vectl/plan.
  */
 
 /** @param {string} hostId @param {string} blockId @returns {string} */
 export function panelKey(hostId, blockId) {
   return JSON.stringify([hostId, blockId]);
+}
+
+/** Fill the completion flag at legacy OSC ingress, not on already-projected snapshots.
+ * @template {Panel['plan']} T @param {T} plan */
+export function normalizePlan(plan) {
+  return !plan || typeof plan.complete === 'boolean' ? plan :
+    { ...plan, complete: plan.total_phases > 0 && plan.done_phases === plan.total_phases && !plan.active };
 }
 
 /** @param {Panel} panel @returns {PanelState} */
@@ -75,44 +84,61 @@ function pulseLabel(...values) {
   return '';
 }
 
+const LIFETIME = '[]';
+const validSteps = (n) => Number.isSafeInteger(n) && n >= 0;
+const legacyScope = (plan) => JSON.stringify({ done: plan.done_phases, total: plan.rem_total_steps });
+const sharedPlanKey = ({ host_id, cwd, plan }) => plan?.project && typeof cwd === 'string' && cwd.length > 0
+  ? JSON.stringify([host_id, cwd, plan.project]) : null;
+
 /** @param {Panel['plan']} before @param {Panel['plan']} after */
 function stepRange(before, after) {
   if (!before || !after || before.project !== after.project) return null;
-  const valid = (n) => Number.isSafeInteger(n) && n >= 0;
-  if (valid(before.done_steps) && valid(after.done_steps)) return { scope: [], from: before.done_steps, to: after.done_steps };
+  if (validSteps(before.done_steps) && validSteps(after.done_steps)) return { scope: LIFETIME, from: before.done_steps, to: after.done_steps };
   // Old bridges only report remaining-phase totals, which reset on phase changes.
-  if (before.done_phases !== after.done_phases || before.rem_total_steps !== after.rem_total_steps ||
-      !valid(before.rem_done_steps) || !valid(after.rem_done_steps)) return null;
-  return { scope: [after.done_phases, after.rem_total_steps], from: before.rem_done_steps, to: after.rem_done_steps };
+  const scope = legacyScope(after);
+  if (legacyScope(before) !== scope || !validSteps(before.rem_done_steps) || !validSteps(after.rem_done_steps)) return null;
+  return { scope, from: before.rem_done_steps, to: after.rem_done_steps };
 }
 
 function planProgress(previous, current) {
   const plans = new Map();
+  const retained = new Map();
   for (const panel of current) {
+    const shared = sharedPlanKey(panel);
+    if (panel.stale) {
+      if (shared) {
+        const counters = retained.get(shared) ?? new Map();
+        retained.set(shared, counters);
+        for (const [scope, steps] of [[LIFETIME, panel.plan.done_steps], [legacyScope(panel.plan), panel.plan.rem_done_steps]]) {
+          if (validSteps(steps)) counters.set(scope, Math.max(counters.get(scope) ?? 0, steps));
+        }
+      }
+      continue;
+    }
     const key = panelKey(panel.host_id, panel.block_id);
     const before = previous.get(key);
-    if (!before || before.session_id !== panel.session_id) continue;
+    if (!before || before.session_id !== panel.session_id || before.cwd !== panel.cwd) continue;
     const range = stepRange(before.plan, panel.plan);
     if (!range) continue;
-    const { cwd, plan: { project } } = panel;
-    const id = project && typeof cwd === 'string' && cwd.length > 0 && before.cwd === cwd
-      ? JSON.stringify([panel.host_id, cwd, project]) : key;
+    const id = shared ?? key;
     const plan = plans.get(id) ?? new Map();
     plans.set(id, plan);
-    const scope = JSON.stringify(range.scope);
+    const { scope, from, to } = range;
     const progress = plan.get(scope);
-    if (!progress) plan.set(scope, { key, from: range.from, to: range.to });
+    if (!progress) plan.set(scope, { key, scope, from, to });
     else {
       // The most advanced observation on each side is the shared plan baseline.
-      progress.from = Math.max(progress.from, range.from);
-      if (range.to > progress.to) Object.assign(progress, { key, to: range.to });
+      progress.from = Math.max(progress.from, from);
+      if (to > progress.to) Object.assign(progress, { key, to });
     }
   }
   const changes = new Map();
-  for (const plan of plans.values()) {
+  for (const [id, plan] of plans) {
     // Prefer Vectl's lifetime counter when available, never add legacy deltas to it.
-    const progress = plan.get('[]') ?? (plan.size === 1 ? plan.values().next().value : null);
-    if (progress && progress.to > progress.from) changes.set(progress.key, progress.to - progress.from);
+    const progress = plan.get(LIFETIME) ?? (plan.size === 1 ? plan.values().next().value : null);
+    if (!progress) continue;
+    const baseline = Math.max(progress.from, retained.get(id)?.get(progress.scope) ?? 0);
+    if (progress.to > baseline) changes.set(progress.key, progress.to - baseline);
   }
   return changes;
 }
@@ -125,8 +151,8 @@ function planProgress(previous, current) {
 
 /**
  * Pure bounded event ring, oldest first. Use comparable full inventories for
- * additions/removals (null endpoint); do not treat partial polls as removals.
- * Progress events also carry effective-state endpoints, even when equal.
+ * additions/removals (null endpoint). Stale current panels only contribute their
+ * last admitted plan baselines. Progress events keep both state endpoints.
  * @param {Panel[]} previousPanels
  * @param {Panel[]} currentPanels
  * @param {DeltaEvent[]} events Previous event ring.
@@ -134,13 +160,12 @@ function planProgress(previous, current) {
  * @returns {DeltaEvent[]}
  */
 export function deltaEvents(previousPanels, currentPanels, events, atMs) {
-  const ring = events.slice(-DELTA_EVENT_LIMIT);
+  const ring = [...events];
   const previous = new Map(previousPanels.map((panel) => [panelKey(panel.host_id, panel.block_id), panel]));
   const progress = planProgress(previous, currentPanels);
   /** @param {string} key @param {PanelState|null} from @param {PanelState|null} to @param {Panel} panel
    * @param {EventKind} kind @param {string} action @param {string|null} [reason] */
   function record(key, from, to, panel, kind, action, reason = null) {
-    if (ring.length === DELTA_EVENT_LIMIT) ring.shift();
     const actor = pulseLabel(panel.repo_name, panel.window_label, panel.title, panel.meta?.persona, 'Agent');
     const text = `${actor} ${action}${reason === null ? '' : `: ${reason}`}`;
     ring.push({ kind, panel_key: key, ts: atMs, from, to, actor, action, reason, text });
@@ -149,6 +174,7 @@ export function deltaEvents(previousPanels, currentPanels, events, atMs) {
     const key = panelKey(panel.host_id, panel.block_id);
     const before = previous.get(key);
     previous.delete(key);
+    if (panel.stale) continue;
     const to = effectivePanelState(panel);
     if (!before) {
       record(key, null, to, panel, 'joined', 'joined');
@@ -169,7 +195,8 @@ export function deltaEvents(previousPanels, currentPanels, events, atMs) {
     if (spawned > 0) record(key, from, to, panel, 'subagents_spawned', `spawned ${spawned} subagent${spawned === 1 ? '' : 's'}`);
   }
   for (const [key, panel] of previous) record(key, effectivePanelState(panel), null, panel, 'left', 'left');
-  return ring;
+  // A local sampling await can let another host publish a later observation first.
+  return ring.sort((a, b) => a.ts - b.ts).slice(-DELTA_EVENT_LIMIT);
 }
 
 /**
@@ -189,9 +216,9 @@ export function deltaEvents(previousPanels, currentPanels, events, atMs) {
 export function normalizeFleetSnapshot({ seq = 0, generated_at_ms = 0, bootstrapping = false,
   stale = false, collector_mode = 'active', frame_truncated = false, hosts = [], panels = [],
   cito = null, events = [] } = {}) {
-  const states = { working: 0, sub_wait: 0, blocked: 0, error: 0, unattended: 0, done: 0, idle: 0 };
-  const display_summary = { total_panels: panels.length, ...states, rem_wait: 0 };
-  const summary = { total_panels: panels.length, ...states, subagents: 0, reminders: 0, hosts_total: hosts.length, hosts_reachable: 0,
+  const states = { working: 0, blocked: 0, error: 0, unattended: 0, done: 0, idle: 0 };
+  const display_summary = { total_panels: panels.length, ...states, sub_wait: 0, rem_wait: 0 };
+  const summary = { total_panels: panels.length, ...states, sub_wait: 0, subagents: 0, reminders: 0, hosts_total: hosts.length, hosts_reachable: 0,
     complete_inventory: hosts.length > 0 };
   const normalizedHosts = hosts.map((host) => {
     if (host.reachable === true) summary.hosts_reachable++;

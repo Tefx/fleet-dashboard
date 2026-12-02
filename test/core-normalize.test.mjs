@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clipUtf8, preview, previewIdentity, stripLegacyToolEmoji } from '../src/core/c7-redact.mjs';
-import { DELTA_EVENT_LIMIT, deltaEvents, effectivePanelState, normalizeFleetSnapshot, panelKey } from '../src/core/normalize.mjs';
+import { DELTA_EVENT_LIMIT, deltaEvents, effectivePanelState, normalizeFleetSnapshot, normalizePlan, panelKey } from '../src/core/normalize.mjs';
 import { buildCitoModel } from '../src/core/cito-model.mjs';
 
 const panel = (host_id, block_id, state, extra = {}) => ({ host_id, block_id, state, ...extra });
@@ -61,6 +61,24 @@ test('unattended requires an incomplete claimed orchestration plan and both stre
     { plan: { ...plan, complete: true } }, { plan: { ...plan, rem_claimed_steps: 0 } },
     { plan: { rem_claimed_steps: 1 } }, { plan: null }]) {
     assert.equal(effectivePanelState({ ...idle, ...patch }), 'idle');
+  }
+});
+
+test('legacy plan completion requires a nonempty completed phase inventory with no active phase', () => {
+  const completePhases = { done_phases: 2, total_phases: 2 };
+  for (const [fields, complete] of [
+    [completePhases, true], [{ ...completePhases, complete: null }, true],
+    [{ ...completePhases, complete: false }, false], [{ complete: true, active: {} }, true],
+    [{ ...completePhases, active: {} }, false], [{ done_phases: 0, total_phases: 0 }, false],
+    [{ done_phases: 1, total_phases: 2, rem_done_steps: 3, rem_total_steps: 3 }, false],
+    [{ rem_done_steps: 0, rem_total_steps: 0 }, false],
+  ]) {
+    const source = { ...fields, rem_claimed_steps: 1 };
+    const plan = normalizePlan(source);
+    assert.equal(plan.complete, complete);
+    const projected = panel('workstation', 'alice', 'idle', { meta: { persona: 'orchestrator', rem: 0 }, plan });
+    assert.equal(effectivePanelState(projected), complete ? 'idle' : 'unattended');
+    assert.equal(source.complete, fields.complete);
   }
 });
 
@@ -148,6 +166,14 @@ test('same-plan sibling observers share a progress baseline without sharing chil
   assert.deepEqual(deltaEvents(delayed, after.slice(0, 2), [], 2).map(({ kind }) => kind), ['subagents_spawned']);
   assert.deepEqual(deltaEvents(delayed, [after[0], { ...after[1], plan: { ...after[1].plan, done_steps: 4 } }], [], 3)
     .filter(({ kind }) => kind === 'vectl_progress').map(({ text }) => text), ['Agent completed +1 Vectl step']);
+
+  const stale = { ...after[0], stale: true };
+  const advancing = { ...after[1], plan: { ...after[1].plan, done_steps: 4 } };
+  assert.deepEqual(deltaEvents(delayed, [stale, advancing], [], 4)
+    .map(({ kind, text }) => [kind, text]), [
+    ['vectl_progress', 'Agent completed +1 Vectl step'], ['subagents_spawned', 'Agent spawned 1 subagent'],
+  ]);
+  assert.deepEqual(keys(deltaEvents(delayed, [stale, { ...advancing, cwd: '/tmp/build' }], [], 5), 'vectl_progress'), []);
 });
 
 for (const [label, location, advancingPanels] of [
@@ -257,8 +283,12 @@ for (const [label, state, extra, effective, display, subagents, reminders] of [
     assert.equal(Object.values(displayCounts).reduce((sum, n) => sum + n, 0), total_panels);
     assert.equal(entry.effective_state, effective);
     assert.equal(entry.display_state, display);
-    assert.equal(summary[effective], 1);
+    assert.equal(summary.total_panels, total_panels);
+    for (const state of ['working', 'blocked', 'error', 'unattended', 'done', 'idle']) {
+      assert.equal(summary[state], state === effective ? 1 : 0);
+    }
     assert.equal(summary.sub_wait, display === 'sub_wait' ? 1 : 0);
+    assert.equal(Object.hasOwn(summary, 'rem_wait'), false);
     assert.equal(summary.subagents, subagents);
     assert.equal(summary.reminders, reminders);
     assert.equal(entry.meta?.rem, extra.meta?.rem);

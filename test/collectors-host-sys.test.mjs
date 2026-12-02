@@ -14,11 +14,12 @@ test('Darwin CPU deltas, memory, monotonic TTL, and reset are instance-local', (
   let user = 10;
   let idle = 40;
   let reads = 0;
+  const unexpectedReads = [];
   const sampler = createHostSysSampler({ platform: 'darwin', clock: () => now, ttlMs: 20,
     readCpus: () => [{ times: { user, nice: 0, sys: 0, idle, irq: 0 } }],
     readVmStat: () => { reads++; return vmStat; }, readTotalMemory: () => 131_072, readLoad: () => [1, 2, 3],
     readSysctl: () => '2\ntotal = 4096.00M  used = 2048.00M  free = 2048.00M (encrypted)\n',
-    readText: () => assert.fail('Darwin must not open /proc or any shared file'),
+    readText: (path) => { unexpectedReads.push(path); },
   });
   const first = sampler.sample();
   assert.deepEqual(first, { ts: 100, cpu_pct: null, mem_pct: 50, mem_used_bytes: 65_536,
@@ -37,15 +38,17 @@ test('Darwin CPU deltas, memory, monotonic TTL, and reset are instance-local', (
   user += 3;
   idle += 1;
   assert.equal(sampler.sample(150).cpu_pct, 75);
+  assert.deepEqual(unexpectedReads, [], 'Darwin must not open /proc or any shared file');
 });
 
 test('Linux reads only /proc; accounts for wait, IRQ and steal without double-counting guest time', () => {
   let stat = 'cpu  100 1 10 200 10 1 2 3 20 0\ncpu0 900 9 90 900\n';
   const paths = [];
+  const unexpectedReads = [];
   const options = { platform: 'linux', ttlMs: 0, readLoad: () => [0, 0.25, 0.5],
-    readCpus: () => assert.fail('Linux must read aggregate /proc/stat'),
-    readVmStat: () => assert.fail('Linux must not run vm_stat'),
-    readSysctl: () => assert.fail('Linux must not run sysctl'),
+    readCpus: () => { unexpectedReads.push('cpus'); },
+    readVmStat: () => { unexpectedReads.push('vm_stat'); },
+    readSysctl: () => { unexpectedReads.push('sysctl'); },
     readText(path) {
       paths.push(path);
       return path === '/proc/stat' ? stat :
@@ -69,6 +72,7 @@ test('Linux reads only /proc; accounts for wait, IRQ and steal without double-co
   const invalid = createHostSysSampler({ ...options, readLoad: () => [0, NaN, 0] });
   assert.equal(invalid.sample(1), null);
   assert.equal(validHostSys(sampler.sample(5)), true);
+  assert.deepEqual(unexpectedReads, [], 'Linux must use /proc rather than OS CPU or Darwin readers');
 });
 
 test('Darwin pressure and swap degrade independently of each other and resident memory', () => {

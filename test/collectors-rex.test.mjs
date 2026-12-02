@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import configureBridge from '../extensions/rex-status-bridge.mjs';
 import { projectCitoForPanels } from '../src/collectors/cito-collector.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
 import { createRexCollector, parseHostsSpec, validateHostSpec } from '../src/collectors/rex-collector.mjs';
@@ -72,7 +73,19 @@ if (kind === ${JSON.stringify(wrapper)}) {
   process.on('SIGTERM', () => { log('term'); process.exit(0); });
 } else {
   const data = JSON.parse(fs.readFileSync(process.env.FIXTURE, 'utf8'));
-  if (data.oneLocalSucceeds) {
+  function whenReleased(suffix, callback) {
+    const gate = process.env.FIXTURE + suffix;
+    const check = () => {
+      if (!fs.existsSync(gate)) return;
+      fs.unwatchFile(gate, check);
+      callback();
+    };
+    fs.watchFile(gate, { interval: 10 }, check);
+    check();
+  }
+  if (data.holdRemote && args.includes('-S')) {
+    whenReleased('.remote', () => process.stdout.write(JSON.stringify(data)));
+  } else if (data.oneLocalSucceeds) {
     // Local aliases have identical CLI args. Whichever poll claims the fixture
     // succeeds; its sibling waits until the test has observed a pending sample.
     try {
@@ -80,14 +93,7 @@ if (kind === ${JSON.stringify(wrapper)}) {
       process.stdout.write(JSON.stringify(data));
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      const gate = process.env.FIXTURE + '.release';
-      const failWhenReleased = () => {
-        if (!fs.existsSync(gate)) return;
-        fs.unwatchFile(gate, failWhenReleased);
-        process.exitCode = 1;
-      };
-      fs.watchFile(gate, { interval: 10 }, failWhenReleased);
-      failWhenReleased();
+      whenReleased('.release', () => { process.exitCode = 1; });
     }
   } else {
     setTimeout(() => process.stdout.write(JSON.stringify(data)), data.delay ?? 0);
@@ -115,12 +121,13 @@ log('start', { args: args.slice(0, evalAt === -1 ? args.length : evalAt + 1),
       }
     } finally { await rm(root, { recursive: true, force: true }); }
   });
-  return { read, async feed(events) {
+  return { root, read, async feed(events) {
     const next = `${feed}.next`;
     await writeFile(next, JSON.stringify(events));
     await rename(next, feed);
   },
     releaseFailedPoll: () => writeFile(`${fixture}.release`, ''),
+    releaseRemotePoll: () => writeFile(`${fixture}.remote`, ''),
     set: (data) => writeFile(fixture, JSON.stringify(data)), make(options) {
       const collector = createRexCollector({ rexBin: exe, env, pollMs: 60_000,
         hostSysSampler: { sample: (ts) => ({ ts, cpu_pct: 25, mem_pct: 40 }), resetBaseline() {} }, ...options });
@@ -380,6 +387,27 @@ test('a stale Rex layout move does not rebind the admitted session progress base
   assert.deepEqual(fresh.events.slice(events.length).map(({ kind }) => kind), ['vectl_progress', 'subagents_spawned']);
 });
 
+test('an unobserved plan sibling retains its admitted baseline until inventory settles', async (t) => {
+  const mock = await mockRex(t);
+  const observe = (done_steps, cwd = '/work/build') => row('working', { session_id: 'work', window_id: 'build',
+    foreground: { cwd }, records: [...status('working'),
+      { id: 'vectl/plan', msg: JSON.stringify({ v: 1, project: 'Build', done_steps }) }] });
+  const peer = observe(3);
+  await mock.set(frame({ peer, agent: observe(1) }));
+  const collector = mock.make({ statusMs: 10 });
+  await collector.start();
+  const baseline = collector.getSnapshot().events;
+  await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
+  const partial = await refresh(mock, collector, frame({ agent: observe(3) }, false));
+  assert.equal(partial.panels.find((p) => p.block_id === 'peer').stale, true);
+  assert.deepEqual(partial.events, baseline);
+  const advanced = await refresh(mock, collector, frame({ agent: observe(4), peer: { ...peer, process_ok: false } }));
+  assert.deepEqual(advanced.events.slice(baseline.length).map(({ kind, action }) => [kind, action]),
+    [['vectl_progress', 'completed +1 Vectl step']]);
+  const moved = await refresh(mock, collector, frame({ agent: observe(9, '/scratch/build'), peer }));
+  assert.deepEqual(moved.events, advanced.events);
+});
+
 test('partial Rex polls emit confirmed agent exits and do not replay HUD rows', async (t) => {
   const mock = await mockRex(t);
   const layout = { session_id: 'work', window_id: 'main', foreground: { cwd: '/home/alice/service' } };
@@ -572,7 +600,8 @@ for (const mode of ['stopped', 'idle_sleep']) for (const inheritPipes of [true, 
       const [parent, group, state] = stdout.trim().split(/\s+/);
       assert.notEqual(Number(parent), leader.pid);
       assert.equal(Number(group), leader.pid);
-      assert.match(state, /^S/);
+      // Runnable and sleeping are both live; ps can catch the child between timer ticks.
+      assert.match(state, /^[RS]/);
       if (mode === 'stopped') await collector.stop();
       else {
         collector.setConnectedClients(0);
@@ -611,6 +640,61 @@ test('idle sleep reaps the event stream, records a gap, resets CPU, and wakes si
   assert.equal(refreshed.hosts[0].history.at(-2), null);
   assert.deepEqual(refreshed.hosts[0].history.at(-1), { cpu_pct: null, mem_pct: 50, ts: 30_000 });
   assert.equal((await mock.read()).filter(({ kind, tag }) => kind === 'poll' && tag === 'start').length, 2);
+});
+
+test('the first host back from sleep or stop cannot publish another host as live, and late samples preserve event order', async (t) => {
+  const mock = await mockRex(t);
+  let now = 15_010;
+  let holdLocal = false;
+  let sample;
+  const collector = mock.make({ hosts: parseHostsSpec('work=local,build=buildbox'), clock: () => now, idleMs: 20,
+    hostSysSampler: {
+      async sampleAsync(ts) {
+        if (holdLocal) await new Promise((resolve) => { sample = resolve; });
+        return { ts, cpu_pct: 25, mem_pct: 40 };
+      },
+      resetBaseline() {},
+    } });
+  const fixture = (state, holdRemote = false) => ({ holdRemote, ...frame({ shell: row(state, {
+    records: status(state, { ts: now, cpu_pct: 55, mem_pct: 60 }),
+  }) }) });
+  await mock.set(fixture('working'));
+  collector.setConnectedClients(1);
+  await collector.start();
+  assert.ok(collector.getSnapshot().hosts.every((host) => host.complete_inventory && host.sys));
+  collector.setConnectedClients(0);
+  try {
+    for (const [mode, state] of [['idle_sleep', 'blocked'], ['stopped', 'error']]) {
+      if (mode === 'stopped') await collector.stop();
+      const sleeping = await nextSnapshot(collector, (snapshot) => snapshot.collector_mode === mode);
+      holdLocal = true;
+      sample = undefined;
+      const localTs = now += 100;
+      await mock.set(fixture(state, mode === 'idle_sleep'));
+      collector.setConnectedClients(1);
+      const activation = collector.start();
+      await until(() => sample);
+      if (mode === 'idle_sleep') {
+        now += 50;
+        await mock.releaseRemotePoll();
+      }
+      const remoteTs = now;
+      const partial = await nextSnapshot(collector, (s) => s.seq > sleeping.seq);
+      const [local, remote] = partial.hosts;
+      assert.equal(local.complete_inventory, false);
+      assert.equal(local.sys, null);
+      assert.equal(partial.panels.find((p) => p.host_id === 'work').stale, true);
+      assert.equal(remote.complete_inventory, true);
+      assert.equal(partial.panels.find((p) => p.host_id === 'build').stale, false);
+      assert.equal(partial.stale, true);
+      sample();
+      await activation;
+      const awake = collector.getSnapshot();
+      assert.equal(awake.stale, false);
+      assert.ok(awake.panels.every((p) => !p.stale && p.state === state));
+      assert.deepEqual(awake.events.slice(-2).map(({ ts, to }) => [ts, to]), [[localTs, state], [remoteTs, state]]);
+    }
+  } finally { sample?.(); }
 });
 
 test('stopping settles a pending wake without waiting for its deadline or reusing it after restart', async (t) => {
@@ -819,6 +903,109 @@ test('incomplete Rex inventory cannot turn a fresh idle subset into a host-wide 
   assert.equal(host.complete_inventory, true);
   assert.equal(host.eco, true);
   assert.equal(host.history.at(-1), null);
+});
+
+test('bridge OSC output reaches the collector with joins, plan, memory, and activity intact', async (t) => {
+  const mock = await mockRex(t);
+  const now = Date.UTC(2026, 0, 1);
+  const planFixture = join(mock.root, 'producer-plan.yml');
+  await writeFile(planFixture, `project: Build
+phases:
+  - id: build
+    name: Build fixtures
+    status: in_progress
+    steps:
+      - id: test
+        status: claimed
+`);
+  const handlers = new Map();
+  const osc = [];
+  const branch = [{ type: 'custom', customType: 'nunc.memory', data: { nunc: { slots: [{ id: 'slot', text: '# Note' }] } } }];
+  const statuses = new Map([['larva-persona', 'Larva: orchestrator'], ['cito', 'Cito · workstation (3)'], ['nunc', '1']]);
+  const ctx = { hasUI: true, mode: 'tui', cwd: mock.root,
+    sessionManager: { getBranch: () => branch, getSessionId: () => 'session-alice', getSessionName: () => 'Build' },
+    ui: { setFooter: (factory) => factory({ terminal: { write: (raw) => osc.push(raw) } }, {}, {
+      getExtensionStatuses: () => statuses, getGitBranch: () => 'work',
+    }) },
+  };
+  configureBridge({ on: (name, handler) => handlers.set(name, handler) }, {
+    wallClock: () => now, monotonicClock: () => 0,
+    createSampler: () => ({ sample: (ts) => ({ ts, cpu_pct: 40, mem_pct: 50 }), resetBaseline() {} }),
+    runGit: async () => { throw new Error('No Git telemetry in this fixture'); },
+    scheduleInterval: () => null, cancelInterval() {},
+  });
+  const emit = (name, event = {}) => handlers.get(name)(event, ctx);
+  t.after(() => emit('session_shutdown'));
+  const previousOverride = process.env.VECTL_PLAN_PATH;
+  process.env.VECTL_PLAN_PATH = planFixture;
+  try { await emit('session_start'); }
+  finally {
+    if (previousOverride === undefined) delete process.env.VECTL_PLAN_PATH;
+    else process.env.VECTL_PLAN_PATH = previousOverride;
+  }
+  emit('before_agent_start', { prompt: '📖 Read TOKEN="fixture-secret"' });
+  emit('agent_start');
+  emit('message_end', { message: { role: 'assistant', content: '📖 Ready' } });
+  emit('tool_execution_start', { toolCallId: 'tool-1', toolName: '🔎 larva_subagent_wait' });
+  const live = new Map();
+  for (const raw of osc) {
+    assert.ok(raw.startsWith('\x1b]7501;') && raw.endsWith('\x1b\\'));
+    const record = Object.fromEntries(raw.slice('\x1b]7501;'.length, -2).split(':').map((part) => {
+      const split = part.indexOf('=');
+      assert.ok(split > 0);
+      return [part.slice(0, split), part.slice(split + 1)];
+    }));
+    for (const field of ['title', 'msg']) {
+      if (field in record) record[field] = Buffer.from(record[field], 'base64').toString('utf8');
+    }
+    const id = record.id ?? '';
+    if (record.state === 'clear') live.delete(id);
+    else live.set(id, record);
+  }
+  assert.deepEqual([...live.keys()].sort(), ['', 'pi/detail', 'pi/meta', 'pi/nunc', 'vectl/plan']);
+  await mock.set(frame({ shell: row('working', { records: [...live.values()] }) }));
+  const collector = mock.make({ clock: () => now, wallClock: () => now + 750, statusMs: 10 });
+  await collector.start();
+  const { panels: [panel], display_summary } = collector.getSnapshot();
+  assert.equal(panel.message, 'Build');
+  assert.equal(panel.display_state, 'sub_wait');
+  assert.equal(display_summary.sub_wait, 1);
+  assert.deepEqual([panel.meta.sid, panel.meta.mesh, panel.meta.tool, panel.meta.last],
+    ['session-alice', 'workstation (3)', 'larva_subagent_wait', 'Ready']);
+  assert.equal(panel.detail.intent, '📖 Read [redacted]');
+  assert.deepEqual(panel.detail.in_flight.map(({ id, elapsed_ms }) => [id, elapsed_ms]), [['tool-1', 750]]);
+  assert.deepEqual(panel.nunc.slots, [{ id: 'slot', head: '# Note' }]);
+  assert.deepEqual([panel.plan.project, panel.plan.complete, panel.plan.active.steps[0].id], ['Build', false, 'test']);
+
+  // Native Pi owns the root on modern terminals; Rex can deliver it independently of the bridge.
+  const malformed = (id, payload) => ({ id, msg: JSON.stringify({ v: 1, unexpected: 'fixture-extra', ...payload }) });
+  const records = [
+    { app: 'pi', state: 'blocked', title: '📖 \x1b[31mTOKEN="fixture-secret"\x1b[0m', msg: '🐚 Open https://alice:fixture-secret@example.com' },
+    malformed('pi/meta', { mesh: { value: 'fixture-extra' }, persona: 'orchestrator', sys: { ts: now, extra: 'fixture-extra' } }),
+    malformed('pi/detail', { intent: '📖 Keep décor', tools: [{ name: 'read', summary: '📖 TOKEN=fixture-secret', args: 'fixture-extra' }],
+      in_flight: [{ name: 'read', started_at: now, elapsed_ms: 9_999 }], subagents: [{ persona: 'engineer', extra: 'fixture-extra' }],
+      cito_tx: [{ to: 'alice', preview: '📖 TOKEN=fixture-secret', extra: 'fixture-extra' }],
+      git: { branch: 'TOKEN=fixture-secret', extra: 'fixture-extra' }, usage: { turns: 2, extra: 'fixture-extra' } }),
+    malformed('vectl/plan', { total_phases: 1, done_phases: 0, rem_total_steps: 1, rem_done_steps: 1,
+      phases: [{ id: 'build', extra: 'fixture-extra' }], pipeline: [{ id: 'build', extra: 'fixture-extra' }],
+      last_phase: { id: 'build', extra: 'fixture-extra' }, active: { id: 'build', extra: 'fixture-extra',
+        steps: [{ id: 'test', name: '📖 TOKEN=fixture-secret', extra: 'fixture-extra' }] } }),
+    malformed('pi/nunc', { slots: [{ id: 'slot', head: '📖 TOKEN=fixture-secret', extra: 'fixture-extra' }] }),
+  ];
+  await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
+  const native = await refresh(mock, collector, frame({ shell: row('blocked', { records }) }));
+  const [admitted] = native.panels;
+  assert.deepEqual([admitted.title, admitted.message], ['📖 [redacted]', '🐚 Open [redacted URL]']);
+  assert.equal(native.events.find(({ kind }) => kind === 'blocked').reason, admitted.message);
+  assert.deepEqual(admitted.meta, { v: 1, persona: 'orchestrator', sys: { ts: now } });
+  assert.deepEqual(admitted.detail, { v: 1, intent: '📖 Keep décor', tools: [{ name: 'read', summary: '📖 [redacted]' }],
+    in_flight: [{ name: 'read', started_at: now, elapsed_ms: 750 }], subagents: [{ persona: 'engineer' }],
+    cito_tx: [{ to: 'alice', preview: '📖 [redacted]' }], git: { branch: '[redacted]' }, usage: { turns: 2 } });
+  assert.deepEqual(admitted.plan, { v: 1, complete: false, total_phases: 1, done_phases: 0, rem_total_steps: 1,
+    rem_done_steps: 1, phases: [{ id: 'build' }], pipeline: [{ id: 'build' }], last_phase: { id: 'build' },
+    active: { id: 'build', steps: [{ id: 'test', name: '📖 [redacted]' }] } });
+  assert.deepEqual(admitted.nunc, { v: 1, slots: [{ id: 'slot', head: '📖 [redacted]' }] });
+  assert.doesNotMatch(JSON.stringify(native), /fixture-secret|fixture-extra/);
 });
 
 test('optional OSC records are admitted independently and in-flight times use the collector wall clock', async (t) => {
