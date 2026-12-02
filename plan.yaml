@@ -17808,7 +17808,7 @@ phases:
   - id: v11.verify
     name: Dual-Node Full Suite, Closed-Loop <hub>:sig_ Telemetry & Packaging/Container
       Smoke
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -17880,6 +17880,33 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T19:00:27.509014Z'
+    done_at: '2026-12-02T19:28:03.792744+00:00'
+    evidence: '## Verification Receipt (`v11.verify`)
+
+      - Validator: `review_report_validator.py --kind verifier --binding /tmp/fleet-v11-verify/v11.verify.binding.json
+      /tmp/fleet-v11-verify/v11.verify.report.json` (`exit 0`, `valid: true`, `binding_checked:
+      true`, `evidence_disposition: POSITIVE_EVIDENCE`, bound `git:ca18b5f91db8a529725dd4dee77f561453ddd552`)
+
+      - `VERIFY-V11-NODE26-FULL-SUITE` (`PROVEN`): unfiltered `node --test --test-concurrency=1
+      test/*.test.mjs` on Node `v26.13.1` passed `408/0/1` (total `409`, only documented
+      live-Rex skip), exit `0`.
+
+      - `VERIFY-V11-NODE20-FULL-SUITE` (`PROVEN`): unfiltered `node --test --test-concurrency=1
+      test/*.test.mjs` on Node `v20.11.0` passed `407/0/2` (total `409`, only documented
+      live-Rex + Node `>=22.6` TS-loader skips), exit `0`.
+
+      - `VERIFY-V11-CLOSED-LOOP-TELEMETRY-AND-HANDOVER` (`PROVEN`): real bridge ->
+      rex/cito collectors -> http-server -> Chromium closed-loop `<hub>:sig_` telemetry
+      pulsed once for qualified OSC receipt + matching SQLite delivery and once more
+      for a distinct signal; read-only `GET`/`HEAD` (`405 Allow: GET, HEAD`) and Ruby-free
+      daemon handover passed.
+
+      - `VERIFY-V11-PACKAGING-TIZEN-DOCKER-SMOKE` (`PROVEN`): `npm pack --dry-run`
+      (`fleet-dashboard-0.9.0.tgz`, `28` files, `dependencies: {}`), `deploy/tizen/build-wgt.sh
+      --check` + `FleetDashboard.zip` (`8` files, integrity pass), and Docker non-root
+      PID `1` UID `1000` `/health` (`{"ok":true,"app":"fleet-hub","pid":1,"version":"0.9.0"}`)
+      + `/` + `/app.mjs` byte-match passed; disposable container/image/temp files
+      removed.'
   - id: v11.gate
     name: Phase v11 Terminal FULL Gate & ead1391..HEAD Pi_down De-Bloat Verification
     status: pending
