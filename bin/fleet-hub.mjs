@@ -12,7 +12,7 @@ import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import { createCitoCollector, resolveCitoPort } from '../src/collectors/cito-collector.mjs';
+import { createCitoCollector } from '../src/collectors/cito-collector.mjs';
 import { createRexCollector, parseHostsSpec } from '../src/collectors/rex-collector.mjs';
 import { createHttpServer } from '../src/server/http-server.mjs';
 
@@ -333,7 +333,10 @@ export async function main(args = process.argv.slice(2)) {
     console.log(config.version);
     return;
   }
-  const citoPort = await resolveCitoPort(config);
+  // Fail early on invalid explicit overrides. The collector alone selects and reads
+  // CITO_CONFIG_PATH so the health probe and directory lookup use the same config.
+  const envPort = process.env.CITO_DAEMON_PORT;
+  const citoPort = config.citoPort ?? (envPort == null ? undefined : integer(envPort.trim(), 'CITO_DAEMON_PORT', 65_535));
   const rexCollector = createRexCollector(config);
   const citoCollector = createCitoCollector({ ...config, citoPort, citoHostId: config.citoHost });
   const { server, close } = createHttpServer({ ...config, rexCollector, citoCollector, version });

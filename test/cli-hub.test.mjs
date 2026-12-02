@@ -147,13 +147,21 @@ if (process.argv.includes('events')) {
   setInterval(() => {}, 1000);
 } else process.stdout.write('{"complete_inventory":true,"panels":{}}');
 `, { mode: 0o755 });
+  const daemon = createServer((_req, res) => res.end('{"ok":true}'));
+  t.after(() => new Promise((resolve) => { daemon.close(resolve); daemon.closeAllConnections(); }));
+  daemon.listen(0, loopback);
+  await once(daemon, 'listening');
+  const citoConfig = join(path, 'cito-config.json');
+  await writeFile(citoConfig, JSON.stringify({ daemonPort: daemon.address().port }));
   const port = await freePort();
-  const running = child(t, [hub, '--port', String(port), '--cito-db', 'off', '--cito-port', '1', '--rex-bin', rexBin, '--max-clients', '1',
-    '--allowed-hosts', 'workstation', '--auth-token', 'example-token'], { ...process.env, FLEET_TEST_MARKER: marker });
+  const env = { ...process.env, FLEET_TEST_MARKER: marker, CITO_CONFIG_PATH: citoConfig, FLEET_CITO_HUB: '' };
+  delete env.CITO_DAEMON_PORT;
+  const running = child(t, [hub, '--port', String(port), '--cito-db', 'off', '--rex-bin', rexBin, '--max-clients', '1',
+    '--allowed-hosts', 'workstation', '--auth-token', 'example-token'], env);
   const headers = { authorization: 'Bearer example-token', host: 'workstation' };
   const model = await until(async () => {
     const value = await health(port, { headers });
-    return value?.hosts_reachable === 1 && value;
+    return value?.hosts_reachable === 1 && value.cito_lifecycle === 'running' && value;
   });
   assert.equal(model.pid, running.proc.pid);
   assert.equal(model.version, version);

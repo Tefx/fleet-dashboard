@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bindCitoListeners, buildCitoModel, decodeMesh } from '../src/core/cito-model.mjs';
+import { panelKey } from '../src/core/normalize.mjs';
+import { projectCitoForPanels } from '../src/collectors/cito-collector.mjs';
 
 test('v1 Cito badges decode bare and legacy prefixes without becoming identities', () => {
   const expected = { v: 1, label: 'review-desk', unread_count: 4 };
@@ -56,10 +58,60 @@ test('SQLite inbound origin wins a conflicting cito_tx hint, while valid hints r
   assert.equal(summarize('a'.repeat(120)), 'a'.repeat(120));
 });
 
-test('default Cito model preserves the empty wire shape and adds empty bindings and signals', () => {
+test('default Cito model retains the empty legacy fields and distinguishes unavailable unread from zero', () => {
   assert.deepEqual(buildCitoModel(), { lifecycle: 'unloaded', db_status: 'absent', source: 'disabled', unread_count: 0,
-    rails: { local: [], remote: [] }, edges: [], standby_count: 0, summary_lines: [], panel_bindings: {}, signals: [] });
+    rails: { local: [], remote: [] }, edges: [], standby_count: 0, summary_lines: [], panel_bindings: {}, signals: [],
+    actors: [], routes: [], topology_counts: { standby_count: 0, omitted_active_routes: 0 } });
   assert.deepEqual(buildCitoModel({ nowMs: 4_000_000 }), { ...buildCitoModel(), now_ms: 4_000_000 });
+  assert.equal(JSON.parse(JSON.stringify(buildCitoModel({ unreadCount: null }))).unread_count, null);
+  assert.equal(buildCitoModel({ unreadCount: -1 }).unread_count, 0);
+});
+
+test('collector projection binds the actor to its panel and folds human receipts across hubs', () => {
+  const nowMs = 50_000;
+  const key = panelKey('workstation', 'review');
+  const observation = { hostId: 'workstation', daemon: true, db_status: 'ok', nowMs, db: {
+    listeners: [{ hub: 'work', listener_id: 'review', public_id: 'review-public', session_id: 'session', title: 'Review' },
+      { hub: 'other', listener_id: 'review', public_id: 'other-public', title: 'Other review' }],
+    signals: [{ hub: 'work', listener_id: 'review', signal_id: 'a', from_listener_id: 'owner', from_harness: 'human', ts: nowMs },
+      { hub: 'work', listener_id: 'review', signal_id: 'b', from_listener_id: 'owner-alt', from_harness: 'human', ts: nowMs - 1 },
+      { hub: 'other', listener_id: 'review', signal_id: 'c', from_listener_id: 'owner', from_harness: 'human', ts: nowMs - 2 }],
+    unread: 3,
+  } };
+  const model = projectCitoForPanels(observation, [{ host_id: 'workstation', block_id: 'review', meta: { sid: 'session' } }]);
+  const human = model.actors.filter(({ kind }) => kind === 'human');
+  assert.equal(human.length, 1);
+  assert.equal(human[0].label, '@Human');
+  assert.equal(human[0].panel_key, null);
+  const [a, b, c] = model.signals;
+  assert.equal(a.fromActor, human[0].id);
+  assert.equal(a.fromActor, b.fromActor);
+  assert.equal(b.fromActor, c.fromActor);
+  assert.equal(a.toActor, b.toActor);
+  assert.notEqual(a.toActor, c.toActor);
+  assert.equal(model.actors.find(({ id }) => id === a.toActor).panel_key, key);
+  assert.deepEqual(model.routes.map(({ from, to, unread }) => [from, to, unread]),
+    [[human[0].id, a.toActor, 2], [human[0].id, c.toActor, 1]]);
+  assert.equal(model.edges.length, 3);
+});
+
+test('canonical bindings fold public aliases, preserve typed peers, and orient unread lanes once', () => {
+  const nodes = [{ id: 'agent', hub: 'work', rail: 'local' }, { id: 'public', hub: 'work', rail: 'local' },
+    { id: 'peer', hub: 'work', rail: 'remote', label: '@Human', kind: 'peer' },
+    { id: '@Human', hub: 'work', rail: 'remote' }];
+  const panelBindings = { panel: [{ hub: 'work', listener_id: 'agent', public_id: 'public' }] };
+  const model = buildCitoModel({ nodes, panelBindings, edges: [{ from: 'agent', to: 'peer', unread_count: 4, bidirectional: true }],
+    sqliteSignals: [{ from: 'public', to: 'peer', direction: 'outbound', unread: true },
+      { from: 'peer', to: 'agent', direction: 'inbound', unread: true }, { from: 'peer', to: null, direction: 'inbound' }] });
+  const [agentSignal, peerSignal, partial] = model.signals;
+  assert.equal(agentSignal.fromActor, peerSignal.toActor);
+  assert.equal(agentSignal.toActor, peerSignal.fromActor);
+  assert.equal(partial.toActor, null);
+  assert.equal(model.actors.find(({ id }) => id === agentSignal.fromActor).panel_key, 'panel');
+  assert.equal(model.actors.find(({ id }) => id === peerSignal.fromActor).kind, 'peer');
+  assert.equal(model.topology_counts.standby_count, 0);
+  assert.deepEqual(model.routes.map(({ laneUnread, pairUnread, unread, bidirectional }) =>
+    [laneUnread, pairUnread, unread, bidirectional]), [[[1, 1], 4, 6, true]]);
 });
 
 test('weighted admission keeps focused, bound and unread routes ahead of quiet edges at both caps', () => {
@@ -165,6 +217,10 @@ for (const newerCount of [29, 30]) {
     assert.deepEqual(model.edges.map(({ from, to }) => ({ from, to })), pairs);
     assert.equal(model.signals.length, 30);
     assert.equal(model.signals.some(({ id }) => id === older.id), newerCount === 29);
+    assert.deepEqual(model.topology_counts, { standby_count: 0, omitted_active_routes: newerCount === 29 ? 0 : 1 });
+    assert.equal(model.routes.length, newerCount === 29 ? 13 : 12);
+    const actorIds = new Set(model.actors.map(({ id }) => id));
+    assert.ok(model.routes.every(({ from, to }) => actorIds.has(from) && actorIds.has(to)));
     const marked = [...model.rails.local, ...model.rails.remote].filter((node) => Object.hasOwn(node, 'has_routes'));
     assert.deepEqual(marked.map(({ id, has_routes }) => [id, has_routes]), [[clippedLocal.id, true], [clippedRemote.id, true]]);
     assert.equal(model.omitted_active_routes, 1);
@@ -188,7 +244,8 @@ test('feed is newest-first and bounded, while full-envelope edge counts and SQLi
     { from: 'future', to: 'alice', direction: 'inbound', acknowledged: true, ts: nowMs + 1 }], txHints: [tx] });
   assert.equal(model.signals.length, 30);
   assert.equal(model.signals[1].id, 'reply');
-  assert.deepEqual(model.signals[2], { id: 'message-0', hub: 'work', from: 'bob', to: 'alice', from_label: 'Bob',
+  assert.deepEqual(model.signals[2], { id: 'message-0', hub: 'work', from: 'bob', to: 'alice',
+    fromActor: '["opaque","bob"]', toActor: '["opaque","alice"]', from_label: 'Bob',
     to_label: 'Alice', direction: 'inbound', ts: nowMs - 10, unread: false, acknowledged: true, source: 'sqlite', text: 'Review 0' });
   assert.equal(model.signals.at(-1).id, 'message-27');
   assert.deepEqual(model.summary_lines.map(({ id }) => id), ['message-0', 'message-1']);

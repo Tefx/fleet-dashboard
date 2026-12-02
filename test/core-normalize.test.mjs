@@ -1,9 +1,33 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { clipUtf8, preview, previewIdentity, stripLegacyToolEmoji } from '../src/core/c7-redact.mjs';
 import { DELTA_EVENT_LIMIT, deltaEvents, effectivePanelState, normalizeFleetSnapshot, panelKey } from '../src/core/normalize.mjs';
 import { buildCitoModel } from '../src/core/cito-model.mjs';
 
 const panel = (host_id, block_id, state, extra = {}) => ({ host_id, block_id, state, ...extra });
+
+test('C7 scrubs full credentials before a UTF-8 clip and preserves prose decoration', () => {
+  const input = '🐚 deploy TOKEN="two words"\r\nhttps://alice:example@rex.example.com';
+  assert.equal(preview(input, 19), '🐚 deploy [redact');
+  assert.equal(preview(input), '🐚 deploy [redacted] [redacted URL]');
+  assert.equal(preview('Authorization: Bearer sample-token\nContinue'), '[redacted] Continue');
+  assert.equal(preview('{"api\\u005fkey":"example-value"} sk-example'), '{[redacted]} [redacted]');
+  assert.equal(preview('# Heading\nTOKEN=hidden', 80, (lines) => lines.replace('\n', ' · ')), '# Heading · [redacted]');
+  assert.equal(clipUtf8('a💡界', 7), 'a💡');
+  assert.equal(preview('\ud800'), '\ufffd');
+  assert.equal(previewIdentity('sid-界', 7), 'sid-界');
+  for (const unsafe of [' sid-界', 'sid-too-long', 'TOKEN=hidden']) assert.equal(previewIdentity(unsafe, 7), undefined);
+  assert.equal(previewIdentity('TOKEN=hidden', 80), undefined);
+});
+
+test('legacy decoration is stripped only from a tool field’s leading prefix', () => {
+  for (const [input, expected] of [
+    ['  🛠️ 🔍 reading 📖 this', 'reading 📖 this'], ['✍🏽編集', '編集'], ['📖Readme', '📖Readme'],
+    ['✍️‍🔍 read', '✍️‍🔍 read'], ['notes\n📖 reading', 'notes\n📖 reading'], ['🐚 shell', 'shell'],
+  ]) assert.equal(stripLegacyToolEmoji(input), expected);
+  const title = '📖 notes from a human';
+  assert.equal(preview(title), title);
+});
 
 test('panel keys distinguish hosts and delimiter-bearing opaque IDs', () => {
   assert.notEqual(panelKey('workstation', 'alice'), panelKey('buildbox', 'alice'));
@@ -54,9 +78,9 @@ test('delta events track state and topology changes independently by host and bo
   assert.equal(updated.length, DELTA_EVENT_LIMIT);
   assert.equal(updated[0].ts, 3);
   assert.deepEqual(updated.slice(-3), [
-    { kind: 'state_changed', panel_key: panelKey('buildbox', 'alice'), ts: at, from: 'done', to: 'idle', text: 'Agent is idle' },
-    { kind: 'joined', panel_key: panelKey('workstation', 'new'), ts: at, from: null, to: 'blocked', text: 'Agent joined' },
-    { kind: 'left', panel_key: panelKey('buildbox', 'old'), ts: at, from: 'idle', to: null, text: 'Agent left' },
+    { kind: 'state_changed', panel_key: panelKey('buildbox', 'alice'), ts: at, from: 'done', to: 'idle', actor: 'Agent', action: 'is idle', reason: null, text: 'Agent is idle' },
+    { kind: 'joined', panel_key: panelKey('workstation', 'new'), ts: at, from: null, to: 'blocked', actor: 'Agent', action: 'joined', reason: null, text: 'Agent joined' },
+    { kind: 'left', panel_key: panelKey('buildbox', 'old'), ts: at, from: 'idle', to: null, actor: 'Agent', action: 'left', reason: null, text: 'Agent left' },
   ]);
   assert.equal(old[0].ts, 0);
   assert.deepEqual(deltaEvents(current, current, updated, at + 1), updated);
@@ -72,7 +96,8 @@ test('Fleet Pulse emits structured state and progress transitions from comparabl
   const failed = { ...active, state: 'error' };
   const finished = { ...active, state: 'done', age_sec: 0, meta: { last: 'Ready' } };
   const key = panelKey('workstation', 'alice');
-  const event = (kind, ts, from, to, text) => ({ kind, panel_key: key, ts, from, to, text: `Build ${text}` });
+  const event = (kind, ts, from, to, action, reason = null) => ({ kind, panel_key: key, ts, from, to,
+    actor: 'Build', action, reason, text: `Build ${action}${reason ? `: ${reason}` : ''}` });
   assert.deepEqual(deltaEvents([old], [active], [], 1), [
     event('started_working', 1, 'idle', 'working', 'started working'),
     event('vectl_progress', 1, 'idle', 'working', 'completed +2 Vectl steps'),
@@ -82,9 +107,12 @@ test('Fleet Pulse emits structured state and progress transitions from comparabl
     event('vectl_progress', 2, 'working', 'working', 'completed +2 Vectl steps'),
     event('subagents_spawned', 2, 'working', 'working', 'spawned 2 subagents'),
   ]);
-  assert.deepEqual(deltaEvents([active], [blocked], [], 3), [event('blocked', 3, 'working', 'blocked', 'blocked: Needs confirmation')]);
-  assert.deepEqual(deltaEvents([blocked], [failed], [], 4), [event('error', 4, 'blocked', 'error', 'error: failed')]);
-  assert.deepEqual(deltaEvents([failed], [finished], [], 5), [event('finished', 5, 'error', 'done', 'finished: Ready')]);
+  assert.deepEqual(deltaEvents([active], [blocked], [], 3), [event('blocked', 3, 'working', 'blocked', 'blocked', 'Needs confirmation')]);
+  assert.deepEqual(deltaEvents([blocked], [failed], [], 4), [event('error', 4, 'blocked', 'error', 'error', 'failed')]);
+  assert.deepEqual(deltaEvents([failed], [finished], [], 5), [event('finished', 5, 'error', 'done', 'finished', 'Ready')]);
+  const [withDelimiter] = deltaEvents([active], [{ ...blocked, repo_name: 'Build blocked: West', message: 'Proceed: yes?' }], [], 5);
+  assert.deepEqual([withDelimiter.actor, withDelimiter.action, withDelimiter.reason, withDelimiter.text],
+    ['Build blocked: West', 'blocked', 'Proceed: yes?', 'Build blocked: West blocked: Proceed: yes?']);
   assert.deepEqual(deltaEvents([active], [{ ...active, plan: { project: 'other', done_steps: 10 } }], [], 6), []);
   const legacy = (rem_done_steps, done_phases) => ({ ...entry, plan: { rem_done_steps, done_phases, rem_total_steps: 4 } });
   assert.deepEqual(deltaEvents([legacy(1, 0)], [legacy(2, 0)], [], 7),
@@ -134,7 +162,8 @@ for (const [label, location, advancingPanels] of [
     const after = before.map((entry) => ({ ...entry, plan: { ...entry.plan, done_steps: 2 } }));
     assert.deepEqual(deltaEvents(before, after, [], 1), advancingPanels.map((block) => ({
       kind: 'vectl_progress', panel_key: panelKey('workstation', block), ts: 1,
-      from: 'working', to: 'working', text: 'Agent completed +1 Vectl step',
+      from: 'working', to: 'working', actor: 'Agent', action: 'completed +1 Vectl step', reason: null,
+      text: 'Agent completed +1 Vectl step',
     })));
   });
 }
@@ -146,7 +175,9 @@ test('FleetSnapshot preserves collector status and derives a coherent summary an
     panel('workstation', 'review', 'error'), panel('workstation', 'done', 'done', { age_sec: 50 }),
     panel('buildbox', 'expired', 'done', { age_sec: 300, panel_key: 'ignored', effective_state: 'working' }),
     panel('workstation', 'coordination', 'idle', { meta: { persona: 'orchestrator', sub: 0, rem: 0 },
-      plan: { complete: false, rem_claimed_steps: 2 } })];
+      plan: { complete: false, rem_claimed_steps: 2 } }),
+    panel('workstation', 'waiting', 'working', { meta: { tool: 'larva_subagent_select' } }),
+    panel('workstation', 'timer', 'idle', { meta: { persona: 'orchestrator', rem: 1 } })];
   const cito = buildCitoModel({ source: 'osc_only', unreadCount: 5 });
   const events = deltaEvents([], panels, [], 5000);
   const status = { seq: 3, generated_at_ms: 5000, bootstrapping: true, stale: true,
@@ -154,18 +185,21 @@ test('FleetSnapshot preserves collector status and derives a coherent summary an
   const snapshot = normalizeFleetSnapshot({ ...status, hosts, panels, cito, events });
   const { panels: normalized, ...envelope } = snapshot;
   assert.deepEqual(envelope, { v: 1, ...status,
-    summary: { total_panels: 6, working: 1, sub_wait: 0, blocked: 1, error: 1, unattended: 1, done: 1, idle: 1,
-      subagents: 0, reminders: 0, hosts_total: 2, hosts_reachable: 1, complete_inventory: false },
+    summary: { total_panels: 8, working: 2, sub_wait: 1, blocked: 1, error: 1, unattended: 1, done: 1, idle: 2,
+      subagents: 0, reminders: 1, hosts_total: 2, hosts_reachable: 1, complete_inventory: false },
+    display_summary: { total_panels: 8, working: 1, sub_wait: 1, blocked: 1, error: 1, unattended: 1, done: 1, idle: 1, rem_wait: 1 },
     hosts: [{ ...hosts[0], load_level: 'unavailable' }, { ...hosts[1], load_level: 'offline' }], cito, events });
   assert.deepEqual(normalized.map(({ callsign, ...entry }) => entry), panels.map((entry, i) => {
-    const state = ['working', 'blocked', 'error', 'done', 'idle', 'unattended'][i];
-    return { ...entry, panel_key: panelKey(entry.host_id, entry.block_id), effective_state: state, display_state: state };
+    const state = ['working', 'blocked', 'error', 'done', 'idle', 'unattended', 'working', 'idle'][i];
+    return { ...entry, panel_key: panelKey(entry.host_id, entry.block_id), effective_state: state,
+      display_state: i === 6 ? 'sub_wait' : i === 7 ? 'rem_wait' : state };
   }));
   assert.equal(new Set(normalized.map(({ callsign }) => callsign)).size, panels.length);
   assert.equal(panels[4].panel_key, 'ignored');
   assert.equal(normalizeFleetSnapshot({ hosts: hosts.slice(0, 1) }).summary.complete_inventory, true);
   const empty = normalizeFleetSnapshot();
   assert.equal(empty.summary.complete_inventory, false);
+  assert.ok(Object.values(empty.display_summary).every((n) => n === 0));
   assert.equal(empty.cito.lifecycle, 'unloaded');
 });
 
@@ -215,7 +249,12 @@ for (const [label, state, extra, effective, display, subagents, reminders] of [
     'idle', 'idle', 0, 2],
 ]) {
   test(`display state: ${label}`, () => {
-    const { panels: [entry], summary } = normalizeFleetSnapshot({ panels: [panel('workstation', 'alice', state, extra)] });
+    const { panels: [entry], summary, display_summary } = normalizeFleetSnapshot({ panels: [panel('workstation', 'alice', state, extra)] });
+    const { total_panels, ...displayCounts } = display_summary;
+    assert.equal(total_panels, 1);
+    assert.equal(Object.keys(displayCounts).length, 8);
+    assert.equal(displayCounts[display], 1);
+    assert.equal(Object.values(displayCounts).reduce((sum, n) => sum + n, 0), total_panels);
     assert.equal(entry.effective_state, effective);
     assert.equal(entry.display_state, display);
     assert.equal(summary[effective], 1);

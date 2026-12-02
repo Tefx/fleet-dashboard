@@ -343,8 +343,11 @@ UPDATE local_signals SET acknowledged_at_ms=NULL, created_at='2025-12-31' WHERE 
       { id: id('work', 'pending'), hub: 'work', from: key('work', 'alice'), to: key('work', 'provisional') },
     ]);
     assert.deepEqual(outgoing[0], { id: id('work', 'sent:1'), hub: 'work', from: key('work', 'alice'), to: key('work', 'bob'),
-      from_label: 'Alice', to_label: 'Bob', from_kind: 'agent', to_kind: 'peer', direction: 'outbound', ts: Date.UTC(2026, 0, 3), unread: false,
+      fromActor: key('work', 'alice'), toActor: key('work', 'bob'), from_label: 'Alice', to_label: 'Bob', from_kind: 'agent', to_kind: 'peer', direction: 'outbound', ts: Date.UTC(2026, 0, 3), unread: false,
       acknowledged: false, source: 'osc', text: 'Build ready' });
+    for (const { fromActor, toActor } of outgoing.filter(({ hub }) => hub === null)) {
+      assert.deepEqual([fromActor, toActor], [null, null]);
+    }
     assert.deepEqual(model.signals.filter((row) => row.id === id('work', 'fresh')).map(({ from, to, direction }) =>
       [from, to, direction]), [[key('work', 'bob'), key('work', 'alice'), 'inbound']]);
     assert.ok(model.edges.some((edge) => edge.from === key('work', 'alice') && edge.to === key('work', 'bob') &&

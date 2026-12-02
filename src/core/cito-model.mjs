@@ -57,6 +57,7 @@ function previewLine(preview) {
 const byNewest = (a, b) => (b.ts ?? -Infinity) - (a.ts ?? -Infinity);
 const recentAt = (ts, now) => ts !== null && ts <= now && now - ts <= RECENT_MS;
 const pairKey = (from, to) => JSON.stringify([from, to]);
+const undirected = (from, to) => from < to ? pairKey(from, to) : pairKey(to, from);
 
 function signalEnvelopes(sqliteSignals, txHints, nodes) {
   const signals = [];
@@ -104,16 +105,20 @@ function rankEdges(edges, signals, nodes, now) {
   const priority = (id) => nodes.get(id).priority;
   function add({ from, to, unread, unread_count, bidirectional, recent, ts }) {
     if (!nodes.has(from) || !nodes.has(to)) return;
-    const key = pairKey(...[from, to].sort());
+    const key = undirected(from, to);
     const n = count(unread_count) ? unread_count : Number(unread === true);
     let edge = pairs.get(key);
     if (!edge) {
-      edge = { from, to, unread: false, unread_count: 0, bidirectional: false, recent: false, ts: ts ?? null };
+      edge = { from, to, unread: false, unread_count: 0, bidirectional: false, recent: false, ts: ts ?? null,
+        laneUnread: [0, 0], pairUnread: 0 };
       pairs.set(key, edge);
     }
     edge.unread ||= unread === true || n > 0;
     edge.unread_count += n;
-    edge.bidirectional ||= from !== to && (bidirectional === true || edge.from === to);
+    const reverse = edge.from !== from;
+    if (from !== to && bidirectional === true) edge.pairUnread += n;
+    else edge.laneUnread[Number(reverse)] += n;
+    edge.bidirectional ||= from !== to && (bidirectional === true || reverse);
     edge.recent ||= recent === true || recentAt(ts ?? null, now);
   }
   for (const signal of signals) add(signal);
@@ -154,7 +159,7 @@ function layout(nodes, rankedEdges) {
   for (const ranked of rankedEdges) {
     const { from, to } = ranked;
     if (edges.length < EDGE_LIMIT && retained.has(from) && retained.has(to)) {
-      const { ts, weight, ...edge } = ranked;
+      const { ts, weight, laneUnread, pairUnread, ...edge } = ranked;
       edges.push(edge);
       emittedEndpoints.add(from);
       emittedEndpoints.add(to);
@@ -169,6 +174,125 @@ function layout(nodes, rankedEdges) {
   }
   return { rails, edges, standby_count,
     ...(omitted_active_routes > 0 && { omitted_active_routes }) };
+}
+
+const HUMAN = JSON.stringify(['human']);
+const actorKey = (hub, id) => JSON.stringify(identifier(hub) ? ['listener', hub, id] : ['opaque', id]);
+const isHuman = (id, kind, label) => kind === 'human' || (kind == null && (id === '@Human' || label === '@Human'));
+
+function address(id, hub) {
+  if (id.startsWith('["listener",')) {
+    try {
+      const row = JSON.parse(id);
+      if (Array.isArray(row) && row.length === 3 && identifier(row[1]) && identifier(row[2])) return row.slice(1);
+    } catch { /* Other opaque identifiers need not be JSON. */ }
+  }
+  return [id.startsWith('["osc",') || id.startsWith('["osc-peer",') || !identifier(hub) ? null : hub, id];
+}
+
+function canonicalTopology(index, edges, envelopes, panelBindings, now) {
+  const bindings = new Map();
+  for (const [panel_key, rows] of Object.entries(panelBindings)) {
+    for (const binding of Array.isArray(rows) ? rows : [rows]) {
+      if (!identifier(binding?.listener_id)) continue;
+      const { hub, listener_id, public_id } = binding;
+      const keyFor = (id) => actorKey(hub, id);
+      const id = keyFor(listener_id);
+      for (const alias of new Set([listener_id, public_id].filter(identifier).map(keyFor))) {
+        const previous = bindings.get(alias);
+        if (previous === undefined) bindings.set(alias, { id, panel_key });
+        else if (previous?.id !== id) bindings.set(alias, null);
+        else if (previous.panel_key !== panel_key) bindings.set(alias, { id, panel_key: null });
+      }
+    }
+  }
+  const actors = new Map();
+  const humanAliases = new Set();
+  const canonicalId = (id) => humanAliases.has(id) ? HUMAN : id;
+  const raw = new Map();
+  function identity(id, hub) {
+    const [scope, listenerId] = address(id, hub);
+    const key = actorKey(scope, listenerId);
+    const binding = bindings.get(key);
+    return { id: binding?.id ?? key, panel_key: binding?.panel_key, listenerId };
+  }
+  for (const [id, node] of index) {
+    if (isHuman(id, node.kind, node.label)) humanAliases.add(identity(id, node.hub).id);
+  }
+  function include(rawId, node) {
+    const { hub = null, rail, kind, label, priority = 0 } = node;
+    const identityRow = identity(rawId, hub);
+    const { listenerId } = identityRow;
+    const id = canonicalId(identityRow.id);
+    const isOwner = id === HUMAN;
+    const panel_key = isOwner ? null : node.panel_key ?? identityRow.panel_key ?? null;
+    const old = actors.get(id);
+    const prefix = label?.endsWith('…') ? label.slice(0, -1) : '';
+    const friendly = label && label !== '@Human' && !(kind === 'peer' && label === 'Peer') &&
+      ![rawId, listenerId, id].some((value) => value === label || (prefix && value.startsWith(prefix))) &&
+      !/^(?:[a-f\d]{16,}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(label) ? label : null;
+    if (!old || (old.panel_key === null && panel_key !== null)) {
+      actors.set(id, { id, rail, hub: isOwner ? null : hub, kind: isOwner ? 'human' : panel_key !== null ? 'agent' : kind ?? 'peer',
+        panel_key, label: isOwner ? '@Human' : friendly, priority: Math.max(old?.priority ?? 0, priority) });
+    } else {
+      old.priority = Math.max(old.priority, priority);
+      old.label ??= friendly;
+    }
+    return id;
+  }
+  for (const [id, node] of index) raw.set(id, include(id, node));
+  function endpoint(id, hub, label, kind) {
+    if (id === null) return null;
+    return raw.get(id) ?? include(id, { rail: 'remote', hub, label, kind });
+  }
+  const signals = envelopes.slice(0, SIGNAL_LIMIT).map((signal) => ({ ...signal,
+    fromActor: endpoint(signal.from, signal.hub, signal.from_label, signal.from_kind),
+    toActor: endpoint(signal.to, signal.hub, signal.to_label, signal.to_kind),
+  }));
+  const canonical = (id, hub) => identifier(id) ? raw.get(id) ?? canonicalId(identity(id, hub).id) : null;
+  const project = (row) => ({ ...row, from: canonical(row.from, row.hub), to: canonical(row.to, row.hub) });
+  const ranked = rankEdges(edges.map(project), envelopes.map(project), actors, now);
+  const { edges: admitted, standby_count } = layout(actors, ranked);
+  // Keep bounded rail admission plus routes backed by the visible feed. Count
+  // omissions after folding aliases and taking that union, not in raw space.
+  const visible = new Set(admitted.map(({ from, to }) => undirected(from, to)));
+  const publishedActors = new Set(actors.has(HUMAN) ? [HUMAN] : []);
+  for (const { fromActor, toActor } of signals) {
+    if (fromActor !== null) publishedActors.add(fromActor);
+    if (toActor !== null) publishedActors.add(toActor);
+    if (fromActor !== null && toActor !== null) visible.add(undirected(fromActor, toActor));
+  }
+  let omitted_active_routes = 0;
+  const routes = [];
+  for (const { from, to, unread, unread_count, bidirectional, recent, laneUnread, pairUnread } of ranked) {
+    const key = undirected(from, to);
+    if (!visible.has(key)) {
+      if (unread || recent) omitted_active_routes++;
+      continue;
+    }
+    publishedActors.add(from);
+    publishedActors.add(to);
+    routes.push({ key, from, to, unread: unread_count, bidirectional, recent, laneUnread, pairUnread,
+      activity: unread ? 2 : recent ? 1 : 0 });
+  }
+  routes.sort((a, b) => b.activity - a.activity);
+  const usedLabels = new Set();
+  const published = [...publishedActors].sort().map((id) => {
+    const { priority, ...actor } = actors.get(id);
+    if (actor.label === null) {
+      let hash = 2166136261;
+      for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+      let short = hash & 0xffff;
+      while (usedLabels.has(short)) short = (short + 1) & 0xffff;
+      usedLabels.add(short);
+      actor.label = `◇ peer · #${short.toString(16).padStart(4, '0')}`;
+    }
+    return actor;
+  });
+  // Top-level counts remain in raw rail/edge space until the legacy graph is removed.
+  return { actors: published, routes, signals,
+    topology_counts: { standby_count: standby_count - Number(actors.has(HUMAN) && !ranked.some(({ from, to }) => from === HUMAN || to === HUMAN)),
+      omitted_active_routes } };
 }
 
 /** Build the read-only Cito view. IDs are opaque; the collector scopes them before calling. */
@@ -187,8 +311,8 @@ export function buildCitoModel({ lifecycle = 'unloaded', db_status = 'absent', s
   const envelopes = signalEnvelopes(sqliteSignals, txHints, index);
   const summary_lines = summaryLines(envelopes);
   envelopes.sort(byNewest);
-  return { lifecycle, db_status, source, unread_count: count(unreadCount) ? unreadCount : 0,
+  return { lifecycle, db_status, source, unread_count: unreadCount === null || count(unreadCount) ? unreadCount : 0,
     ...layout(index, rankEdges(edges, envelopes, index, nowMs)), summary_lines,
-    ...(Number.isFinite(nowMs) && { now_ms: nowMs }),
-    panel_bindings: panelBindings, signals: envelopes.slice(0, SIGNAL_LIMIT) };
+    ...(Number.isFinite(nowMs) && { now_ms: nowMs }), panel_bindings: panelBindings,
+    ...canonicalTopology(index, edges, envelopes, panelBindings, nowMs) };
 }

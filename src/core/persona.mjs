@@ -36,59 +36,65 @@ export function toRoman(n) {
 const string = (value) => typeof value === 'string' ? value : '';
 const roleId = (persona) => string(persona).trim().toLowerCase() || 'agent';
 
+/** @typedef {'orchestrator'|'advisor'|'engineer'} RoleClass */
+/** @typedef {[RegExp, keyof typeof CALLSIGN_POOLS, RoleClass, SpriteArchetype, string, string, string]} RoleStrategy */
+
+// First match wins. Pool, class, sprite, terminal icon and web labels share this precedence.
+/** @type {RoleStrategy[]} */
+const strategies = [
+  [/orchestrator|^commander$/, 'orchestrator', 'orchestrator', 'commander', '👑', '◈', 'orch'],
+  [/forgemaster/, 'forgemaster', 'engineer', 'forgemaster', '🔨', '❖', 'forge'],
+  [/planner/, 'architect', 'advisor', 'architect', '📐', '△', 'plan'],
+  [/architect|-arc$|^arch$/, 'architect', 'advisor', 'architect', '📐', '△', 'arch'],
+  [/executor/, 'rust', 'engineer', 'crab', '🔧', '⬡', 'exec'],
+  [/rust|^crab$/, 'rust', 'engineer', 'crab', '🦀', '⬡', 'rust'],
+  [/^uiux-auditor$/, 'auditor', 'advisor', 'architect', '🎨', '△', 'uiux'],
+  [/reviewer/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'rev'],
+  [/verifier/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'verif'],
+  [/auditor|tester|arbiter|scorer|^detective$/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'audit'],
+  [/uiux/, 'architect', 'advisor', 'architect', '🎨', '△', 'uiux'],
+  [/^software-engineer$/, 'python', 'engineer', 'engineer', '🎧', 'λ', 'eng'],
+  [/python|archimedes/, 'python', 'engineer', 'engineer', '🐍', 'λ', 'py'],
+  [/node|typescript|frontend/, 'typescript', 'engineer', 'engineer', '🟩', '◇', 'fe'],
+  [/embedded/, 'infra', 'engineer', 'engineer', '⚙', '≡', 'emb'],
+  [/devops/, 'infra', 'engineer', 'engineer', '🚀', '≡', 'ops'],
+  [/golang|ios|homeassistant|^infra$/, 'infra', 'engineer', 'engineer', '⚙', '≡', 'ops'],
+  [/principal/, 'senior', 'engineer', 'forgemaster', '🔨', '❖', 'prin'],
+  [/senior/, 'senior', 'engineer', 'forgemaster', '🔨', '❖', 'sr-eng'],
+  [/advisor|advisory|turing|cofounder|se-expert|guide/, 'advisory', 'advisor', 'architect', '💡', '△', 'arch'],
+  [/(?:)/, 'fallback', 'engineer', 'engineer', '🎧', 'λ', 'eng'],
+];
+
 function strategy(id) {
-  if (id === 'commander' || id.includes('orchestrator')) return 'orchestrator';
-  if (id.includes('forgemaster')) return 'forgemaster';
-  if (/planner|architect|-arc$/.test(id)) return 'architect';
-  if (/rust|executor/.test(id) || id === 'crab') return 'rust';
-  if (/auditor|reviewer|verifier|tester|arbiter|scorer/.test(id) || id === 'detective') return 'auditor';
-  if (id.includes('uiux')) return 'architect';
-  if (/python|archimedes/.test(id) || id === 'software-engineer') return 'python';
-  if (/node|typescript|frontend/.test(id)) return 'typescript';
-  if (/golang|devops|ios|embedded|homeassistant/.test(id)) return 'infra';
-  if (/senior|principal/.test(id)) return 'senior';
-  if (/advisor|turing|cofounder|se-expert|guide/.test(id)) return 'advisory';
-  return 'fallback';
+  return strategies.find(([matches]) => matches.test(id));
 }
 
-/** @param {string|null} [persona] @returns {'orchestrator'|'advisor'|'engineer'} */
+/** @param {string|null} [persona] @returns {RoleClass} */
 export function personaRoleClass(persona) {
-  switch (strategy(roleId(persona))) {
-    case 'orchestrator': return 'orchestrator';
-    case 'architect':
-    case 'auditor':
-    case 'advisory': return 'advisor';
-    default: return 'engineer';
-  }
-}
-
-/** @type {Record<string, [SpriteArchetype, string]>} */
-const badges = {
-  orchestrator: ['commander', '👑'], architect: ['architect', '📐'], forgemaster: ['forgemaster', '🔨'],
-  rust: ['crab', '🦀'], auditor: ['detective', '🔍'], python: ['engineer', '🐍'],
-  typescript: ['engineer', '🟩'], infra: ['engineer', '⚙'], fallback: ['engineer', '🎧'],
-};
-
-/** @returns {[SpriteArchetype, string]} */
-function roleBadge(id) {
-  const pool = strategy(id);
-  if (id === 'senior-engineer' || id === 'principal-engineer') return badges.forgemaster;
-  if (pool === 'rust' && id.includes('executor')) return ['crab', '🔧'];
-  if (pool === 'architect' && id.includes('uiux')) return ['architect', '🎨'];
-  if (pool === 'advisory' && id.includes('advisor')) return ['architect', '💡'];
-  if (pool === 'infra' && id.includes('devops')) return ['engineer', '🚀'];
-  if (id === 'software-engineer') return badges.fallback;
-  return badges[pool] ?? badges.fallback;
+  return strategy(roleId(persona))[2];
 }
 
 /** @param {string|null} [persona] Larva persona ID. @returns {SpriteArchetype} */
 export function personaArchetype(persona) {
-  return roleBadge(roleId(persona))[0];
+  return strategy(roleId(persona))[3];
 }
 
 /** @param {string|null} [persona] @returns {string} Plain, non-ANSI icon. */
 export function personaIcon(persona) {
-  return roleBadge(roleId(persona))[1];
+  return strategy(roleId(persona))[4];
+}
+
+/** @param {string|null} [persona] */
+export function personaMonogram(persona) {
+  return strategy(roleId(persona))[5];
+}
+
+/** @param {string|null} [persona] @param {string|null} [callsign] */
+export function formatRoleLabel(persona, callsign, short = true) {
+  const name = string(persona).trim();
+  const [, , , , , monogram, abbreviation] = strategy(roleId(name));
+  const suffix = string(callsign).trim();
+  return `${monogram} ${short || !name ? abbreviation : name}${suffix ? ` · ${suffix}` : ''}`;
 }
 
 function poolCallsign(project, id, pool) {
@@ -107,7 +113,7 @@ function poolCallsign(project, id, pool) {
 /** @param {string|null} [persona] @param {string} [identity] Stable project or panel identity. */
 export function personaCallsign(persona, identity = '') {
   const id = roleId(persona);
-  return poolCallsign(string(identity).trim().toLowerCase() || 'workspace', id, CALLSIGN_POOLS[strategy(id)]);
+  return poolCallsign(string(identity).trim().toLowerCase() || 'workspace', id, CALLSIGN_POOLS[strategy(id)[1]]);
 }
 
 const roleAbbreviations = { integration: 'int', structural: 'struct', software: 'sw', frontend: 'fe', principal: 'princ',
@@ -117,7 +123,7 @@ const abbreviatedRole = new RegExp(`\\b(${Object.keys(roleAbbreviations).join('|
 /** @param {string|null} [persona] @param {string} [identity] */
 export function personaBadge(persona, identity) {
   const role = string(persona).trim() || 'agent';
-  const [archetype, icon] = roleBadge(roleId(role));
+  const [, , , archetype, icon] = strategy(roleId(role));
   const base = role.replace(/^vectl-/i, '');
   const short = base.length <= 12 ? base : base.replace(/\bembedded-firmware\b/gi, 'emb-fw')
     .replace(abbreviatedRole, (name) => roleAbbreviations[name.toLowerCase()])
@@ -146,7 +152,7 @@ export function assignAgentCallsigns(panels) {
   const usedByPool = new Map();
   const ordered = [...groups.values()].sort((a, b) => compare(a.project, b.project) || compare(a.id, b.id));
   for (const { project, id, members } of ordered) {
-    const pool = CALLSIGN_POOLS[strategy(id)];
+    const pool = CALLSIGN_POOLS[strategy(id)[1]];
     if (!usedByPool.has(pool)) usedByPool.set(pool, new Set());
     const used = usedByPool.get(pool);
     let name = poolCallsign(project, id, pool);

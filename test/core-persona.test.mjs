@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assignAgentCallsigns, CALLSIGN_POOLS, personaArchetype, personaBadge, personaCallsign,
-  personaIcon, personaRoleClass, SPRITE_ARCHETYPES, toRoman } from '../src/core/persona.mjs';
+import { assignAgentCallsigns, CALLSIGN_POOLS, formatRoleLabel, personaArchetype, personaBadge, personaCallsign,
+  personaIcon, personaMonogram, personaRoleClass, SPRITE_ARCHETYPES, toRoman } from '../src/core/persona.mjs';
 
 const roles = [
   ['orchestrator', 'commander'], ['vectl-planner', 'architect'], ['senior-engineer', 'forgemaster'],
@@ -29,6 +29,39 @@ test('persona role classes follow the shared strategy across role families', () 
   ]) {
     for (const persona of personas) assert.equal(personaRoleClass(persona), expected, String(persona));
   }
+});
+
+test('geometry, role class and short labels share precedence across the web role families', () => {
+  for (const [id, role, sprite, glyph, short] of [
+    ['vectl-orchestrator-architect', 'orchestrator', 'commander', '◈', 'orch'],
+    ['forgemaster', 'engineer', 'forgemaster', '❖', 'forge'],
+    ['vectl-planner', 'advisor', 'architect', '△', 'plan'],
+    ['arch', 'advisor', 'architect', '△', 'arch'],
+    ['build-arc', 'advisor', 'architect', '△', 'arch'],
+    ['rust-executor', 'engineer', 'crab', '⬡', 'exec'],
+    ['rust-engineer', 'engineer', 'crab', '⬡', 'rust'],
+    ['uiux-auditor', 'advisor', 'architect', '△', 'uiux'],
+    ['gate-reviewer', 'advisor', 'detective', '⌖', 'rev'],
+    ['integration-verifier', 'advisor', 'detective', '⌖', 'verif'],
+    ['pathway-auditor', 'advisor', 'detective', '⌖', 'audit'],
+    ['uiux-designer', 'advisor', 'architect', '△', 'uiux'],
+    ['software-engineer', 'engineer', 'engineer', 'λ', 'eng'],
+    ['archimedes', 'engineer', 'engineer', 'λ', 'py'],
+    ['frontend-engineer', 'engineer', 'engineer', '◇', 'fe'],
+    ['embedded-firmware-engineer', 'engineer', 'engineer', '≡', 'emb'],
+    ['infra', 'engineer', 'engineer', '≡', 'ops'],
+    ['devops-engineer', 'engineer', 'engineer', '≡', 'ops'],
+    ['principal-engineer', 'engineer', 'forgemaster', '❖', 'prin'],
+    ['senior-engineer', 'engineer', 'forgemaster', '❖', 'sr-eng'],
+    ['advisory', 'advisor', 'architect', '△', 'arch'],
+    ['general', 'engineer', 'engineer', 'λ', 'eng'],
+  ]) {
+    const input = ` ${id.toUpperCase()} `;
+    assert.deepEqual([personaRoleClass(input), personaArchetype(input), personaMonogram(input), formatRoleLabel(input, ' Atlas ')],
+      [role, sprite, glyph, `${glyph} ${short} · Atlas`], id);
+    assert.equal(formatRoleLabel(input, null, false), `${glyph} ${id.toUpperCase()}`);
+  }
+  assert.equal(formatRoleLabel(null), 'λ eng');
 });
 
 test('role badges carry compact labels without a callsign unless a project is supplied', () => {

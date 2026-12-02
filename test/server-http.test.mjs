@@ -430,6 +430,13 @@ test('health reads cached observations without waking idle; snapshots delegate w
   const { cito } = JSON.parse(replies[0].body);
   const from = '["osc","workstation","alice"]';
   const to = '["osc-peer","workstation","buildbox"]';
+  // Opaque actor IDs need not share the raw address encoding. Check exact wire
+  // membership and the join between the canonical route, ledger and actor rows.
+  const [peer, agent] = cito.actors;
+  assert.notEqual(peer.id, agent.id);
+  assert.match(peer.label, /^◇ peer · #[a-f0-9]{4}$/);
+  const { fromActor, toActor } = cito.signals[0];
+  assert.deepEqual([fromActor, toActor], [agent.id, peer.id]);
   assert.deepEqual(cito, {
     lifecycle: 'running', db_status: 'disabled', source: 'osc_only', citoAvailable: true, unread_count: 2,
     rails: {
@@ -438,9 +445,14 @@ test('health reads cached observations without waking idle; snapshots delegate w
     },
     edges: [{ from, to, unread: false, unread_count: 0, bidirectional: false, recent: true }],
     standby_count: 0, now_ms: now,
+    actors: [{ id: peer.id, rail: 'remote', hub: null, kind: 'peer', label: peer.label, panel_key: null },
+      { id: agent.id, rail: 'local', hub: null, kind: 'agent', label: 'Altair I', panel_key: '["workstation","alice"]' }],
+    routes: [{ key: JSON.stringify([peer.id, agent.id].sort()), from: agent.id, to: peer.id, unread: 0,
+      bidirectional: false, recent: true, laneUnread: [0, 0], pairUnread: 0, activity: 1 }],
+    topology_counts: { standby_count: 0, omitted_active_routes: 0 },
     summary_lines: [{ id: 'signal-1', from, to, direction: 'outbound', source: 'osc', text: '' }],
     panel_bindings: { '["workstation","alice"]': [{ hub: null, listener_id: from, public_id: null, unread_count: 2 }] },
-    signals: [{ id: 'signal-1', hub: null, from, to, from_label: 'Altair I', to_label: '@Human', from_kind: 'agent', to_kind: 'peer',
+    signals: [{ id: 'signal-1', hub: null, from, to, fromActor, toActor, from_label: 'Altair I', to_label: '@Human', from_kind: 'agent', to_kind: 'peer',
       direction: 'outbound', ts: now, unread: false, acknowledged: false, source: 'osc', text: '' }],
   });
 });

@@ -119,7 +119,8 @@ function planProgress(previous, current) {
 
 /**
  * @typedef {'joined'|'left'|'started_working'|'blocked'|'finished'|'error'|'state_changed'|'vectl_progress'|'subagents_spawned'} EventKind
- * @typedef {{panel_key: string, ts: number, from: PanelState|null, to: PanelState|null, kind?: EventKind, text?: string}} DeltaEvent
+ * @typedef {{panel_key: string, ts: number, from: PanelState|null, to: PanelState|null, kind?: EventKind,
+ * actor?: string, action?: string, reason?: string|null, text?: string}} DeltaEvent
  */
 
 /**
@@ -137,11 +138,12 @@ export function deltaEvents(previousPanels, currentPanels, events, atMs) {
   const previous = new Map(previousPanels.map((panel) => [panelKey(panel.host_id, panel.block_id), panel]));
   const progress = planProgress(previous, currentPanels);
   /** @param {string} key @param {PanelState|null} from @param {PanelState|null} to @param {Panel} panel
-   * @param {EventKind} kind @param {string} action */
-  function record(key, from, to, panel, kind, action) {
+   * @param {EventKind} kind @param {string} action @param {string|null} [reason] */
+  function record(key, from, to, panel, kind, action, reason = null) {
     if (ring.length === DELTA_EVENT_LIMIT) ring.shift();
-    const name = pulseLabel(panel.repo_name, panel.window_label, panel.title, panel.meta?.persona, 'Agent');
-    ring.push({ kind, panel_key: key, ts: atMs, from, to, text: `${name} ${action}` });
+    const actor = pulseLabel(panel.repo_name, panel.window_label, panel.title, panel.meta?.persona, 'Agent');
+    const text = `${actor} ${action}${reason === null ? '' : `: ${reason}`}`;
+    ring.push({ kind, panel_key: key, ts: atMs, from, to, actor, action, reason, text });
   }
   for (const panel of currentPanels) {
     const key = panelKey(panel.host_id, panel.block_id);
@@ -155,9 +157,9 @@ export function deltaEvents(previousPanels, currentPanels, events, atMs) {
     const from = effectivePanelState(before);
     if (from !== to) {
       if (to === 'working') record(key, from, to, panel, 'started_working', 'started working');
-      else if (to === 'blocked') record(key, from, to, panel, 'blocked', `blocked: ${pulseLabel(panel.message, panel.kind, 'needs input')}`);
-      else if (to === 'done') record(key, from, to, panel, 'finished', `finished: ${pulseLabel(panel.meta?.last, 'ready for review')}`);
-      else if (to === 'error') record(key, from, to, panel, 'error', `error: ${pulseLabel(panel.message, 'failed')}`);
+      else if (to === 'blocked') record(key, from, to, panel, 'blocked', 'blocked', pulseLabel(panel.message, panel.kind, 'needs input'));
+      else if (to === 'done') record(key, from, to, panel, 'finished', 'finished', pulseLabel(panel.meta?.last, 'ready for review'));
+      else if (to === 'error') record(key, from, to, panel, 'error', 'error', pulseLabel(panel.message, 'failed'));
       else record(key, from, to, panel, 'state_changed', `is ${to}`);
     }
     if (before.session_id !== panel.session_id) continue;
@@ -187,8 +189,9 @@ export function deltaEvents(previousPanels, currentPanels, events, atMs) {
 export function normalizeFleetSnapshot({ seq = 0, generated_at_ms = 0, bootstrapping = false,
   stale = false, collector_mode = 'active', frame_truncated = false, hosts = [], panels = [],
   cito = null, events = [] } = {}) {
-  const summary = { total_panels: panels.length, working: 0, sub_wait: 0, blocked: 0, error: 0,
-    unattended: 0, done: 0, idle: 0, subagents: 0, reminders: 0, hosts_total: hosts.length, hosts_reachable: 0,
+  const states = { working: 0, sub_wait: 0, blocked: 0, error: 0, unattended: 0, done: 0, idle: 0 };
+  const display_summary = { total_panels: panels.length, ...states, rem_wait: 0 };
+  const summary = { total_panels: panels.length, ...states, subagents: 0, reminders: 0, hosts_total: hosts.length, hosts_reachable: 0,
     complete_inventory: hosts.length > 0 };
   const normalizedHosts = hosts.map((host) => {
     if (host.reachable === true) summary.hosts_reachable++;
@@ -200,6 +203,7 @@ export function normalizeFleetSnapshot({ seq = 0, generated_at_ms = 0, bootstrap
     const subagents = subagentCount(panel);
     const reminders = count(panel.meta?.rem);
     const display_state = displayPanelState(panel, effective_state, subagents, reminders);
+    display_summary[display_state]++;
     // Keep legacy state buckets intact. sub_wait is an additional display counter.
     summary[effective_state]++;
     if (display_state === 'sub_wait') summary.sub_wait++;
@@ -208,6 +212,6 @@ export function normalizeFleetSnapshot({ seq = 0, generated_at_ms = 0, bootstrap
     return { ...panel, panel_key: panelKey(panel.host_id, panel.block_id), effective_state, display_state };
   }));
   return { v: 1, seq, generated_at_ms, bootstrapping, stale, collector_mode, frame_truncated,
-    summary, hosts: normalizedHosts, panels: normalizedPanels, cito: cito ?? buildCitoModel(),
+    summary, display_summary, hosts: normalizedHosts, panels: normalizedPanels, cito: cito ?? buildCitoModel(),
     events: events.slice(-DELTA_EVENT_LIMIT) };
 }
