@@ -18556,7 +18556,7 @@ phases:
   - id: v11.verify-delta-2
     name: Delta 2 Dual-Node Verification, Chromium Formula/Currency Smoke & Packaging/Docker
       Check
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -18638,3 +18638,26 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T20:11:21.806021Z'
+    done_at: '2026-12-02T20:19:40.732249+00:00'
+    evidence: '## Verification Receipt (v11.verify-delta-2)
+
+      - Validator: review_report_validator.py --kind verifier --binding /tmp/fleet-v11-verify/v11.verify-delta-2.binding.json
+      /tmp/fleet-v11-verify/v11.verify-delta-2.report.json (exit 0, valid: true, binding_checked:
+      true, evidence_disposition: POSITIVE_EVIDENCE, bound git:a0a06f98ff08621e8c9de2a657c5b4ce14514f32)
+
+      - DELTA2-DUAL-NODE-UNIT-AND-DARWIN-CANDIDATES (PROVEN): node --test test/cli-hub.test.mjs
+      test/web-markdown.test.mjs test/web-es2020-lint.test.mjs passed 39/0/0 on both
+      Node v26.13.1 and Node v20.11.0 (spaced paths, bin/fleet-hub and .bin/fleet-hub
+      symlinks, evil.mjs ENOTDIR rejection).
+
+      - DELTA2-CHROMIUM-MARKDOWN-DOLLAR-AND-CURRENCY (PROVEN): targeted test/live-smoke.test.mjs
+      passed 18/0/0; SQLite-to-Chromium probe verified Budget $5k <strong>estimate</strong>;
+      compare ($x - y$). in preview and Budget $5k estimate; compare ($x - y$). in
+      native title tooltip plus literal $2x - y$ and $2θ - y$ with 0 console/page
+      errors.
+
+      - DELTA2-NPM-PACK-AND-TIZEN-CHECK (PROVEN): npm pack --dry-run (fleet-dashboard-0.9.0.tgz,
+      28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.
+
+      - DELTA2-DOCKER-NONROOT-HEALTH-SMOKE (PROVEN): Docker build + non-root PID 1
+      UID 1000 /health (ok: true, pid: 1, version: 0.9.0) + / and /app.mjs byte-matched.'
