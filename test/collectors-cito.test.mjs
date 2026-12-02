@@ -157,10 +157,10 @@ test('hubless receipt IDs are independent per panel and survive unambiguous SQLi
     assert.ok(osc.signals.every(({ fromActor, toActor }) => fromActor && toActor));
     execFileSync('sqlite3', [path, schema]);
     const sqlite = await collector.collect([sender]);
-    const matching = sqlite.signals.filter(({ id }) => id === osc.signals[0].id);
+    const matching = sqlite.signals.filter(({ id }) => id === '["work","fresh"]');
     assert.equal(matching.length, 1);
     assert.equal(matching[0].source, 'sqlite');
-    assert.deepEqual(matching[0].receipt_aliases, ['["work","fresh"]']);
+    assert.deepEqual(matching[0].receipt_aliases, [oscReceipt('work:fresh')]);
     assert.equal(matching[0].unread, true);
     assert.ok(!sqlite.signals.some(({ source }) => source === 'osc'));
     const withoutHint = await collector.collect([{ ...sender, detail: {} }]);
@@ -213,7 +213,11 @@ UPDATE local_signals SET from_listener_id='bob-public' WHERE signal_id='fresh';
 CREATE TABLE local_sent_idempotency (hub, signal_id, to_listener_id, status);
 INSERT INTO local_sent_idempotency VALUES ('work','sent-1','alice','PUBLISHED');`]);
     const options = { citoDb: path, citoPort: 4290, fetchHealth: liveHealth, citoHostId: 'workstation' };
-    const observation = await createCitoCollector(options).observe();
+    const collector = createCitoCollector(options);
+    const observation = await collector.observe();
+    await rm(path);
+    const fallback = await collector.observe();
+    assert.equal(fallback.db_status, 'disabled');
     const bob = observation.db.listeners.find(({ listener_id }) => listener_id === 'bob');
     const remoteBob = { ...observation, directory: [bob], db: { ...observation.db,
       listeners: observation.db.listeners.filter((row) => row !== bob) } };
@@ -227,14 +231,17 @@ INSERT INTO local_sent_idempotency VALUES ('work','sent-1','alice','PUBLISHED');
       ['inbound local sender', observation, 'fresh', 'alice', null],
       ['inbound directory owner', remoteBob, 'fresh', 'alice', null, true],
       ['inbound unrelated bound peer', observation, 'fresh', 'alice', 'charlie-session'],
+      ['inbound bound receiver with wrong destination', observation, 'fresh', 'carol', 'alice-session'],
       ['sent wrong destination', observation, 'sent-1', 'carol', null],
+      ['sent bound peer with wrong destination', observation, 'sent-1', 'carol', 'charlie-session'],
       ['sent matching destination but hubless', observation, 'sent-1', 'alice', null],
     ]) {
       const sender = report(raw, 'bob', 'alice-public', 'bob-session');
-      const other = report(raw, 'other', to, sid);
+      const block = sid === 'charlie-session' ? 'charlie' : 'other';
+      const other = report(raw, block, to, sid);
       const key = JSON.stringify(['work', raw]);
       const senderId = oscReceipt(raw, 'bob');
-      const otherId = oscReceipt(raw, 'other');
+      const otherId = oscReceipt(raw, block);
       const relevant = (model) => new Map(model.signals.filter(({ id }) => [key, senderId, otherId].includes(id))
         .map(({ id, receipt_aliases, source }) => [id, [source, receipt_aliases]]));
       const inbound = raw === 'fresh';
@@ -250,9 +257,24 @@ INSERT INTO local_sent_idempotency VALUES ('work','sent-1','alice','PUBLISHED');
           new Map(senderFirst ? [correlated] : inbound ? [sqlite, independent] : [independent]), label);
         const panels = senderFirst ? [sender, other] : [other, sender];
         assert.deepEqual(relevant(project(data, panels)), new Map([correlated, independent]), label);
-        assert.deepEqual(relevant(project({ ...data, db: undefined, directory: undefined }, panels)),
+        assert.deepEqual(relevant(project(fallback, panels)),
           new Map([[senderId, ['osc', [key]]], independent]), `${label}: OSC-only fallback`);
       }
+    }
+
+    // The receiver may report the sender, but two eligible panel-scoped IDs cannot share an alias.
+    const sender = report('fresh', 'bob', 'alice-public', 'bob-session');
+    const receiver = report('fresh', 'build', 'bob-public', 'alice-session');
+    const key = '["work","fresh"]';
+    for (const [first, second] of [[sender, receiver], [receiver, sender]]) {
+      const project = createCitoProjection();
+      assert.deepEqual(project(observation, [first]).signals.find(({ id }) => id === key).receipt_aliases,
+        [oscReceipt('fresh', first.block_id)]);
+      const both = project(observation, [first, second]);
+      assert.equal(both.signals.find(({ id }) => id === key).receipt_aliases, undefined);
+      assert.deepEqual(new Set(both.signals.filter(({ source }) => source === 'osc').map(({ id }) => id)),
+        new Set([oscReceipt('fresh', 'build'), oscReceipt('fresh', 'bob')]));
+      assert.ok(project(fallback, [first, second]).signals.every(({ receipt_aliases }) => receipt_aliases === undefined));
     }
   });
 
@@ -269,8 +291,11 @@ test('a retained OSC alias cannot claim a different delivery’s canonical SQLit
       execFileSync('sqlite3', [path, schema]);
       if (sqliteFirst) assert.equal((await collector.collect()).signals[0].id, key);
       const correlated = (await collector.collect(panels)).signals[0];
-      assert.deepEqual([correlated.id, correlated.receipt_aliases], sqliteFirst ? [key, [reusedId]] : [reusedId, [key]]);
-      execFileSync('sqlite3', [path, `INSERT INTO local_signals VALUES
+      assert.deepEqual([correlated.id, correlated.receipt_aliases], [key, [reusedId]]);
+      await rm(path);
+      const [fallback] = (await collector.collect(panels)).signals;
+      assert.deepEqual([fallback.source, fallback.id, fallback.receipt_aliases], ['osc', reusedId, [key]]);
+      execFileSync('sqlite3', [path, `${schema} INSERT INTO local_signals VALUES
         ('work','work:fresh','alice','bob','Bob','Distinct delivery','2026-01-03',0,'local://','RECEIVED',NULL);`]);
       const { signals } = await collector.collect(panels);
       const deliveries = signals.filter(({ id }) => id === key || id === reusedId)
@@ -388,8 +413,9 @@ CREATE TABLE local_sent_idempotency (hub, signal_id, to_listener_id, status);
 INSERT INTO local_sent_idempotency VALUES ('work','return','inbox-id','PUBLISHED');` : ''}`]);
         const model = await createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth,
           citoHostId: 'workstation' }).collect([{ ...oscPanel, callsign: 'Callsign', detail: { cito_tx: [
-          { sig: 'return', to: 'opaque-target', ts: '2026-01-03' },
+          { sig: 'return', ts: '2026-01-03' },
           { sig: 'direct', to: 'inbox-public', hub: 'work', ts: '2026-01-03' },
+          { sig: 'peer-ping', to: 'opaque-target', ts: '2026-01-03' },
         ] } }]);
         assert.equal(model.db_status, 'ok');
         assert.equal(model.unread_count, 1);
@@ -398,8 +424,11 @@ INSERT INTO local_sent_idempotency VALUES ('work','return','inbox-id','PUBLISHED
         const fresh = signal(JSON.stringify(['work', 'fresh']));
         assert.deepEqual([fresh.from, fresh.to, fresh.to_label, fresh.unread], [key('bob'), key('alice'), 'Callsign', true]);
         const reply = signal(oscReceipt('return'));
-        assert.deepEqual([reply.from, reply.to, reply.to_label],
-          [key('alice'), key(hasSent ? 'inbox-id' : 'opaque-target'), hasSent ? 'Inbox' : 'Peer']);
+        assert.deepEqual([reply.from, reply.to, reply.to_label, reply.receipt_aliases],
+          [key('alice'), hasSent ? key('inbox-id') : null, hasSent ? 'Inbox' : null,
+            hasSent ? ['["work","return"]'] : undefined]);
+        const peer = signal(oscReceipt('peer-ping'));
+        assert.deepEqual([peer.from, peer.to, peer.to_label], [key('alice'), key('opaque-target'), 'Peer']);
         const direct = signal(JSON.stringify(['work', 'direct']));
         assert.deepEqual([direct.to, direct.to_label], [key('inbox-id'), 'Inbox']);
         const nodes = new Map([...model.rails.local, ...model.rails.remote].map((node) => [node.id, node]));
@@ -462,12 +491,12 @@ INSERT INTO local_sent_idempotency VALUES ('work','sent:1','bob','PUBLISHED'),
 INSERT INTO local_signals VALUES ('home','home-in','alice','carol','Carol','Home signal','2026-01-03',0,NULL,'RECEIVED',NULL);
 UPDATE local_signals SET acknowledged_at_ms=NULL, created_at='2025-12-31' WHERE signal_id='old-205';
 `]);
-    const tx = (sig, to = 'reported-peer', hub) => ({ sig, to, hub, ts: '2026-01-03', preview: 'Build ready' });
+    const tx = (sig, to, hub) => ({ sig, to, hub, ts: '2026-01-03', preview: 'Build ready' });
     const collector = createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth,
       citoHostId: 'workstation', now: () => Date.UTC(2026, 0, 3) });
     const model = await collector.collect([{ ...oscPanel, focused: true, detail: { cito_tx: [
-      tx('work:sent:1'), tx('sent:1', 'reported-peer', 'work'), tx('sent:1'), tx('home:sent:1'),
-      tx('work:fresh'), tx('fresh'), tx('fresh', 'reported-peer', 'home'), tx('fresh', 'reported-peer', 'work'),
+      tx('work:sent:1'), tx('sent:1', 'bob', 'work'), tx('sent:1'), tx('home:sent:1'),
+      tx('work:fresh'), tx('fresh'), tx('fresh', 'carol', 'home'), tx('fresh', 'bob', 'work'),
       tx('pending', 'provisional', 'work'),
     ] } }]);
     const key = (hub, id) => JSON.stringify(['listener', hub, id]);
@@ -481,7 +510,7 @@ UPDATE local_signals SET acknowledged_at_ms=NULL, created_at='2025-12-31' WHERE 
     assert.deepEqual(outgoing.map(({ id, hub, from, to }) => ({ id, hub, from, to })), [
       { id: id('work', 'sent:1'), hub: 'work', from: key('work', 'alice'), to: key('work', 'bob') },
       { id: oscReceipt('sent:1'), hub: null, from: null, to: null },
-      { id: oscReceipt('home:sent:1'), hub: 'home', from: key('home', 'alice'), to: key('home', 'carol') },
+      { id: id('home', 'sent:1'), hub: 'home', from: key('home', 'alice'), to: key('home', 'carol') },
       { id: oscReceipt('fresh'), hub: null, from: null, to: null },
       { id: id('home', 'fresh'), hub: 'home', from: key('home', 'alice'), to: key('home', 'carol') },
       { id: id('work', 'pending'), hub: 'work', from: key('work', 'alice'), to: key('work', 'provisional') },
@@ -498,6 +527,13 @@ UPDATE local_signals SET acknowledged_at_ms=NULL, created_at='2025-12-31' WHERE 
     assert.ok(model.edges.some((edge) => edge.from === key('work', 'alice') && edge.to === key('work', 'bob') &&
       edge.bidirectional && edge.recent && edge.unread_count === 2));
     assert.ok(!model.rails.remote.some(({ label }) => label === 'reported-peer' || label === 'unconfirmed'));
+
+    // Both rows agree on the destination. The literal spelling, not target filtering, resolves the receipt.
+    execFileSync('sqlite3', [path, `INSERT INTO local_sent_idempotency VALUES ('work','work:sent:1','bob','PUBLISHED');`]);
+    const literal = await createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth,
+      citoHostId: 'workstation' }).collect([{ ...oscPanel, detail: { cito_tx: [tx('work:sent:1', 'bob')] } }]);
+    assert.deepEqual(literal.signals.filter(({ source }) => source === 'osc').map(({ id, receipt_aliases, to }) =>
+      [id, receipt_aliases, to]), [[oscReceipt('work:sent:1'), [id('work', 'work:sent:1')], key('work', 'bob')]]);
   });
 
 test('directory lookup is scoped, identity-only, single-flight and leaves SQLite intact on CLI failures',

@@ -635,10 +635,15 @@ function observeSignals(scene, signals) {
   const arrivals = [];
   for (const signal of signals) {
     if (!identifier(signal.id)) continue;
-    const keys = [signal.id, ...(signal.receipt_aliases ?? []).filter(identifier)];
-    if (scene.observed && !keys.some((key) => scene.seen.has(key))) arrivals.push(signal);
-    // An alias can later become a different delivery's canonical ID.
-    scene.seen.add(signal.id);
+    const matchedAliases = (signal.receipt_aliases ?? []).filter((alias) => identifier(alias) && scene.seen.has(alias));
+    if (matchedAliases.length === 0) {
+      if (scene.observed && !scene.seen.has(signal.id)) arrivals.push(signal);
+      scene.seen.add(signal.id);
+    } else if (signal.source === 'sqlite') {
+      // Promote to SQLite identity, freeing provisional keys for distinct deliveries.
+      for (const alias of matchedAliases) scene.seen.delete(alias);
+      scene.seen.add(signal.id);
+    }
   }
   while (scene.seen.size > SIGNAL_HISTORY_LIMIT) scene.seen.delete(scene.seen.values().next().value);
   scene.observed = true;

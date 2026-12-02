@@ -278,6 +278,7 @@ async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs
       const path = join(scratch, endpoint);
       const inventory = quietCitoDb ? { complete_inventory: true, panels: {} } : rexInventory(endpoint, { rich,
         ...(releaseChecks && { panelCwd: '/home/alice/release-checks' }), ...options });
+      options?.editInventory?.(inventory, endpoint);
       await writeFile(`${path}.next`, JSON.stringify(inventory));
       await rename(`${path}.next`, path);
     }));
@@ -4558,9 +4559,9 @@ test('Chromium short landscape TV keeps routes visible across equivalent SSE fra
     }));
 });
 
-for (const collision of [false, true]) test(collision ?
-  'Chromium pulses a late SQLite delivery that reuses a receipt alias' :
-  'Chromium SQLite receipt aliases prevent packet replay on OSC-only fallback', {
+for (const scoped of [false, true]) test(scoped ?
+  'Chromium receipt fallback frees a hub-scoped ID for literal SQLite recovery' :
+  'Chromium hubless receipt aliases prevent packet replay on OSC-only fallback', {
   skip: !playwrightModule, timeout: 35_000,
 }, () => withHub({ rich: true, releaseChecks: true, citoPollMs: 500, initialInventory: { citoTx: [] } },
   ({ base, citoDb, request, updateInventory }) => withChromium((browser) => withPage(browser, viewports[1], async (page) => {
@@ -4581,10 +4582,9 @@ for (const collision of [false, true]) test(collision ?
     const packet = graph.locator('.packet');
     const now = Date.now();
     const ts = new Date(now).toISOString();
-    execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
-      INSERT INTO local_signals VALUES ('work','packet-fallback','alice','vector','Vector','SQLite delivery',
-        '${ts}',0,NULL,'RECEIVED',NULL);
-    `], { timeout: 2000 });
+    const original = `INSERT INTO local_signals VALUES ('work','packet-fallback','alice','vector','Vector','SQLite delivery',
+      '${ts}',0,NULL,'RECEIVED',NULL);`;
+    execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, original], { timeout: 2000 });
     const signal = (preview) => page.locator('#cito .cito-signal').filter({ hasText: preview });
     const read = async () => {
       const { cito, snapshot_rev } = await (await request('/api/snapshot')).json();
@@ -4593,8 +4593,9 @@ for (const collision of [false, true]) test(collision ?
       return cito;
     };
     const sqliteId = JSON.stringify(['work', 'packet-fallback']);
-    const tx = { sig: 'work:packet-fallback', to: 'vector', ts, preview: 'OSC delivery', ...(collision && { hub: 'work' }) };
-    const oscId = JSON.stringify(collision ? ['work', tx.sig] : ['osc-receipt', panelKey, tx.sig]);
+    const tx = { sig: 'work:packet-fallback', to: 'vector', ts, preview: 'OSC delivery', ...(scoped && { hub: 'work' }) };
+    const literalId = JSON.stringify(['work', tx.sig]);
+    const oscId = scoped ? literalId : JSON.stringify(['osc-receipt', panelKey, tx.sig]);
     const checkReceipt = async (source, id, aliases) => {
       const { signals } = await read();
       assert.deepEqual(signals.filter((row) => [sqliteId, oscId].includes(row.id))
@@ -4604,26 +4605,12 @@ for (const collision of [false, true]) test(collision ?
     await checkReceipt('sqlite', sqliteId, undefined);
     await page.waitForFunction((tally) => tally.count >= 1, packetCount);
     await packet.waitFor({ state: 'detached' });
+    assert.equal(await packetCount.evaluate((tally) => tally.count), 1, 'first SQLite delivery');
 
     await updateInventory({ citoTx: [tx], panelRem: 3 });
     await page.locator('[data-counter="reminders"][data-count="3"]').waitFor();
     await checkReceipt('sqlite', sqliteId, [oscId]);
     assert.equal(await packetCount.evaluate((tally) => tally.count), 1, 'SQLite + OSC must not replay');
-
-    if (collision) {
-      execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
-        INSERT INTO local_signals VALUES ('work','work:packet-fallback','alice','vector','Vector','Distinct SQLite delivery',
-          '${new Date(now + 1).toISOString()}',0,NULL,'RECEIVED',NULL);
-      `], { timeout: 2000 });
-      await signal('Distinct SQLite delivery').waitFor();
-      const { signals } = await read();
-      assert.deepEqual(signals.filter(({ id }) => id === sqliteId || id === oscId)
-        .map(({ id, source, receipt_aliases }) => [id, source, receipt_aliases]),
-      [[oscId, 'sqlite', undefined], [sqliteId, 'sqlite', undefined]]);
-      await page.waitForFunction((tally) => tally.count >= 2, packetCount, { timeout: 5_000 });
-      assert.equal(await packetCount.evaluate((tally) => tally.count), 2, 'only the distinct SQLite delivery must animate');
-      return;
-    }
 
     await rm(citoDb);
     await signal('OSC delivery').waitFor();
@@ -4632,13 +4619,105 @@ for (const collision of [false, true]) test(collision ?
     await graph.locator('.edge').waitFor();
     assert.equal(await packetCount.evaluate((tally) => tally.count), 1, 'OSC-only fallback must not replay');
 
-    await updateInventory({ citoTx: [tx, { ...tx, sig: 'new-delivery', preview: 'New OSC delivery',
-      ts: new Date(now + 1).toISOString() }] });
-    await signal('New OSC delivery').waitFor();
-    assert.equal((await read()).source, 'osc_only');
+    if (!scoped) {
+      await updateInventory({ citoTx: [tx, { ...tx, sig: 'new-delivery', preview: 'New OSC delivery',
+        ts: new Date(now + 1).toISOString() }] });
+      await signal('New OSC delivery').waitFor();
+      assert.equal((await read()).source, 'osc_only');
+      await page.waitForFunction((tally) => tally.count >= 2, packetCount);
+      assert.equal(await packetCount.evaluate((tally) => tally.count), 2, 'a distinct delivery on the fallback route must animate');
+      return;
+    }
+
+    const recovery = `${citoDb}.next`;
+    seedCito(recovery, { empty: true });
+    execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', recovery, `
+      INSERT INTO local_listeners VALUES ('work','alice','alice-public','alice-session',74,'Alice','ACTIVE',NULL);
+      ${original}
+      INSERT INTO local_signals VALUES ('work','work:packet-fallback','alice','vector','Vector','Distinct SQLite delivery',
+        '${new Date(now + 1).toISOString()}',0,NULL,'RECEIVED',NULL);
+    `], { timeout: 2000 });
+    await rename(recovery, citoDb);
+    await signal('Distinct SQLite delivery').waitFor();
+    const deliveries = async () => (await read()).signals.map(({ id, source, receipt_aliases }) => [id, source, receipt_aliases]);
+    const expected = [[literalId, 'sqlite', undefined], [sqliteId, 'sqlite', undefined]];
+    assert.deepEqual(await deliveries(), expected);
     await page.waitForFunction((tally) => tally.count >= 2, packetCount);
-    assert.equal(await packetCount.evaluate((tally) => tally.count), 2, 'a distinct delivery on the fallback route must animate');
+    await packet.waitFor({ state: 'detached' });
+    assert.equal(await packetCount.evaluate((tally) => tally.count), 2, 'only the distinct SQLite delivery must animate');
+
+    await updateInventory({ citoTx: [tx], panelRem: 4 });
+    await page.locator('[data-counter="reminders"][data-count="4"]').waitFor();
+    assert.deepEqual(await deliveries(), expected);
+    assert.equal(await packetCount.evaluate((tally) => tally.count), 2, 'repeat SSE frame must not replay');
   }))));
+
+test('Chromium cross-panel sent receipts keep a bound unrelated destination independent in either arrival order', {
+  skip: !playwrightModule, timeout: 35_000,
+}, () => withChromium(async (browser) => {
+  for (const first of ['charlie', 'bob']) await withHub({ rich: true, quietCitoDb: 'sqlite', citoPollMs: 200 },
+    async ({ base, citoDb, request, updateInventory }) => {
+      const key = (...parts) => JSON.stringify(parts);
+      const listener = (id) => key('listener', 'work', id);
+      const receiptKey = key('work', 'sent-1');
+      const oscId = (id) => key('osc-receipt', key('workstation', id), 'sent-1');
+      execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
+        INSERT INTO local_listeners VALUES ('work','bob','bob-public','bob-session',74,'Bob','ACTIVE',NULL),
+          ('work','charlie','charlie-public','charlie-session',75,'Charlie','ACTIVE',NULL),
+          ('work','alice','alice-public','alice-session',76,'Alice','ACTIVE',NULL);
+        CREATE TABLE local_sent_idempotency (hub, signal_id, to_listener_id, status);
+        INSERT INTO local_sent_idempotency VALUES ('work','sent-1','alice','PUBLISHED');
+      `], { timeout: 2000 });
+      const ts = new Date().toISOString();
+      const report = (...ids) => updateInventory({ editInventory(inventory, endpoint) {
+        if (endpoint !== 'buildbox') return;
+        inventory.panels = Object.fromEntries(ids.map((id) => {
+          const target = id === 'bob' ? 'alice' : 'carol';
+          return [id, { session_id: 'work', window_id: id, program_status_ok: true, process_ok: true, records: [
+            { app: 'pi', state: 'working', title: id, updated_at: ts },
+            { app: 'pi', id: 'pi/meta', msg: JSON.stringify({ v: 1, sid: `${id}-session`, mesh: id }) },
+            { app: 'pi', id: 'pi/detail', msg: JSON.stringify({ v: 1, cito_tx: [{ sig: 'sent-1', to: target, ts, preview: `${id} sent` }] }) },
+          ] }];
+        }));
+      } });
+      await withPage(browser, viewports[3], async (page) => {
+        await openDashboard(page, base, false);
+        await page.waitForFunction(async () => {
+          const { cito } = await (await fetch('/api/snapshot')).json();
+          return cito.rails.local.some(({ label }) => label === 'Alice');
+        }, undefined, { polling: 100 });
+        const signal = (id) => page.locator('#cito .cito-signal').filter({ hasText: `${id} sent` });
+        const read = async (source, ids) => {
+          const { cito } = await (await request('/api/snapshot')).json();
+          assert.equal(cito.source, source);
+          assert.deepEqual(new Map(cito.signals.map(({ id, from, to, receipt_aliases }) => [id, [from, to, receipt_aliases]])),
+            new Map(ids.map((id) => {
+              const sender = id === 'bob';
+              const fallback = source === 'osc_only';
+              const target = sender ? 'alice' : 'carol';
+              return [oscId(id), [fallback ? key('osc', 'workstation', id) : listener(id),
+                fallback ? key('osc-peer', 'workstation', target) : listener(target),
+                sender ? [receiptKey] : undefined]];
+            })));
+        };
+        await report(first);
+        await page.locator('#cito .cito-expand').click();
+        await signal(first).waitFor();
+        await read('sqlite', [first]);
+        const second = first === 'bob' ? 'charlie' : 'bob';
+        await report(first, second);
+        await signal(second).waitFor();
+        await read('sqlite', [first, second]);
+        assert.match(await signal('bob').locator('.cito-route').getAttribute('aria-label'), / to Alice$/);
+        assert.doesNotMatch(await signal('charlie').locator('.cito-route').getAttribute('aria-label'), / to Alice$/);
+        await rm(citoDb);
+        await page.waitForFunction(() => !document.querySelector('#cito .cito-route[aria-label$=" to Alice"]'));
+        await read('osc_only', [first, second]);
+        assert.equal(await signal('bob').count(), 1);
+        assert.equal(await signal('charlie').count(), 1);
+      });
+    });
+}));
 
 test('Chromium TV Pause suppresses packet pulses without freezing telemetry clocks', {
   skip: !playwrightModule, timeout: 25_000,
