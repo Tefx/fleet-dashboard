@@ -380,6 +380,17 @@ test('Cito visibility follows content (including signal-only models) or stale/de
   }
 });
 
+test('Cito distinguishes unavailable unread counts from verified empty data', (t) => {
+  const target = setupDom(t);
+  const draw = (unreadCount) => {
+    const model = buildCitoModel({ lifecycle: 'running', unreadCount });
+    renderCito(target, model, false, true, { compact: true });
+    return [hasCito(model), target.querySelector('.cito-title').textContent, target.querySelector('.signal').textContent];
+  };
+  assert.deepEqual(draw(null), [true, '◈ CITO MESH · 0 actors · — unread', 'Cito data unavailable']);
+  assert.deepEqual(draw(0), [false, '◈ CITO MESH · 0 actors · 0 unread', 'No recent signals']);
+});
+
 test('empty Cito uses the same uncertainty for admission, rendering, and gallery dim', (t) => {
   const target = setupDom(t);
   for (const [source, db_status, uncertain] of [
@@ -478,7 +489,8 @@ test('Cito uses canonical topology and joins current panel metadata without refo
   assert.equal(target.querySelector('.topology'), undefined);
   const list = target.querySelector('.cito-route-list');
   assert.equal(list.children.length, 1);
-  assert.equal(list.children[0].querySelector('.cito-route').getAttribute('aria-label'), '◇ Jordan and @Human, both directions');
+  assert.equal(list.children[0].querySelector('.cito-route').getAttribute('aria-label'),
+    '◇ Jordan and @Human, both directions; 4 unread across both directions');
   assert.match(list.textContent, /4 unread$/);
   assert.equal(hasCito({ ...model, actors: [], routes: [], signals: [], standby_count: 0, omitted_active_routes: 0, unread_count: 0 }), false);
 });
@@ -594,6 +606,12 @@ test('Cito keeps its scene and geometry across refreshes and relaxes determinist
   assert.equal(svg.querySelector('.cito-actor'), actor);
   assert.equal(withClass(svg, 'edge')[0], paths[0]);
   assert.deepEqual(actorPositions(svg), positions);
+  const unmounted = svg.querySelectorAll('.cito-actor')[1];
+  unmounted.remove();
+  renderCito(target, next, false, false, opts);
+  assert.equal(withClass(svg, 'edge')[0], paths[0], 'actor remount does not invalidate route geometry');
+  assert.ok(!withClass(svg, 'cito-actor').includes(unmounted), 'a new actor group was mounted');
+  assert.deepEqual(actorPositions(svg), positions, 'the replacement group receives cached coordinates');
   const changed = opts.panels.map((panel) => ({ ...panel, display_state: 'error' }));
   renderCito(target, next, false, false, { ...opts, panels: changed });
   assert.equal(svg.querySelector('.cito-actor'), actor);
@@ -621,9 +639,20 @@ test('Cito docks independently observed unread counts to their actual opposing l
     renderCito(target, { ...model, signals }, false, false);
     const expected = { '@Human → Planner · 1 unread': '•1', 'Planner → @Human · 2 unread': '•2' };
     assert.deepEqual(readBadges(), expected);
-    assert.deepEqual(withClass(target, 'edge').map((edge) => edge.textContent).sort(), Object.keys(expected).sort());
+    const edges = withClass(target, 'edge');
+    assert.deepEqual(edges.map((edge) => edge.textContent).sort(), Object.keys(expected).sort());
+    const group = edges[0].parentNode;
+    assert.equal(edges[1].parentNode, group);
+    assert.equal(target.querySelector('.topology').getAttribute('role'), 'group');
+    assert.equal(group.getAttribute('role'), 'group');
+    assert.match(group.getAttribute('aria-label'), /both directions/);
+    assert.match(group.getAttribute('aria-label'), /@Human to Planner: 1 unread/);
+    assert.match(group.getAttribute('aria-label'), /Planner to @Human: 2 unread/);
   }
   renderCito(target, model, false, false, { collapsed: true, createStatusIcon });
+  const route = target.querySelector('.cito-route-list').querySelector('.cito-route');
+  assert.equal(route.getAttribute('role'), 'group');
+  assert.equal(route.getAttribute('aria-label'), '@Human and Planner, both directions; @Human to Planner: 1 unread; Planner to @Human: 2 unread');
   const routeArrow = target.querySelector('.cito-route-list').querySelector('.cito-arrow');
   assert.deepEqual(routeArrow.children[0].children[0].attributes, createStatusIcon('arrow_both').children[0].children[0].attributes);
   renderCito(target, model, false, false, { collapsed: true });
@@ -666,32 +695,36 @@ test('Cito keys project arcs and springs to confirmed missions, not a shared rep
   assert.deepEqual(actorPositions(target), unrelated);
 });
 
-test('Cito reconciles clipped routes on the producer clock despite positive and negative browser skew', (t) => {
+test('Cito uses producer-clock recency and omissions despite positive and negative browser skew', (t) => {
   const target = setupDom(t);
   const now = 2_000_000;
-  for (const skew of [-10_000, -2, 2, 10_000]) for (const offset of [-1, 0, 1]) {
-    const recent = offset >= 0;
-    const model = { ...empty, now_ms: now, omitted_active_routes: 1,
-      signals: [{ from: 'a', to: 'b', ts: now - 1_800_000 + offset }] };
-    const options = { nowMs: now + skew, collapsed: true };
-    const resolved = resolveCitoActors(model, [], options);
-    const expected = recent ? 0 : 1;
-    assert.equal(resolved.routes[0].recent, recent, `skew ${skew}, cutoff offset ${offset}`);
-    assert.equal(resolved.omittedActive, expected, `skew ${skew}, cutoff offset ${offset}`);
-    renderCito(target, model, false, true, options);
-    assert.equal(target.querySelector('.topology-overflow').textContent, recent ? '' : '+1 active/unread omitted');
+  const ids = ['dense-a', 'dense-b', 'dense-c', 'dense-d', 'dense-e'];
+  const nodes = [...ids, 'a', 'b'].map((id) => ({ id, rail: 'local', label: `Actor ${id}` }));
+  const edges = ids.flatMap((from, i) => ids.slice(i).map((to) => ({ from, to, unread_count: 1 }))).slice(0, 13);
+  for (const [ts, recent] of [[now - 1_800_001, false], [now - 1_800_000, true], [now, true], [now + 1, false]]) {
+    const model = buildCitoModel({ nowMs: now, nodes, edges,
+      sqliteSignals: [{ id: 'clipped', from: 'a', to: 'b', ts, direction: 'inbound' }] });
+    assert.equal(model.now_ms, now);
+    assert.equal(model.edges.some((edge) => edge.from === 'a'), false, 'route is clipped from the ranked rail');
+    for (const skew of [-10_000, 10_000]) {
+      const options = { nowMs: now + skew, collapsed: true };
+      const resolved = resolveCitoActors(model, [], options);
+      const signal = model.signals[0];
+      assert.equal(resolved.routes.find(({ from, to }) => from === signal.fromActor && to === signal.toActor).recent, recent);
+      assert.equal(resolved.omittedActive, 1);
+      renderCito(target, model, false, true, options);
+      assert.equal(target.querySelector('.topology-overflow').textContent, '+1 active/unread omitted');
+    }
   }
-  const legacy = { ...empty, omitted_active_routes: 1, signals: [{ from: 'a', to: 'b', ts: now - 1_800_000 }] };
-  renderCito(target, legacy, false, true, { nowMs: now, collapsed: true });
-  assert.equal(target.querySelector('.topology-overflow').textContent, '');
 });
 
-test('Cito ages an unchanged clipped ledger on the display clock without changing producer omissions', (t) => {
+test('Cito ages an unchanged ledger on the display clock without changing producer omissions', (t) => {
   const target = setupDom(t);
   const t0 = 2_000_000;
-  const model = { ...empty, now_ms: t0, omitted_active_routes: 2,
-    signals: [{ from: 'a', to: 'b', ts: t0, text: 'Latest' },
-      { from: 'c', to: 'd', ts: t0 - 1_800_000, text: 'Still recent at observation' }] };
+  const model = buildCitoModel({ nowMs: t0, sqliteSignals: [
+    { id: 'latest', from: 'a', to: 'b', direction: 'inbound', ts: t0, preview: 'Latest' },
+    { id: 'older', from: 'c', to: 'd', direction: 'inbound', ts: t0 - 1_800_000, preview: 'Still recent at observation' },
+  ] });
   const options = { collapsed: true };
   renderCito(target, model, false, true, options);
   const age = target.querySelector('.cito-age');
@@ -776,6 +809,13 @@ test('Cito shows integer baked badges and geometric fallbacks for missing sprite
   assert.ok(images.every((image) => image.getAttribute('width') === '20' && image.getAttribute('height') === '20'));
   assert.equal(withClass(target, 'peer').length, 4);
   assert.equal(withClass(target, 'cito-actor-repo').length, 2);
+  const stale = options.panels.map((panel, i) => ({ ...panel, display_state: 'error', stale: i === 0 }));
+  const alice = withClass(target, 'cito-actor').find((actor) => actor.querySelector('.cito-actor-name').textContent === '◇ Alice');
+  renderCito(target, model, false, false, { ...options, panels: stale });
+  assert.match(alice.querySelector('.peer').getAttribute('style'), /stroke:var\(--accent\)/, 'stale error uses sleep ink');
+  renderCito(target, model, false, false, { ...options, panels: stale, spriteCache: cache, spriteDataUrl });
+  assert.equal(alice.children.find(({ tag }) => tag === 'image').getAttribute('href'), spriteDataUrl(poses.get('sleep')[0]));
+  assert.notEqual(spriteDataUrl(poses.get('sleep')[0]), spriteDataUrl(poses.get('working')[0]));
 });
 
 test('Cito measures drawable space after chrome at each tier and reuses the SVG after fallback', (t) => {
@@ -823,6 +863,23 @@ test('Cito measures drawable space after chrome at each tier and reuses the SVG 
     assert.equal(rows.length, 2);
     assert.ok(rows.every((row) => !row.hidden), 'Fallback keeps all canonical routes when there is no measured layout');
   }
+});
+
+test('Cito keeps compact TV fallback routes visible when the interactive dock would collapse', (t) => {
+  const target = setupDom(t, { width: 600, height: 214 });
+  setGlobal(t, 'window', { innerWidth: 1280, innerHeight: 619 });
+  target.classList = new Set(['collapsed']);
+  target.classList.remove = (name) => target.classList.delete(name);
+  const { model, options } = mesh();
+  renderCito(target, model, false, true, { ...options, tv: true, collapsed: true });
+  assert.equal(target.classList.has('collapsed'), false);
+  assert.equal(target.querySelector('.topology'), undefined);
+  const list = target.querySelector('.cito-route-list');
+  assert.equal(list.getAttribute('aria-label'), 'Canonical Cito routes');
+  assert.equal(list.children.filter((row) => !row.hidden).length, 2);
+  target.classList.add('collapsed');
+  renderCito(target, model, false, true, { ...options, tv: false, collapsed: true });
+  assert.equal(target.classList.has('collapsed'), true);
 });
 
 test('Cito counts clipped docked routes by activity and restores them when expanded', (t) => {
@@ -891,7 +948,7 @@ test('Cito Expand keeps reconstructed routes and the displaced quiet route in ca
   const names = new Map(local.map(({ id, label }) => [id, label]));
   names.set(human.id, '@Human');
   assert.deepEqual(list.children.filter((row) => !row.hidden).map((row) => row.querySelector('.cito-route').getAttribute('aria-label')),
-    [...active, quiet].map(({ from, to }) => `${names.get(from)} to ${names.get(to)}`));
+    [...active, quiet].map(({ from, to }) => `${names.get(from)} to ${names.get(to)}; 0 unread`));
   assert.equal(target.querySelector('.topology-overflow').textContent, '');
 });
 
@@ -1179,8 +1236,11 @@ test('Cito pulses only unseen arrivals, and settles the single frame chain on pa
   const x = dot.getAttribute('x');
   clock.step(160);
   assert.notEqual(dot.getAttribute('x'), x);
-  draw([initial, first]);
-  assert.equal(target.querySelector('.packet'), dot);
+  const edge = target.querySelector('.edge');
+  draw([initial, first], { selectedPanelKey: panelKeys[0] });
+  assert.notEqual(target.querySelector('.edge'), edge, 'focus causes a real route redraw');
+  assert.equal(target.querySelector('.packet'), dot, 'the same packet remains mounted through redraw');
+  assert.equal(dot.parentNode.getAttribute('aria-hidden'), 'true');
   assert.equal(clock.frames.size, 1);
   clock.step(650);
   assert.equal(target.querySelector('.packet'), undefined);
@@ -1222,6 +1282,37 @@ test('Cito pulses only unseen arrivals, and settles the single frame chain on pa
   assert.equal(target.querySelector('.packet'), undefined);
 });
 
+test('Cito pulse history follows exact receipt aliases and accepts late and undated arrivals after eviction', (t) => {
+  const target = setupDom(t);
+  const clock = animationClock(t);
+  const { model, options } = mesh();
+  const [sample] = model.signals;
+  const draw = (signals, reduced = false) => renderCito(target, { ...model, signals }, false, reduced, options);
+  const raw = { ...sample, id: 'a:opaque:id' };
+  draw([raw]);
+  const receipt = { ...raw, id: '["a","opaque:id"]', receipt_aliases: [raw.id] };
+  draw([receipt]);
+  draw([raw]);
+  draw([receipt]);
+  assert.equal(clock.frames.size, 0, 'OSC and its correlated receipt never pulse twice in either direction');
+  const distinct = { ...raw, id: 'opaque:id' };
+  draw([distinct]);
+  assert.ok(target.querySelector('.packet'), 'a colon is not evidence of identity');
+  // Exceed the bounded history with real-sized signal windows while motion is paused.
+  for (let start = 0; start < 4110; start += 30) {
+    draw(Array.from({ length: 30 }, (_, i) => ({ ...sample, id: `receipt-${start + i}`, ts: 50_000 + start + i })), true);
+  }
+  draw([{ ...sample, id: 'receipt-4109' }]);
+  assert.equal(clock.frames.size, 0, 'recent identity remains seen despite a timestamp change');
+  for (const [id, ts] of [['receipt-0', 50_000], ['late', 1], ['undated', null]]) {
+    draw([{ ...sample, id, ts }]);
+    assert.ok(target.querySelector('.packet'), id);
+    clock.step(0);
+    clock.step(650);
+    assert.equal(clock.frames.size, 0);
+  }
+});
+
 test('Cito Telegraph rows have exactly three columns, namespace arrows and safe Markdown previews', (t) => {
   const target = setupDom(t);
   const { model, options } = mesh();
@@ -1237,11 +1328,14 @@ test('Cito Telegraph rows have exactly three columns, namespace arrows and safe 
   assert.equal(rows[0].children.length, 3);
   assert.equal(age.textContent, '59s ago');
   assert.deepEqual(withClass(route, 'peer-handle').map((handle) => handle.textContent), ['◇ Alice', '@Human']);
+  assert.equal(route.getAttribute('role'), 'group');
+  assert.equal(route.getAttribute('aria-label'), '◇ Alice to @Human');
   assert.equal(route.querySelector('.cito-arrow').children[0].getAttribute('viewBox'), '0 0 12 8');
   assert.equal(preview.textContent, 'Ready build docs <b>literal</b>');
   assert.equal(descendants(preview).find(({ tag }) => tag === 'strong').textContent, 'Ready build');
   assert.ok(!descendants(preview).some(({ tag }) => ['a', 'b'].includes(tag)));
   assert.equal(rows[1].querySelector('.signal-unread').textContent, '● ');
+  assert.equal(rows[1].querySelector('.signal-unread').getAttribute('aria-label'), 'Unread');
   assert.match(rows[1].title, /Unread · Signal 2$/);
   assert.doesNotMatch(target.textContent, /[╌▶]/);
   assert.equal(rows[0].title, '59s ago · ◇ Alice → @Human · Ack · Ready build docs <b>literal</b>');

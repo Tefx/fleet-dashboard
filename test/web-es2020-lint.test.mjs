@@ -33,7 +33,7 @@ function jsTokens(source) {
     while (i < source.length) {
       if (read(trivia)) continue;
       if (source[i] === '`') {
-        tokens.push({ kind: 'punct', value: '`' });
+        tokens.push({ kind: 'template-open', value: '`' });
         i++;
         while (i < source.length) {
           if (source[i] === '\\') i += 2;
@@ -41,7 +41,7 @@ function jsTokens(source) {
           else if (source[i] === '$' && source[i + 1] === '{') { i += 2; scan(true); }
           else i++;
         }
-        tokens.push({ kind: 'punct', value: '`' });
+        tokens.push({ kind: 'template-close', value: '`' });
         regexAllowed = false;
         previous = '`';
         continue;
@@ -72,6 +72,24 @@ function jsTokens(source) {
   return tokens;
 }
 
+// Find the flags argument without mistaking commas inside the pattern expression
+// (array, call, object or template substitution) for argument separators.
+function regexpFlags(tokens, start) {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i++) {
+    const { kind, value } = tokens[i];
+    if (kind === 'template-open' || (kind === 'punct' && ['(', '[', '{'].includes(value))) depth++;
+    else if (kind === 'template-close' || (kind === 'punct' && [')', ']', '}'].includes(value))) {
+      if (!depth) return '';
+      depth--;
+    } else if (!depth && kind === 'punct' && value === ',') {
+      const flags = tokens[i + 1], end = tokens[i + 2];
+      return flags?.kind === 'string' && end?.kind === 'punct' && [')', ','].includes(end.value) ? flags.value : '';
+    }
+  }
+  return '';
+}
+
 function jsViolations(source, classic = false) {
   const tokens = jsTokens(source);
   const sinks = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML']);
@@ -92,9 +110,18 @@ function jsViolations(source, classic = false) {
       const call = tokens[tokens[next]?.value === '?.' ? next + 1 : next];
       if (call?.kind === 'punct' && call.value === '(') violations.add('document.write');
     }
-    if (kind === 'regex') {
-      for (const flag of ['d', 'v']) if (value.includes(flag)) violations.add(`RegExp ${flag} flag`);
+    let flags = kind === 'regex' ? value : '';
+    if (value === 'RegExp' && ((kind === 'word' && !member) ||
+      (member && ['globalThis', 'window', 'self'].includes(receiver?.value)))) {
+      const next = i + (bracket ? 2 : 1);
+      const open = tokens[next]?.value === '?.' ? next + 1 : next;
+      if (tokens[open]?.kind === 'punct' && tokens[open].value === '(') flags = regexpFlags(tokens, open + 1);
     }
+    for (const flag of ['d', 'v']) if (flags.includes(flag)) violations.add(`RegExp ${flag} flag`);
+    if (kind === 'word' && value === 'static' && !member && tokens[i + 1]?.kind === 'punct' && tokens[i + 1].value === '{') {
+      violations.add('Class static initialization block');
+    }
+    if (kind === 'punct' && value === '#') violations.add('Private class member');
     if (kind === 'word' && /^\d[\da-fbox]*_[\da-f]/i.test(value)) violations.add('Numeric separator');
     if (kind === 'string' && value.toLowerCase() === 'fegaussianblur' &&
       ((dot === '(' && tokens[i - 2]?.value === 'createElement') ||
@@ -296,6 +323,21 @@ test('TV policy rejects forbidden CSS even with case, comments, escaped names, o
 test('TV policy rejects post-ES2020 array and regex features', () => {
   assert.deepEqual(jsViolations('xs.findLast(Boolean); xs.findLastIndex(Boolean); "a".replaceAll("a", "b"); /a/d.test(x);'),
     ['.findLast()', '.findLastIndex()', '.replaceAll()', 'RegExp d flag']);
+});
+
+test('TV policy rejects class static blocks, private members and RegExp constructor flags', () => {
+  for (const [source, violation] of [
+    ['class A { static /* setup */ { this.ready = true; } }', 'Class static initialization block'],
+    ['const A = class extends base() { static\n{ this.ready = true; } };', 'Class static initialization block'],
+    ['class A { #state = 0; get() { return this.#state; } }', 'Private class member'],
+    ['new RegExp(/* pattern */ "a", "guv");', 'RegExp v flag'],
+    ['RegExp(pattern("a", "v"), "gd");', 'RegExp d flag'],
+    [String.raw`window["RegExp"]?.(pattern, "\u0076");`, 'RegExp v flag'],
+    ['new RegExp(`pattern-${join(a,b)}`, "d");', 'RegExp d flag'],
+  ]) assert.deepEqual(jsViolations(source), [violation], source);
+  assert.deepEqual(jsViolations(`class A { static setup() {} static get value() { return '#state'; } }
+    const example = 'static { RegExp("a", "v"); }'; const pattern = /[#]/;
+    RegExp(patternFactory('d', 'v'), 'gu'); RegExp('v'); custom.RegExp('a', 'v');`), []);
 });
 
 test('comments and quoted comment lookalikes do not hide code or cause false positives', () => {

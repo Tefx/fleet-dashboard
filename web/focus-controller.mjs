@@ -27,6 +27,8 @@ export function isCitoUncertain(cito) {
 }
 
 function fullyIdle(snapshot, connected, waiting) {
+  const omitted = snapshot?.omitted_sections;
+  if (omitted?.includes('cito') || omitted?.includes('inventory')) return false;
   const cito = snapshot?.cito;
   return !waiting && !isCitoUncertain(cito) && connected && snapshot?.bootstrapping === false && snapshot.stale === false &&
     snapshot.hosts.length > 0 && snapshot.hosts.every((host) => host.reachable === true) &&

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderCito } from '../web/cito-graph.mjs';
-import { createStatusIcon, formatRoleLabel, personaMonogram } from '../web/icons.mjs';
+import { formatRoleLabel, personaMonogram } from '../src/core/persona.mjs';
+import { createStatusIcon } from '../web/icons.mjs';
 import * as markdown from '../web/markdown-inline.mjs';
 
 const { renderMarkdownInline, stripMarkdown } = markdown;
@@ -92,15 +93,17 @@ test('inline LaTeX projects named symbols and wrappers without altering currency
   }
 });
 
-test('only leading decorative tool prefixes disappear, including next to CJK', (t) => {
+test('inline prose retains leading emoji and their modifiers, including next to CJK', (t) => {
   setupDom(t);
   const input = '### 📖查看：**更新**，src/**/*.mjs\n- ✍️ Editing *worker.[ch] – keep 🔧 inside';
-  const expected = '查看：更新，src/**/*.mjs Editing *worker.[ch] – keep 🔧 inside';
+  const expected = '📖查看：更新，src/**/*.mjs ✍️ Editing *worker.[ch] – keep 🔧 inside';
   assert.equal(stripMarkdown(input), expected);
   const rendered = renderMarkdownInline(input);
   assert.equal(textContent(rendered), expected);
   assert.deepEqual(emphasisNodes(rendered), [['strong', '更新']]);
-  assert.equal(stripMarkdown('📖 **/src `🔧`'), '**/src 🔧');
+  assert.equal(stripMarkdown('📖 **/src `🔧`'), '📖 **/src 🔧');
+  assert.equal(stripMarkdown('✅'), '✅');
+  assert.equal(stripMarkdown('✍🏽 Nunc summary updated'), '✍🏽 Nunc summary updated');
   assert.equal(stripMarkdown('🔧tools/**/*.mjs'), '🔧tools/**/*.mjs');
   assert.equal(stripMarkdown('🧑‍🔧 New tool'), '🧑‍🔧 New tool');
 });
@@ -294,11 +297,13 @@ test('path globs preserve interior wildcards but allow matching emphasis at the 
   }
 });
 
-test('Cito rows and tooltips agree on path emphasis, literal globs, and clipped markers', (t) => {
+test('Cito rows and tooltips agree on emoji, path emphasis, literal globs, and clipped markers', (t) => {
   setupDom(t);
   const globs = 'src/**/foo*, src/*.mjs, *worker_[ab].log, *worker.[ch], *worker_{build*,test*}.log';
   for (const [source, plain, emphasized] of [
     ...globEmphasisCases,
+    ['✅', '✅', []],
+    ['> ✍️ **Nunc** summary updated', '✍️ Nunc summary updated', [['strong', 'Nunc']]],
     ['*Review src/*.mjs* now', 'Review src/*.mjs now', [['em', 'Review src/*.mjs']]],
     ['**See src/**/foo*', 'See src/**/foo*', []],
     [`Match ${globs}. Check **worker.mjs before deploying…`, `Match ${globs}. Check worker.mjs before deploying…`, []],

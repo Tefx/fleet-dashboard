@@ -1,5 +1,6 @@
 const NS = 'http://www.w3.org/2000/svg';
 const ROUTE_LIMIT = 12;
+const SIGNAL_HISTORY_LIMIT = 4096;
 const HUMAN = JSON.stringify(['human']);
 const scenes = new WeakMap();
 const identifier = (value) => typeof value === 'string' && value.length > 0;
@@ -24,7 +25,8 @@ function element(tag, className, text) {
 
 export function hasCito(model, citoUncertain = false) {
   return Boolean(model && (citoUncertain || (model.actors?.length ?? (model.rails?.local?.length || model.rails?.remote?.length)) ||
-    (model.routes ?? model.edges)?.length || (model.signals ?? model.summary_lines)?.length || model.unread_count ||
+    (model.routes ?? model.edges)?.length || (model.signals ?? model.summary_lines)?.length ||
+    model.unread_count || model.unread_count === null ||
     (model.topology_counts?.standby_count ?? model.standby_count) ||
     (model.topology_counts?.omitted_active_routes ?? model.omitted_active_routes)));
 }
@@ -271,13 +273,27 @@ export function updateCitoAges(container, nowMs = Date.now()) {
   }
 }
 
-function routeLabel(from, to, options, bidirectional = false) {
+function routeDirection(from, to, bidirectional) {
+  return bidirectional ? `${from} and ${to}, both directions` : `${from} to ${to}`;
+}
+
+function routeSummary(from, to, { bidirectional, laneUnread, pairUnread }) {
+  const direction = routeDirection(from, to, bidirectional);
+  if (!bidirectional) return `${direction}; ${laneUnread[0]} unread`;
+  const lanes = !pairUnread || laneUnread.some(Boolean) ?
+    `; ${from} to ${to}: ${laneUnread[0]} unread; ${to} to ${from}: ${laneUnread[1]} unread` : '';
+  return `${direction}${lanes}${pairUnread ? `; ${pairUnread} unread across both directions` : ''}`;
+}
+
+function routeLabel(from, to, options, bidirectional = false, summary = routeDirection(from, to, bidirectional)) {
   const route = element('span', 'cito-route');
   if (!to) route.textContent = from;
   else {
     const arrow = options.createStatusIcon?.(bidirectional ? 'arrow_both' : 'arrow_right', 'cito-arrow') ??
       element('span', 'cito-arrow', bidirectional ? '↔' : '→');
-    route.setAttribute('aria-label', bidirectional ? `${from} and ${to}, both directions` : `${from} to ${to}`);
+    route.setAttribute('role', 'group');
+    route.setAttribute('aria-label', summary);
+    arrow.setAttribute('aria-hidden', 'true');
     const handle = (label) => element('span', 'peer-handle', label);
     route.append(handle(from), arrow, handle(to));
   }
@@ -298,7 +314,8 @@ function renderLedger(scene, model, resolved, full, options) {
       model.signals == null ? signal.direction === 'inbound' ? 'Incoming' : 'Outgoing' : 'Sent',
     time: typeof signal.ts === 'number' ? signal.ts : Date.parse(signal.ts), preview: signal.text };
   });
-  const empty = model.unread_count ? `${model.unread_count} unread` : 'No recent signals';
+  const empty = model.unread_count === null ? 'Cito data unavailable' :
+    model.unread_count ? `${model.unread_count} unread` : 'No recent signals';
   const key = JSON.stringify([rows, empty]);
   if (key !== scene.ledgerKey || options.markdown !== scene.markdown || options.createStatusIcon !== scene.icon) {
     scene.ledgerKey = key;
@@ -622,12 +639,12 @@ function paintActors(scene, actors, size, options) {
     const png = typeof url === 'string' && url.startsWith('data:image/png;base64,') ? url : undefined;
     const key = JSON.stringify([actor, size.sprite, size.font, size.label]);
     let record = nodes.get(id);
-    if (record?.key === key && record.png === png) continue;
-    if (!record) {
+    if (record?.group.parentNode !== names) {
       record = { group: svgElement('g', { class: 'cito-actor' }) };
       nodes.set(id, record);
       names.append(record.group);
     }
+    if (record.key === key && record.png === png) continue;
     record.key = key;
     record.png = png;
     const { group } = record;
@@ -737,6 +754,9 @@ function paintRoutes(scene, actors, links, size) {
   const labels = new Map(actors.map(({ id, label }) => [id, label]));
   for (const { from, to, unread, laneUnread, pairUnread, recent, focused, bidirectional } of links) {
     const arcs = curves(from, to, positions, size, bidirectional);
+    const group = svgElement('g', { role: 'group', 'aria-label': routeSummary(labels.get(from), labels.get(to),
+      { bidirectional, laneUnread, pairUnread }) });
+    routes.append(group);
     const pairTotal = pairUnread > 0;
     for (const [i, arc] of arcs.entries()) {
       const [a, b] = i ? [to, from] : [from, to];
@@ -748,10 +768,10 @@ function paintRoutes(scene, actors, links, size) {
       const badgeTitle = pairTotal ? `${labels.get(from)} ↔ ${labels.get(to)} · ${unread} unread across both directions` :
         `${laneTitle} · ${badgeCount} unread`;
       edge.append(svgElement('title', {}, !pairTotal && badgeCount ? badgeTitle : laneTitle));
-      routes.append(svgElement('path', { class: 'edge-underlay', d: arc.d }), edge);
+      group.append(svgElement('path', { class: 'edge-underlay', d: arc.d }), edge);
       const tip = arc.endPos, base = arc.tipFrom;
       const angle = Math.atan2(tip.y - base.y, tip.x - base.x) * 180 / Math.PI;
-      routes.append(svgElement('path', { class: `cito-route-tip ${tone}`, d: 'M0 0 L-7 -4 L-7 4 Z', fill: 'var(--route-ink)',
+      group.append(svgElement('path', { class: `cito-route-tip ${tone}`, d: 'M0 0 L-7 -4 L-7 4 Z', fill: 'var(--route-ink)',
         transform: `translate(${tip.x} ${tip.y}) rotate(${angle})` }));
       if (!badgeCount) continue;
       const text = `${pairTotal ? '↔ ' : ''}•${badgeCount}`;
@@ -783,22 +803,17 @@ function stopPulse(scene) {
   pulse.dot.remove();
 }
 
-// Keep an exact recent history. Older producer envelopes have immutable
-// timestamps; the high-water mark prevents a displaced history from replaying.
+// Order by observation, not producer time: clocks can disagree and receipts
+// can arrive late. Aliases are exact prior envelope IDs, not parsed addresses.
 function observeSignals(scene, signals) {
   const arrivals = [];
   for (const signal of signals) {
-    const { id, ts } = signal;
-    if (!identifier(id) || scene.seen.has(id)) continue;
-    const time = typeof ts === 'number' ? ts : Date.parse(ts);
-    scene.seen.set(id, Number.isFinite(time) ? time : -Infinity);
-    if (scene.observed && (scene.retired === undefined || time > scene.retired)) arrivals.push(signal);
+    if (!identifier(signal.id)) continue;
+    const keys = [signal.id, ...(signal.receipt_aliases ?? []).filter(identifier)];
+    if (scene.observed && !keys.some((key) => scene.seen.has(key))) arrivals.push(signal);
+    for (const key of keys) scene.seen.add(key);
   }
-  while (scene.seen.size > 4096) {
-    const [key, time] = scene.seen.entries().next().value;
-    scene.retired = Math.max(scene.retired ?? -Infinity, time);
-    scene.seen.delete(key);
-  }
+  while (scene.seen.size > SIGNAL_HISTORY_LIMIT) scene.seen.delete(scene.seen.values().next().value);
   scene.observed = true;
   return arrivals;
 }
@@ -808,7 +823,7 @@ function pulseAlong(scene, arc) {
   const { x, y } = arc.startPos;
   const dot = svgElement('rect', { class: 'packet', x: Math.round(x) - 2, y: Math.round(y) - 2,
     width: 4, height: 4, style: 'stroke:none' });
-  scene.routes.append(dot);
+  scene.packets.append(dot);
   const pulse = { dot, visibility: () => { if (document.hidden) stopPulse(scene); } };
   scene.pulse = pulse;
   document.addEventListener?.('visibilitychange', pulse.visibility);
@@ -839,8 +854,8 @@ function mount(container, previous) {
   fragment.append(header, feed);
   container.textContent = '';
   container.append(fragment);
-  const scene = { container, header, title, status, overflow, feed, nodes: new Map(), seen: previous?.seen ?? new Map(),
-    observed: previous?.observed, retired: previous?.retired };
+  const scene = { container, header, title, status, overflow, feed, nodes: new Map(), seen: previous?.seen ?? new Set(),
+    observed: previous?.observed };
   scenes.set(container, scene);
   return scene;
 }
@@ -851,8 +866,10 @@ function clearRoutes(scene) {
 }
 
 function showRoutes(scene, routes, resolved, options, full) {
-  const rows = routes.length ? routes.map(({ from, to, unread, bidirectional }) =>
-    [resolved.label(from), resolved.label(to), unread, bidirectional]) : resolved.actors.map(({ label }) => [label]);
+  const rows = routes.length ? routes.map((route) => {
+    const from = resolved.label(route.from), to = resolved.label(route.to);
+    return [from, to, route.unread, route.bidirectional, routeSummary(from, to, route)];
+  }) : resolved.actors.map(({ label }) => [label]);
   const noneHidden = { hiddenActive: 0, hiddenQuiet: 0 };
   if (!rows.length) { clearRoutes(scene); return noneHidden; }
   if (!scene.list) {
@@ -868,10 +885,14 @@ function showRoutes(scene, routes, resolved, options, full) {
     scene.listKey = key;
     scene.listIcon = options.createStatusIcon;
     list.textContent = '';
-    for (const [from, to, unread, bidirectional] of rows) {
+    for (const [from, to, unread, bidirectional, summary] of rows) {
       const row = element('li', 'cito-canonical-route');
-      row.append(routeLabel(from, to, options, bidirectional));
-      if (unread) row.append(element('span', 'signal-unread', ` · •${unread} unread`));
+      row.append(routeLabel(from, to, options, bidirectional, summary));
+      if (unread) {
+        const count = element('span', 'signal-unread', ` · •${unread} unread`);
+        count.setAttribute('aria-hidden', 'true');
+        row.append(count);
+      }
       list.append(row);
     }
   }
@@ -883,6 +904,10 @@ function showRoutes(scene, routes, resolved, options, full) {
 }
 
 export function renderCito(container, model, degraded, reducedMotion, options = {}) {
+  if (options.tv && options.collapsed) {
+    container.classList?.remove('collapsed');
+    options = { ...options, collapsed: false };
+  }
   let scene = scenes.get(container);
   if (!scene || (scene.header.parentNode && scene.header.parentNode !== container) ||
     (typeof container.contains === 'function' && !container.contains(scene.header))) scene = mount(container, scene);
@@ -890,10 +915,10 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
   const stale = degraded || options.citoUncertain === true;
   const paused = stale || reducedMotion || options.dim || options.quiet || options.galleryDim || document.hidden;
   const resolved = resolveCitoActors(model, options.panels, { ...options, nowMs: options.nowMs ?? Date.now() });
-  const unread = model.unread_count ?? 0;
+  const unread = model.unread_count === null ? null : model.unread_count ?? 0;
   const actorCount = resolved.actors.length;
   const prefix = `◈ CITO MESH · ${actorCount} ${actorCount === 1 ? 'actor' : 'actors'} · `;
-  const count = `${unread && !options.createStatusIcon ? '●' : ''}${unread} unread`;
+  const count = unread === null ? '— unread' : `${unread && !options.createStatusIcon ? '●' : ''}${unread} unread`;
   if (scene.title.textContent !== prefix + count || options.createStatusIcon !== scene.titleIcon) {
     scene.titleIcon = options.createStatusIcon;
     scene.title.textContent = prefix;
@@ -955,13 +980,14 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
   let size = resolved.actors.length ? fitConstellation() : undefined;
   if (!size) return fallback();
   if (!scene.svg) {
-    scene.svg = svgElement('svg', { role: 'img' });
+    scene.svg = svgElement('svg', { role: 'group' });
     scene.projects = svgElement('g');
     scene.routes = svgElement('g');
+    scene.packets = svgElement('g', { 'aria-hidden': 'true' });
     scene.leaders = svgElement('g');
     scene.badges = svgElement('g');
     scene.names = svgElement('g');
-    scene.svg.append(scene.projects, scene.routes, scene.leaders, scene.badges, scene.names);
+    scene.svg.append(scene.projects, scene.routes, scene.packets, scene.leaders, scene.badges, scene.names);
   }
   const { svg } = scene;
   const className = `topology cito-constellation${stale ? ' stale' : ''}`;
@@ -997,17 +1023,18 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
       stopPulse(scene);
       scene.geometry = geometry;
       scene.positions = relax(actors, links, size, packing);
-      for (const { id } of actors) {
-        const { x, y } = scene.positions.get(id);
-        scene.nodes.get(id).group.setAttribute('transform', `translate(${x} ${y})`);
-      }
       scene.routeKey = undefined;
       svg.setAttribute('viewBox', `0 0 ${size.width} ${size.height}`);
       svg.setAttribute('style', `display:block;width:100%;height:${size.height}px;margin:0;flex:none`);
     }
+    for (const { id } of actors) {
+      const { x, y } = scene.positions.get(id);
+      const { group } = scene.nodes.get(id);
+      const transform = `translate(${x} ${y})`;
+      if (group.getAttribute('transform') !== transform) group.setAttribute('transform', transform);
+    }
     const routeKey = JSON.stringify([links, actors.map(({ label, repo_name }) => [label, repo_name])]);
     if (routeKey !== scene.routeKey) {
-      stopPulse(scene);
       paintRoutes(scene, actors, links, size);
       scene.routeKey = routeKey;
     }

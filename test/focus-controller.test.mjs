@@ -347,11 +347,14 @@ for (const [name, frame] of [['null', { ...idleWithoutCito, cito: null }], ['abs
 
 const neverVerified = [
   ['disconnected', snapshot([]), false],
-  ['Cito omitted by SSE', { ...idleWithoutCito, omitted_sections: ['cito'] }, false], ['bootstrap', snapshot([], { bootstrapping: true })],
+  ['Cito omitted by SSE', { ...idleWithoutCito, omitted_sections: ['cito'] }],
+  ['inventory omitted by SSE', { ...snapshot(['idle']), omitted_sections: ['inventory'] }],
+  ['bootstrap', snapshot([], { bootstrapping: true })],
   ['stale', snapshot([], { stale: true })], ['empty fleet', snapshot([], { hosts: [] })],
   ['unreachable host', snapshot([], { hosts: [...hosts, { host_id: 'buildbox', reachable: false, complete_inventory: true }] })],
   ['partial inventory', snapshot([], { hosts: [{ ...hosts[0], complete_inventory: false }] })],
-  ['unread Cito', snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'running', unreadCount: 1 }) })],
+  ...[1, null].map((unreadCount) => [`Cito unread count ${unreadCount}`,
+    snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'running', unreadCount }) })]),
   ['unloaded SQLite Cito', snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'unloaded', db_status: 'ok', source: 'sqlite' }) })],
   ...['lifecycle', 'db_status'].flatMap((field) => ['stale', 'degraded', 'offline'].map((status) => [
     `${status} Cito ${field}`, snapshot(['idle'], { cito: buildCitoModel({ lifecycle: 'running', source: 'osc_only', [field]: status }) }),

@@ -1,6 +1,6 @@
 // This is a prose projection, not a Markdown document renderer. Links lose their destination.
-// Strip block markers and the status bridge's decorative tool prefixes only at line starts.
-const linePrefix = /^(?:[\t ]*(?:(?:#{1,6}|>|[-*]|\d+\.)[\t ]+|(?:🧪|🐚|📖|✍|🔎|🔍|🧭|🚀|📡|📋|✅|📐|🔧|🛠)[\uFE0E\uFE0F]?[\u{1F3FB}-\u{1F3FF}]?(?![\u200D\uFE0E\uFE0F\u{1F3FB}-\u{1F3FF}])(?=$|[\t ]|[^\x00-\x7F])[\t ]*))+/gmu;
+// Strip Markdown block markers, not prose (including leading emoji).
+const linePrefix = /^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+/gm;
 const mathSymbols = new Map([['le', '≤'], ['ge', '≥'], ['times', '×'], ['dots', '…'], ['to', '→'], ['neq', '≠']]);
 const scriptLetters = Array.from('𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵');
 const mathCommand = String.raw`\\(?:(${[...mathSymbols.keys()].join('|')})(?![A-Za-z])|(text|mathcal)\{([^{}$\r\n]*)\})`;
