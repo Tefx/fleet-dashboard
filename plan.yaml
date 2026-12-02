@@ -16503,7 +16503,7 @@ phases:
     agent: integration-verifier
   - id: v10.20
     name: Retry Transient Keep-Alive Socket Resets in Cito Daemon Health Probe
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -16585,3 +16585,20 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T13:25:26.470949Z'
+    done_at: '2026-12-02T13:30:30.295762+00:00'
+    evidence: "## Implementation Receipt\n- Commit: b7cb95b5fe42d2aad0484fbcb25eacfe820f9719\
+      \ (fast-forward merged onto main; worktree removed)\n- `src/collectors/cito-collector.mjs:health()`:\
+      \ retries a transient pooled keep-alive socket reset (`ECONNRESET` / `UND_ERR_SOCKET`)\
+      \ at most once within the shared `AbortSignal.timeout(timeoutMs)` deadline while\
+      \ keeping non-transient errors, non-2xx responses, invalid/oversized JSON, and\
+      \ aborts/timeouts single-attempt fail-closed.\n- `test/collectors-cito.test.mjs`:\
+      \ added deterministic unit regressions for transient reset recovery (shared\
+      \ signal) and 8 fail-closed boundary cases (`ECONNREFUSED`, `503`, invalid/oversized\
+      \ JSON, `AbortError`, `TimeoutError`, repeated reset, post-deadline reset).\n\
+      - Checks:\n  - Node `26.13.1`: `node --test test/collectors-cito.test.mjs` (38\
+      \ pass, 0 fail, 0 skip); targeted `Chromium TV Pause` (`FLEET_SMOKE_LIVE_HOST=0`,\
+      \ `<playwright-module-path>`) 2/2 consecutive runs passed\n  - Node `20.11.0`:\
+      \ `node --test test/collectors-cito.test.mjs` (38 pass, 0 fail, 0 skip); targeted\
+      \ `Chromium TV Pause` (`FLEET_SMOKE_LIVE_HOST=0`, `<playwright-module-path>`)\
+      \ 5/5 consecutive runs passed\n  - `git diff --check` exit 0; zero workstation-specific\
+      \ paths or personal hostnames"
