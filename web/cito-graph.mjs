@@ -622,10 +622,19 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
     return measured;
   };
   setOverflow(resolved.omittedActive);
-  const size = resolved.actors.length ? fitConstellation() : undefined;
+  let size = resolved.actors.length ? fitConstellation() : undefined;
   if (!size) return fallback();
-  const { actors, links, omittedRoutes, omitted, quietOmitted } = admit(resolved, size.cap);
-  const overflow = setOverflow(omitted, quietOmitted);
+  let admitted = admit(resolved, size.cap);
+  const headerHeight = fitDock ? scene.header.getBoundingClientRect().height : 0;
+  let overflow = setOverflow(admitted.omitted, admitted.quietOmitted);
+  if (fitDock && scene.header.getBoundingClientRect().height > headerHeight) {
+    const nextSize = fitConstellation();
+    if (!nextSize) return fallback();
+    admitted = admit(resolved, nextSize.cap);
+    overflow = setOverflow(admitted.omitted, admitted.quietOmitted);
+    size = nextSize;
+  }
+  const { actors, links, omittedRoutes } = admitted;
   if (!scene.svg) {
     scene.svg = svgElement('svg', { role: 'group' });
     scene.projects = svgElement('g');

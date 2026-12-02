@@ -896,6 +896,42 @@ test('Cito measures drawable space after chrome at each tier and reuses the SVG 
   }
 });
 
+test('Cito refits the compact constellation once when omissions wrap the dock header', (t) => {
+  const target = setupDom(t, { width: 480, height: 240 });
+  setGlobal(t, 'window', { innerWidth: 1133, innerHeight: 744 });
+  const peers = Array.from({ length: 6 }, (_, i) => ({ ...peer(`peer-${i}`), rail: i === 5 ? 'remote' : 'local' }));
+  const model = widgetMesh([human, ...peers], {
+    edges: peers.map(({ id }) => ({ from: human.id, to: id, recent: true })),
+  });
+  const draw = () => renderCito(target, model, false, true, { tv: true, compact: true });
+  draw();
+  const overflow = target.querySelector('.topology-overflow');
+  const wrapped = () => overflow.textContent === '+1 active/unread omitted';
+  target.querySelector('.cito-head').getBoundingClientRect = () => {
+    const height = wrapped() ? 44 : 28;
+    return { height, bottom: height };
+  };
+  const measurements = [];
+  target.getBoundingClientRect = () => {
+    measurements.push(wrapped());
+    return { width: target.clientWidth, bottom: target.clientHeight };
+  };
+
+  draw();
+  const svg = target.querySelector('.cito-constellation');
+  assert.equal(svg.getAttribute('viewBox'), '0 0 480 154'); // 240 - 44 header - 42 ledger
+  assert.equal(svg.getAttribute('aria-label'), 'Cito constellation: 6 actors, 5 routes; +1 active/unread omitted');
+  // Each fit measures the dock for the ledger, then measures the drawable area.
+  assert.deepEqual(measurements, [false, false, true, true]);
+
+  target.clientHeight = 215; // 145 px before the wrap, 129 px after (minimum 132 px).
+  draw();
+  assert.equal(target.querySelector('.cito-constellation'), undefined);
+  const list = target.querySelector('.cito-route-list');
+  assert.equal(list.getAttribute('aria-label'), 'Canonical Cito routes');
+  assert.equal(list.children.filter((row) => !row.hidden).length, peers.length);
+});
+
 test('Cito keeps compact TV fallback routes visible when the interactive dock would collapse', (t) => {
   const target = setupDom(t, { width: 600, height: 214 });
   setGlobal(t, 'window', { innerWidth: 1280, innerHeight: 619 });
