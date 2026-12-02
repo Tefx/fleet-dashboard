@@ -14096,7 +14096,7 @@ phases:
   - id: v10.6
     name: Cito Unread/Degraded Authority, HTTP idle_sleep Quiescence, CLI Auth/Handover
       & Tizen Recovery Closure
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14203,6 +14203,20 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T08:00:23.789094Z'
+    done_at: '2026-12-02T08:14:09.877386+00:00'
+    evidence: 'Implemented and integrated v10.6 at commit ffb2aae51292ced4558ccceea68b66c8424ac672:
+      unified SQLite-vs-OSC unread authority in src/collectors/cito-collector.mjs
+      (emitting unread_count: null on degraded/disabled without lastGood, prioritizing
+      acknowledged_at_ms IS NULL before LIMIT 200, scoping hubless cito_tx deduplication
+      per (panel_key, rawId) with receipt_aliases, preserving unresolved ''peer''
+      target labels instead of hardcoding ''@Human''); gated periodic citoTimer on
+      collector_mode === ''active'' and triggered immediate refresh on idle_sleep
+      -> active wake in src/server/http-server.mjs; added RFC 6750 bearer authToken
+      validation and macOS space-containing path handover fix in bin/fleet-hub.mjs;
+      fixed Tizen bootTimer, current.scanned, strict 401/503/verified-hub hubPresent,
+      and setup draft isolation in deploy/tizen/{lan-discovery,tizen-shell}.js; gated
+      optional sqlite3 and xmllint/zip/unzip tests cleanly. Verified 81/81 passed
+      (0 skips) on rebased Node v26.13.1; removed v10.6 worktree.'
   - id: v10.7
     name: Cito Constellation Cache/Pulse/Accessibility, Prose Emoji Preservation &
       ES2020 Lint Gate Closure
