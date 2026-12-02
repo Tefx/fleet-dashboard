@@ -16346,7 +16346,7 @@ phases:
   - id: v10.uiux-delta-3
     name: Post-v10.19 DELTA Chromium 4-Stage Collision, Cross-Panel & Short Landscape
       TV Audit
-    status: pending
+    status: claimed
     description: "step_type: verification\nrepo_change_policy: no_repo_change\n\n\
       Deliver:\n- Run a strictly read-only Chromium DELTA audit on ephemeral local\
       \ test servers (never touching port 4790 or live Rex sessions) over post-v10.19\
@@ -16396,10 +16396,12 @@ phases:
     depends_on:
     - v10.19
     agent: uiux-auditor
+    claimed_by: uiux-auditor
+    claimed_at: '2026-12-02T12:41:41.741646Z'
   - id: v10.verify-delta-4
     name: Post-v10.19 Dual-Node Full-Suite Verification & Unchanged Packaging Surface
       Check
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -16482,3 +16484,5 @@ phases:
     depends_on:
     - v10.19
     agent: integration-verifier
+    claimed_by: integration-verifier
+    claimed_at: '2026-12-02T12:41:41.741780Z'
