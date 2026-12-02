@@ -18264,7 +18264,7 @@ phases:
   - id: v11.verify-delta-1
     name: Delta Dual-Node Verification, Chromium Formula Smoke & Packaging/Docker
       Check
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -18347,3 +18347,27 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T19:41:17.202543Z'
+    done_at: '2026-12-02T19:54:59.387967+00:00'
+    evidence: '## Verification Receipt (`v11.verify-delta-1`)
+
+      - Validator: `review_report_validator.py --kind verifier --binding /tmp/fleet-v11-verify/v11.verify-delta-1.binding.json
+      /tmp/fleet-v11-verify/v11.verify-delta-1.report.json` (`exit 0`, `valid: true`,
+      `binding_checked: true`, `evidence_disposition: POSITIVE_EVIDENCE`, bound `git:20cd97cd6a0386febec4e4205c76641ffb749d91`)
+
+      - `DELTA1-DUAL-NODE-UNIT-AND-SYMLINK-HANDOVER` (`PROVEN`): `node --test test/cli-hub.test.mjs
+      test/web-markdown.test.mjs test/web-es2020-lint.test.mjs` passed `33/0/0` on
+      both Node `v26.13.1` and Node `v20.11.0`, including real macOS `fleet-hub` symlink
+      handover and unverified symlink rejection.
+
+      - `DELTA1-CHROMIUM-CITO-FORMULA-MINUS-PRESERVATION` (`PROVEN`): targeted `test/live-smoke.test.mjs`
+      Markdown/Cito runs passed `18/0/0` and `7/0/0`; SQLite-to-Chromium probe showed
+      `● $2x - y$` in visible preview and literal `$2x - y$` in tooltip with `0` console/page
+      errors.
+
+      - `DELTA1-NPM-PACK-AND-TIZEN-CHECK` (`PROVEN`): `npm pack --dry-run` (`fleet-dashboard-0.9.0.tgz`,
+      `28` files, `dependencies: {}`) and `deploy/tizen/build-wgt.sh --check` exit
+      `0`.
+
+      - `DELTA1-DOCKER-NONROOT-HEALTH-SMOKE` (`PROVEN`): Docker build + non-root PID
+      `1` UID `1000` `/health` (`ok: true`, `pid: 1`, `version: "0.9.0"`) + `/` and
+      `/app.mjs` byte-match passed; container/image/temp dirs removed.'
