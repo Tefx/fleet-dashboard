@@ -18871,7 +18871,7 @@ phases:
   - id: v11.12
     name: web/markdown-inline.mjs Linear Theta(n) Math Scanner & Context-Aware Closing
       Emphasis Check
-    status: pending
+    status: claimed
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- [V11-D04] web/markdown-inline.mjs:inlineParts\
       \ — Replace the monolithic regex math branch with deterministic Theta(n) linear\
@@ -18930,6 +18930,8 @@ phases:
     depends_on:
     - v11.11
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T21:00:37.360624Z'
   - id: v11.verify-delta-4
     name: Delta 4 Dual-Node Verification, Chromium Linear Math/Emphasis Probe & Packaging
       Check
