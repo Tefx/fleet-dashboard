@@ -18163,7 +18163,7 @@ phases:
   - id: v11.8
     name: web/markdown-inline.mjs Preserve Spaced Operators Inside Dollar-Delimited
       Formulas
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -18229,6 +18229,21 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T19:39:15.150396Z'
+    done_at: '2026-12-02T19:40:27.914221+00:00'
+    evidence: '## Implementation Receipt (`v11.8`)
+
+      - Commit: a5e6c1e5941a9cb165ab43753b200e23c34bdb17 (fast-forward merged onto
+      main; worktree removed)
+
+      - `web/markdown-inline.mjs`: updated the dollar-formula lookahead to admit coefficient
+      terms (`[A-Za-z]*`) before the operator so `$2x - y$` is preserved literally
+      in both `renderMarkdownInline` and `stripMarkdown` while prices (`$5 ... $10`)
+      and spaced prose hyphens outside `$...$` remain unchanged.
+
+      - `test/web-markdown.test.mjs`: added `$2x - y$` + currency/emphasis regression.
+
+      - Checks: `node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs`
+      (23/0/0); `git diff --check` exit 0.'
   - id: v11.verify-delta-1
     name: Delta Dual-Node Verification, Chromium Formula Smoke & Packaging/Docker
       Check
