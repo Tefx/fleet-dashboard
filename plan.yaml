@@ -15925,7 +15925,7 @@ phases:
   - id: v10.18
     name: Close V10-GATE-03-DELTA Alias History & V10-GATE-03-CROSS-PANEL Receipt
       Correlation
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -16023,6 +16023,8 @@ phases:
     - test/web-widgets.test.mjs
     - test/live-smoke.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T11:40:21.203017Z'
   - id: v10.uiux-delta-2
     name: Post-v10.18 DELTA Chromium Receipt-Identity & Short Landscape TV Audit
     status: pending
