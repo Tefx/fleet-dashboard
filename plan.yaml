@@ -20102,7 +20102,7 @@ phases:
   - id: v11.verify-delta-9
     name: 'Post-v11.18 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
       & Packaging'
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -20190,3 +20190,29 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T22:45:27.749334Z'
+    done_at: '2026-12-02T22:51:34.328336+00:00'
+    evidence: '## Verification Receipt (v11.verify-delta-9)
+
+      - Validator: review_report_validator.py --kind verifier --binding /tmp/fleet-v11-verify/v11.verify-delta-9.binding.json
+      /tmp/fleet-v11-verify/v11.verify-delta-9.report.json (exit 0, valid: true, binding_checked:
+      true, evidence_disposition: POSITIVE_EVIDENCE, bound git:df405e21ffa2e6af8a7ae4883ebcfbdc6863e45d)
+
+      - DELTA9-DUAL-NODE-MARKDOWN-ES2020-WIDGETS-AND-THETA-N (PROVEN): node --test
+      test/web-markdown.test.mjs test/web-es2020-lint.test.mjs test/web-widgets.test.mjs
+      passed 73/0/0 on both Node v26.13.1 and Node v20.11.0; all 8 calibrated 40-85
+      KB Theta(n) timing guards passed on both runtimes (50K digit 1.02/1.05 ms, 50K
+      quote 0.07/0.07 ms, unclosed citation bracket 0.63/0.63 ms, repeated tokens
+      9.23..19.95 ms).
+
+      - DELTA9-CHROMIUM-CITO-SIGNALS-LEDGER-PROBES (PROVEN): targeted Chromium test/live-smoke.test.mjs
+      (--test-name-pattern=''live'', FLEET_SMOKE_LIVE_HOST=0) passed 3/0/0; real SQLite-to-Chromium
+      .cito-signals ledger DOM & hovered native title tooltips verified all 19 cases
+      (Match *file*.[ch] now., *test*.[a-z], src/*file*.[ch], Use $x - y$.[1], Use
+      $$x - y$$.[1], Use $x - y$.[^1], Use **$x - y$**.[1], *Use $x - y$.*, Use **note**.[1],
+      Use **note**.[^12], Budget $5k - don''t **compare** ''$.5 - x$''., $f'' - g''''$,
+      $f'''' - g''$, **$f'' - g''''$**, Compare ($f'''' - g''''$)., $s = "A - B "$,
+      $2² - y$, $2₁ - y$, Budget $5k - **estimate**; compare ($* - b$).) with 0 console/page/transport/HTTP
+      errors.
+
+      - DELTA9-NPM-PACK-AND-TIZEN-CHECK (PROVEN): npm pack --dry-run (fleet-dashboard-0.9.0.tgz,
+      28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
