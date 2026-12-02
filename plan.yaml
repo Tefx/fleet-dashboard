@@ -18871,7 +18871,7 @@ phases:
   - id: v11.12
     name: web/markdown-inline.mjs Linear Theta(n) Math Scanner & Context-Aware Closing
       Emphasis Check
-    status: claimed
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- [V11-D04] web/markdown-inline.mjs:inlineParts\
       \ — Replace the monolithic regex math branch with deterministic Theta(n) linear\
@@ -18932,6 +18932,26 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T21:00:37.360624Z'
+    done_at: '2026-12-02T21:03:49.422780+00:00'
+    evidence: '## Implementation Receipt (v11.12)
+
+      - Artifact: commit 3424d4c9612664993f589b4c10592eb88abffe0a (fast-forwarded
+      onto main; worktree removed)
+
+      - Change: web/markdown-inline.mjs replaced the monolithic regex math branch
+      with (?<dollar>$+) + token.exec(text) + pairwise-disjoint sticky numMathHead
+      (/uy) + sticky mathBody (/uy) + context-aware findMathEnd enforcing non-whitespace/non-opening-prefix
+      close and active-emphasis-matched *{1,2} before closeBoundary (V11-D04 & V11-D05
+      closed; closeBoundary unchanged; ES2020 ''gmu''/''uy'' compliant; zero deleted
+      v11.3 symbols).
+
+      - Tests: test/web-markdown.test.mjs extended with Budget $5k - **estimate**;
+      compare ($* - b$)., *Budget $5k - compare ($* - b$)*, **$x - y$** and *$2θ -
+      y$*, escaped/unpaired cases, plus 50 KB Theta(n) guards ($1...x$ 1.13 ms, $1
+      repeat 13.82 ms, $1 + repeat 19.61 ms — all < 50 ms).
+
+      - Verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs -> 71 passed, 0 failed, 0 skipped on Node v26.13.1.'
   - id: v11.verify-delta-4
     name: Delta 4 Dual-Node Verification, Chromium Linear Math/Emphasis Probe & Packaging
       Check
