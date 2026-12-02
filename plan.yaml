@@ -14807,21 +14807,25 @@ phases:
       \ in web/,\n  - zero renderAmbient synchronous DOM-reflow loops,\n  - zero private\
       \ host monkey-patching in extensions/,\n  - zero external npm runtime dependencies\
       \ (dependencies: {}),\n  - zero innerHTML usage in web/ or deploy/tizen/,\n\
-      \  - zero personal hostnames or local machine paths in repository files,\n \
-      \ - strict preservation of read-only GET/HEAD HTTP API and optional zero-hard-dep\
-      \ integrations (pi-larva, vectl, pi-nunc, cito).\n- Emit a schema-valid gate.report.v2\
-      \ receipt validated by ~/.pi/agent/scripts/review_report_validator.py --kind\
-      \ gate bound to exact main HEAD SHA.\n\nBoundary:\n- Owner: gate-reviewer (strictly\
-      \ read-only terminal FULL/DELTA gate).\n- scope.allowed_paths: []\n- scope.blocked_paths:\
-      \ [\"plan.yaml\", \".env\", \".env.*\"]\n- Rollback: none (read-only gate).\n\
-      \nAdmit:\n- Witnessed inputs: PASS receipts from v10.uiux, v10.verify, v10.uiux-delta,\
-      \ and v10.verify-delta-2 (superseding v10.verify-delta), git diff c01c807..HEAD,\
-      \ and repository authority docs.\n- Checks: ~/.pi/agent/scripts/review_report_validator.py\
-      \ --kind gate exits 0 on the emitted gate.report.v2 receipt with zero blocking\
-      \ findings.\n- Dependencies: [\"v10.uiux\", \"v10.verify\", \"v10.uiux-delta\"\
-      , \"v10.verify-delta-2\"].\n\nRecovery:\n- If any obligation or receipt is incomplete\
-      \ or failing, emit FAIL in gate.report.v2 with exact file/symbol evidence without\
-      \ modifying repository files."
+      \  - zero personal hostnames or local machine paths in product, extension, build,\
+      \ deploy, doc, and test files (README.md, package.json, Dockerfile, bin/**,\
+      \ src/**, web/**, extensions/**, deploy/**, docs/**, test/**) or active/pending\
+      \ Plan step definitions (immutable pre-gate completed-step evidence on v10.10\
+      \ is non-editable in vectl and accepted as historical record),\n  - strict preservation\
+      \ of read-only GET/HEAD HTTP API and optional zero-hard-dep integrations (pi-larva,\
+      \ vectl, pi-nunc, cito).\n- Emit a schema-valid gate.report.v2 receipt validated\
+      \ by ~/.pi/agent/scripts/review_report_validator.py --kind gate bound to exact\
+      \ main HEAD SHA.\n\nBoundary:\n- Owner: gate-reviewer (strictly read-only terminal\
+      \ FULL/DELTA gate).\n- scope.allowed_paths: []\n- scope.blocked_paths: [\"plan.yaml\"\
+      , \".env\", \".env.*\"]\n- Rollback: none (read-only gate).\n\nAdmit:\n- Witnessed\
+      \ inputs: PASS receipts from v10.uiux, v10.verify, v10.uiux-delta, and v10.verify-delta-2\
+      \ (superseding v10.verify-delta), git diff c01c807..HEAD, and repository authority\
+      \ docs.\n- Checks: ~/.pi/agent/scripts/review_report_validator.py --kind gate\
+      \ exits 0 on the emitted gate.report.v2 receipt with zero blocking findings.\n\
+      - Dependencies: [\"v10.uiux\", \"v10.verify\", \"v10.uiux-delta\", \"v10.verify-delta-2\"\
+      ].\n\nRecovery:\n- If any obligation or receipt is incomplete or failing, emit\
+      \ FAIL in gate.report.v2 with exact file/symbol evidence without modifying repository\
+      \ files."
     verification: Audit git diff c01c807..HEAD + v10.uiux/v10.verify/v10.uiux-delta/v10.verify-delta-2
       (superseding v10.verify-delta) receipts and validate gate.report.v2 via ~/.pi/agent/scripts/review_report_validator.py
       --kind gate
@@ -14832,7 +14836,7 @@ phases:
       - Audited range: c01c807..HEAD
 
       - Upstream receipts verified: v10.uiux (PASS), v10.verify (PASS), v10.uiux-delta
-      (PASS), v10.verify-delta (PASS)
+      (PASS), v10.verify-delta-2 (PASS)
 
       - Invariant checks (hull solver, reflow loop, monkey-patching, zero deps, zero
       innerHTML, zero personal paths, GET/HEAD read-only): <PASS/FAIL>
