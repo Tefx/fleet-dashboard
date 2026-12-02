@@ -15007,7 +15007,7 @@ phases:
   - id: v10.12
     name: Reconcile Cito Constellation Drawable Threshold Documentation in Architecture
       and Design Docs
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15068,3 +15068,5 @@ phases:
     depends_on:
     - v10.11
     agent: executor
+    claimed_by: executor
+    claimed_at: '2026-12-02T09:18:39.445982Z'
