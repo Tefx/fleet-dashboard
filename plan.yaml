@@ -18449,7 +18449,7 @@ phases:
   - id: v11.10
     name: web/markdown-inline.mjs gmu Dollar Close-Boundary & Unicode Coefficient
       Preservation
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -18516,6 +18516,8 @@ phases:
     depends_on:
     - v11.8
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T20:07:59.313278Z'
   - id: v11.verify-delta-2
     name: Delta 2 Dual-Node Verification, Chromium Formula/Currency Smoke & Packaging/Docker
       Check
