@@ -16636,7 +16636,7 @@ phases:
       \ paths or personal hostnames"
   - id: v10.21
     name: Symmetric Canonical/Provisional ID Projection in Cito Graph observeSignals
-    status: pending
+    status: claimed
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- Keep `src/collectors/cito-collector.mjs`\
       \ and `src/core/cito-model.mjs` 100% untouched.\n- In `web/cito-graph.mjs:observeSignals`,\
@@ -16691,6 +16691,8 @@ phases:
     depends_on:
     - v10.20
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T13:59:21.065481Z'
   - id: v10.uiux-delta-4
     name: Post-v10.21 DELTA Chromium Cold-Start Fallback Recovery, 4-Stage Collision
       & TV Audit
