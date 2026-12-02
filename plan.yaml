@@ -13525,3 +13525,1137 @@ phases:
       + `web-es2020-lint` + `web-markdown` on `main`, and full serial unfiltered `node
       --test --test-concurrency=1` (`FLEET_SMOKE_LIVE_HOST=1`) `357/357` on both Node
       `26.13.1` and offline cached Node `20.11.0`.'
+- id: v10
+  name: 'v0.8.0: Pi_down Surface Contraction, Canonical Cito/Persona Authority & Full-Repo
+    DSE Closure'
+  status: pending
+  gate: Phase v10 (v0.8.0) passes when v10.1..v10.9 land all S-01..S-07 Pi_down contractions
+    and B1-01..B1-16 DSE closures, v10.uiux passes 9-viewport multimodal/D-pad/co-frame
+    verification, v10.verify passes dual-Node (26.x and 20.11.0) full-suite, real
+    producer-to-browser closed-loop, npm pack, Tizen archive, and Docker non-root
+    smoke checks, and v10.gate emits a schema-valid gate.report.v2 bound to main HEAD
+    over c01c807..HEAD.
+  context: Consumes the converged 3-pass Architecture Audit Ledger pinned at HEAD
+    f48d161f917f22b33b67d0a79dde609f81a5b1e9 (7/7 slices CONVERGED). Wave 1 (v10.1
+    || v10.2 -> v10.3) performs Bucket 2 Pi_down surface contractions and single-source-of-truth
+    unification; Wave 2 (v10.4 || v10.5 || v10.6 || v10.7 || v10.8 -> v10.9) closes
+    all Bucket 1 DSE invariants across disjoint production/test scopes and syncs v0.8.0
+    docs/manifests; consolidation (v10.uiux || v10.verify -> v10.gate) verifies full
+    runtime, visual, packaging, and c01c807..HEAD delta closure. Preserve zero external
+    runtime dependencies, strict ES2020/Tizen compatibility, read-only GET/HEAD API,
+    and generic English copy/examples.
+  depends_on:
+  - v9
+  steps:
+  - id: v10.1
+    name: Core Canonical C7 Redaction, Unified Persona Strategy, Canonical Cito Topology
+      Projection & Structured Delta Events
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [S-02] src/core/c7-redact.mjs: Create a pure, zero-dependency C7 secret/credential
+      scrubber exporting preview redaction and a legacy decorative tool-emoji prefix
+      stripper scoped exclusively to tool/activity ingress fields.
+
+      - [S-03] src/core/persona.mjs: Consolidate personaMonogram and formatRoleLabel
+      derived directly from the single strategy() precedence table so role class,
+      sprite archetype, geometric monogram, and short role label never drift across
+      roles (including arch, infra, and uiux-auditor).
+
+      - [S-04-core] src/core/cito-model.mjs: Make buildCitoModel the single canonical
+      topology authority projecting normalized { actors, routes, signals, standby_count,
+      omitted_active_routes, unread_count, panel_bindings, rails, edges }, retaining
+      additive rails/edges compatibility, eliminating downstream raw-address JSON
+      parsing, @Human/listener alias re-folding, and omitted_active_routes reverse-engineering,
+      and allowing nullable unread_count (number | null).
+
+      - [S-05-core] src/core/normalize.mjs: Add structured { actor, action, reason
+      } fields to deltaEvents (retaining text for compatibility) and additive display_summary
+      forming an exact disjoint partition across all 8 display_states summing to total_panels.
+
+      - [S-06-cli] bin/fleet-hub.mjs: Consolidate resolveCitoPort and CITO_CONFIG_PATH
+      resolution through a single shared config-path authority.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Keep src/core/* free of DOM, ANSI, and external dependencies; export c7-redact
+      helpers cleanly so Wave 2 steps (v10.4 bridge and v10.5 collector) reuse one
+      canonical scrubber.
+
+      - Preserve existing additive fields on buildCitoModel and normalize outputs
+      so existing tests and intermediate commits stay green before v10.3/v10.7/v10.8
+      switch consumers over.
+
+
+      Boundary:
+
+      - Owner: software-engineer (local repo modifications only; no live port 4790
+      or Rex session mutation).
+
+      - scope.allowed_paths: ["src/core/c7-redact.mjs", "src/core/persona.mjs", "src/core/cito-model.mjs",
+      "src/core/normalize.mjs", "bin/fleet-hub.mjs", "test/core-persona.test.mjs",
+      "test/core-cito-model.test.mjs", "test/core-normalize.test.mjs", "test/cli-hub.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "web/**", "extensions/**",
+      "deploy/**"]
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Witnessed inputs: converged audit obligations S-02, S-03, S-04-core, S-05-core,
+      S-06-cli at HEAD f48d161f917f22b33b67d0a79dde609f81a5b1e9.
+
+      - Checks: targeted unit tests for persona, cito-model, normalize, and cli-hub
+      pass with 0 failures and assert new canonical fields, nullable unread_count,
+      and display_summary partition invariance.
+
+      - Dependencies: none (Wave 1 parallel with v10.2).
+
+
+      Recovery:
+
+      - Fix failing assertions within allowed_paths; stop and report BLOCKED if an
+      external contract conflict crosses blocked_paths.'
+    verification: node --test test/core-persona.test.mjs test/core-cito-model.test.mjs
+      test/core-normalize.test.mjs test/cli-hub.test.mjs
+    evidence_template: "## Verification\n- Command: `node --test test/core-persona.test.mjs\
+      \ test/core-cito-model.test.mjs test/core-normalize.test.mjs test/cli-hub.test.mjs`\n\
+      - Result: <pass/fail counts>\n- Contracts verified:\n  - [ ] src/core/c7-redact.mjs\
+      \ pure C7 scrubber + scoped tool-prefix stripper\n  - [ ] src/core/persona.mjs\
+      \ unified strategy() -> personaMonogram + formatRoleLabel\n  - [ ] src/core/cito-model.mjs\
+      \ canonical actors/routes/signals + nullable unread_count + additive rails/edges\n\
+      \  - [ ] src/core/normalize.mjs structured deltaEvents + 8-state display_summary\
+      \ partition\n  - [ ] bin/fleet-hub.mjs single CITO_CONFIG_PATH/resolveCitoPort\
+      \ authority"
+    refs:
+    - src/core/persona.mjs
+    - src/core/cito-model.mjs
+    - src/core/normalize.mjs
+    - bin/fleet-hub.mjs
+    - test/core-persona.test.mjs
+    - test/core-cito-model.test.mjs
+    - test/core-normalize.test.mjs
+    - test/cli-hub.test.mjs
+    - docs/ARCHITECTURE.md
+    agent: software-engineer
+  - id: v10.2
+    name: Cito Graph O(1) Parametric Bezier Contraction, Icon Deduplication & Tizen
+      seed.js Archive Closure
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [S-01] web/cito-graph.mjs: Delete the recursive De Casteljau cubic-hull collision/omission
+      sub-engine (cubicHull, splitHull, outsideLabel, outsideDisk, hullClear, hullsSeparated,
+      and arm/port shortlist search), dead signalFeed nested-scroll code, and duplicate
+      inline SVG stroke/fill attributes superseded by CSS. Replace edge routing with
+      deterministic O(1) parametric cubic Beziers (single centered arc for one-way
+      routes, symmetric normal lane offsets for bidirectional pairs, fixed upper/side
+      self-loops) rendering 100% of admitted constellation routes backed by CSS edge-underlay
+      bridge strokes, paint-order: stroke label halos, and the deterministic single-column
+      route-list fallback below minimum drawable bounds. Consume canonical actors/routes/signals
+      when present on snapshot.cito while joining live panel metadata (callsign, persona,
+      display_state, stale, focused).
+
+      - [S-03-web] web/icons.mjs: Delete the duplicate 17-entry role-classification
+      table, keeping monochrome status SVG path helpers only (consumers read personaMonogram/formatRoleLabel
+      from /api/persona.mjs).
+
+      - [S-06-tizen] deploy/tizen/build-wgt.sh: Stage a valid empty/no-op seed.js
+      when --default-hub is omitted so every script reference in deploy/tizen/index.html
+      resolves inside the built archive.
+
+      - [S-01-tests] test/web-widgets.test.mjs, test/tizen-shell.test.mjs: Remove
+      obsolete hull-collision coordinate assertions and replace with O(1) 100%-admitted-route
+      rendering, bidirectional lane separation, and compact route-list fallback assertions
+      plus seed.js archive-resolution coverage.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Keep web/cito-graph.mjs and web/icons.mjs strictly ES2020 and Tizen/TV GPU
+      safe (no .at(), Object.hasOwn, structuredClone, backdrop-filter, feGaussianBlur,
+      or innerHTML).
+
+      - While v10.1 runs in parallel, fall back gracefully to legacy rails/edges when
+      canonical actors/routes/signals are absent so standalone widget tests stay green
+      prior to v10.3 integration.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (local repo modifications only; no live port 4790
+      or Rex session mutation).
+
+      - scope.allowed_paths: ["web/cito-graph.mjs", "web/icons.mjs", "deploy/tizen/build-wgt.sh",
+      "test/web-widgets.test.mjs", "test/tizen-shell.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "src/**", "extensions/**"]
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Witnessed inputs: converged audit obligations S-01, S-03-web, S-06-tizen at
+      HEAD f48d161f917f22b33b67d0a79dde609f81a5b1e9.
+
+      - Checks: widget, Tizen shell, and ES2020 lint tests pass with 0 failures; zero
+      De Casteljau hull helpers or duplicate role tables remain.
+
+      - Dependencies: none (Wave 1 parallel with v10.1).
+
+
+      Recovery:
+
+      - Fix failing widget, Tizen, or ES2020 lint checks within allowed_paths; stop
+      and report BLOCKED if an external dependency outside allowed_paths prevents
+      closure.'
+    verification: node --test test/web-widgets.test.mjs test/tizen-shell.test.mjs
+      test/web-es2020-lint.test.mjs
+    evidence_template: "## Verification\n- Command: `node --test test/web-widgets.test.mjs\
+      \ test/tizen-shell.test.mjs test/web-es2020-lint.test.mjs`\n- Result: <pass/fail\
+      \ counts>\n- Contracts verified:\n  - [ ] De Casteljau hull solver, dead signalFeed,\
+      \ and redundant inline SVG attrs deleted from web/cito-graph.mjs\n  - [ ] O(1)\
+      \ parametric cubic Bezier routing renders 100% of admitted routes + deterministic\
+      \ route-list fallback\n  - [ ] Duplicate role table deleted from web/icons.mjs\n\
+      \  - [ ] deploy/tizen/build-wgt.sh stages no-op seed.js when --default-hub is\
+      \ omitted"
+    refs:
+    - web/cito-graph.mjs
+    - web/icons.mjs
+    - deploy/tizen/build-wgt.sh
+    - deploy/tizen/index.html
+    - test/web-widgets.test.mjs
+    - test/tizen-shell.test.mjs
+    - docs/DESIGN.md
+    agent: frontend-engineer
+  - id: v10.3
+    name: web/app.mjs Modular Decoupling, renderAmbient Reflow-Loop Elimination, Dead
+      CSS Removal & Shared-Chromium Smoke De-Bloat
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [S-04-web] web/app.mjs, web/roster.mjs, web/workbench.mjs, src/server/http-server.mjs,
+      test/web-es2020-lint.test.mjs: Split web/app.mjs into cohesive ES2020 modules
+      (web/app.mjs shell/transport/canvas coordinator, web/roster.mjs Stage grouping/pagination/filtering,
+      web/workbench.mjs Inspect/Plan/Pulse/Ambient views) consuming /api/persona.mjs
+      role helpers, canonical snapshot.cito projection, and structured deltaEvents.
+      Update ASSETS in src/server/http-server.mjs and the canonical asset list in
+      test/web-es2020-lint.test.mjs atomically.
+
+      - [S-04-ambient] web/workbench.mjs (and web/app.mjs): Replace renderAmbient()
+      synchronous while(overflows()) DOM-rebuild and getBoundingClientRect() reflow
+      loop with single-pass viewport-tier static item budgets.
+
+      - [S-01-css] web/styles.css, web/focus-controller.mjs: Remove dead .right.view-cito
+      CSS rules and dead signalFeed styles from web/styles.css, and drop the unconsumed
+      handled return field from updateFocus in web/focus-controller.mjs.
+
+      - [S-07-smoke] test/live-smoke.test.mjs: Refactor to share a single suite-scoped
+      Chromium browser instance across tests via isolated per-test BrowserContexts,
+      remove duplicated globSignals Markdown unit matrices already covered in test/web-markdown.test.mjs,
+      update verifyDenseCitoPacking to verify the v10.2 deterministic O(1) Bezier
+      contract (100% admitted routes rendered without hull-collision dropping), and
+      rename static Dockerfile checks honestly.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Ensure every new module under web/ passes ES2020/Tizen lint rules and uses
+      textContent exclusively for dynamic text.
+
+      - Preserve exported test hooks and DOM element IDs required by live smoke tests
+      and downstream Wave 2 steps (v10.7 and v10.8).
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (local repo modifications only; run Playwright headless
+      on ephemeral ports, never touching port 4790).
+
+      - scope.allowed_paths: ["web/app.mjs", "web/roster.mjs", "web/workbench.mjs",
+      "web/focus-controller.mjs", "web/styles.css", "src/server/http-server.mjs",
+      "test/live-smoke.test.mjs", "test/web-es2020-lint.test.mjs", "test/focus-controller.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "extensions/**", "deploy/**"]
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Witnessed inputs: merged Wave 1 outputs from v10.1 and v10.2; audit obligations
+      S-04-web, S-01-css, S-07-smoke.
+
+      - Checks: ES2020 lint, focus-controller, HTTP server asset serving, and serial
+      live-smoke tests pass with 0 failures and shared-Chromium per-test BrowserContext
+      isolation.
+
+      - Dependencies: ["v10.1", "v10.2"].
+
+
+      Recovery:
+
+      - Reconcile module wiring, ASSETS table, or smoke assertions within allowed_paths;
+      stop and report BLOCKED if an upstream v10.1/v10.2 seam is broken outside allowed_paths.'
+    verification: node --test test/web-es2020-lint.test.mjs test/focus-controller.test.mjs
+      test/server-http.test.mjs && node --test --test-concurrency=1 test/live-smoke.test.mjs
+    evidence_template: "## Verification\n- Command: `node --test test/web-es2020-lint.test.mjs\
+      \ test/focus-controller.test.mjs test/server-http.test.mjs && node --test --test-concurrency=1\
+      \ test/live-smoke.test.mjs`\n- Result: <pass/fail counts>\n- Contracts verified:\n\
+      \  - [ ] web/app.mjs split into web/app.mjs + web/roster.mjs + web/workbench.mjs\
+      \ with synchronized http-server ASSETS and lint list\n  - [ ] renderAmbient()\
+      \ reflow loop replaced by single-pass viewport-tier static item budgets\n  -\
+      \ [ ] Dead .right.view-cito / signalFeed CSS and unconsumed updateFocus handled\
+      \ field removed\n  - [ ] test/live-smoke.test.mjs shares single Chromium browser\
+      \ with per-test BrowserContexts and updated O(1) Bezier assertions"
+    refs:
+    - web/app.mjs
+    - web/focus-controller.mjs
+    - web/styles.css
+    - src/server/http-server.mjs
+    - test/live-smoke.test.mjs
+    - test/web-es2020-lint.test.mjs
+    - test/focus-controller.test.mjs
+    depends_on:
+    - v10.1
+    - v10.2
+    agent: frontend-engineer
+  - id: v10.4
+    name: Bundled Pi Status Bridge Footer Restoration & Producer Telemetry Closure
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [B1-01] extensions/rex-status-bridge.mjs, extensions/rex-status-bridge.ts:
+      Import shared C7 redaction from src/core/c7-redact.mjs. In session_start, immediately
+      call ctx.ui.setFooter(undefined) after capturing read-only tui and data references
+      without private host monkey-patching, preserving Pi built-in TUI footer rendering
+      intact.
+
+      - [B1-02a] extensions/rex-status-bridge.mjs: Count all numeric active, awaiting,
+      and stalled segments in larva-subagents status including the question-mark awaiting
+      marker.
+
+      - [B1-02b] extensions/rex-status-bridge.mjs: Walk intermediate ancestor directories
+      when locating plan.yaml and align worktree-versus-main-root precedence with
+      Vectl.
+
+      - [B1-02c] extensions/rex-status-bridge.mjs: Refresh sampleGit on a bounded
+      idle pulse (at least 30s when not in eco mode, or when .git/HEAD or .git/index
+      mtime changes) so external or subagent commits update git clean status.
+
+      - [B1-02d] extensions/rex-status-bridge.mjs: Match exact step.id values in doneIds
+      without synthesizing colliding phase.step aliases.
+
+      - [S-07-bridge] test/rex-status-bridge.test.mjs: Replace wrapper source-spelling
+      assertions with behavioral loader verification and discriminating tests covering
+      native-footer restoration, awaiting segment counts, ancestor plan.yaml precedence,
+      idle git refresh, and exact doneIds matching.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Keep zero hard runtime imports of pi-larva, vectl, pi-nunc, or cito; preserve
+      zero external npm dependencies.
+
+      - Verify extensions/rex-status-bridge.ts wrapper delegates cleanly to extensions/rex-status-bridge.mjs
+      under Node loader execution.
+
+
+      Boundary:
+
+      - Owner: software-engineer (local repo modifications only; never touch live
+      Rex sessions or global Pi config).
+
+      - scope.allowed_paths: ["extensions/rex-status-bridge.mjs", "extensions/rex-status-bridge.ts",
+      "test/rex-status-bridge.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "src/**", "web/**", "deploy/**"]
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Witnessed inputs: v10.1 canonical src/core/c7-redact.mjs and audit obligations
+      B1-01, B1-02, S-07-bridge.
+
+      - Checks: test/rex-status-bridge.test.mjs passes with 0 failures covering all
+      five behavioral regressions and loader verification.
+
+      - Dependencies: ["v10.3"] (Wave 2 parallel with v10.5..v10.8).
+
+
+      Recovery:
+
+      - Reconcile producer bridge logic or test fixtures within allowed_paths; stop
+      and report BLOCKED if src/core/c7-redact.mjs lacks a required export.'
+    verification: node --test test/rex-status-bridge.test.mjs
+    evidence_template: "## Verification\n- Command: `node --test test/rex-status-bridge.test.mjs`\n\
+      - Result: <pass/fail counts>\n- Contracts verified:\n  - [ ] Shared src/core/c7-redact.mjs\
+      \ imported; ctx.ui.setFooter(undefined) restores native Pi footer\n  - [ ] larva-subagents\
+      \ counts active/awaiting/stalled segments including awaiting marker\n  - [ ]\
+      \ Ancestor plan.yaml walk aligns worktree vs main-root precedence with Vectl\n\
+      \  - [ ] Bounded idle git refresh updates clean state on external commits; exact\
+      \ step.id doneIds matching\n  - [ ] Behavioral loader verification replaces\
+      \ source-spelling test assertions"
+    refs:
+    - extensions/rex-status-bridge.mjs
+    - extensions/rex-status-bridge.ts
+    - test/rex-status-bridge.test.mjs
+    depends_on:
+    - v10.3
+    agent: software-engineer
+  - id: v10.5
+    name: Rex Collector Native Root C7 Scrubbing, Fixed Ingress Projection, Wake Freshness
+      & Closed-Loop Tests
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [B1-03] src/collectors/rex-collector.mjs: Scrub native OSC 7501 root.title,
+      root.msg, and incoming free-text fields through src/core/c7-redact.mjs before
+      publication (stripping legacy decorative tool-prefix emojis only on tool/last
+      activity fields). Project pi/meta, pi/detail (including nested rows), vectl/plan,
+      and pi/nunc onto closed minimal allowlisted schemas, rejecting non-string meta.mesh
+      values.
+
+      - [B1-04] src/collectors/rex-collector.mjs: Reset backing host.complete = false,
+      host.sys = null, and retained host.panels stale = true inside deactivate(''idle_sleep''
+      | ''stopped'') so multi-host wake never publishes an unsettled slow host as
+      stale: false (Live). Commit deltaEvents in monotonic observation timestamp order
+      across async local sampling and remote polls.
+
+      - [B1-05] src/core/normalize.mjs: Infer legacy vectl/plan complete: true (when
+      explicit boolean complete is absent) only when total_phases > 0 && done_phases
+      === total_phases && !plan.active. Retain stale sibling plan baselines in planProgress
+      and reset per-panel baseline when before.cwd !== panel.cwd.
+
+      - [B1-06] src/core/normalize.mjs, test/collectors-rex.test.mjs, test/collectors-host-sys.test.mjs,
+      test/core-normalize.test.mjs: Enforce display_summary and legacy summary invariants
+      across all 8 display_states; add a real rex-status-bridge.mjs -> rex-collector.mjs
+      closed-loop producer-to-consumer test in test/collectors-rex.test.mjs; record
+      platform-reader calls outside attempt() in test/collectors-host-sys.test.mjs
+      so wrong-platform reader invocations fail unconditionally.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Keep real closed-loop tests fed by actual rex-status-bridge.mjs OSC payload
+      output rather than synthetic hand-typed wire literals.
+
+      - Preserve existing additive fields on normalized snapshots while ensuring non-allowlisted
+      ingress keys are dropped at the collector boundary.
+
+
+      Boundary:
+
+      - Owner: software-engineer (local repo modifications only; never connect to
+      live Rex daemons or port 4790).
+
+      - scope.allowed_paths: ["src/collectors/rex-collector.mjs", "src/core/normalize.mjs",
+      "test/collectors-rex.test.mjs", "test/collectors-host-sys.test.mjs", "test/core-normalize.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "extensions/**", "web/**",
+      "deploy/**"]
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Witnessed inputs: v10.1 src/core/c7-redact.mjs and display_summary foundation;
+      audit obligations B1-03..B1-06.
+
+      - Checks: collectors-rex, collectors-host-sys, and core-normalize test suites
+      pass with 0 failures including real bridge-to-collector closed-loop verification.
+
+      - Dependencies: ["v10.3"] (Wave 2 parallel with v10.4, v10.6..v10.8).
+
+
+      Recovery:
+
+      - Reconcile collector schema allowlists, wake freshness, or normalizer baselines
+      within allowed_paths; stop and report BLOCKED if an external contract conflict
+      crosses blocked_paths.'
+    verification: node --test test/collectors-rex.test.mjs test/collectors-host-sys.test.mjs
+      test/core-normalize.test.mjs
+    evidence_template: "## Verification\n- Command: `node --test test/collectors-rex.test.mjs\
+      \ test/collectors-host-sys.test.mjs test/core-normalize.test.mjs`\n- Result:\
+      \ <pass/fail counts>\n- Contracts verified:\n  - [ ] Native root.title/root.msg\
+      \ C7 scrubbing + closed allowlist schemas + non-string meta.mesh rejection\n\
+      \  - [ ] deactivate('idle_sleep'|'stopped') resets host.complete/host.sys/panel.stale\
+      \ + monotonic deltaEvents ordering\n  - [ ] Legacy vectl/plan complete inference\
+      \ + stale sibling plan baseline retention + cwd-change reset\n  - [ ] Real rex-status-bridge\
+      \ -> rex-collector closed-loop test + unconditional wrong-platform reader check\
+      \ in host-sys test"
+    refs:
+    - src/collectors/rex-collector.mjs
+    - src/core/normalize.mjs
+    - test/collectors-rex.test.mjs
+    - test/collectors-host-sys.test.mjs
+    - test/core-normalize.test.mjs
+    depends_on:
+    - v10.3
+    agent: software-engineer
+  - id: v10.6
+    name: Cito Unread/Degraded Authority, HTTP idle_sleep Quiescence, CLI Auth/Handover
+      & Tizen Recovery Closure
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [B1-07] src/collectors/cito-collector.mjs: Unify SQLite-versus-OSC unread
+      authority across fleet unread_count and panel_bindings; emit unread_count: null
+      (never false 0) when db_status === ''degraded'' with source === ''disabled''
+      and no lastGood; prioritize unacknowledged envelopes (acknowledged_at_ms IS
+      NULL first) in SQLite recent queries so unread routes survive LIMIT 200; isolate
+      hubless cito_tx deduplication per (panel_key, rawId), carry raw receipt aliases
+      to prevent double-pulsing on SQLite correlation, and preserve unresolved ''peer''
+      target labels instead of hardcoding ''@Human''.
+
+      - [B1-08] src/server/http-server.mjs: Gate periodic citoTimer refreshCito()
+      calls on collector_mode === ''active'' and trigger an immediate Cito refresh
+      upon idle_sleep -> active wake.
+
+      - [B1-09] bin/fleet-hub.mjs, test/collectors-cito.test.mjs: Validate authToken
+      at config admission against RFC 6750 single-token syntax (no whitespace); fix
+      macOS sameUidProcess handover for installation paths containing spaces while
+      keeping strict UID and package.json verification; gate optional sqlite3 tests
+      in test/collectors-cito.test.mjs on sqlite3 availability.
+
+      - [B1-10] deploy/tizen/lan-discovery.js, deploy/tizen/tizen-shell.js, test/tizen-shell.test.mjs:
+      Keep bootTimer armed until first fleet:ready; set current.scanned = true only
+      after an un-aborted scan finishes; treat only verified fleet-hub, HTTP 401 (''auth'',
+      restricting discovery ''auth'' classification strictly to HTTP 401), or HTTP
+      503 as hubPresent so foreign 404 responses trigger DHCP LAN rescan; isolate
+      active overlay === ''setup'' user drafts and scans from background old-mount
+      authRequired callbacks; gate the archive-build test in test/tizen-shell.test.mjs
+      on xmllint/zip/unzip availability.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Preserve read-only GET/HEAD API surface in src/server/http-server.mjs and
+      ES2020/Tizen compatibility in deploy/tizen/*.js.
+
+      - Keep Cito completely optional at runtime; never require sqlite3 or cito binaries
+      to start fleet-hub.
+
+
+      Boundary:
+
+      - Owner: software-engineer (local repo modifications only; bind test servers
+      to ephemeral localhost ports, never port 4790).
+
+      - scope.allowed_paths: ["src/collectors/cito-collector.mjs", "src/server/http-server.mjs",
+      "bin/fleet-hub.mjs", "deploy/tizen/lan-discovery.js", "deploy/tizen/tizen-shell.js",
+      "test/collectors-cito.test.mjs", "test/server-http.test.mjs", "test/cli-hub.test.mjs",
+      "test/tizen-shell.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "extensions/**", "web/**"]
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Witnessed inputs: v10.1 canonical cito-model + config-path authority, v10.3
+      http-server ASSETS; audit obligations B1-07..B1-10.
+
+      - Checks: collectors-cito, server-http, cli-hub, and tizen-shell test suites
+      pass with 0 failures and cover all degraded unread, idle_sleep wake, RFC 6750/handover,
+      and Tizen recovery paths.
+
+      - Dependencies: ["v10.3"] (Wave 2 parallel with v10.4, v10.5, v10.7, v10.8).
+
+
+      Recovery:
+
+      - Reconcile collector, HTTP lifecycle, CLI handover, or Tizen discovery state
+      within allowed_paths; stop and report BLOCKED if an external dependency outside
+      allowed_paths blocks closure.'
+    verification: node --test test/collectors-cito.test.mjs test/server-http.test.mjs
+      test/cli-hub.test.mjs test/tizen-shell.test.mjs
+    evidence_template: "## Verification\n- Command: `node --test test/collectors-cito.test.mjs\
+      \ test/server-http.test.mjs test/cli-hub.test.mjs test/tizen-shell.test.mjs`\n\
+      - Result: <pass/fail counts>\n- Contracts verified:\n  - [ ] Unified SQLite/OSC\
+      \ unread authority, degraded unread_count: null, unacknowledged LIMIT 200 priority,\
+      \ hubless dedup + receipt aliases + 'peer' label\n  - [ ] citoTimer gated on\
+      \ collector_mode === 'active' with immediate wake refresh\n  - [ ] RFC 6750\
+      \ authToken admission + space-safe macOS sameUidProcess handover + optional\
+      \ sqlite3 test skip guard\n  - [ ] Tizen bootTimer, un-aborted scanned flag,\
+      \ strict 401/503/verified hubPresent, setup overlay isolation, and tool-gated\
+      \ archive test"
+    refs:
+    - src/collectors/cito-collector.mjs
+    - src/server/http-server.mjs
+    - bin/fleet-hub.mjs
+    - deploy/tizen/lan-discovery.js
+    - deploy/tizen/tizen-shell.js
+    - test/collectors-cito.test.mjs
+    - test/server-http.test.mjs
+    - test/cli-hub.test.mjs
+    - test/tizen-shell.test.mjs
+    depends_on:
+    - v10.3
+    agent: software-engineer
+  - id: v10.7
+    name: Cito Constellation Cache/Pulse/Accessibility, Prose Emoji Preservation &
+      ES2020 Lint Gate Closure
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [B1-12c] web/focus-controller.mjs: Reject snapshot.omitted_sections containing
+      ''cito'' or ''inventory'' directly inside fullyIdle(snapshot) so partial snapshots
+      never falsely engage idle/quiet states.
+
+      - [B1-13g, B1-14d] web/cito-graph.mjs: Always apply cached (x, y) transform
+      to newly created cito-actor SVG groups on scene.geometry cache hits; render
+      sleep sprite pose when a joined actor has stale: true; handle unread_count ===
+      null with em-dash and ''Cito data unavailable'' copy instead of ''0 unread''
+      or ''No recent signals''; replace observeSignals timestamp high-water mark with
+      a bounded insertion-order ring/set honoring raw receipt aliases while keeping
+      active packet pulses in a dedicated SVG group layer across route redraws; expose
+      route direction and unread labels to assistive tech via role="group" and expanded
+      accessible route summaries; restrict .collapsed (< 620px) strictly to interactive
+      (!tv) mode so compact ?mode=tv renders the deterministic route-list fallback.
+
+      - [B1-14e] web/markdown-inline.mjs: Remove decorative emoji stripping so human-authored
+      emoji acknowledgments and Nunc prose survive verbatim in ledger rows and tooltips.
+
+      - [B1-15a,c] test/web-es2020-lint.test.mjs, test/web-widgets.test.mjs, test/focus-controller.test.mjs,
+      test/web-markdown.test.mjs: Harden ES2020 lint to reject class static initialization
+      blocks, private #fields, and RegExp constructor ''v'' or ''d'' flags with negative
+      controls; drive web-widgets now_ms skew tests from unmodified buildCitoModel()
+      output; add discriminating tests for all B1-12c, B1-13g, B1-14d, and B1-14e
+      contracts.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Keep all web/ modules strictly ES2020/Tizen compliant and DOM text writes
+      limited to textContent.
+
+      - Coordinate with v10.8 seam: web/cito-graph.mjs reads joined actor stale boolean
+      and nullable unread_count without requiring changes to web/app.mjs in this step.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (local repo modifications only).
+
+      - scope.allowed_paths: ["web/cito-graph.mjs", "web/markdown-inline.mjs", "web/focus-controller.mjs",
+      "test/focus-controller.test.mjs", "test/web-widgets.test.mjs", "test/web-markdown.test.mjs",
+      "test/web-es2020-lint.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "src/**", "extensions/**",
+      "deploy/**", "web/app.mjs", "web/roster.mjs", "web/workbench.mjs", "web/styles.css",
+      "web/index.html"]
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Witnessed inputs: v10.2 O(1) Bezier cito-graph, v10.3 focus-controller cleanup;
+      audit obligations B1-12c, B1-13g, B1-14d, B1-14e, B1-15a,c.
+
+      - Checks: focus-controller, web-widgets, web-markdown, and web-es2020-lint test
+      suites pass with 0 failures including negative-control lint checks and unmodified
+      buildCitoModel() skew tests.
+
+      - Dependencies: ["v10.3"] (Wave 2 parallel with v10.4..v10.6 and v10.8).
+
+
+      Recovery:
+
+      - Reconcile graph, markdown, reducer, or lint checks within allowed_paths; stop
+      and report BLOCKED if a contract seam in blocked_paths conflicts.'
+    verification: node --test test/focus-controller.test.mjs test/web-widgets.test.mjs
+      test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: "## Verification\n- Command: `node --test test/focus-controller.test.mjs\
+      \ test/web-widgets.test.mjs test/web-markdown.test.mjs test/web-es2020-lint.test.mjs`\n\
+      - Result: <pass/fail counts>\n- Contracts verified:\n  - [ ] fullyIdle(snapshot)\
+      \ rejects omitted_sections containing 'cito' or 'inventory'\n  - [ ] cito-graph\
+      \ applies cached transforms on new actor groups, stale -> sleep pose, null unread_count\
+      \ copy, bounded signal ring + receipt aliases + pulse layer, a11y route summaries,\
+      \ and !tv-only .collapsed\n  - [ ] web/markdown-inline.mjs preserves human-authored\
+      \ prose emoji\n  - [ ] ES2020 lint rejects static blocks, private #fields, and\
+      \ RegExp 'v'/'d' flags with negative controls; buildCitoModel() drives now_ms\
+      \ skew tests"
+    refs:
+    - web/cito-graph.mjs
+    - web/markdown-inline.mjs
+    - web/focus-controller.mjs
+    - test/focus-controller.test.mjs
+    - test/web-widgets.test.mjs
+    - test/web-markdown.test.mjs
+    - test/web-es2020-lint.test.mjs
+    depends_on:
+    - v10.3
+    agent: frontend-engineer
+  - id: v10.8
+    name: Web Async Boot/SSE Races, Clock/Freshness Anti-Conflation, TV D-Pad Reachability
+      & Co-Frame UI Closure
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [B1-11] web/app.mjs: Retry failed getSprites() fetches with bounded backoff
+      (at most 3 attempts) independent of SSE reconnects and repaint sprites upon
+      settlement; abort run.fallback and close the failed SSE attempt in restart()
+      so late /api/snapshot responses during 503 backoff never emit fleet:ready.
+
+      - [B1-12a,b] web/app.mjs, web/roster.mjs, web/workbench.mjs: Separate feedPaused
+      (!streamLive(), freezing live tool duration ticks and Cito relative ages) from
+      animationPaused (motion.matches || !streamLive() || focus.paused, freezing 2-frame
+      sprites and Cito packet pulses on TV Pause without freezing telemetry clocks);
+      separate Cito degraded (!streamLive() || isCitoUncertain(cito)) from Rex snapshot.stale;
+      pass stale: Boolean(panel.stale) on joined Cito panels and freeze in_flight
+      tool elapsed ticks when panel.stale === true.
+
+      - [B1-13] web/index.html, web/styles.css, web/app.mjs, web/roster.mjs, web/workbench.mjs:
+      Keep pinned Standby Hangar buttons inside Standby Hangar so TV ArrowDown/ArrowUp
+      traverses all Hangar pills without looping; follow focus.panelKey across SSE
+      repagination when pinned; wake .quiet-gallery/.gallery-dim on boundary ChannelUp/ChannelDown;
+      preserve keyboard focus and More/Less expanded state across phone Hangar transitions,
+      #cito omission replacement (viewButton(''cito'')), and action-ticket/intent
+      text updates; scope workbenchScroll and portraitScroll to (view, panel_key);
+      include Boolean(panel) in planKey; wire error and unattended options into #filter;
+      hide #views at top-level :root.tv #views { display: none; } for < 1024px ?mode=tv.
+
+      - [B1-14a,b,c] web/styles.css, web/roster.mjs, web/workbench.mjs, web/app.mjs:
+      Rank offline hosts at top urgency and guarantee a visible slot for an explicitly
+      filtered Host on TV (disclosing hidden offline/stale hosts in +K hosts); bind
+      Masthead, #filter, and Host-strip counts consistently to display_summary; widen
+      1440x850 ?mode=tv --host-ram-track so RAM readouts never clip; remove .one-line
+      override on < 1280px .wb-head h3 so touch viewports wrap long repo:branch labels;
+      fall back meta.blocked_kind ?? panel.kind in Inspect and headlines.
+
+      - [B1-15b] test/live-smoke.test.mjs: Isolate FLEET_CITO_HUB: '''' in seeded
+      smoke hubs and add discriminating assertions for TV Standby Hangar traversal,
+      Pause/Resume pulse suppression without tool-clock freeze, offline-host visibility,
+      and < 1024px ?mode=tv hidden #views.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Keep all web/ changes strictly ES2020/Tizen compliant (no :has(), color-mix(),
+      backdrop-filter, feGaussianBlur, or innerHTML).
+
+      - Coordinate with v10.7 seam: pass joined stale boolean and nullable unread_count
+      cleanly to web/cito-graph.mjs without editing files in blocked_paths.
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (local repo modifications only; run Playwright headless
+      on ephemeral ports, never port 4790).
+
+      - scope.allowed_paths: ["web/index.html", "web/styles.css", "web/app.mjs", "web/roster.mjs",
+      "web/workbench.mjs", "test/live-smoke.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "src/**", "extensions/**",
+      "deploy/**", "web/cito-graph.mjs", "web/markdown-inline.mjs", "web/focus-controller.mjs"]
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Witnessed inputs: v10.3 modular web split and shared-Chromium smoke harness;
+      audit obligations B1-11, B1-12a,b, B1-13, B1-14a,b,c, B1-15b.
+
+      - Checks: ES2020 lint and serial live-smoke tests pass with 0 failures including
+      all new discriminating TV/Pause/offline/omission smoke assertions.
+
+      - Dependencies: ["v10.3"] (Wave 2 parallel with v10.4..v10.7).
+
+
+      Recovery:
+
+      - Fix shell, roster, workbench, CSS, or smoke assertions within allowed_paths;
+      stop and report BLOCKED if an upstream seam in blocked_paths prevents closure.'
+    verification: node --test test/web-es2020-lint.test.mjs && node --test --test-concurrency=1
+      test/live-smoke.test.mjs
+    evidence_template: "## Verification\n- Command: `node --test test/web-es2020-lint.test.mjs\
+      \ && node --test --test-concurrency=1 test/live-smoke.test.mjs`\n- Result: <pass/fail\
+      \ counts>\n- Contracts verified:\n  - [ ] Bounded getSprites() retry + aborted\
+      \ run.fallback on restart() during 503 backoff\n  - [ ] feedPaused vs animationPaused\
+      \ split; Cito degraded vs Rex stale split; stale panel tool elapsed freeze\n\
+      \  - [ ] TV Standby Hangar traversal, pinned repagination follow, quiet-gallery\
+      \ wake, focus/More-Less preservation, scoped scroll/planKey, #filter error/unattended,\
+      \ top-level :root.tv #views hidden\n  - [ ] Offline host urgency + explicit\
+      \ filter slot, display_summary count binding, 1440x850 RAM width, <1280px .wb-head\
+      \ h3 wrap, blocked_kind fallback\n  - [ ] FLEET_CITO_HUB isolation + new discriminating\
+      \ live-smoke assertions"
+    refs:
+    - web/index.html
+    - web/styles.css
+    - web/app.mjs
+    - test/live-smoke.test.mjs
+    - docs/DESIGN.md
+    depends_on:
+    - v10.3
+    agent: frontend-engineer
+  - id: v10.9
+    name: Release v0.8.0 Manifest & Architecture/Design Documentation Sync
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+
+      Deliver:
+
+      - [B1-16] package.json: Bump version to "0.8.0" while keeping "dependencies":
+      {} and existing package exports/bins unchanged.
+
+      - [B1-16] README.md, docs/ARCHITECTURE.md, docs/DESIGN.md: Reconcile exact npm
+      pack --dry-run total file count, split web/ module list (including web/roster.mjs
+      and web/workbench.mjs), display_summary and canonical cito-model projection,
+      O(1) parametric Bezier routing with deterministic route-list fallback, 54:46
+      TV pane share, and optional tool test-gating notes (sqlite3, xmllint, zip, unzip).
+
+
+      Implementation Notes (Non-Binding):
+
+      - Run npm pack --dry-run first to capture the exact post-v10.8 tarball file
+      count before updating documentation.
+
+      - Keep all documentation in English with generic examples (alice, workstation,
+      https://rex.example.com).
+
+
+      Boundary:
+
+      - Owner: executor (local repo manifest and documentation sync only; no code
+      edits, no git tag/push).
+
+      - scope.allowed_paths: ["package.json", "README.md", "docs/ARCHITECTURE.md",
+      "docs/DESIGN.md"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "src/**", "web/**", "extensions/**",
+      "deploy/**", "test/**"]
+
+      - Rollback: standard git revert on isolated worktree branch.
+
+
+      Admit:
+
+      - Witnessed inputs: merged v10.4..v10.8 outputs and live npm pack --dry-run
+      output.
+
+      - Checks: npm pack --dry-run (fleet-dashboard-0.8.0.tgz), deploy/tizen/build-wgt.sh
+      --check, cli-hub, and web-es2020-lint tests pass with 0 failures and doc counts
+      match pack output exactly.
+
+      - Dependencies: ["v10.4", "v10.5", "v10.6", "v10.7", "v10.8"].
+
+
+      Recovery:
+
+      - Reconcile doc/manifest mismatches within allowed_paths; stop and report BLOCKED
+      if an unexpected file leaks into npm pack from outside allowed_paths.'
+    verification: npm pack --dry-run && deploy/tizen/build-wgt.sh --check && node
+      --test test/cli-hub.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: "## Verification\n- Command: `npm pack --dry-run && deploy/tizen/build-wgt.sh\
+      \ --check && node --test test/cli-hub.test.mjs test/web-es2020-lint.test.mjs`\n\
+      - Result: <pass/fail counts and exact tarball total files>\n- Contracts verified:\n\
+      \  - [ ] package.json version == \"0.8.0\" and dependencies == {}\n  - [ ] README.md,\
+      \ docs/ARCHITECTURE.md, docs/DESIGN.md match exact npm pack total files, split\
+      \ web/ modules, display_summary/cito-model, O(1) Bezier + route-list fallback,\
+      \ 54:46 TV share, and optional tool gating"
+    refs:
+    - package.json
+    - README.md
+    - docs/ARCHITECTURE.md
+    - docs/DESIGN.md
+    depends_on:
+    - v10.4
+    - v10.5
+    - v10.6
+    - v10.7
+    - v10.8
+    agent: executor
+  - id: v10.uiux
+    name: 9-Viewport Live Multimodal UI/UX, Co-Frame Semantic Consistency & TV D-Pad
+      Audit
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Run a read-only 9-viewport multimodal rendered UI/UX, co-frame semantic consistency,
+      and TV D-pad audit against docs/DESIGN.md on ephemeral local test servers (never
+      touching port 4790 or live Rex sessions).
+
+      - Inspect all 9 canonical viewports (3840x2160 ?mode=tv, 1920x1080 ?mode=tv,
+      1440x850 ?mode=tv, 1440x900 /, 1280x800 /, 1133x744 ?mode=tv, 820x1180 / and
+      ?mode=tv, 768x1024 /, 390x844 /) and all 4 theme/dim states (light, dark, .quiet-gallery,
+      .gallery-dim) plus degraded, offline, and omitted-section fixtures.
+
+      - Verify co-frame semantic consistency (Masthead == Filter == Rows via display_summary;
+      Rex stale vs Cito freshness separation; degraded unread_count: null rendering
+      em-dash and unavailable copy), full Standby Hangar D-pad traversal (>= 4 pills),
+      4-host offline visibility and filtered host slot guarantee, zero unrecoverable
+      text clipping (1440x850 RAM readout and 390x844 header wrapping), hidden #views
+      on < 1024px ?mode=tv, and readable O(1) parametric Bezier constellations plus
+      deterministic route-list fallback.
+
+      - Emit a schema-valid verifier.report.v2 receipt bound to current main HEAD.
+
+
+      Boundary:
+
+      - Owner: uiux-auditor (strictly read-only; no repository edits, no port 4790
+      or live Rex interaction).
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - Rollback: none (read-only verification).
+
+
+      Admit:
+
+      - Witnessed inputs: merged v10.9 main HEAD, docs/DESIGN.md, rendered headless
+      browser screenshots and DOM/accessibility probes.
+
+      - Checks: zero blocking UI/UX, semantic, accessibility, or clipping defects
+      across all 9 viewports and 4 theme/dim states; schema-valid verifier.report.v2
+      receipt.
+
+      - Dependencies: ["v10.9"] (parallel with v10.verify).
+
+
+      Recovery:
+
+      - Clean up temporary headless browser processes/screenshots on exit; if blocking
+      defects are found, report structured findings in verifier.report.v2 without
+      editing repo files.'
+    verification: Read-only 9-viewport Playwright multimodal + co-frame + TV D-pad
+      audit on ephemeral port emitting schema-valid verifier.report.v2
+    evidence_template: '## UI/UX Verification Receipt
+
+      - HEAD SHA: <git rev-parse HEAD>
+
+      - Viewports audited (9/9): 3840x2160 TV, 1920x1080 TV, 1440x850 TV, 1440x900,
+      1280x800, 1133x744 TV, 820x1180 (/ & TV), 768x1024, 390x844
+
+      - Theme/dim states audited (4/4): light, dark, .quiet-gallery, .gallery-dim
+
+      - Co-frame, D-pad, offline host, clipping, <1024px TV #views, and O(1) Bezier/fallback
+      checks: <PASS/FAIL summary>
+
+      - Verdict: <PASS/FAIL via verifier.report.v2>'
+    refs:
+    - docs/DESIGN.md
+    - web/index.html
+    - web/styles.css
+    - web/app.mjs
+    - web/cito-graph.mjs
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v10.9
+    agent: uiux-auditor
+  - id: v10.verify
+    name: Dual-Node Full Suite, Real Producer-to-Browser Closed Loop & Packaging/Container
+      Verification
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Run full unfiltered node --test --test-concurrency=1 on both active Node 26.x
+      and minimum supported Node 20.11.0, confirming 0 failures and 0 skipped tests
+      when sqlite3, xmllint, zip, unzip, and Playwright are present.
+
+      - Verify the real rex-status-bridge -> rex-collector -> http-server -> Chromium
+      closed loop on ephemeral high ports (never touching port 4790 or live Rex sessions).
+
+      - Verify npm pack --dry-run produces fleet-dashboard-0.8.0.tgz with dependencies:
+      {} and exact documented file count.
+
+      - Verify deploy/tizen/build-wgt.sh --check plus full .zip archive build resolution
+      (including staged no-op seed.js when --default-hub is omitted).
+
+      - Verify Dockerfile non-root container build and GET /health smoke on an ephemeral
+      high port, tearing down all spawned containers and child processes cleanly.
+
+      - Emit a schema-valid verifier.report.v2 receipt bound to current main HEAD.
+
+
+      Boundary:
+
+      - Owner: integration-verifier (strictly read-only on repo; ephemeral high ports
+      only; never touch port 4790 or live Rex sessions).
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - Rollback: remove any temporary archives/containers created during verification.
+
+
+      Admit:
+
+      - Witnessed inputs: merged v10.9 main HEAD, dual Node runtimes (26.x and 20.11.0),
+      packaging scripts, and Dockerfile.
+
+      - Checks: 0 test failures and 0 skips on both Node versions, closed-loop Chromium
+      smoke pass, npm pack + Tizen archive check pass, Docker non-root /health pass,
+      schema-valid verifier.report.v2 receipt.
+
+      - Dependencies: ["v10.9"] (parallel with v10.uiux).
+
+
+      Recovery:
+
+      - Always stop ephemeral servers/containers and delete temporary build outputs
+      on exit; report failures in verifier.report.v2 without editing repo files.'
+    verification: Dual-Node (26.x & 20.11.0) unfiltered node --test --test-concurrency=1,
+      real bridge-to-Chromium closed loop, npm pack --dry-run, Tizen build check +
+      archive, and Docker non-root /health smoke emitting verifier.report.v2
+    evidence_template: '## Integration Verification Receipt
+
+      - HEAD SHA: <git rev-parse HEAD>
+
+      - Node 26.x `node --test --test-concurrency=1`: <pass/fail/skip counts>
+
+      - Node 20.11.0 `node --test --test-concurrency=1`: <pass/fail/skip counts>
+
+      - Real bridge -> collector -> http-server -> Chromium closed loop: <PASS/FAIL>
+
+      - `npm pack --dry-run` (fleet-dashboard-0.8.0.tgz, dependencies: {}): <total
+      files & PASS/FAIL>
+
+      - `deploy/tizen/build-wgt.sh --check` + `.zip` build (seed.js resolved): <PASS/FAIL>
+
+      - Dockerfile non-root `/health` smoke (ephemeral port): <PASS/FAIL>
+
+      - Verdict: <PASS/FAIL via verifier.report.v2>'
+    refs:
+    - package.json
+    - Dockerfile
+    - deploy/tizen/build-wgt.sh
+    - extensions/rex-status-bridge.mjs
+    - src/collectors/rex-collector.mjs
+    - src/server/http-server.mjs
+    depends_on:
+    - v10.9
+    agent: integration-verifier
+  - id: v10.gate
+    name: Phase v10 Terminal FULL Gate & c01c807..HEAD Delta Closure
+    status: pending
+    description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
+      - Verify v10.uiux and v10.verify receipts are PASS and bound to the current\
+      \ main HEAD SHA.\n- Audit git diff c01c807..HEAD across every S-01..S-07 and\
+      \ B1-01..B1-16 obligation, confirming:\n  - zero De Casteljau cubic-hull solver\
+      \ remnants in web/,\n  - zero renderAmbient synchronous DOM-reflow loops,\n\
+      \  - zero private host monkey-patching in extensions/,\n  - zero external npm\
+      \ runtime dependencies (dependencies: {}),\n  - zero innerHTML usage in web/\
+      \ or deploy/tizen/,\n  - zero personal hostnames or local machine paths in repository\
+      \ files,\n  - strict preservation of read-only GET/HEAD HTTP API and optional\
+      \ zero-hard-dep integrations (pi-larva, vectl, pi-nunc, cito).\n- Emit a schema-valid\
+      \ gate.report.v2 receipt validated by /Users/tefx/.pi/agent/scripts/review_report_validator.py\
+      \ --kind gate bound to exact main HEAD SHA.\n\nBoundary:\n- Owner: gate-reviewer\
+      \ (strictly read-only terminal FULL gate).\n- scope.allowed_paths: []\n- scope.blocked_paths:\
+      \ [\"plan.yaml\", \".env\", \".env.*\"]\n- Rollback: none (read-only gate).\n\
+      \nAdmit:\n- Witnessed inputs: PASS receipts from v10.uiux and v10.verify, git\
+      \ diff c01c807..HEAD, and repository authority docs.\n- Checks: review_report_validator.py\
+      \ --kind gate exits 0 on the emitted gate.report.v2 receipt with zero blocking\
+      \ findings.\n- Dependencies: [\"v10.uiux\", \"v10.verify\"].\n\nRecovery:\n\
+      - If any obligation or receipt is incomplete or failing, emit FAIL in gate.report.v2\
+      \ with exact file/symbol evidence without modifying repository files."
+    verification: Audit git diff c01c807..HEAD + v10.uiux/v10.verify receipts and
+      validate gate.report.v2 via /Users/tefx/.pi/agent/scripts/review_report_validator.py
+      --kind gate
+    evidence_template: '## Terminal FULL Gate Receipt
+
+      - HEAD SHA: <git rev-parse HEAD>
+
+      - Audited range: c01c807..HEAD
+
+      - Upstream receipts verified: v10.uiux (PASS), v10.verify (PASS)
+
+      - Invariant checks (hull solver, reflow loop, monkey-patching, zero deps, zero
+      innerHTML, zero personal paths, GET/HEAD read-only): <PASS/FAIL>
+
+      - Validator: `/Users/tefx/.pi/agent/scripts/review_report_validator.py --kind
+      gate` exit 0
+
+      - Verdict: <PASS/FAIL via gate.report.v2>'
+    refs:
+    - AGENTS.md
+    - package.json
+    - docs/ARCHITECTURE.md
+    - docs/DESIGN.md
+    depends_on:
+    - v10.uiux
+    - v10.verify
+    agent: gate-reviewer
