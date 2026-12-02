@@ -6,12 +6,14 @@ const token = new RegExp([
   /(?<prefix>^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+)/.source,
   /(?<!`)`(?<code>[^`\r\n]+)`(?!`)/.source,
   /\[(?<label>[^\[\]\r\n]+)\]\((?:[^()[\]\s]|\([^()[\]\s]*\))*\)/.source,
-  // Require an operator after a number or coefficient term so prices don't swallow later tokens.
-  /(?<![\\$])(?:\$\$[^$\r\n]+\$\$|\$(?:(?![\s\d$])|(?=\d+(?:[.,]\d+)*(?:[\p{L}\p{N}_^\\{}])*[\t ]*[=+*/^<>\\-]))(?:[^$\r\n]*[^\s$])?\$)/u.source +
-    `(?=(?:\\*{1,2})?(?:$|${closeBoundary.source}))`,
+  /(?<dollar>\$+)/.source,
   /(?<line>[\r\n]+)|(?<space>[^\S\r\n]+(?:-[\t ]+)*)/.source,
   /(?<marker>\*+)|(?<path>[/\\[\]{}])/.source,
 ].join('|'), 'gmu');
+// A numeric head needs an operator. Digits and the start of a coefficient are disjoint.
+const numMathHead = /\d+(?:[.,]\d+)*(?:[\p{L}_^\\{}][\p{L}\p{N}_^\\{}]*)?[\t ]*[=+*/^<>\\-]/uy;
+const mathBody = /[^$\r\n]*/uy;
+const mathClosePrefix = /[([{"'“‘（【「《]/;
 const openBoundary = /[\s(<"'“‘—：，。、；！？（【「《]/;
 const pathStart = /[./\\[\]{}]/;
 const cjkLetter = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]`;
@@ -29,13 +31,54 @@ function inlineParts(input) {
     cursor = end;
   };
 
-  for (const { 0: raw, index: at, groups } of text.matchAll(token)) {
-    const { prefix, code, label, line, space, marker, path } = groups;
+  const markerCloseBoundary = (at) => {
+    const after = text[at];
+    return !after || (closeBoundary.test(after) &&
+      (after !== '.' || !text[at + 1] || closeBoundary.test(text[at + 1])));
+  };
+  const findMathEnd = (at, width) => {
+    if (width > 2 || text[at - 1] === '\\') return -1;
+    const start = at + width;
+    const first = text[start];
+    if (!first || (width === 1 && /\s/.test(first))) return -1;
+    if (width === 1 && /\d/.test(first)) {
+      numMathHead.lastIndex = start;
+      if (!numMathHead.test(text)) return -1;
+    }
+
+    // Only the next dollar run on this line can close. Even on failure,
+    // neither sticky scan crosses the gap to the next candidate opener.
+    mathBody.lastIndex = start;
+    mathBody.test(text);
+    const close = mathBody.lastIndex;
+    const end = close + width;
+    const before = text[close - 1];
+    if (close === start || text[close] !== '$' || (width === 2 && text[close + 1] !== '$') ||
+        text[end] === '$' || /\s/.test(before) || before === '\\' ||
+        // A sole punctuation operand (e.g. $[$) is not an opening context.
+        (close > start + 1 && mathClosePrefix.test(before))) return -1;
+
+    const after = text[end];
+    if (!after || closeBoundary.test(after)) return end;
+    if (after !== '*' || pathWord) return -1;
+    const stars = text[end + 1] === '*' ? 2 : 1;
+    return markerCloseBoundary(end + stars) && openers.some((opener) => opener.width === stars) ? end : -1;
+  };
+
+  token.lastIndex = 0;
+  let match;
+  while ((match = token.exec(text)) !== null) {
+    const { 0: raw, index: at, groups } = match;
+    const { prefix, code, label, dollar, line, space, marker, path } = groups;
     const end = at + raw.length;
     if (prefix || line) {
       openers.length = 0;
       pathWord = false;
       emit(at, end, line ? { text: ' ' } : null);
+    } else if (dollar) {
+      // Keep the span in pending literal text and skip all its interior tokens.
+      const mathEnd = findMathEnd(at, raw.length);
+      if (mathEnd !== -1) token.lastIndex = mathEnd;
     } else if (space) {
       pathWord = false;
       if (space.includes('-')) emit(at, end, { text: ' ' });
@@ -49,9 +92,7 @@ function inlineParts(input) {
       const before = text[at - 1];
       const after = text[end];
       const opener = openers.findIndex(({ width }) => width === marker.length);
-      if (!pathWord && opener >= 0 && before && !/\s/.test(before) &&
-          (!after || closeBoundary.test(after)) &&
-          (after !== '.' || !text[end + 1] || closeBoundary.test(text[end + 1]))) {
+      if (!pathWord && opener >= 0 && before && !/\s/.test(before) && markerCloseBoundary(end)) {
         const [{ part }] = openers.splice(opener);
         part.tag = marker === '**' ? 'strong' : 'em';
         part.text = '';
@@ -67,7 +108,6 @@ function inlineParts(input) {
         } else if (before && !/\s/.test(before)) openers.length = 0;
       }
     }
-    // Dollar spans need no projection: leaving them in the pending text keeps them literal.
   }
   if (cursor < text.length) parts.push({ text: text.slice(cursor) });
   return parts;

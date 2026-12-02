@@ -132,6 +132,7 @@ test('dollar formula closers cannot consume the opening dollar of a word or pric
   setupDom(t);
   for (const [source, before, strong, after] of [
     ['Budget $5k - **estimate**; compare ($x - y$).', 'Budget $5k', 'estimate', '; compare ($x - y$).'],
+    ['Budget $5k - **estimate**; compare ($* - b$).', 'Budget $5k', 'estimate', '; compare ($* - b$).'],
     ['Cost $5k - refund $10k - **net** $0', 'Cost $5k refund $10k', 'net', ' $0'],
     ['Cost $$5k - **estimate** $$pending', 'Cost $$5k', 'estimate', ' $$pending'],
   ]) {
@@ -141,12 +142,26 @@ test('dollar formula closers cannot consume the opening dollar of a word or pric
     assert.deepEqual(fragment.children.filter((node) => node.tag).map(shape), [['strong', '', [strong]]]);
   }
   assertLiteral('Compare ($$x - y$$).');
+  for (const [source, children] of [
+    [String.raw`\$x - y$`, [String.raw`\$x`, ' ', 'y$']],
+    [String.raw`$x - y\$`, ['$x', ' ', String.raw`y\$`]],
+    ['$x - y$$', ['$x', ' ', 'y$$']],
+    ['$$x - y$', ['$$x', ' ', 'y$']],
+    ['$x - y\r\n$', ['$x', ' ', 'y', ' ', '$']],
+  ]) {
+    assert.deepEqual(shape(renderMarkdownInline(source)), ['#fragment', '', children], source);
+    assert.equal(stripMarkdown(source), children.join(''), source);
+  }
 });
 
 test('dollar formulas stay literal inside strong and emphasis delimiters', (t) => {
   setupDom(t);
   for (const [source, children, plain] of [
     ['**$x - y$**', [['strong', '', ['$x - y$']]], '$x - y$'],
+    ['**$x - y$** and *$2θ - y$*', [['strong', '', ['$x - y$']], ' and ', ['em', '', ['$2θ - y$']]], '$x - y$ and $2θ - y$'],
+    ['*Budget $5k - compare ($* - b$)*', [['em', '', ['Budget $5k', ' ', 'compare ($* - b$)']]], 'Budget $5k compare ($* - b$)'],
+    ['$x - y$*', ['$x', ' ', 'y$*'], '$x y$*'],
+    ['**$x - y$* next**', ['**', '$x', ' ', 'y$* next**'], '**$x y$* next**'],
     ['*$x - y$*', [['em', '', ['$x - y$']]], '$x - y$'],
     ['**$$x - y$$**', [['strong', '', ['$$x - y$$']]], '$$x - y$$'],
     ['**$2x - y$**', [['strong', '', ['$2x - y$']]], '$2x - y$'],
@@ -181,6 +196,26 @@ test('large dollar runs preserve projection within the runtime budget', (t) => {
     assert.equal(fragment.textContent, plain);
     assert.deepEqual(shape(fragment.children[fragment.children.length - 1]), last);
     assert.ok(elapsed < 1000, `Projection of ${source.length} bytes took ${elapsed.toFixed(1)} ms`);
+  }
+});
+
+test('50 KB dollar inputs preserve plain text and DOM in under 50 ms each', (t) => {
+  setupDom(t);
+  for (const [label, source] of [
+    ['long numeric head without an operator', '$' + '1'.repeat(50_000) + 'x$'],
+    ['repeated prices', '$1 '.repeat(17_000)],
+    ['repeated numeric heads with operators', '$1 + '.repeat(17_000)],
+  ]) {
+    const plain = source.trimEnd();
+    const start = performance.now();
+    const stripped = stripMarkdown(source);
+    const fragment = renderMarkdownInline(source);
+    const elapsed = performance.now() - start;
+    assert.equal(stripped, plain);
+    assert.deepEqual(shape(fragment), ['#fragment', '', [plain]]);
+    const timing = `${label} (${source.length} bytes): ${elapsed.toFixed(2)} ms`;
+    assert.ok(elapsed < 50, timing);
+    t.diagnostic(timing);
   }
 });
 
