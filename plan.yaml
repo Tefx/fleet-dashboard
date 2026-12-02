@@ -14206,7 +14206,7 @@ phases:
   - id: v10.7
     name: Cito Constellation Cache/Pulse/Accessibility, Prose Emoji Preservation &
       ES2020 Lint Gate Closure
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14307,6 +14307,19 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T08:00:23.789157Z'
+    done_at: '2026-12-02T08:12:00.450726+00:00'
+    evidence: 'Implemented and integrated v10.7 at commit 73b0180993aea60fdd0d2566d7df8d8d294d27ea:
+      updated web/focus-controller.mjs:fullyIdle to reject omitted_sections containing
+      ''cito'' or ''inventory''; updated web/cito-graph.mjs to apply cached (x, y)
+      transforms to newly created cito-actor SVG groups on geometry cache hits, render
+      sleep sprite pose when stale: true, display em-dash and ''Cito data unavailable''
+      for unread_count === null, replace high-water mark with bounded insertion-order
+      ring honoring receipt_aliases and keeping pulse layer intact across route redraws,
+      add role="group" and expanded accessible route summaries, and restrict .collapsed
+      (<620px) to !tv; removed decorative emoji stripping from web/markdown-inline.mjs;
+      hardened test/web-es2020-lint.test.mjs with negative controls and updated test/{focus-controller,web-widgets,web-markdown}.test.mjs
+      (migrating personaMonogram/formatRoleLabel import to src/core/persona.mjs).
+      Verified 110/110 passed on Node v26.13.1; removed v10.7 worktree.'
   - id: v10.8
     name: Web Async Boot/SSE Races, Clock/Freshness Anti-Conflation, TV D-Pad Reachability
       & Co-Frame UI Closure
