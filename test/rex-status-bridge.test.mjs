@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import configure, { summarizeToolCall } from '../extensions/rex-status-bridge.mjs';
+import { projectCitoForPanels } from '../src/collectors/cito-collector.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
 import { decodeMesh } from '../src/core/cito-model.mjs';
 import { validHostSys } from '../src/core/host-sys.mjs';
@@ -953,7 +954,7 @@ test('redacts physical lines in newly projected labels and limits Cito to receip
   assert.doesNotMatch(JSON.stringify(h.records), /opaque-|duplicate/);
 });
 
-test('deduplicates Cito receipts only when both exact hub and signal ID match', async (t) => {
+test('deduplicates Cito receipts by normalized hub and signal ID', async (t) => {
   const h = await harness(t);
   const work = 'w'.repeat(48);
   const send = (to, signal_id, hub) => h.emit('tool_execution_end', { toolCallId: 'tx', toolName: 'cito_send',
@@ -965,13 +966,23 @@ test('deduplicates Cito receipts only when both exact hub and signal ID match', 
   send('invalid', 'same-id', ' token=synthetic-hub');
   send('dave', 'same-id');
   send('eve', 'same-id');
-  assert.deepEqual(h.payload('pi/detail').cito_tx, [
+  send('first', 'work:sig_123');
+  send('ignored', 'sig_123', 'work');
+  send('ignored', 'work:sig_123', 'work');
+  send('second', 'home:sig_123', 'home');
+  const detail = h.payload('pi/detail');
+  assert.deepEqual(detail.cito_tx, [
+    { to: 'second', sig: 'sig_123', hub: 'home', ts: EPOCH },
+    { to: 'first', sig: 'sig_123', hub: 'work', ts: EPOCH },
     { to: 'eve', sig: 'same-id', ts: EPOCH },
     { to: 'dave', sig: 'same-id', ts: EPOCH },
     { to: 'carol', sig: 'another-id', hub: `${work}-one`, ts: EPOCH },
     { to: 'bob', sig: 'same-id', hub: `${work}-two`, ts: EPOCH },
     { to: 'alice', sig: 'same-id', hub: `${work}-one`, ts: EPOCH },
   ]);
+  const model = projectCitoForPanels(undefined, [{ host_id: 'workstation', block_id: 'build', detail }]);
+  assert.deepEqual(model.signals.filter(({ hub }) => hub === 'work' || hub === 'home').map(({ id }) => id),
+    ['["home","sig_123"]', '["work","sig_123"]']);
 });
 
 test('clips sanitized UTF-8, sheds whole JSON rows, and never projects shell args or results', async (t) => {

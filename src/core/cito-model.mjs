@@ -1,14 +1,20 @@
 const NODE_LIMIT = 6;
 const EDGE_LIMIT = 12;
-const LINE_LIMIT = 2;
 const SIGNAL_LIMIT = 30;
-const RECEIPT_ALIAS_LIMIT = 8;
 const RECENT_MS = 30 * 60_000;
 const FOCUSED = 8;
 const BOUND = 2;
 const identifier = (value) => typeof value === 'string' && value.length > 0;
 const pidValue = (value) => Number.isSafeInteger(value) && value > 0;
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
+
+/** Parse Cito's qualified receipt syntax; leave other opaque IDs unchanged. */
+export function normalizeCitoReceipt(id, hub) {
+  const scope = identifier(hub) ? hub : null;
+  const qualified = identifier(id) && /^([a-z0-9][a-z0-9_-]{0,31}):(sig_[\w-]+)$/.exec(id);
+  return qualified && qualified[0] === id && (scope === null || scope === qualified[1])
+    ? { hub: qualified[1], id: qualified[2] } : { hub: scope, id };
+}
 
 /**
  * Decode a v1 pi/meta.mesh badge, not an identity: `label` or `label (unread)`.
@@ -80,16 +86,8 @@ function signalEnvelopes(sqliteSignals, txHints, nodes) {
       const ts = typeof row.ts === 'number' ? row.ts : Date.parse(row.ts);
       const origin = nodes.get(from);
       const destination = nodes.get(to);
-      const aliases = new Set();
-      if (Array.isArray(row.receipt_aliases)) {
-        for (const alias of row.receipt_aliases) {
-          if (identifier(alias) && alias !== id) aliases.add(alias);
-          if (aliases.size === RECEIPT_ALIAS_LIMIT) break;
-        }
-      }
       // Keep evidence on the feed even when layout cannot admit either endpoint.
-      signals.push({ id, ...(aliases.size && { receipt_aliases: [...aliases] }),
-        ...(source === 'osc' && row.provisional_id === true && aliases.size > 0 && { provisional_id: true }), hub, from, to,
+      signals.push({ id, hub, from, to,
         from_label: origin?.label || previewLine(row.from_label ?? from) || null,
         to_label: destination?.label || (row.to_label == null ? previewLine(to) || null : previewLine(row.to_label) || '@Human'),
         ...(origin?.kind !== undefined && { from_kind: origin.kind }),
@@ -101,12 +99,6 @@ function signalEnvelopes(sqliteSignals, txHints, nodes) {
     }
   }
   return signals;
-}
-
-/** Keep legacy previews SQLite-first and limited to complete routes. */
-function summaryLines(signals) {
-  return signals.filter(({ from, to }) => from !== null && to !== null).slice(0, LINE_LIMIT)
-    .map(({ id, from, to, direction, source, text }) => ({ ...(id !== null ? { id } : {}), from, to, direction, source, text }));
 }
 
 function rankEdges(edges, signals, nodes, now) {
@@ -136,53 +128,30 @@ function rankEdges(edges, signals, nodes, now) {
     .sort((a, b) => b.weight - a.weight || Number(b.recent) - Number(a.recent) || byNewest(a, b));
 }
 
-function layout(nodes, rankedEdges) {
+function admitRoutes(actors, ranked) {
+  const retained = new Set();
+  const slots = { local: NODE_LIMIT, remote: NODE_LIMIT };
+  function admit(id, rail) {
+    retained.add(id);
+    slots[rail]--;
+  }
+  for (const [id, { rail, priority }] of actors) {
+    if (priority === FOCUSED && slots[rail] > 0) admit(id, rail);
+  }
+  const admitted = new Set();
   const connected = new Set();
-  for (const { from, to } of rankedEdges) {
+  for (const { from, to } of ranked) {
     connected.add(from);
     connected.add(to);
-  }
-  // Count canonical scoped endpoints before rail or feed admission drops evidence.
-  const standby_count = nodes.size - connected.size;
-  const rails = { local: [], remote: [] };
-  const retained = new Set();
-  function admit(id) {
-    const { priority, ...node } = nodes.get(id);
-    if (retained.has(id) || rails[node.rail].length === NODE_LIMIT) return;
-    retained.add(id);
-    rails[node.rail].push({ id, ...node });
-  }
-  const fallback = [...nodes.keys()].sort((a, b) => nodes.get(b).priority - nodes.get(a).priority);
-  for (const id of fallback) if (nodes.get(id).priority === FOCUSED) admit(id);
-  for (const { from, to } of rankedEdges) {
+    if (admitted.size === EDGE_LIMIT) continue;
     const missing = [...new Set([from, to])].filter((id) => !retained.has(id));
     const needed = { local: 0, remote: 0 };
-    for (const id of missing) needed[nodes.get(id).rail]++;
-    if (rails.local.length + needed.local > NODE_LIMIT || rails.remote.length + needed.remote > NODE_LIMIT) continue;
-    for (const id of missing) admit(id);
+    for (const id of missing) needed[actors.get(id).rail]++;
+    if (needed.local > slots.local || needed.remote > slots.remote) continue;
+    for (const id of missing) admit(id, actors.get(id).rail);
+    admitted.add(undirected(from, to));
   }
-  for (const id of fallback) admit(id);
-  const edges = [];
-  const emittedEndpoints = new Set();
-  let omitted_active_routes = 0;
-  for (const ranked of rankedEdges) {
-    const { from, to } = ranked;
-    if (edges.length < EDGE_LIMIT && retained.has(from) && retained.has(to)) {
-      const { ts, weight, laneUnread, pairUnread, ...edge } = ranked;
-      edges.push(edge);
-      emittedEndpoints.add(from);
-      emittedEndpoints.add(to);
-    } else if (ranked.unread || ranked.recent) {
-      omitted_active_routes++;
-    }
-  }
-  for (const rail of Object.values(rails)) {
-    for (const node of rail) {
-      if (connected.has(node.id) && !emittedEndpoints.has(node.id)) node.has_routes = true;
-    }
-  }
-  return { rails, edges, standby_count,
-    ...(omitted_active_routes > 0 && { omitted_active_routes }) };
+  return { admitted, connected };
 }
 
 const HUMAN = JSON.stringify(['human']);
@@ -261,10 +230,8 @@ function canonicalTopology(index, edges, envelopes, panelBindings, now) {
   const canonical = (id, hub) => identifier(id) ? raw.get(id) ?? canonicalId(identity(id, hub).id) : null;
   const project = (row) => ({ ...row, from: canonical(row.from, row.hub), to: canonical(row.to, row.hub) });
   const ranked = rankEdges(edges.map(project), envelopes.map(project), actors, now);
-  const { edges: admitted, standby_count } = layout(actors, ranked);
-  // Keep bounded rail admission plus routes backed by the visible feed. Count
-  // omissions after folding aliases and taking that union, not in raw space.
-  const visible = new Set(admitted.map(({ from, to }) => undirected(from, to)));
+  const { admitted: visible, connected } = admitRoutes(actors, ranked);
+  // Keep bounded route admission plus routes backed by the visible feed.
   const publishedActors = new Set(actors.has(HUMAN) ? [HUMAN] : []);
   for (const { fromActor, toActor } of signals) {
     if (fromActor !== null) publishedActors.add(fromActor);
@@ -298,9 +265,8 @@ function canonicalTopology(index, edges, envelopes, panelBindings, now) {
     }
     return actor;
   });
-  // Top-level counts remain in raw rail/edge space until the legacy graph is removed.
   return { actors: published, routes, signals,
-    topology_counts: { standby_count: standby_count - Number(actors.has(HUMAN) && !ranked.some(({ from, to }) => from === HUMAN || to === HUMAN)),
+    topology_counts: { standby_count: actors.size - connected.size - Number(actors.has(HUMAN) && !connected.has(HUMAN)),
       omitted_active_routes } };
 }
 
@@ -317,11 +283,8 @@ export function buildCitoModel({ lifecycle = 'unloaded', db_status = 'absent', s
         priority: focusedNodes.has(id) ? FOCUSED : boundNodes.has(id) ? BOUND : 0 });
     }
   }
-  const envelopes = signalEnvelopes(sqliteSignals, txHints, index);
-  const summary_lines = summaryLines(envelopes);
-  envelopes.sort(byNewest);
+  const envelopes = signalEnvelopes(sqliteSignals, txHints, index).sort(byNewest);
   return { lifecycle, db_status, source, unread_count: unreadCount === null || count(unreadCount) ? unreadCount : 0,
-    ...layout(index, rankEdges(edges, envelopes, index, nowMs)), summary_lines,
     ...(Number.isFinite(nowMs) && { now_ms: nowMs }), panel_bindings: panelBindings,
     ...canonicalTopology(index, edges, envelopes, panelBindings, nowMs) };
 }

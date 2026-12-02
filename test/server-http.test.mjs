@@ -379,7 +379,7 @@ test('health reads cached observations without waking idle; snapshots delegate w
       status: 'active', done: 0, claimed: 1, total: 2, omitted_steps: 0, steps: [
         { id: 'v2.2', name: 'Review', status: 'pending', agent: 'auditor', locked: true, depends_on: ['v2.1'] },
       ] } }, nunc: { v: 1 },
-    detail: { v: 1, intent: 'Verify the release', cito_tx: [{ sig: 'signal-1', to: 'buildbox', ts: now }],
+    detail: { v: 1, intent: 'Verify the release', cito_tx: [{ sig: 'work:sig_1', to: 'buildbox', ts: now }],
       subagents: [{ id: 'child-1', persona: 'executor', status: 'running', thinking: true, age_s: 15 }],
       tools: [{ name: 'read', summary: 'Read release notes', ms: 85, err: false }],
       usage: { turns: 7, ctx_tok: 1_200, win_tok: 16_000, in_tok: 1100, out_tok: 100, cache_tok: 600 } } });
@@ -436,7 +436,7 @@ test('health reads cached observations without waking idle; snapshots delegate w
   const { cito } = JSON.parse(replies[0].body);
   const aliceKey = '["workstation","alice"]';
   const from = '["osc","workstation","alice"]';
-  const to = '["osc-peer","workstation","buildbox"]';
+  const to = '["listener","work","buildbox"]';
   // Opaque actor IDs need not share the raw address encoding. Check exact wire
   // membership and the join between the canonical route, ledger and actor rows.
   const [peer, agent] = cito.actors;
@@ -446,20 +446,14 @@ test('health reads cached observations without waking idle; snapshots delegate w
   assert.deepEqual([fromActor, toActor], [agent.id, peer.id]);
   assert.deepEqual(cito, {
     lifecycle: 'running', db_status: 'disabled', source: 'osc_only', citoAvailable: true, unread_count: 2,
-    rails: {
-      local: [{ id: from, label: 'Altair I', rail: 'local', kind: 'agent', panel_key: '["workstation","alice"]', hub: null }],
-      remote: [{ id: to, label: 'Peer', rail: 'remote', kind: 'peer', panel_key: null, hub: null }],
-    },
-    edges: [{ from, to, unread: false, unread_count: 0, bidirectional: false, recent: true }],
-    standby_count: 0, now_ms: now,
-    actors: [{ id: peer.id, rail: 'remote', hub: null, kind: 'peer', label: peer.label, panel_key: null },
+    now_ms: now,
+    actors: [{ id: peer.id, rail: 'remote', hub: 'work', kind: 'peer', label: peer.label, panel_key: null },
       { id: agent.id, rail: 'local', hub: null, kind: 'agent', label: 'Altair I', panel_key: '["workstation","alice"]' }],
     routes: [{ key: JSON.stringify([peer.id, agent.id].sort()), from: agent.id, to: peer.id, unread: 0,
       bidirectional: false, recent: true, laneUnread: [0, 0], pairUnread: 0, activity: 1 }],
     topology_counts: { standby_count: 0, omitted_active_routes: 0 },
-    summary_lines: [{ id: JSON.stringify(['osc-receipt', aliceKey, 'signal-1']), from, to, direction: 'outbound', source: 'osc', text: '' }],
-    panel_bindings: { '["workstation","alice"]': [{ hub: null, listener_id: from, public_id: null, unread_count: 2 }] },
-    signals: [{ id: JSON.stringify(['osc-receipt', aliceKey, 'signal-1']), hub: null, from, to, fromActor, toActor, from_label: 'Altair I', to_label: 'Peer', from_kind: 'agent', to_kind: 'peer',
+    panel_bindings: { [aliceKey]: [{ hub: null, listener_id: from, public_id: null, unread_count: 2 }] },
+    signals: [{ id: '["work","sig_1"]', hub: 'work', from, to, fromActor, toActor, from_label: 'Altair I', to_label: 'Peer', from_kind: 'agent', to_kind: 'peer',
       direction: 'outbound', ts: now, unread: false, acknowledged: false, source: 'osc', text: '' }],
   });
 });
@@ -613,18 +607,21 @@ for (const rejected of [false, true]) {
       if (rejected) throw new Error('Cito observation failed');
       return { daemon: true, db_status: 'degraded', hostId: host.host_id, nowMs: 456 };
     } };
-    const telemetry = source({ panels: [panel('remote', { host_id: 'buildbox', meta: { mesh: 'remote (2)' } })] });
+    const telemetry = source({ panels: [panel('remote', { host_id: 'buildbox', meta: { mesh: 'remote (2)' },
+      detail: { cito_tx: [{ sig: 'work:sig_1', to: 'alice' }] } })] });
     const { call } = await fixture(t, telemetry, { citoCollector, citoPollMs: 25 });
     const health = async () => JSON.parse((await call('/health')).body);
     await until(async () => (await health()).cito_db_status === 'ok' && reads >= 2);
     const snapshot = async () => JSON.parse((await call('/api/snapshot')).body).cito;
     const before = await snapshot();
     assert.deepEqual([before.source, before.unread_count, before.now_ms], ['sqlite', 9, 123]);
+    assert.deepEqual(before.signals.map(({ id }) => id), ['["work","sig_1"]']);
     reread.resolve();
     await until(async () => (await health()).cito_lifecycle === 'degraded');
     const after = await snapshot();
     assert.deepEqual([after.source, after.db_status, after.unread_count, after.now_ms],
       ['osc_only', 'degraded', 2, rejected ? undefined : 456]);
+    assert.deepEqual(after.signals, before.signals);
   });
 }
 

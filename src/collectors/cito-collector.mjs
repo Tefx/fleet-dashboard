@@ -5,13 +5,12 @@ import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { bindCitoListeners, buildCitoModel, decodeMesh } from '../core/cito-model.mjs';
+import { bindCitoListeners, buildCitoModel, decodeMesh, normalizeCitoReceipt } from '../core/cito-model.mjs';
 import { panelKey } from '../core/normalize.mjs';
 
 const runFile = promisify(execFile);
 const DIRECTORY_INTERVAL_MS = 20_000;
 const DIRECTORY_BYTES = 256 * 1024;
-const RECEIPT_HISTORY_LIMIT = 4096;
 const identifier = (value) => typeof value === 'string' && value.length > 0;
 const STAT_KEYS = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'];
 const listenerKey = (hub, id) => JSON.stringify(['listener', hub, id]);
@@ -164,20 +163,14 @@ async function readDirectory(hub, port, { citoBin, configPath, env }) {
   } catch { return undefined; }
 }
 
-// A literal DB ID takes precedence over a qualified spelling in the same hub.
-function indexEvidence(inbound, sent, dbKeys) {
-  const aliases = new Map();
+function indexEvidence(inbound, sent) {
+  const evidence = new Map();
   for (const rows of [inbound, sent]) for (const row of rows) {
-    const { hub, signal_id } = row;
-    const qualified = `${hub}:${signal_id}`;
-    const ids = [signal_id];
-    if (qualified !== signal_id && !dbKeys.has(signalKey(hub, qualified))) ids.push(qualified);
-    for (const id of ids) {
-      if (!aliases.has(id)) aliases.set(id, []);
-      aliases.get(id).push(row);
-    }
+    const { signal_id } = row;
+    if (!evidence.has(signal_id)) evidence.set(signal_id, []);
+    evidence.get(signal_id).push(row);
   }
-  return aliases;
+  return evidence;
 }
 
 // An alias is usable only when all evidence in its hub names the same value.
@@ -219,50 +212,11 @@ function panelOwnership(panels, listeners, hostId) {
   return { matches, owners, sidOwners };
 }
 
-function reconcileReceipts(dbKeys, hints, previousReceipts) {
-  const activeOscIds = new Set(hints.map(({ id }) => id));
-  const receipts = new Map();
-  const sqliteByOsc = new Map();
-  for (const [key, priorOscId] of previousReceipts ?? []) {
-    // A canonical SQLite key always owns itself, even if previously used as an alias.
-    const oscId = dbKeys.has(priorOscId) ? undefined : priorOscId;
-    if (dbKeys.has(key) || activeOscIds.has(oscId)) {
-      receipts.set(key, oscId);
-      if (oscId !== undefined) sqliteByOsc.set(oscId, key);
-    }
-  }
-  const exact = new Set();
-  const candidates = new Map();
-  for (const { id, receiptKey: key } of hints) {
-    if (key === null) continue;
-    if (id === key) exact.add(key);
-    else if (!dbKeys.has(id) && !receipts.has(id) && (sqliteByOsc.get(id) ?? key) === key) {
-      // Competing panel-scoped IDs cannot both claim a single SQLite delivery.
-      if (!candidates.has(key)) candidates.set(key, id);
-      else if (candidates.get(key) !== id) candidates.set(key, null);
-    }
-  }
-  for (const key of dbKeys) {
-    const priorOscId = receipts.get(key);
-    const candidate = candidates.get(key);
-    const oscId = candidate === null ? undefined : priorOscId ?? candidate;
-    receipts.set(key, oscId);
-    if (oscId !== undefined) sqliteByOsc.set(oscId, key);
-    else if (priorOscId !== undefined) sqliteByOsc.delete(priorOscId);
-  }
-  return { receipts, sqliteByOsc, exact };
-}
-
-function receiptIdentity(id, alias, provisional = false) {
-  return { id, ...(alias !== undefined && { receipt_aliases: [alias], ...(provisional === true && { provisional_id: true }) }) };
-}
-
-function projectTopology(panels, db, hostId, directory = [], previousReceipts) {
+function projectTopology(panels, db, hostId, directory = []) {
   const inbound = db?.signals ?? [];
   const sent = db?.sent ?? [];
   const inboundKeys = new Set(inbound.map(({ hub, signal_id }) => signalKey(hub, signal_id)));
-  const dbKeys = new Set([...inboundKeys, ...sent.map(({ hub, signal_id }) => signalKey(hub, signal_id))]);
-  const evidence = indexEvidence(inbound, sent, dbKeys);
+  const evidence = indexEvidence(inbound, sent);
   const addresses = ({ listener_id, public_id }) => [listener_id, public_id];
   const dbListeners = db?.listeners ?? [];
   const localAliases = indexUnique(dbListeners, addresses, ({ listener_id }) => listener_id);
@@ -295,7 +249,7 @@ function projectTopology(panels, db, hostId, directory = [], previousReceipts) {
   const nodes = new Map();
   const listenerTitles = new Map(listeners.map(({ hub, listener_id, title }) => [listenerKey(hub, listener_id), title?.trim()]));
   const bindings = new Map();
-  const oscHints = [];
+  const reports = new Map();
   const focusedNodes = new Set();
   const boundNodes = new Set();
   let unread = db?.unread ?? 0;
@@ -347,10 +301,10 @@ function projectTopology(panels, db, hostId, directory = [], previousReceipts) {
     const boundHub = boundHubs.size === 1 ? matched[0].hub : null;
     for (const hint of hints) {
       const rawId = hint.sig ?? hint.id;
-      const hintedHub = identifier(hint.hub) ? hint.hub : null;
-      const matches = (evidence.get(rawId) ?? []).filter((row) => {
-        const { hub, signal_id } = row;
-        if (hintedHub !== null ? hub !== hintedHub : boundHubs.size && !boundHubs.has(hub) && `${hub}:${signal_id}` !== rawId) {
+      const { hub: hintedHub, id: bareId } = normalizeCitoReceipt(rawId, hint.hub);
+      const matches = (evidence.get(bareId) ?? []).filter((row) => {
+        const { hub } = row;
+        if (hintedHub !== null ? hub !== hintedHub : boundHubs.size && !boundHubs.has(hub)) {
           return false;
         }
         const matchedAtHub = matched.filter((listener) => listener.hub === hub);
@@ -373,45 +327,31 @@ function projectTopology(panels, db, hostId, directory = [], previousReceipts) {
         const owner = owners.get(senderKey);
         return !localKeys.has(senderKey) && (!owner || owner.key === key);
       });
-      const receipts = new Set(matches.map(({ hub, signal_id }) => signalKey(hub, signal_id)));
+      const evidenceHubs = new Set(matches.map(({ hub }) => hub));
       const destinations = new Map(matches.filter((row) => row.to_listener_id !== undefined)
-        .map((row) => [JSON.stringify([row.hub, canonical(row.hub, row.to_listener_id)]), row]));
-      const ambiguous = receipts.size > 1 || destinations.size > 1;
-      // The reported OSC ID does not depend on directory/SQLite resolution.
-      // An unqualified receipt is panel-scoped.
-      const id = identifier(rawId) ? (hintedHub === null ? JSON.stringify(['osc-receipt', key, rawId]) :
-        signalKey(hintedHub, rawId)) : null;
-      const receiptKey = !ambiguous && receipts.size === 1 ? receipts.values().next().value : null;
-      oscHints.push({ id, receiptKey, ambiguous, receipt: destinations.values().next().value,
-        hint, hintedHub, boundHub, matched, osc, host_id, panelLabel });
-    }
-  }
-  const { receipts, sqliteByOsc, exact } = reconcileReceipts(dbKeys, oscHints, previousReceipts);
-  const reports = new Map();
-  for (const { id, receiptKey, ambiguous, receipt, hint, hintedHub, boundHub, matched, osc, host_id, panelLabel } of oscHints) {
-    const priorKey = sqliteByOsc.get(id);
-    const correlated = receiptKey !== null && (receiptKey === id || receiptKey === priorKey);
-    if (inboundKeys.has(id) || (correlated && inboundKeys.has(receiptKey))) continue;
-    const hub = ambiguous ? null : (correlated ? receipt?.hub : null) ?? hintedHub ?? boundHub;
-    const origin = matched.filter((row) => row.hub === hub);
-    const from = ambiguous ? null : origin.length === 1 ? listenerKey(hub, origin[0].listener_id) : osc;
-    const target = (correlated ? receipt?.to_listener_id : null) ?? hint.to;
-    const alias = hub !== null && identifier(target) ? aliases.get(listenerKey(hub, target)) : undefined;
-    const targetId = alias ?? target;
-    const to = ambiguous || alias === null || !identifier(targetId) || (hub === null && matched.length) ? null :
-      hub !== null ? listenerKey(hub, targetId) : JSON.stringify(['osc-peer', host_id, targetId]);
-    if (id === null && (from === null || to === null)) continue;
-    const useCanonical = correlated && (exact.has(receiptKey) || hintedHub !== null ||
-      (receipt && `${receipt.hub}:${receipt.signal_id}` === (hint.sig ?? hint.id)));
-    const canonicalAlias = correlated ? receiptKey : (priorKey !== undefined && !dbKeys.has(priorKey) ? priorKey : undefined);
-    const identity = useCanonical ? receiptIdentity(receiptKey, receipts.get(receiptKey), false) :
-      receiptIdentity(id, canonicalAlias, canonicalAlias !== undefined && canonicalAlias !== id);
-    const envelope = { ...identity, hub, from, to, from_label: from === null ? null : panelLabel, ts: hint.ts, preview: hint.preview };
-    const reportKey = correlated ? receiptKey : id ?? JSON.stringify([from, to]);
-    const previous = reports.get(reportKey);
-    if (!previous) reports.set(reportKey, envelope);
-    else if (previous.from !== from || previous.to !== to) {
-      reports.set(reportKey, { ...previous, from: null, to: null, from_label: null });
+        .map((row) => [listenerKey(row.hub, canonical(row.hub, row.to_listener_id)), row.to_listener_id]));
+      const ambiguous = evidenceHubs.size > 1 || destinations.size > 1;
+      const receiptHub = hintedHub ?? (evidenceHubs.size === 1 ? matches[0].hub : null);
+      const id = !identifier(bareId) ? null : receiptHub !== null ? signalKey(receiptHub, bareId) :
+        JSON.stringify(['osc-receipt', key, rawId]);
+      if (inboundKeys.has(id)) continue;
+      // A panel binding can supply routing context without proving receipt scope.
+      const hub = receiptHub ?? (ambiguous ? null : boundHub);
+      const origin = matched.filter((row) => row.hub === hub);
+      const from = ambiguous ? null : origin.length === 1 ? listenerKey(hub, origin[0].listener_id) : osc;
+      const target = destinations.values().next().value ?? hint.to;
+      const alias = hub !== null && identifier(target) ? aliases.get(listenerKey(hub, target)) : undefined;
+      const targetId = alias ?? target;
+      const to = ambiguous || alias === null || !identifier(targetId) || (hub === null && matched.length) ? null :
+        hub !== null ? listenerKey(hub, targetId) : JSON.stringify(['osc-peer', host_id, targetId]);
+      if (id === null && (from === null || to === null)) continue;
+      const envelope = { id, hub, from, to, from_label: from === null ? null : panelLabel, ts: hint.ts, preview: hint.preview };
+      const reportKey = id ?? JSON.stringify([from, to]);
+      const previous = reports.get(reportKey);
+      if (!previous) reports.set(reportKey, envelope);
+      else if (previous.from !== from || previous.to !== to) {
+        reports.set(reportKey, { ...previous, from: null, to: null, from_label: null });
+      }
     }
   }
   for (const { hub, listener_id, harness } of listeners) {
@@ -431,47 +371,27 @@ function projectTopology(panels, db, hostId, directory = [], previousReceipts) {
       from = node(id, 'remote', title || (human ? '@Human' : 'Peer'), human ? 'human' : 'peer', hub);
     }
     const unread = row.acknowledged_at_ms == null;
-    const key = signalKey(hub, signal_id);
-    return [{ ...receiptIdentity(key, receipts.get(key)), hub, from, to, direction: 'inbound', from_label: from_title,
+    return [{ id: signalKey(hub, signal_id), hub, from, to, direction: 'inbound', from_label: from_title,
       ts, unread, acknowledged: !unread, preview }];
   });
   const txHints = [...reports.values()];
   for (const { to, hub } of txHints) {
     if (to !== null) node(to, 'remote', 'Peer', 'peer', hub);
   }
-  // SQLite retains at most 400 rows. Evict older OSC-only associations first.
-  for (const key of receipts.keys()) {
-    if (receipts.size <= RECEIPT_HISTORY_LIMIT) break;
-    if (!dbKeys.has(key)) receipts.delete(key);
-  }
-  return { receipts, topology: { nodes: [...nodes.values()], sqliteSignals, txHints, focusedNodes, boundNodes,
-    panelBindings: Object.fromEntries(bindings), unreadCount: unread } };
-}
-
-function project(observation, panels, previousReceipts) {
-  const { daemon, db, db_status = 'disabled', hostId = 'local', nowMs, directory } = observation ?? {};
-  const { topology, receipts } = projectTopology(panels, db, hostId, directory, previousReceipts);
-  const hasTopology = topology.nodes.length > 0;
-  const lifecycle = db_status === 'degraded' || db_status === 'stale' ? db_status : daemon ? 'running' : 'unloaded';
-  const source = db ? 'sqlite' : hasTopology ? 'osc_only' : 'disabled';
-  const unreadCount = db_status === 'degraded' && source === 'disabled' ? null : topology.unreadCount;
-  return { receipts, model: { ...buildCitoModel({ ...topology, lifecycle, db_status, source, unreadCount, nowMs }),
-    citoAvailable: Boolean(daemon || db || hasTopology) } };
+  return { nodes: [...nodes.values()], sqliteSignals, txHints, focusedNodes, boundNodes,
+    panelBindings: Object.fromEntries(bindings), unreadCount: unread };
 }
 
 /** Render one observation against the current Rex panels, without I/O or history. */
 export function projectCitoForPanels(observation, panels = []) {
-  return project(observation, panels).model;
-}
-
-/** A publishing stream retains receipt IDs across consecutive projections. */
-export function createCitoProjection() {
-  let receipts;
-  return (observation, panels = []) => {
-    const next = project(observation, panels, receipts);
-    receipts = next.receipts;
-    return next.model;
-  };
+  const { daemon, db, db_status = 'disabled', hostId = 'local', nowMs, directory } = observation ?? {};
+  const topology = projectTopology(panels, db, hostId, directory);
+  const hasTopology = topology.nodes.length > 0;
+  const lifecycle = db_status === 'degraded' || db_status === 'stale' ? db_status : daemon ? 'running' : 'unloaded';
+  const source = db ? 'sqlite' : hasTopology ? 'osc_only' : 'disabled';
+  const unreadCount = db_status === 'degraded' && source === 'disabled' ? null : topology.unreadCount;
+  return { ...buildCitoModel({ ...topology, lifecycle, db_status, source, unreadCount, nowMs }),
+    citoAvailable: Boolean(daemon || db || hasTopology) };
 }
 
 /** Passive Cito view. Call observe from the independent poller, not from Rex or HTTP handlers.
@@ -482,7 +402,6 @@ export function createCitoCollector({ citoPort, citoDb = 'auto', citoHostId = 'l
   sqliteBin = 'sqlite3', tempRoot = tmpdir(), statFile = stat, fetchHealth = globalThis.fetch,
   healthTimeoutMs = 400, now = Date.now, citoHub = env.FLEET_CITO_HUB, citoBin = 'cito', monotonicNow = () => performance.now(),
 } = {}) {
-  const project = createCitoProjection();
   let lastGood;
   let pending;
   let directory;
@@ -515,7 +434,7 @@ export function createCitoCollector({ citoPort, citoDb = 'auto', citoHostId = 'l
     return pending ??= readObservation().finally(() => { pending = undefined; });
   }
   async function collect(panels = []) {
-    return project(await observe(), panels);
+    return projectCitoForPanels(await observe(), panels);
   }
   return { collect, observe };
 }

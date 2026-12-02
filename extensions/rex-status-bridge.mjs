@@ -4,6 +4,7 @@ import { access, open, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
 import { clipUtf8, preview as c7Preview, previewIdentity, stripLegacyToolEmoji } from '../src/core/c7-redact.mjs';
+import { normalizeCitoReceipt } from '../src/core/cito-model.mjs';
 import { validHostSys } from '../src/core/host-sys.mjs';
 import { personaIcon } from '../src/core/persona.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
@@ -821,12 +822,14 @@ export default function rexStatusBridge(pi, {
     if (!event.isError && name === 'cito_send') {
       const data = receipt(event.result, (r) => typeof r.to === 'string' && typeof r.signal_id === 'string');
       const to = previewIdentity(data.to, 128);
-      const sig = previewIdentity(data.signal_id, 128);
-      const hub = previewIdentity(data.hub, 128);
-      // Keep legacy unscoped hints, but never use them to establish a duplicate.
-      if (to && sig && (data.hub === undefined || hub) &&
-          !(hub && s.citoTx.some((row) => row.hub === hub && row.sig === sig))) {
-        s.citoTx = [{ to, sig, hub, ts: wallClock() }, ...s.citoTx].slice(0, TRAIL_LIMIT);
+      const rawId = previewIdentity(data.signal_id, 128);
+      const rawHub = previewIdentity(data.hub, 128);
+      if (to && rawId && (data.hub === undefined || rawHub)) {
+        const { id: sig, hub } = normalizeCitoReceipt(rawId, rawHub);
+        // Unscoped hints cannot establish a duplicate at capture time.
+        if (!hub || !s.citoTx.some((row) => row.hub === hub && row.sig === sig)) {
+          s.citoTx = [{ to, sig, hub: hub ?? undefined, ts: wallClock() }, ...s.citoTx].slice(0, TRAIL_LIMIT);
+        }
       }
     }
     if (!event.isError && name === 'larva_subagent') {

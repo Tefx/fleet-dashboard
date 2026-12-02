@@ -7,7 +7,7 @@ import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
-import { createCitoProjection } from '../collectors/cito-collector.mjs';
+import { projectCitoForPanels } from '../collectors/cito-collector.mjs';
 import { buildCitoModel } from '../core/cito-model.mjs';
 import { getSpritePayload } from '../core/sprites.mjs';
 
@@ -186,8 +186,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   let snapshot = rexCollector.getSnapshot();
   let integrations = observedIntegrations(snapshot.panels);
   let observation;
-  const projectCito = createCitoProjection();
-  let cito = projectCito(observation, snapshot.panels);
+  let cito = projectCitoForPanels(observation, snapshot.panels);
   let snapshotRev = 0;
   let frame;
   let citoWork;
@@ -222,7 +221,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   }
 
   function publish() {
-    cito = projectCito(observation, snapshot.panels);
+    cito = projectCitoForPanels(observation, snapshot.panels);
     snapshotRev++;
     frame = undefined;
     for (const client of clients) {
