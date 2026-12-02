@@ -1,6 +1,6 @@
 ---
 version: alpha
-name: "Fleet Dashboard — v0.7.0 Swiss Precision Lithography × Living Pixel Diorama"
+name: "Fleet Dashboard — v0.8.0 Swiss Precision Lithography × Living Pixel Diorama"
 description: "Matte gallery cotton-paper telemetry design system pairing Swiss typographic precision with a unified 28-color living pixel diorama (role-scoped active phase runway, integer-scaled companion entourages, smooth Bézier cross-host Kinetic Constellation Cito mesh, distilled prose & graphical vitals, frameless 4-rung LED host meters, Standby Hangar, Mission grouping, two-stage quiet gallery composure, and Samsung The Frame Tizen 10-foot remote shell) for zero-build ES2020 web, tablet, mobile, and 4K/1080p TV wallboard surfaces."
 colors:
   ground: "#F4F1EA"
@@ -414,18 +414,18 @@ components:
     rounded: "{rounded.none}"
 ---
 
-# Fleet Dashboard — v0.4.0 "The Frame Passe-Partout" Design System Specification
+# Fleet Dashboard — v0.8.0 "The Frame Passe-Partout" Design System Specification
 
 ## Overview
 
 ### Aesthetic Direction: "The Frame Passe-Partout" (Architectural Gallery Wallboard)
 
-`fleet-dashboard` v0.4.0 is a read-only multi-host agent observability wallboard and interactive inspector spanning living-room Samsung The Frame 4K TVs (`?mode=tv`), desktop monitors, MacBooks, iPad Pro 11", iPad mini 8.3", and mobile phones (`/`). Its visual language is **"The Frame Passe-Partout"**—combining the warm matte cotton-paper calmness of an architectural print mounted on a living-room gallery wall with the precision tabular instrumentation of a native macOS / hardware telemetry surface.
+`fleet-dashboard` v0.8.0 is a read-only multi-host agent observability wallboard and interactive inspector spanning living-room Samsung The Frame 4K TVs (`?mode=tv`), desktop monitors, MacBooks, iPad Pro 11", iPad mini 8.3", and mobile phones (`/`). Its visual language is **"The Frame Passe-Partout"**—combining the warm matte cotton-paper calmness of an architectural print mounted on a living-room gallery wall with the precision tabular instrumentation of a native macOS / hardware telemetry surface.
 
 - **`[SHARP]` Daylight Matte Cotton Paper by Default (`#F4F1EA`)**: Unlike cold glowing neon-on-black SaaS dashboards that announce "server rack" in a living room, `:root` defaults to warm matte gallery cotton paper (`#F4F1EA`) with archival mineral inks (`#1A1917` charcoal, `#1C537A` Prussian blue, `#1D6040` mineral forest, `#8A4A08` raw ochre, `#A12E22` Venetian vermilion, `#5E3E75` aubergine). An optional warm-graphite dark theme (`?theme=dark`, `:root.theme-dark` — "Gallery Obsidian & Apple Pro Graphite") is available on explicit query selection, never forced by default.
 - **`[SHARP]` Typography, Ink, and Instrument SVG Over Box & Emoji Clutter**: Visual hierarchy is carried by a strict two-voice MacBook + The Frame system font pairing (`--font-sans` editorial structure + `--font-mono` `tabular-nums` telemetry), semantic mineral ink colors, monochrome `16×16` vector instrument SVGs (`web/icons.mjs`), Unicode geometric persona monograms (`Emoji_Presentation = false`), `3px` left state rules, and `1px` warm-linen hairlines (`#D8D2C6`). Consumer emoji chrome and rounded pill borders around inline telemetry words ("pill-soup") are strictly prohibited (`avoidFor`: consumer emojis in status/role/host chrome, or wrapping `Blocked`, `Work`, `$cost`, `sub`, `rem`, `Nunc`, `Cito`, or `host` strings in `border-radius: 999px` pills).
 - **`[SHARP]` Single-Column Full-Width Fleet Stage**: The agent roster is always a **1-column full-width list** inside the Left Stage (and on portrait tablets/phones), never a 2-column card grid. Active agents render 3 aligned horizontal lines beside a crisp integer-scaled `20×20` pixel-art sprite; idle agents collapse to a single `28–30px` (`56px` on native 4K `DPR=1`, at least `44px` on touch) aligned line with protected non-shrinking metrics so 12–18 agents remain legible simultaneously with zero headline truncation or vertical collision.
-- **`[SHARP]` Zero-Cannibalization Spatial Partitioning**: Host telemetry lives as a compact **Left-Bottom Host Telemetry Strip** (`1` aligned tabular row + `110×22px` inline `<canvas>` 15-minute dual-line sparkline per host, up to 3 hosts in `?mode=tv`), freeing the entire Right-Bottom pane (`36%` height) exclusively for **Cito Mesh** so neither host sparklines nor peer topology ever crushes the other.
+- **`[SHARP]` Zero-Cannibalization Spatial Partitioning**: Host telemetry lives as a compact **Left-Bottom Host Telemetry Strip** (`1` aligned tabular row + `110×22px` inline `<canvas>` 15-minute dual-line sparkline per host, up to 3 hosts in `?mode=tv`), freeing the entire Right-Bottom pane (`46%` height by default, `48%` on compact wallboards) exclusively for **Cito Mesh** so neither host sparklines nor peer topology ever crushes the other.
 - **`[SHARP]` Single Sprite Authority**: Pixel-art sprites animate directly inside Left Stage active rows (`40×40px` `2×`, `60×60px` `3×`, or `120×120px` `6×` integer multiples of `20×20`). The Right Workbench (`Inspect` / TV Workbench) omits the duplicate `120×120` hero sprite (`avoidFor`: stealing horizontal width from `$cost`, `CTX`, `Turns`, and `Git` vitals in the Right Workbench).
 
 ### Binding Architectural & Runtime Guardrails
@@ -566,7 +566,7 @@ Zero external webfonts are loaded; typography relies on native Apple (`SF Pro` /
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
 │ MASTHEAD (1 row): Fleet Dashboard   [!]0 [/]4 ((o))2 (v)1 (c)8 · [::]3 (t)1 <->5  [Live] │
 ├─────────────────────────────────────────────┬────────────────────────────────────────────┤
-│ LEFT STAGE (52% width, flex: 1 1 0)         │ RIGHT WORKBENCH (48% width, 64% height)    │
+│ LEFT STAGE (52% width, flex: 1 1 0)         │ RIGHT WORKBENCH (48% width, 54% height)    │
 │ ── ◈ ORCHESTRATORS · 3 ──────────────────── │ [Inspect] [Plan] [Cito] [Hosts]  (or TV)   │
 │ [Sprite] [#1] acme-api:main  ◈ orch · Cyrus │ [#1] acme-api:main · ◈ Cyrus · workstation │
 │   60x60  ((o)) Sub 7h [████░░] 3/6 $4.20    │ CTX 68k/200k 34% | Turns 42·91% | $4.20 | ±│
@@ -575,7 +575,7 @@ Zero external webfonts are loaded; typography relies on native Apple (`SF Pro` /
 │ [#5] auth-svc:main  ◈ orch · Minerva  1d wk │ ── FLEET PULSE ─────────────────────────── │
 │ ── △ ARCHITECTS · 2 ─────────────────────── │ 02:18:26 [/] fleet-dashboard · Imhotep wrk │
 │ [Sprite] [#9] web-ui:main    △ arch · Brune ├────────────────────────────────────────────┤
-│   60x60  [/] Work 37s CTX [███░░░] 45% $1.0 │ RIGHT-BOTTOM CITO MESH (48% w, 36% height) │
+│   60x60  [/] Work 37s CTX [███░░░] 45% $1.0 │ RIGHT-BOTTOM CITO MESH (48% w, 46% height) │
 │          ▎ Reading styles.css      buildbox │ ── CITO MESH · 4 ACTIVE · 2 UNREAD ─────── │
 │─────────────────────────────────────────────│ LOCAL                 REMOTE / HUMAN       │
 │ LEFT-BOTTOM HOST TELEMETRY STRIP (flex:0 0) │ loc·π-acme-orch ──●2▶ rem·@alice           │
@@ -591,9 +591,9 @@ Every device class has deterministic non-overlapping CSS media rules with zero f
 
 | Tier | Target Hardware & Mode | CSS Viewport (`W×H`) & DPR | Macro Layout & Alignment Rule |
 |---|---|---|---|
-| **T1a · 4K TV (`DPR=2`)** | Samsung The Frame / Tizen 6.5+ / Apple TV / 4K Browser `?mode=tv` | `1920×1080` (`DPR=2`) | Locked `100vh`/`100dvh`, `52% / 48%` columns, `60×60px` (`3×`) sprites, `16px` font floor, `64fr / 36fr` right split (`Cito >= 200px`). |
+| **T1a · 4K TV (`DPR=2`)** | Samsung The Frame / Tizen 6.5+ / Apple TV / 4K Browser `?mode=tv` | `1920×1080` (`DPR=2`) | Locked `100vh`/`100dvh`, `52% / 48%` columns, `60×60px` (`3×`) sprites, `16px` font floor, `54:46` right split (`--workbench-share: 54`, `--cito-share: 46`, `Cito >= 224px`). |
 | **T1b · Native 4K TV (`DPR=1`)** | RPi Chromium `--kiosk` on 4K HDMI / 4K Monitor `?mode=tv` (`@media (min-width: 2560px) and (min-height: 1400px)`) | `3840×2160` (`DPR=1`) | Locked `100vh`/`100dvh`, explicit `2×` geometry & typography scale: `84px` Masthead, `120×120px` (`6×`) sprites, `24px` font floor, `.vitals-strip` `column-gap: 20px`, Workbench heading gap `16px`, `.spotlight-columns` gap `24px`, `220×40px` sparklines, `Cito >= 440px` with proportional SVG `viewBox` width (up to `1800px`, keeping Cito text `24–26px`). |
-| **T1c · Compact Wallboard** | 14"–16" Laptop / Preview Window `?mode=tv` (`@media (max-height: 920px)`) | `1440×850`, `1470×849` | Locked `100vh`/`100dvh`, `40px` Masthead, `40×40px` (`2×`) sprites, `68px` active / `28px` idle rows, `27px` host rows, `62fr / 38fr` right split (`Cito >= 170px`). |
+| **T1c · Compact Wallboard** | 14"–16" Laptop / Preview Window `?mode=tv` (`@media (max-height: 920px)`) | `1440×850`, `1470×849` | Locked `100vh`/`100dvh`, `40px` Masthead, `40×40px` (`2×`) sprites, `68px` active / `28px` idle rows, `27px` host rows, `52:48` right split (`--workbench-share: 52`, `--cito-share: 48`, `Cito >= 220px`). |
 | **T2 · Desktop & Laptop (`/`)** | macOS / Linux / Windows Browsers (`min-width: 1024px` and `min-height: 781px`) | `1440×900`, `1470×849`, `1280×800` | Locked `100vh`/`100dvh` dual-pane (`52% / 48%`), independent vertical scroll in Left Stage and single-scroll-owner `#workbench` (`[Inspect] [Plan] [Cito] [Hosts]`), sticky bottom Host Strip, docked `Cito >= 200px`. |
 | **T3 · iPad Pro 11" Landscape (`/`)** | iPadOS Safari / PWA (`min-width: 1024px`, `< 1280px` width) | `1210×834`, `1194×834` (`754–834px` `100dvh`, `DPR=2`) | Dual-pane (`52% / 48%`), `>= 44×44px` touch hit targets, responsive 2-line Workbench header (`< 1280px`), single scroll owner `#workbench` (no nested `.pulse` scroll trap), docked `Cito >= 180px`. |
 | **T4 · iPad mini 8.3" Landscape (`/`)** | Compact-Height Dual-Pane (`@media (min-width: 1024px) and (max-height: 780px)`) | `1133×744` (`668–744px` `100dvh`, `DPR=2`) | Tight-height dual-pane: `44px` touch Masthead, `62px` compact active rows (`40×40px` sprite), 2-line Workbench header, single scroll owner `#workbench`, max 2 inline host rows (`+K` link to `Hosts` tab), `Cito` floor `156px` (if `100dvh < 620px`, collapses to a **`>= 44px` (`44px`)** touch-safe summary bar). |
@@ -625,9 +625,9 @@ Every flex/grid parent along the vertical chain MUST declare `min-height: 0` and
    - **Left Column (`980px` normal / `944px` urgent)**:
      - Host Telemetry Strip (up to 3 hosts): `1px` top border + `24px` hairline header + `3 × 32px` rows = **`121px`** (`89px` for 2 hosts).
      - Left Stage List + Read-Only Page Caption: **`859px`** normal (`823px` urgent; `891px` for 2 hosts). Fits `2` group headers (`48px`) + `6` Active Rows (`6 × 72px = 432px`) + `11` Idle Rows (`11 × 30px = 330px`) + `24px` read-only page caption = **`834px <= 859px`** (17 agents on Page 1 with zero overflow).
-   - **Right Column (`980px` normal / `944px` urgent, `64:36` split after `10px` dock gap)**:
-     - Right-Top TV Workbench: **`620px`** normal (`597px` urgent; summarizes secondary rows cleanly before clipping in ambient mode and scrolls cleanly in `user_pinned` Zone B).
-     - Right-Bottom `CITO MESH`: **`350px`** normal (`337px` urgent — `>= 200px` invariant satisfied with `137px+` margin).
+   - **Right Column (`980px` normal / `944px` urgent, `54:46` flex share after `8px` dock gap)**:
+     - Right-Top TV Workbench: **`525px`** normal (`505px` urgent; summarizes secondary rows cleanly before clipping in ambient mode and scrolls cleanly in `user_pinned` Zone B).
+     - Right-Bottom `CITO MESH`: **`447px`** normal (`431px` urgent — `>= 224px` invariant satisfied with `207px+` margin).
 
 2. **`3840×2160` (`?mode=tv` Native 4K `DPR=1` — Bezel Safe Padding `48px 56px`)**:
    - Exact `2×` vertical budget of `1920×1080`: `2160px` − `96px` (`48px` top/bottom) padding = `2064px`; `84px` Masthead + `16px` gap = `100px`; Workspace = **`1964px`** normal (`1892px` urgent).
@@ -640,14 +640,14 @@ Every flex/grid parent along the vertical chain MUST declare `min-height: 0` and
    - **Left Column (`784px`)**:
      - Host Telemetry Strip (max 3 hosts): `20px` header + `3 × 27px` rows = **`101px`** (`74px` for 2 hosts), plus the `1px` top border.
      - Left Stage List and paging: **`682px`** (`709px` for 2 hosts) at `1440×850`. Fits `7` group headers (`7 × 20px = 140px`) + `6` Active Rows (`6 × 68px = 408px`) + `4` Idle Rows (`4 × 28px = 112px`) + `20px` paging controls = **`680px <= 682px`** (10 mixed-persona agents on Page 1 above three aligned host rows).
-   - **Right Column (`784px`, `grid-template-rows: minmax(0, 62fr) minmax(170px, 38fr)`, `gap: 8px`)**:
-     - Right-Top TV Workbench: **`481px`** (`30px` anchor header + `38px` single-row 4-cell vitals strip + `128px` compact Plan + top 3 DAG steps + `152px` 2-col Subagents [up to 2 rows] / Tool Trail [up to 2 rows] & Intent / Nunc [up to 2 slots] + `112px` `FLEET PULSE` [header + 4 events] + `21px` gaps = **`481px`**).
-     - Right-Bottom `CITO MESH`: **`295px`** (`>= 170px` invariant satisfied with `125px` margin: `22px` header + `225px` SVG [up to 6 peers/rail × `32px` pitch] + `2 × 22px = 44px` signal lines = **`291px <= 295px`**).
+   - **Right Column (`784px`, `52:48` flex share `--workbench-share: 52` / `--cito-share: 48`, `gap: 8px`)**:
+     - Right-Top TV Workbench: **`404px`** (`30px` anchor header + `38px` single-row 4-cell vitals strip + compact Plan + Subagents/Tool Trail & Intent/Nunc + `FLEET PULSE`).
+     - Right-Bottom `CITO MESH`: **`372px`** (`>= 220px` invariant satisfied with `152px` margin).
 
 4. **`1280×800` (`/` Desktop Interactive) & `1210×834` (`/` iPad Pro 11" Landscape)**:
    - At `1280×800`: `800px` − `20px` padding − `48px` (`42px` Masthead + `6px` gap; `44px` on touch iPad Pro) = **`732px`** Workspace (`762px` on `1210×834` fullscreen, `~684px` with Safari URL bar).
    - Left Column: Scrollable Stage (`overflow-y: auto`, `~616px` at `800p`) + Sticky Bottom Host Strip (`20px` + up to `3 × 30px = 110px`).
-   - Right Column (`Inspect` / `Plan` active): Top Workbench (`64%` = **`463px`**, `36px` tab strip `[Inspect] [Plan] [Cito] [Hosts]` or `44px` touch tab strip + single scrollable `#workbench` body, with responsive 2-line Workbench header below `1280px`) + Bottom `CITO MESH` (`36%` = **`261px`**, `min-height: 200px` on desktop / `180px` on iPad Pro Landscape). Selecting `[Cito]` or `[Hosts]` expands `#workbench` to the full **`732px`** column height.
+   - Right Column (`Inspect` / `Plan` active): Top Workbench (`54%` = **`391px`**, `36px` tab strip `[Inspect] [Plan] [Cito] [Hosts]` or `44px` touch tab strip + single scrollable `#workbench` body, with responsive 2-line Workbench header below `1280px`) + Bottom `CITO MESH` (`46%` = **`333px`**, `min-height: 224px` on desktop / `180px` on iPad Pro Landscape). Selecting `[Cito]` or `[Hosts]` expands `#workbench` to the full **`732px`** column height.
 
 5. **`1133×744` (`/` iPad mini 8.3" Landscape — `@media (min-width: 1024px) and (max-height: 780px)`)**:
    - Fullscreen `744px` (`668px` with Safari bar) − `16px` (`8px×2`) padding − `48px` (`44px` touch Masthead + `4px` gap) = **`680px`** (`604px` with Safari bar).
@@ -786,7 +786,7 @@ Docked to the bottom of the Left Column (`border-top: 1px solid var(--line)`):
     3. **Numeric Telemetry Tracks**: Vertically aligned `C%` (`var(--cpu)`), `R%` (`var(--ram)`), `L` (`load1`, with explicit separation from `sw` so 2-digit loads such as `L13.1 sw3.6G` never touch while preserving full trailing `critical` / `STALE` readability), `sw` (`swap_gb`), and health/pressure status (`warn`, `critical`, `eco`, `STALE`, `OFFLINE`, `Warming up`).
     4. **Right-Aligned `<canvas>` Sparkline (`110×22px`, `220×40px` at 4K, `100×20px` at `744p`, `96×20px` mobile)**: 60-slot (`15m`) dual-line `cpu_pct` (`var(--cpu)`) + `mem_pct` (`var(--ram)`) over `1px` `var(--chart-grid)` hairlines, using a distinct stroke pattern/dash when traces coincide so equal CPU and RAM values never hide CPU, and preserving `null` gaps cleanly.
 
-### 6. Right Workbench (`48%` Width, Top `64%` Height) — Full-Width Editorial Stack, Graphical Vitals & OP-1 Seismograph (`[SHARP]`)
+### 6. Right Workbench (`48%` Width, Top `54%` Height) — Full-Width Editorial Stack, Graphical Vitals & OP-1 Seismograph (`[SHARP]`)
 
 - **Single Vertical Scroll Owner (`#workbench`) & Zero Layout/Scroll Shims (`Pi_down`)**: In interactive `/` (`1280×800`, `1210×834`, `1133×744`) and `user_pinned` TV mode, `#workbench` is the **sole vertical scroll container** using native browser scrolling (no `.spotlight-columns` 50/50 squeeze, no `fitAmbientTrail()` per-row reflow loop, and no `pulseSettleTimer` JS scroll-top nudging).
 - **Responsive Focused Agent Anchor Header (`1-Line >= 1280px` · `2-Line < 1280px`)**:
@@ -817,7 +817,7 @@ Replaces the storage-leaking `LOCAL / REMOTE / HUMAN` bipartite rail graph and e
   3. `citoKey` in `web/app.mjs` incorporates joined panel `{ panel_key, display_state, callsign, repo_name }` so actor state halos repaint immediately on panel transitions while preserving urgent danger rings separately from focus ink.
 - **Smooth Bézier Kinetic Constellation (Option A — Zero Jagged Polylines, Zero-Jitter Persistent SVG)**:
   - **Persistent Mounted Scene & Synchronous Relaxation**: Per-container `WeakMap` preserves mounted SVG elements, surviving positions, focus, and active packet animations across 1 Hz updates. Deterministic FNV-1a initial angles + 35-step damped force relaxation (`@Human` focal well at `(0.42W, 0.50H)`, confirmed-repo affinity springs with subtle `1px` dashed project arcs) runs **synchronously (`< 0.2ms`) only on topology/size change**.
-  - **Smooth Cubic Bézier Arcs & Honest Unread/Pause Semantics**: Draws **smooth cubic Bézier curves** (no angular `M...L...` polyline brackets) with opposing-lane symmetric separation for bidirectional pairs and `5px`/`9px` `var(--ground)` bridge underlays so crossing curves read cleanly without collapsing dense graphs (`fit: false`). Bidirectional unread counts use explicit directional counts or a pair-total badge (never docking an aggregate badge onto the wrong reverse lane). Reduced-motion and live Pause freeze animation **without** reusing `stale` dashed strokes.
+  - **Smooth Cubic Bézier Arcs & Honest Unread/Pause Semantics**: Uses `O(1)` parametric **smooth cubic Bézier curves** (no angular `M...L...` polyline brackets and no recursive De Casteljau collision/omission routing) with opposing-lane symmetric separation for bidirectional pairs, CSS `.edge-underlay` `5px`/`9px` `var(--ground)` bridge strokes, and `paint-order: stroke` label halos so crossing curves and labels read cleanly without collapsing dense graphs (`fit: false`). Bidirectional unread counts use explicit directional counts or a pair-total badge (never docking an aggregate badge onto the wrong reverse lane). Reduced-motion and live Pause freeze animation **without** reusing `stale` dashed strokes.
   - **Pixel Sprite Nodes & Single-Flight Packet Pulses**: Actors render cached integer-scaled SVG `<image href="data:image/png;base64,...">` sprites (`image-rendering: pixelated`, graceful fallback to geometric role-monogram circles) with two-line editorial labels (`◈ Cyrus` / `cito`); a single bounded `rAF` per container animates a `4×4` pixel packet pulse **only** on genuinely new `signal.id` arrivals.
 - **Measured Drawable Admission Bounds & Single-Column Fallback (`[SHARP]`)**:
   - Measured **after** heading, Telegraph Ledger lines, and chrome (`8px` min node separation, `12px`/`18px` edge clearance):

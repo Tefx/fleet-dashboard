@@ -2,7 +2,7 @@
 
 Fleet Dashboard monitors Pi coding agents in Rex terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves the same zero-build app on phones, tablets, desktops, and TV wallboards.
 
-## What's new in v0.7.0: Clearer telemetry, prose, and Cito routes
+## What's new in v0.8.0: Canonical topology, modular web views, and clearer telemetry
 
 Daylight Cotton Paper (`#F4F1EA`) is the default. Add `?theme=dark` to opt into Gallery Obsidian, or combine it with the wallboard layout using `?mode=tv&theme=dark`. The two-voice typography uses system sans-serif for controls, headings, and prose, and tabular monospace for telemetry and technical identifiers. No webfonts are downloaded.
 
@@ -149,4 +149,4 @@ If you only use remote Rex endpoints, omit the socket mount and use an explicit 
 
 The native CLI, single container, and zero-build browser app remain available alongside the optional Tizen wrapper. The systemd kiosk service (`deploy/systemd/`) and standalone terminal HUD CLI (`bin/fleet-tui.mjs`) remain deferred. Rex host auto-discovery, Docker Compose (`docker-compose`), NAS-specific orchestration, a frontend bundler, and a `libghostty` wrapper are out of scope.
 
-The npm tarball contains 23 files: the manifest, CLI, Pi extension, hub source, web assets, and this README. The Tizen wrapper, tests, design documents, and Dockerfile are available separately in the source checkout. Run `node --test` there to verify the project, and see `docs/ARCHITECTURE.md` for the wire contract and phased design.
+The npm tarball contains 28 files: the manifest, CLI, Pi extension, hub source, web assets, and this README. The Tizen wrapper, tests, design documents, and Dockerfile are available separately in the source checkout. Run `node --test` there to verify the project (SQLite-backed Cito tests skip when `sqlite3` is absent, and Tizen archive/manifest tests skip when `xmllint`, `zip`, or `unzip` is absent), and see `docs/ARCHITECTURE.md` for the wire contract and phased design.

@@ -1,6 +1,6 @@
-# Fleet Dashboard — Architecture Contract (v0.7.0)
+# Fleet Dashboard — Architecture Contract (v0.8.0)
 
-This document describes the v0.7.0 release contract. See `docs/DESIGN.md` for the Swiss Precision Lithography × Living Pixel Diorama visual and interaction design.
+This document describes the v0.8.0 release contract. See `docs/DESIGN.md` for the Swiss Precision Lithography × Living Pixel Diorama visual and interaction design.
 
 ---
 
@@ -11,7 +11,7 @@ This document describes the v0.7.0 release contract. See `docs/DESIGN.md` for th
   - **Producer (`extensions/rex-status-bridge.ts`)**: Bundled Pi extension emitting OSC 7501 `program_status` records (`pi/meta`, `pi/detail`, `pi/nunc`, `vectl/plan`, `<= 1800B` UTF-8 per record, with C7 credential/shell-arg redaction), directly sharing `src/core/{host-sys,persona}.mjs` so producer and consumer schemas evolve together with zero drift.
   - **Shared Core (`src/core/*`)**: Pure, ANSI-free and DOM-free domain substrate consumed by both the graphical web hub (`bin/fleet-hub.mjs`) and the planned Phase 2/3 terminal HUD client (`bin/fleet-tui.mjs`).
   - **Read-Only Hub & Web UI (`src/collectors/*`, `src/server/*`, `web/`, `Dockerfile`)**: Standalone HTTP/SSE server, zero-build ES2020 graphical web frontend, single `Dockerfile`, and deterministic `node --test` suite.
-- **npm distribution**: The manifest and README ship with `bin/`, `extensions/`, `src/`, and `web/`, for 23 files total. The optional `deploy/tizen/` wrapper, tests, architecture and design documents, the work plan, and the Dockerfile remain in the source checkout.
+- **npm distribution**: The manifest and README ship with `bin/`, `extensions/`, `src/`, and `web/`, for 28 files total. The optional `deploy/tizen/` wrapper, tests, architecture and design documents, the work plan, and the Dockerfile remain in the source checkout.
 - **Existing local Rex HUDs** run independently and do not share the dashboard's cache or lock files.
 - **Optional ecosystem integrations (zero hard dependencies)**:
   - `pi-larva`, `vectl`, `pi-nunc`, and `cito` MUST NEVER be hard runtime dependencies or imported directly. Each is probed optionally and degrades cleanly when absent (`persona` -> default engineer, `subagents` -> `[]`, `vectl/plan` -> omitted, `pi/nunc` -> omitted, `cito.lifecycle` -> `"unloaded"`).
@@ -41,17 +41,19 @@ fleet-dashboard/
 ├── AGENTS.md
 ├── docs/ARCHITECTURE.md
 ├── extensions/
-│   └── rex-status-bridge.ts     # Canonical Pi OSC 7501 producer (shares src/core/{host-sys,persona}.mjs; zero hard deps on larva/vectl/nunc/cito)
+│   ├── rex-status-bridge.mjs    # Runtime Pi OSC 7501 producer (shares src/core/{c7-redact,host-sys,persona}.mjs; zero hard deps)
+│   └── rex-status-bridge.ts     # TypeScript entrypoint re-exporting rex-status-bridge.mjs
 ├── bin/
 │   ├── fleet-hub.mjs            # CLI entry, config load, same-UID native version handover, graceful shutdown
 │   └── fleet-tui.mjs            # Phase 2/3 planned: terminal HUD client sharing src/core/* (direct or --hub <url>)
 ├── src/
 │   ├── core/
-│   │   ├── normalize.mjs        # Composite panel_key = JSON.stringify([host_id, block_id]), effectivePanelState, deltaEvents
+│   │   ├── c7-redact.mjs        # C7 credential, header, option, and URL-userinfo redaction shared with the bridge
+│   │   ├── normalize.mjs        # Composite panel_key = JSON.stringify([host_id, block_id]), effectivePanelState, display_summary, deltaEvents
 │   │   ├── persona.mjs          # Shared role classification, archetypes, and deterministic callsigns
 │   │   ├── sprites.mjs          # Agent, human, and companion frames + palette + ETag
 │   │   ├── ring-buffer.mjs      # 60 slots x 15s = 15m monotonic HostHistoryRing with null gap semantics
-│   │   └── cito-model.mjs       # Bare v1 mesh decoder, SID-first binding, bounded topology & previews
+│   │   └── cito-model.mjs       # Bare v1 mesh decoder, SID-first binding, canonical { actors, routes, signals, topology_counts }, nullable unread_count
 │   ├── collectors/
 │   │   ├── rex-collector.mjs    # --autostart=false single-flight collector, debounced events, 0-client idle sleep
 │   │   ├── host-sys.mjs         # Pure in-memory monotonic host CPU/RAM/Load sampler (macOS + Linux /proc)
@@ -59,15 +61,19 @@ fleet-dashboard/
 │   └── server/http-server.mjs   # GET/HEAD router, Host DNS-rebinding allowlist, static ETag table, SSE backpressure
 ├── web/
 │   ├── index.html               # Responsive interactive mode, ?mode=tv wallboard, ?theme=dark opt-in
-│   ├── styles.css               # Daylight Cotton Paper and Gallery Obsidian palettes, responsive layout
-│   ├── app.mjs                  # EventSource sync, 35s heartbeat watchdog, DOM rendering
+│   ├── styles.css               # Daylight Cotton Paper and Gallery Obsidian palettes, 54:46 TV right split, responsive layout
+│   ├── app.mjs                  # EventSource sync, 35s heartbeat watchdog, shell coordination across roster & workbench
+│   ├── roster.mjs               # Stage grouping, filtering, pagination, Standby Hangar, and keyed agent rows
+│   ├── workbench.mjs            # Inspect, Plan DAG, Nunc memory, and Fleet Pulse Workbench renderer
 │   ├── icons.mjs                # Monochrome SVG instrument icons built with createElementNS
 │   ├── markdown-inline.mjs      # Safe inline Markdown and Unicode math projection
 │   ├── focus-controller.mjs     # Single FocusState machine, urgent preemption, 3m quiet / 10m dim
 │   ├── canvas-widgets.mjs       # Integer-scaled sprites, host racks, sparklines, and Fleet Pulse seismograph
-│   └── cito-graph.mjs           # Canonical actors, persistent SVG constellation, route list & signal ledger
+│   ├── cito-graph.mjs           # Canonical actors, O(1) parametric Bézier SVG constellation, route list & signal ledger
+│   ├── apple-touch-icon.png     # Touch home-screen icon
+│   └── favicon.png              # Browser favicon
 ├── deploy/tizen/                # Source-only standalone Samsung TV .wgt wrapper
-└── test/                        # Zero-dependency node --test deterministic suite
+└── test/                        # Zero-dependency node --test deterministic suite (optional sqlite3, xmllint, zip, unzip gating)
 ```
 
 ### 2.2 CLI, Configuration & Native Handover
@@ -100,7 +106,8 @@ fleet-dashboard/
 - Core invariants:
   - Injective cross-host key: `panel_key = JSON.stringify([host_id, block_id])`.
   - Stateless server-side `done` window (`age_sec < 300`; no shared mutable `unreadDoneIds` across viewers).
-  - `deltaEvents` compares visible state by panel key but computes plan and subagent deltas only across matching Rex `session_id` values on that panel. `planProgress` deduplicates sibling views by host, unchanged working directory, and project, comparing the maximum counter at each endpoint. It prefers the lifetime completed-step counter; legacy remaining-step counters are used only within a comparable phase/total scope and are not added to lifetime progress.
+  - `display_summary` partitions panels across 8 disjoint `display_state` buckets (`blocked`, `error`, `unattended`, `working`, `sub_wait`, `rem_wait`, `done`, `idle`) summing to `total_panels`, while `summary` retains legacy compatibility counters.
+  - `deltaEvents` emits structured `{ kind, panel_key, ts, from, to, actor, action, reason, text }` records, comparing visible state by `panel_key` and computing plan and subagent deltas only across matching Rex `session_id` values on that panel. `planProgress` deduplicates sibling views by host, unchanged working directory, and project, comparing the maximum counter at each endpoint. It prefers the lifetime completed-step counter; legacy remaining-step counters are used only within a comparable phase/total scope and are not added to lifetime progress.
   - `HostHistoryRing`: `60 x 15s = 15m` monotonic slots accepting samples where `-5000ms <= (nowMs - sys.ts) <= 45000ms` and `sys.ts` advances. Sleep, offline, and `eco` periods MUST encode `null` gaps (never zero-fill or forward-fill).
 
 ### 2.4 Collectors & Cito Passive Degradation
@@ -110,7 +117,7 @@ fleet-dashboard/
 - **Cito Collector**: Decodes bare v1 `pi/meta.mesh` (the bridge strips the `"Cito · "` prefix). Binds panels by exact non-truncated `sid === listener.session_id`; PID fallback requires no SID, a non-stale panel, and `panel.host_id === citoHostId`. Reads SQLite with `?immutable=1` when no `-wal` exists; otherwise clones `db + db-wal` (never `-shm`) into `os.tmpdir()`. Both paths use `(dev, ino, size, mtimeNs, ctimeNs)` consistency checks and bounded result sets (`LIMIT 200`).
   - **Legacy SQLite schemas**: The collector supports the 2×2 matrix of sent-idempotency table present/absent × harness columns present/absent. It probes `local_sent_idempotency`, `local_listeners.harness`, and `local_signals.from_harness` separately, so partially upgraded schemas also work. An absent table yields no sent receipts; absent columns project `NULL` without blocking the base query.
   - **Optional identity directory**: `FLEET_CITO_HUB` opts into one named hub. Only after a successful local daemon health check, the single-flight collector can call `cito find --json --hub <name> --limit 50` without a shell, with a 20-second monotonic cadence limit, a 2-second timeout, and a 256 KiB output cap. Only matching-hub `session_id` ↔ `listener_id`/`public_id` identity evidence is used. It can fill missing local identity fields or resolve remote Rex panels with signal or OSC evidence; it never supplies unread counts, previews, or departure evidence. Missing CLI, failed lookups, and an unconfigured hub do not prevent SQLite or OSC collection.
-  - **Additive `cito` fields**: Wire nodes retain their `rails.local` / `rails.remote` containers and can carry `kind: 'human' | 'agent' | 'peer'`, `panel_key` (null when unbound), and `hub` (null for OSC-only identities). `standby_count` counts zero-degree nodes before the per-rail node cap. `panelLabel` resolves from callsign, repo, OSC mesh badge, title, then `Agent`. For a resolved signal destination, `to_label` uses the listener title or `@Human` rather than exposing an opaque ID as the label. The `@Human` label alone does not turn an explicitly typed peer into a human.
+  - **Additive `cito` fields**: Canonical `cito-model` projection emits `{ actors, routes, signals, topology_counts: { standby_count, omitted_active_routes } }` and nullable `unread_count` (`null` when unknown/unavailable rather than coerced to `0`), alongside legacy `rails.local` / `rails.remote` containers. Nodes can carry `kind: 'human' | 'agent' | 'peer'`, `panel_key` (null when unbound), and `hub` (null for OSC-only identities). `standby_count` counts zero-degree nodes before the per-rail node cap. `panelLabel` resolves from callsign, repo, OSC mesh badge, title, then `Agent`. For a resolved signal destination, `to_label` uses the listener title or `@Human` rather than exposing an opaque ID as the label. The `@Human` label alone does not turn an explicitly typed peer into a human.
   - **Status and provenance**: The collector is the sole owner of the last good SQLite result and its original acquisition time. SQLite remains authoritative for local unread counts and previews; the hub reprojects the observation against current Rex panels without a second last-good cache. An inconsistent read reports `stale`; a read error reports `degraded` unless a retained result is reused, in which case it reports `stale`. A successful read replaces the result (`ok`); disabled or unavailable reads clear it (`disabled`). `source` is separate: `sqlite` for SQLite-backed data, `osc_only` for OSC fallback with topology, or `disabled` with neither. Missing optional SQLite support does not generate a degradation alert. Stale or degraded Cito freezes packets, dashes SVG routes, and displays `STALE`.
 
 ### 2.5 Graphical UI/UX Contract (`?mode=tv` + Responsive Web)
@@ -123,8 +130,8 @@ fleet-dashboard/
   - **Standby Hangar**: Show sleep poses for panels idle more than `900s` (after subtracting the `300s` done window when applicable), excluding pinned panels, stale panels, reminders, unread Cito, and updates that omit Cito. Hangar buttons participate in TV Stage navigation. Compact idle rows show at most one exception cue, in priority order: unread Cito, reminders, stale telemetry.
 - **Host telemetry**: `paintHostRack` uses an integer-scaled `8×12` grid for frameless CPU/RAM columns with four LED rungs. Measured zero lights no rungs; missing readings draw no column. The 15-minute sparklines use solid CPU and dashed RAM strokes so both remain visible when they coincide; missing samples remain gaps.
 - **Workbench**: Inspect stacks its prose and sections full-width in one column. `curateIntent` distills recognized skill or persona wrappers into a tag and goal; unrecognized prompts are labeled **Prompt preview**. The graphical Vitals strip adds context and cache gauges, directional token counts, and Git status: green `✓ clean` for verified zero dirty files, insertions, and deletions; numeric changes with a proportional balance bar for nonzero line changes; `—` for unknown. The TV Workbench adds the Plan DAG and Forward Horizon for orchestrators; the web Plan tab is not role-gated. `paintSeismograph` anchors Fleet Pulse to `snapshot.generated_at_ms`, not browser wall time. Omitted events and unverified coverage use an unknown track, not verified silence. The Workbench owns scrolling when pinned and does not duplicate the main roster sprite.
-- **Cito Mesh, Option A — Kinetic Constellation**: `resolveCitoActors` resolves exact scoped listener/public-ID bindings to current panels, unifies human actors into `@Human` (a warm-gold and graphite sprite), and avoids merging distinct actors by title. Readable external titles are preserved; unlabeled peers and peers with opaque labels use short display handles. The per-container `WeakMap` retains the mounted SVG scene across updates; bounded synchronous relaxation runs on geometry changes, not on a continuous physics loop. Routes use cubic Bézier curves with paper-colored underlay strokes at crossings and paired lanes for bidirectional traffic. A new signal on a drawable route can animate a pixel packet; previously seen signals do not replay. Standby listeners are counted separately from active/unread route omissions.
-  - Measure drawable space after reserving heading and ledger space. The Constellation requires `1040×300` at native 4K TV, `700×200` on other TV viewports, `520×144` in the web dock, or `520×272` in the full web Cito tab. Below bounds, the Single-Column route list uses the same canonical identities instead of shrinking the graph.
+- **Cito Mesh, Option A — Kinetic Constellation**: `resolveCitoActors` resolves exact scoped listener/public-ID bindings to current panels, unifies human actors into `@Human` (a warm-gold and graphite sprite), and avoids merging distinct actors by title. Readable external titles are preserved; unlabeled peers and peers with opaque labels use short display handles. The per-container `WeakMap` retains the mounted SVG scene across updates; bounded synchronous relaxation runs on geometry changes, not on a continuous physics loop. Routes use `O(1)` parametric cubic Bézier curves with CSS `.edge-underlay` bridge strokes at crossings, `paint-order: stroke` label halos, and paired lanes for bidirectional traffic (crossings are resolved by SVG paint order, not geometric collision/omission rerouting). A new signal on a drawable route can animate a pixel packet; previously seen signals do not replay. Standby listeners are counted separately from active/unread route omissions.
+  - Measure drawable space after reserving heading and ledger space. The Constellation requires `1040×300` at native 4K TV, `700×200` on other TV viewports, `520×144` in the web dock, or `520×272` in the full web Cito tab. Below bounds, the deterministic single-column route list uses the same canonical identities instead of shrinking the graph.
   - The three-column Telegraph Ledger shows age, sender → recipient, and unread mark/preview (up to two docked, one in a compact dock, or 30 in the full tab). TV hides the dock when there is no Cito data, omission notice, or uncertain status to display.
 - **Single Focus State Machine (`FocusState`)**:
   - `auto_carousel` (`12s` across active panels, auto-paging) -> `auto_preempt` (`blocked | error | unattended`, `10s` across urgent panels) -> `user_pinned` (locks the visible spotlight key; background blockers show a banner without stealing focus). Freeze the `90s` inactivity lease while paused or while Setup/Exit is open, and re-arm it when the overlay closes if playback is not paused.
@@ -154,13 +161,15 @@ fleet-dashboard/
   - **v0.5.0 · Samsung TV**: Source-only Tizen `.wgt` wrapper, hub discovery and DHCP recovery, and three-zone TV remote controls (Sections 2.3, 2.5, and 2.6).
   - **v0.6.0 · Living Pixel Diorama (Phase `v8`)**: Additive sprite, Plan, and Cito contracts (Sections 2.3–2.4) and the Stage, Workbench, Cito, and Quiet Gallery updates (Section 2.5).
   - **v0.7.0 · Telemetry and presentation refinements (Phase `v9`)**: Passive Cito identity joins, collector-owned SQLite fallback, session-fenced events, clock-bounded remote telemetry, and refined Workbench, host meters, and Cito routes (Sections 2.3–2.5).
+  - **v0.8.0 · Canonical topology, modular web views, and architecture hardening (Phase `v10`)**: Extracted `src/core/c7-redact.mjs`, `web/roster.mjs`, and `web/workbench.mjs`; added `display_summary`, structured `deltaEvents`, canonical `cito-model` projection (`actors`, `routes`, `signals`, `topology_counts`, nullable `unread_count`), `O(1)` parametric Bézier routing with `.edge-underlay` and `paint-order: stroke`, and `54:46` default TV right-pane split.
+  - **Optional test-tool gating**: `node --test` runs all core, server, and web tests with zero external dependencies, skipping SQLite-backed Cito tests when `sqlite3` is absent and skipping Tizen archive/manifest tests when `xmllint`, `zip`, or `unzip` is absent.
   - **Deferred**: `deploy/systemd/fleet-kiosk.service` and the standalone terminal HUD (`bin/fleet-tui.mjs`, direct collection or `--hub <url>`).
 
 ---
 
 ## 4. Terminal HUD Visual & Telemetry Parity Baseline (Phases `v3` & `v4`)
 
-This section records the historical parity baseline, not the current layout. Sections 2.3–2.5 describe the shipped v0.7.0 behavior where the earlier role, roster, or Cito presentation differs.
+This section records the historical parity baseline, not the current layout. Sections 2.3–2.5 describe the shipped v0.8.0 behavior where the earlier role, roster, or Cito presentation differs.
 
 To eliminate blank-page regression against the established terminal Fleet HUD, Phases `v3` and `v4` enforce a **Dual-Ledger Parity Baseline (`Port-Then-Trim`)** while preserving every Phase 1 read-only, zero-dependency, and ES2020/M85 constraint:
 
