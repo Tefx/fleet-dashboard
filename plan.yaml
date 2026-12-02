@@ -20009,7 +20009,7 @@ phases:
       \ passed (0 failed); timings 0.07..27.82 ms."
   - id: v11.18
     name: Fix V11-D09 Bare Bracket-Class Globs vs Citations in markerCloseBoundary
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -20084,6 +20084,21 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T22:43:59.820038Z'
+    done_at: '2026-12-02T22:45:26.957970+00:00'
+    evidence: "## Implementation Receipt (v11.18)\n- Commit: 909785945f01cd6700893edcf15a3d9f8442afc8\
+      \ (main ff-merged, worktree .vectl/worktrees/v11.18 removed)\n- Changes (web/markdown-inline.mjs\
+      \ +6/-3 LOC, test/web-markdown.test.mjs +8/-3 LOC):\n  - Replaced dotContinue\
+      \ with bounded sticky regex citation = /\\[\\^?\\d{1,4}\\]/y in web/markdown-inline.mjs\
+      \ and tightened markerCloseBoundary so sentence-ending citations (Use **$x -\
+      \ y$**.[1], Use **note**.[1], Use **note**.[^12]) close cleanly while bare bracket-class\
+      \ and brace globs (Match *file*.[ch] now., *test*.[a-z], *test*.[0-9], *file*.{c,h},\
+      \ *file*.*, 备注：*测试*.脚本…) remain literal.\n  - Added V11-D09 glob controls, Use\
+      \ **note**.[^12], and 50,005-byte unclosed citation-bracket linear check to\
+      \ test/web-markdown.test.mjs.\n- Verification (dual-Node):\n  - Node v26.13.1:\
+      \ node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs test/web-widgets.test.mjs\
+      \ -> 73/73 passed (0 failed, 340 ms); timings 0.07..18.94 ms (unclosed citation\
+      \ bracket 0.64 ms).\n  - Node v20.11.0: 73/73 passed (0 failed, 293 ms); timings\
+      \ 0.07..20.40 ms (unclosed citation bracket 0.63 ms)."
   - id: v11.verify-delta-9
     name: 'Post-v11.18 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
       & Packaging'
