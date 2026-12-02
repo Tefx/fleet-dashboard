@@ -143,6 +143,47 @@ test('dollar formula closers cannot consume the opening dollar of a word or pric
   assertLiteral('Compare ($$x - y$$).');
 });
 
+test('dollar formulas stay literal inside strong and emphasis delimiters', (t) => {
+  setupDom(t);
+  for (const [source, children, plain] of [
+    ['**$x - y$**', [['strong', '', ['$x - y$']]], '$x - y$'],
+    ['*$x - y$*', [['em', '', ['$x - y$']]], '$x - y$'],
+    ['**$$x - y$$**', [['strong', '', ['$$x - y$$']]], '$$x - y$$'],
+    ['**$2x - y$**', [['strong', '', ['$2x - y$']]], '$2x - y$'],
+    ['**$2θ - y$**', [['strong', '', ['$2θ - y$']]], '$2θ - y$'],
+    ['（**$x - y$**）', ['（', ['strong', '', ['$x - y$']], '）'], '（$x - y$）'],
+    ['请看：**$x - y$**！', ['请看：', ['strong', '', ['$x - y$']], '！'], '请看：$x - y$！'],
+    ['**see *$x - y$* here**', [['strong', '', ['see ', ['em', '', ['$x - y$']], ' here']]], 'see $x - y$ here'],
+    ['*see $x$*', [['em', '', ['see $x$']]], 'see $x$'],
+    ['**$x - y$**\nnext', [['strong', '', ['$x - y$']], ' ', 'next'], '$x - y$ next'],
+    ['**$5k - estimate**', [['strong', '', ['$5k', ' ', 'estimate']]], '$5k estimate'],
+    ['Budget $5k - **$estimate**', ['Budget $5k', ' ', ['strong', '', ['$estimate']]], 'Budget $5k $estimate'],
+    ['*$5k* - ($*a* - b$)', [['em', '', ['$5k']], ' ', '($*a* - b$)'], '$5k ($*a* - b$)'],
+  ]) {
+    assert.deepEqual(shape(renderMarkdownInline(source)), ['#fragment', '', children], source);
+    assert.equal(stripMarkdown(source), plain, source);
+  }
+});
+
+test('large dollar runs preserve projection within the runtime budget', (t) => {
+  setupDom(t);
+  const formulas = '**$x - y$** '.repeat(4167); // At least 50 KB.
+  const currency = '$1k - **'.repeat(5000);
+  for (const [source, plain, last] of [
+    [formulas, '$x - y$ '.repeat(4167).trimEnd(), ['strong', '', ['$x - y$']]],
+    [currency + ' **clean**', '$1k **'.repeat(5000) + ' clean', ['strong', '', ['clean']]],
+  ]) {
+    const start = performance.now();
+    const fragment = renderMarkdownInline(source);
+    const stripped = stripMarkdown(source);
+    const elapsed = performance.now() - start;
+    assert.equal(stripped, plain);
+    assert.equal(fragment.textContent, plain);
+    assert.deepEqual(shape(fragment.children[fragment.children.length - 1]), last);
+    assert.ok(elapsed < 1000, `Projection of ${source.length} bytes took ${elapsed.toFixed(1)} ms`);
+  }
+});
+
 test('long runs of incomplete tokens stay literal without hiding later clean spans', (t) => {
   setupDom(t);
   const prefix = `[link](unfinished`.repeat(10000) + ' '.repeat(10000) + '***'.repeat(10000);

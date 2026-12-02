@@ -8,7 +8,7 @@ const token = new RegExp([
   /\[(?<label>[^\[\]\r\n]+)\]\((?:[^()[\]\s]|\([^()[\]\s]*\))*\)/.source,
   // Require an operator after a number or coefficient term so prices don't swallow later tokens.
   /(?<![\\$])(?:\$\$[^$\r\n]+\$\$|\$(?:(?![\s\d$])|(?=\d+(?:[.,]\d+)*(?:[\p{L}\p{N}_^\\{}])*[\t ]*[=+*/^<>\\-]))(?:[^$\r\n]*[^\s$])?\$)/u.source +
-    `(?=$|${closeBoundary.source})`,
+    `(?=(?:\\*{1,2})?(?:$|${closeBoundary.source}))`,
   /(?<line>[\r\n]+)|(?<space>[^\S\r\n]+(?:-[\t ]+)*)/.source,
   /(?<marker>\*+)|(?<path>[/\\[\]{}])/.source,
 ].join('|'), 'gmu');
