@@ -15615,7 +15615,7 @@ phases:
   - id: v10.verify-delta
     name: Post-Repair DELTA Dual-Node Suite & Real Producer-to-Browser Closed-Loop
       Verification
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -15707,3 +15707,15 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T10:27:16.383496Z'
+    done_at: '2026-12-02T10:38:26.404783+00:00'
+    evidence: 'Verifier report /tmp/fleet-v10-verify/v10.verify-delta.report.json
+      (validator exit 0, valid:true, binding_checked:true, evidence_disposition:POSITIVE_EVIDENCE)
+      bound to git:b223488ae04229ad04dbc99a19cf90f4a5fffce9: (1) Node v26.13.1 unfiltered
+      full suite 399 pass / 0 fail / 1 expected skip (live Rex); (2) Node v20.11.0
+      unfiltered full suite 398 pass / 0 fail / 2 expected skips (live Rex + Node>=22.6
+      TS loader); (3) package.json, Dockerfile, deploy/tizen/, extensions/, and bin/
+      confirmed unchanged since v10.verify (daabec9); (4) all 4 DELTA closed-loop
+      checks PROVEN (V10-GATE-02 rex-collector tool-emoji stripping preserving prose
+      emoji, V10-GATE-04 single-flight Cito wake latch, V10-GATE-03 SQLite->SQLite+OSC->OSC-only
+      1->1->1->2 non-replay in Chromium, V10-GATE-05 1133x600 ?mode=tv Cito route
+      list visible across 3+ equivalent SSE updates with 0 browser errors).'
