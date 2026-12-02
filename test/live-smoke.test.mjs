@@ -93,7 +93,7 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
   panelState = rich ? 'blocked' : 'working', panelAge = 125, panelGit = detail.git, blockedKind = rich ? blocker : undefined,
   reason, panelSub = rich ? 3 : 1, nuncSlots = rich ? denseSlots : slots, extraSubagents = [], standbyAge = 125,
   idleReminder = false, eco = false,
-  citoTx = detail.cito_tx, panelMesh = 'Alice (1)' }) {
+  citoTx = detail.cito_tx, panelMesh = 'Alice (1)', panelRem = 2 }) {
   const record = (id, fields) => ({ app: 'pi', id, msg: JSON.stringify({ v: 1, ...fields }) });
   const row = { session_id: 'work', session_label: sessionLabel, window_id: 'service', window_index: 2,
     program_status_ok: true, process_ok: true };
@@ -106,7 +106,7 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
     panel: { ...row, focused: true, foreground: { cwd: panelCwd, pid: 74 }, records: [
       { ...status(panelState, 'Agent work', panelAge), msg: reason },
       record('pi/meta', { sid: 'alice-session', larva: true, persona: spotlightPlan ? 'orchestrator' : 'software-engineer', branch: 'main', model,
-        think: 'high', ctx: rich ? 34 : 50, cache: rich ? 88 : 20, cost: rich ? 122.71 : 1.25, sub: panelSub, rem: 2, mesh: panelMesh,
+        think: 'high', ctx: rich ? 34 : 50, cache: rich ? 88 : 20, cost: rich ? 122.71 : 1.25, sub: panelSub, rem: panelRem, mesh: panelMesh,
         blocked_kind: blockedKind, sys: { ...sysFields, ...(rich ? { load1: 13.1, swap_gb: 3.6 } : {}), ts: Date.now() } }),
       record('pi/detail', { ...reported, git: panelGit, cito_tx: citoTx }), record('vectl/plan', rich ? spotlightPlan ?? densePlan : plan),
       record('pi/nunc', { count: nuncSlots.length, slots: nuncSlots })] },
@@ -265,7 +265,7 @@ UNION ALL SELECT 'work',CASE i WHEN 1 THEN 'sent-review' ELSE 'tablet-back-'||i 
 // The public HTTP server and real collectors share a kernel-assigned port. The
 // CLI's flag parser rejects port 0; do not release a reservation and race to bind.
 async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs = false, flatPreview = false, releaseChecks = false, ledgerClip = false, denseTvMesh = false, denseTabletMesh = false,
-  citoNow, authToken, maxClients } = {}, run) {
+  citoNow, authToken, maxClients, initialInventory } = {}, run) {
   const scratch = await mkdtemp(join(tmpdir(), 'fleet-live-'));
   const seededCito = rich || quietCitoDb === 'sqlite';
   let cito;
@@ -284,7 +284,7 @@ async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs
     let config;
     if (live) config = { ...await loadConfig([]), bind: loopback, port: 0 };
     else {
-      await updateInventory();
+      await updateInventory(initialInventory);
       const rexBin = join(scratch, 'rex');
       const citoDb = join(scratch, 'state.sqlite');
       await writeFile(rexBin, `#!/bin/sh
@@ -4518,6 +4518,104 @@ test('Chromium advances tool elapsed across Cito-only SSE and resets for a new t
     }));
   } finally { await hub.close(); }
 }));
+
+test('Chromium short landscape TV keeps routes visible across equivalent SSE frames; interactive dock stays collapsed', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => {
+  const now = Date.now();
+  const viewport = [1133, 600, false, 1, false];
+  return withHub({ rich: true, releaseChecks: true, citoNow: () => now }, ({ base, request, updateInventory }) =>
+    withChromium(async (browser) => {
+      await withPage(browser, viewport, async (page) => {
+        await openDashboard(page, base, true);
+        const dock = page.locator('#cito');
+        const routes = dock.locator('.cito-route-list');
+        await routes.waitFor();
+        const before = await (await request('/api/snapshot')).json();
+        const checkRoutes = async () => {
+          assert.equal(await dock.evaluate((node) => node.classList.contains('collapsed')), false);
+          assert.notEqual(await routes.evaluate((node) => getComputedStyle(node).display), 'none');
+          assert.ok(await routes.locator('.cito-canonical-route:visible').count());
+        };
+        await checkRoutes();
+        for (const panelRem of [3, 4, 5]) {
+          await updateInventory({ panelRem });
+          // The reminder counter acknowledges this SSE frame without changing the Cito render key.
+          await page.locator(`[data-counter="reminders"][data-count="${panelRem}"]`).waitFor();
+          await checkRoutes();
+        }
+        const after = await (await request('/api/snapshot')).json();
+        assert.ok(after.snapshot_rev >= before.snapshot_rev + 3);
+        assert.deepEqual(after.cito, before.cito);
+      });
+      await withPage(browser, viewport, async (page) => {
+        await openDashboard(page, base, false);
+        const expand = page.locator('#cito.collapsed').getByRole('button', { name: 'Expand', exact: true });
+        await expand.click();
+        await page.locator('#workbench > #cito:not(.collapsed) .cito-route-list').waitFor();
+        assert.equal(await tab(page, 'Cito').getAttribute('aria-pressed'), 'true');
+      });
+    }));
+});
+
+test('Chromium SQLite receipt aliases prevent packet replay on OSC-only fallback', {
+  skip: !playwrightModule, timeout: 35_000,
+}, () => withHub({ rich: true, releaseChecks: true, initialInventory: { citoTx: [] } },
+  ({ base, citoDb, request, updateInventory }) => withChromium((browser) => withPage(browser, viewports[1], async (page) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await openDashboard(page, base, true);
+    const graph = page.locator('#cito .cito-constellation');
+    await graph.waitFor();
+    // Count every insertion, even a packet removed before Playwright's next observation.
+    const packetCount = await page.locator('#cito').evaluateHandle((dock) => {
+      const tally = { count: 0 };
+      new MutationObserver((records) => {
+        for (const record of records) for (const node of record.addedNodes) {
+          if (node.matches?.('.packet')) tally.count++;
+        }
+      }).observe(dock, { childList: true, subtree: true });
+      return tally;
+    });
+    const packet = graph.locator('.packet');
+    const now = Date.now();
+    const ts = new Date(now).toISOString();
+    execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
+      INSERT INTO local_signals VALUES ('work','packet-fallback','alice','vector','Vector','SQLite delivery',
+        '${ts}',0,NULL,'RECEIVED',NULL);
+    `], { timeout: 2000 });
+    const signal = (preview) => page.locator('#cito .cito-signal').filter({ hasText: preview });
+    const read = async () => (await (await request('/api/snapshot')).json()).cito;
+    const sqliteId = JSON.stringify(['work', 'packet-fallback']);
+    const tx = { sig: 'work:packet-fallback', to: 'vector', ts, preview: 'OSC delivery' };
+    const oscId = JSON.stringify(['osc-receipt', panelKey, tx.sig]);
+    const checkReceipt = async (source, id, aliases) => {
+      const { signals } = await read();
+      assert.deepEqual(signals.filter((row) => [sqliteId, oscId].includes(row.id))
+        .map((row) => [row.source, row.id, row.receipt_aliases]), [[source, id, aliases]]);
+    };
+    await signal('SQLite delivery').waitFor();
+    await page.waitForFunction((tally) => tally.count >= 1, packetCount);
+    await packet.waitFor({ state: 'detached' });
+    await checkReceipt('sqlite', sqliteId, undefined);
+
+    await updateInventory({ citoTx: [tx], panelRem: 3 });
+    await page.locator('[data-counter="reminders"][data-count="3"]').waitFor();
+    await checkReceipt('sqlite', sqliteId, [oscId]);
+    assert.equal(await packetCount.evaluate((tally) => tally.count), 1, 'SQLite + OSC must not replay');
+
+    await rm(citoDb);
+    await signal('OSC delivery').waitFor();
+    assert.equal((await read()).source, 'osc_only');
+    await checkReceipt('osc', oscId, [sqliteId]);
+    await graph.locator('.edge').waitFor();
+    assert.equal(await packetCount.evaluate((tally) => tally.count), 1, 'OSC-only fallback must not replay');
+
+    await updateInventory({ citoTx: [tx, { ...tx, sig: 'new-delivery', preview: 'New OSC delivery',
+      ts: new Date(now + 1).toISOString() }] });
+    await signal('New OSC delivery').waitFor();
+    await page.waitForFunction((tally) => tally.count >= 2, packetCount);
+    assert.equal(await packetCount.evaluate((tally) => tally.count), 2, 'a distinct delivery on the fallback route must animate');
+  }))));
 
 test('Chromium TV Pause suppresses packet pulses without freezing telemetry clocks', {
   skip: !playwrightModule, timeout: 25_000,

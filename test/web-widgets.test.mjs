@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildCitoModel } from '../src/core/cito-model.mjs';
+import { createCitoProjection } from '../src/collectors/cito-collector.mjs';
 import { personaArchetype } from '../src/core/persona.mjs';
 import { bakeSprites, paintCompanionStrip, paintHistory, paintHostRack, paintSeismograph, paintSprite,
   spriteDataUrl, spritePose } from '../web/canvas-widgets.mjs';
@@ -391,8 +392,8 @@ test('Cito visibility follows content (including signal-only models) or stale/de
   for (const extension of [
     { lifecycle: 'degraded' }, { lifecycle: 'stale' }, { lifecycle: 'offline' },
     { db_status: 'degraded' }, { db_status: 'stale' }, { db_status: 'offline' },
-    { rails: { local: [peer('Agent')] } }, { edges: [{ from: 'a', to: 'b' }] },
-    { summary_lines: [{ text: 'Legacy' }] }, { signals: [{ text: 'Envelope' }] }, { unread_count: 1 }, { standby_count: 4 },
+    { actors: [{ id: 'actor' }] }, { routes: [{ from: 'a', to: 'b' }] },
+    { signals: [{ text: 'Envelope' }] }, { unread_count: 1 },
   ]) {
     const model = { ...empty, ...extension };
     assert.equal(hasCito(model, isCitoUncertain(model)), true, JSON.stringify(extension));
@@ -415,7 +416,7 @@ test('empty Cito uses the same uncertainty for admission, rendering, and gallery
   for (const [source, db_status, uncertain] of [
     ['sqlite', 'ok', true], ['disabled', 'disabled', false], ['osc_only', 'disabled', false],
   ]) {
-    const model = { ...empty, lifecycle: 'unloaded', source, db_status };
+    const model = buildCitoModel({ lifecycle: 'unloaded', source, db_status });
     assert.equal(isCitoUncertain(model), uncertain, source);
     assert.equal(hasCito(model, isCitoUncertain(model)), uncertain, source);
     renderCito(target, model, false, false, { citoUncertain: isCitoUncertain(model) });
@@ -429,7 +430,12 @@ const listener = (hub, id) => JSON.stringify(['listener', hub, id]);
 const panelKeys = ['["workstation","one"]', '["buildbox","two"]'];
 const human = { id: listener('a', 'owner'), kind: 'human', label: 'Operator' };
 
-function mesh() {
+function widgetMesh(nodes, input = {}) {
+  return buildCitoModel({ lifecycle: 'running', db_status: 'ok', nowMs: 59000,
+    nodes: nodes.map((node) => ({ rail: 'local', ...node })), ...input });
+}
+
+function mesh({ aggregateUnread } = {}) {
   const [first, second] = panelKeys;
   const panels = [
     { host_id: 'workstation', block_id: 'one', callsign: 'Alice', repo_name: 'fleet', display_state: 'working' },
@@ -437,22 +443,25 @@ function mesh() {
   ].map((panel) => ({ ...panel, meta: { persona: 'frontend-engineer' } }));
   const a = listener('a', 'shared'), b = listener('b', 'shared');
   const alias = listener('a', 'public-alice'), outside = listener('a', 'opaque-peer-id');
-  const model = { ...empty, panel_bindings: {
-    [first]: [{ hub: 'a', listener_id: 'shared', public_id: 'public-alice' }],
-    [second]: { hub: 'b', listener_id: 'shared' },
-  }, rails: { local: [{ id: alias, label: 'Same' }, { id: b, label: 'Same' }, human, peer('standby')],
-    remote: [{ id: a, label: 'Same' }, { id: outside, label: '@Human', kind: 'peer' },
-      { id: 'sovereign', label: '@Human' }] }, standby_count: 9,
-  edges: [{ from: a, to: human.id, unread_count: 2, bidirectional: true },
-    { from: alias, to: 'sovereign', unread_count: 1 }, { from: b, to: outside, recent: true }],
-  now_ms: 59000, signals: [{ id: 'initial', hub: 'a', from: a, to: human.id, ts: 0, unread: true, text: '**Ready**' }],
-  unread_count: 3 };
-  return { model, panels, options: { panels, personaArchetype, personaMonogram: () => '◇', createStatusIcon, markdown,
+  const makeModel = (bound = true) => widgetMesh([{ id: alias, label: 'Same' }, { id: b, label: 'Same' }, human,
+    peer('standby'), { id: a, label: 'Same' }, { id: outside, label: '@Human', kind: 'peer', rail: 'remote' },
+    { id: 'sovereign', label: '@Human', rail: 'remote' }], {
+    panelBindings: bound ? {
+      [first]: [{ hub: 'a', listener_id: 'shared', public_id: 'public-alice' }],
+      [second]: { hub: 'b', listener_id: 'shared' },
+    } : {},
+    edges: [{ from: a, to: human.id, unread_count: aggregateUnread == null ? 2 : aggregateUnread - 1, bidirectional: true },
+      { from: alias, to: 'sovereign' }, { from: b, to: outside, recent: true,
+        ...(aggregateUnread != null && { bidirectional: true, unread_count: aggregateUnread }) }],
+    sqliteSignals: [{ id: 'initial', hub: 'a', from: a, to: human.id, direction: 'inbound', ts: 0, unread: true,
+      preview: '**Ready**' }], unreadCount: 3,
+  });
+  return { model: makeModel(), makeModel, panels, options: { panels, personaArchetype, personaMonogram: () => '◇', createStatusIcon, markdown,
     spritePose: (display_state) => spritePose({ display_state }, isUrgentState) } };
 }
 
 test('Cito resolves scoped listener and public IDs, human sovereignty and external labels without merging titles', () => {
-  const { model, panels, options } = mesh();
+  const { model, makeModel, panels, options } = mesh();
   const result = resolveCitoActors(model, panels, { ...options, selectedPanelKey: panelKeys[0] });
   assert.equal(result.actors.length, 4);
   assert.equal(result.actors.filter(({ kind }) => kind === 'human').length, 1);
@@ -465,27 +474,24 @@ test('Cito resolves scoped listener and public IDs, human sovereignty and extern
   assert.equal(result.actors.find(({ callsign }) => callsign === 'Bob').focused, false);
   assert.deepEqual(result.routes.map(({ from, to, unread, bidirectional }) => [result.label(from), result.label(to), unread, bidirectional]),
     [['◇ Alice', '@Human', 3, true], ['◇ Bob', labels.find((label) => label.startsWith('◇ peer')), 0, false]]);
-  assert.equal(result.standbyCount, 9);
-  assert.equal(resolveCitoActors({ ...model, standby_count: undefined }).standbyCount, 1);
-  const withoutEvidence = resolveCitoActors(model, panels, { selectedPanelKey: panelKeys[0] });
-  const noBindings = resolveCitoActors({ ...model, panel_bindings: {} }, panels);
-  assert.equal(withoutEvidence.actors.filter(({ callsign }) => callsign).length, 2);
+  assert.equal(result.standbyCount, 1);
+  const noBindings = resolveCitoActors(makeModel(false), panels);
   assert.equal(noBindings.actors.filter(({ label }) => label === 'Same').length, 3);
   assert.ok(noBindings.actors.every(({ callsign }) => !callsign));
 });
 
 test('Cito uses canonical topology and joins current panel metadata without refolding legacy aliases', (t) => {
   const target = setupDom(t, { height: 342 });
-  const { model: legacy, options } = mesh();
-  // The canonical producer lands in v10.1; retain legacy fields here to test precedence.
+  const { options } = mesh();
   const [panel_key] = panelKeys;
-  const actors = [{ id: 'opaque-human', kind: 'human', label: '@Human' },
-    { id: 'opaque-agent', kind: 'agent', label: 'Old title', panel_key }];
-  const [owner, agent] = actors;
-  const model = { ...legacy, actors, routes: [{ from: agent.id, to: owner.id, bidirectional: true, unread_count: 4 }],
-    standby_count: 5, omitted_active_routes: 2, unread_count: 7,
-    signals: [{ id: 'canonical-signal', from: 'wire-address', to: owner.id, from_actor: agent.id,
-      text: 'Ready for review', unread: true, ts: 1000 }] };
+  const agentId = 'opaque-agent';
+  const model = widgetMesh([human, { id: agentId, kind: 'agent', label: 'Old title', panel_key },
+    ...Array.from({ length: 5 }, (_, i) => peer(`standby-${i}`))], {
+    edges: [{ from: agentId, to: human.id, bidirectional: true, unread_count: 4 }], unreadCount: 7,
+    sqliteSignals: [{ id: 'canonical-signal', from: agentId, to: human.id, direction: 'inbound',
+      preview: 'Ready for review', ts: 1000 }],
+  });
+  const agent = model.actors.find((actor) => actor.panel_key === panel_key);
   const panels = [{ panel_key, callsign: 'Avery', meta: { persona: 'frontend-engineer' }, display_state: 'working', focused: true }];
   const opts = { ...options, panels, full: true };
   const resolved = resolveCitoActors(model, panels, opts);
@@ -495,7 +501,7 @@ test('Cito uses canonical topology and joins current panel metadata without refo
   renderCito(target, model, false, true, opts);
   assert.equal(withClass(target, 'edge').length, 2);
   assert.ok(withClass(target, 'edge').every((edge) => hasClass(edge, 'focused')));
-  assert.equal(target.querySelector('.topology-overflow').textContent, '+5 standby · +2 active/unread omitted');
+  assert.equal(target.querySelector('.topology-overflow').textContent, '+5 standby');
   assert.match(target.querySelector('.cito-title').textContent, /2 actors · 7 unread$/);
   const row = target.querySelector('.cito-signal');
   assert.deepEqual(withClass(row, 'peer-handle').map((handle) => handle.textContent), ['◇ Avery', '@Human']);
@@ -511,7 +517,12 @@ test('Cito uses canonical topology and joins current panel metadata without refo
   assert.equal(list.children[0].querySelector('.cito-route').getAttribute('aria-label'),
     '◇ Jordan and @Human, both directions; 4 unread across both directions');
   assert.match(list.textContent, /4 unread$/);
-  assert.equal(hasCito({ ...model, actors: [], routes: [], signals: [], standby_count: 0, omitted_active_routes: 0, unread_count: 0 }), false);
+  for (const absent of ['actors', 'routes']) {
+    const partial = { ...model, [absent]: undefined };
+    const { label, ...resolved } = resolveCitoActors(partial, panels);
+    assert.deepEqual(resolved, { actors: [], routes: [], signals: [], standbyCount: 0, omittedActive: 0 });
+    assert.equal(label(agent.id), undefined);
+  }
 });
 
 test('Cito keeps named peers and disambiguates opaque handles in either input order', () => {
@@ -523,9 +534,9 @@ test('Cito keeps named peers and disambiguates opaque handles in either input or
     { id: 'peer-388', kind: 'peer', label: 'peer-388' },
     { id: 'peer-1246', kind: 'peer' },
   ];
-  const labels = (nodes) => Object.fromEntries(resolveCitoActors({ ...empty,
-    rails: { local: [human, ...nodes] }, edges: nodes.map(({ id }) => ({ from: human.id, to: id })),
-  }).actors.map(({ rawId, label }) => [rawId, label]));
+  const labels = (nodes) => Object.fromEntries(resolveCitoActors(widgetMesh([human, ...nodes], {
+    edges: nodes.map(({ id }) => ({ from: human.id, to: id })),
+  })).actors.filter(({ kind }) => kind !== 'human').map(({ id, label }) => [JSON.parse(id)[1], label]));
   const first = labels(peers);
   for (const { id, label } of peers.slice(0, 3)) assert.equal(first[id], label);
   for (const { id } of peers.slice(3)) assert.match(first[id], /^◇ peer · #[0-9a-f]{4}$/);
@@ -552,26 +563,27 @@ test('Cito shows producer-retained endpoint titles and kinds beyond the rail cap
   assert.match(target.querySelector('.edge').textContent, /^FleetDashboard Architect → @Human · 1 unread$/);
 });
 
-test('Cito does not use an ambiguous unqualified ID or cross an explicitly different hub', () => {
-  const bare = (hub) => ({ id: 'same', hub, label: 'Title' });
-  const model = { ...empty, rails: { local: [bare('a'), bare('b'), human] }, edges: [
-    { from: 'same', to: human.id, hub: 'a', unread_count: 2 },
-    { from: 'same', to: human.id, hub: 'b', recent: true },
-  ], signals: [{ from: 'same', to: human.id }, { from: 'same', to: human.id, hub: 'c' }] };
+test('Cito preserves unresolved endpoints and does not cross explicitly different hubs', () => {
+  const a = listener('a', 'same'), b = listener('b', 'same');
+  const model = widgetMesh([human, ...[a, b].map((id) => ({ id, label: 'Title' }))], {
+    edges: [{ from: a, to: human.id }, { from: b, to: human.id }],
+    sqliteSignals: [null, 'same'].map((from, i) => ({ id: `signal-${i}`, from, to: human.id,
+      direction: 'inbound', hub: 'c' })),
+  });
   const resolved = resolveCitoActors(model);
-  const sameTitle = resolved.actors.filter(({ label }) => label === 'Title');
-  assert.equal(sameTitle.length, 2);
-  assert.notEqual(sameTitle[0].id, sameTitle[1].id);
+  assert.deepEqual(resolved.actors.filter(({ label }) => label === 'Title').map(({ id }) => id), [a, b]);
   assert.equal(resolved.signals[0].fromActor, null);
+  assert.equal(resolved.signals[1].fromActor, listener('c', 'same'));
   assert.match(resolved.label(resolved.signals[1].fromActor), /^◇ peer · #/);
 });
 
 test('Cito keeps a positively bound OSC endpoint scoped to its host and panel when a receipt adds a hub', () => {
   const from = JSON.stringify(['osc', 'workstation', 'one']);
   const to = listener('a', 'recipient');
-  const model = { ...empty, rails: { local: [{ id: from, kind: 'agent', label: 'Old title' }] },
-    panel_bindings: { [panelKeys[0]]: [{ hub: null, listener_id: from }] },
-    edges: [{ from, to }], signals: [{ id: 'receipt', hub: 'a', from, to, unread: true }] };
+  const model = widgetMesh([{ id: from, kind: 'agent', label: 'Old title' }, { id: to, label: 'Recipient' }], {
+    panelBindings: { [panelKeys[0]]: [{ hub: null, listener_id: from }] },
+    edges: [{ from, to }], sqliteSignals: [{ id: 'receipt', hub: 'a', from, to, unread: true, direction: 'inbound' }],
+  });
   const { actors, routes, signals } = resolveCitoActors(model, [{ panel_key: panelKeys[0], callsign: 'Alice' }]);
   assert.equal(actors.length, 2);
   assert.equal(routes.length, 1);
@@ -638,7 +650,7 @@ test('Cito keeps its scene and geometry across refreshes and relaxes determinist
   assert.equal(withClass(svg, 'peer').filter((circle) => circle.getAttribute('style').includes('stroke:var(--danger)')).length, 2);
   assert.match(withClass(svg, 'peer').find((circle) => hasClass(circle, 'focused')).getAttribute('style'), /stroke:var\(--danger\);stroke-width:2px/);
   const other = Object.assign(new Element('section'), { clientWidth: 760, clientHeight: 320 });
-  renderCito(other, { ...model, edges: [...model.edges].reverse() }, false, false, opts);
+  renderCito(other, { ...model, routes: [...model.routes].reverse() }, false, false, opts);
   assert.deepEqual(actorPositions(other), positions);
   target.clientWidth = 900;
   renderCito(target, next, false, false, opts);
@@ -650,8 +662,8 @@ test('Cito docks independently observed unread counts to their actual opposing l
   const target = setupDom(t);
   const named = { id: 'named', kind: 'peer', label: 'Planner' };
   const endpointPairs = [[human.id, named.id], [named.id, human.id], [named.id, human.id]];
-  const model = { ...empty, rails: { local: [human, named] }, signals: endpointPairs.map(([from, to], i) =>
-    ({ id: `message-${i}`, from, to, unread: true })) };
+  const model = widgetMesh([human, named], { sqliteSignals: endpointPairs.map(([from, to], i) =>
+    ({ id: `message-${i}`, from, to, unread: true, direction: 'inbound' })) });
   const readBadges = () => Object.fromEntries(withClass(target, 'edge-unread-badge')
     .map((badge) => [badge.getAttribute('aria-label'), badge.textContent]));
   for (const signals of [model.signals, [...model.signals].reverse()]) {
@@ -681,15 +693,15 @@ test('Cito docks independently observed unread counts to their actual opposing l
 
 test('Cito labels a human-only scene by its actor count, not route activity', (t) => {
   const target = setupDom(t);
-  const model = { ...empty, rails: { local: [human] } };
+  const model = widgetMesh([human]);
   renderCito(target, model, false, false);
   assert.equal(target.querySelector('.cito-title').textContent, '◈ CITO MESH · 1 actor · 0 unread');
   assert.equal(withClass(target, 'cito-actor').length, 1);
   assert.equal(withClass(target, 'edge').length, 0);
-  renderCito(target, { ...model, edges: [{ from: human.id, to: human.id, unread_count: 1 }] }, false, false);
+  renderCito(target, widgetMesh([human], { edges: [{ from: human.id, to: human.id, unread_count: 1 }] }), false, false);
   assert.equal(withClass(target, 'edge').length, 1);
   assertCurvesInFrame(target);
-  renderCito(target, empty, false, false);
+  renderCito(target, widgetMesh([]), false, false);
   assert.equal(target.querySelector('.cito-title').textContent, '◈ CITO MESH · 0 actors · 0 unread');
 });
 
@@ -906,10 +918,17 @@ test('Cito counts clipped docked routes by activity and restores them when expan
   const target = setupDom(t, { width: 479 });
   setGlobal(t, 'window', { innerWidth: 1440, innerHeight: 850 });
   const peers = Array.from({ length: 12 }, (_, i) => peer(`peer-${i}`));
-  const draw = (options, active, omitted_active_routes = 0, standby_count = 0) => renderCito(target, {
-    ...empty, rails: { local: [human, ...peers] }, omitted_active_routes, standby_count,
-    edges: peers.map(({ id }, i) => ({ from: human.id, to: id, unread_count: Number(i === 0), recent: i < active })),
-  }, false, true, options);
+  const draw = (options, active, omitted = 0, standby = 0) => {
+    const nodes = [human, ...peers.slice(0, 5), ...peers.slice(5, 11).map((node) => ({ ...node, rail: 'remote' })),
+      ...Array.from({ length: standby }, (_, i) => peer(`standby-${i}`)),
+      ...Array.from({ length: omitted }, (_, i) => peer(`omitted-${i}`))];
+    const edges = Array.from({ length: omitted }, (_, i) => ({ from: human.id, to: `omitted-${i}`, recent: true }));
+    // The ledger retains these routes even when their endpoints exceed a rail cap.
+    const sqliteSignals = peers.map(({ id, label }, i) => ({ from: human.id, to: id,
+      direction: 'inbound', ts: i < active ? 0 : undefined, unread: i === 0, to_label: label }));
+    renderCito(target, widgetMesh(nodes, { edges, sqliteSignals,
+      focusedNodes: new Set([human.id, ...peers.slice(0, 5).map(({ id }) => id)]) }), false, true, options);
+  };
   draw({ tv: true }, 1);
   const list = target.querySelector('.cito-route-list');
   let budget;
@@ -947,12 +966,13 @@ test('Cito counts clipped docked routes by activity and restores them when expan
 test('Cito Expand keeps reconstructed routes and the displaced quiet route in canonical fallback', (t) => {
   const target = setupDom(t, { width: 479 });
   const local = [human, ...Array.from({ length: 5 }, (_, i) => ({ id: `peer-${i}`, label: `Peer ${i}` }))];
-  const pairs = local.flatMap(({ id: from }, i) => local.slice(i + 1).map(({ id: to }) => ({ from, to }))).slice(0, 13);
-  const [quiet, ...active] = pairs;
+  const active = local.flatMap(({ id: from }, i) => local.slice(i + 1).map(({ id: to }) => ({ from, to }))).slice(0, 12);
+  const quiet = { from: human.id, to: 'quiet-peer' };
   const now = 4_000_000;
-  const model = { ...empty, rails: { local }, now_ms: now, omitted_active_routes: 6,
-    edges: [quiet, ...active.slice(0, 6).map((pair) => ({ ...pair, recent: true }))],
-    signals: [...active, ...active.slice(0, 2)].map((pair) => ({ ...pair, ts: now })) };
+  const model = widgetMesh([...local, { id: quiet.to, label: 'Quiet peer', rail: 'remote' }],
+    { nowMs: now, edges: [quiet], boundNodes: new Set([quiet.to]),
+    sqliteSignals: [...active, ...active.slice(0, 2)].map((pair, i) => ({ ...pair, ts: now - i, direction: 'inbound',
+      to_label: local.find(({ id }) => id === pair.to).label })) });
   const draw = (full) => renderCito(target, model, false, true, { full, onExpand: full ? undefined : () => draw(true) });
   target.clientWidth = 760;
   target.clientHeight = 400;
@@ -967,6 +987,7 @@ test('Cito Expand keeps reconstructed routes and the displaced quiet route in ca
   assert.equal(list.getAttribute('aria-label'), 'Canonical Cito routes');
   const names = new Map(local.map(({ id, label }) => [id, label]));
   names.set(human.id, '@Human');
+  names.set(quiet.to, 'Quiet peer');
   assert.deepEqual(list.children.filter((row) => !row.hidden).map((row) => row.querySelector('.cito-route').getAttribute('aria-label')),
     [...active, quiet].map(({ from, to }) => `${names.get(from)} to ${names.get(to)}; 0 unread`));
   assert.equal(target.querySelector('.topology-overflow').textContent, '');
@@ -977,8 +998,10 @@ test('Cito admits six in standard docks, ten on large TV and twelve expanded, wi
   const viewport = { innerWidth: 3840, innerHeight: 2160 };
   setGlobal(t, 'window', viewport);
   const local = [human, ...Array.from({ length: 11 }, (_, i) => ({ id: `actor-${i}`, label: `Actor ${i}` })), peer('standby')];
-  const model = { ...empty, rails: { local }, standby_count: 8,
-    edges: local.slice(1, -1).map(({ id }) => ({ from: id, to: human.id, unread_count: 2 })) };
+  const model = widgetMesh([...local.map((node, i) => ({ ...node, rail: i < 6 ? 'local' : 'remote' })),
+    ...Array.from({ length: 7 }, (_, i) => peer(`standby-${i}`))], {
+    edges: local.slice(1, -1).map(({ id }) => ({ from: id, to: human.id, unread_count: 2 })),
+  });
   renderCito(target, model, false, false, { full: false });
   assert.equal(withClass(target, 'cito-actor').length, 6);
   assert.equal(target.querySelector('.topology-overflow').textContent, '+8 standby · +6 active/unread omitted');
@@ -1026,8 +1049,11 @@ test('Cito fits wrapped portrait actors and lists omitted wire routes even when 
   const edges = peers.map(({ id }, i) => ({ from: human.id, to: id, recent: true, unread_count: i || 30 }));
   const signals = Array.from({ length: 30 }, (_, i) => ({ ...edges[0], ts: 42_000 - i, text: `Handoff ${i}` }));
   const unread_count = edges.reduce((total, edge) => total + edge.unread_count, 0);
-  const model = { ...empty, rails: { local: [human, ...peers] }, edges, now_ms: 42_000, signals, unread_count };
-  const draw = (width, height, options) => renderCito(target, model, false, true, { width, height, full: true, ...options });
+  const nodes = [human, ...peers.map((node, i) => ({ ...node, rail: i < 5 ? 'local' : 'remote' }))];
+  const sqliteSignals = signals.map(({ from, to, ts, text }) => ({ from, to, ts, preview: text, direction: 'inbound' }));
+  const draw = (width, height, options) => renderCito(target, widgetMesh(nodes, {
+    edges, nowMs: 42_000, sqliteSignals, unreadCount: unread_count,
+  }), false, true, { width, height, full: true, ...options });
   const check = (count, drawn, overflow) => {
     const svg = target.querySelector('.topology');
     const positions = Object.values(actorPositions(target)).map((transform) => transform.match(/\d+/g).map(Number));
@@ -1117,9 +1143,10 @@ test('Cito fits two whole title words and moves a bound actor’s repository bel
   setGlobal(t, 'window', { innerWidth: 1920, innerHeight: 1080 });
   const others = Array.from({ length: 4 }, (_, i) => ({ id: `peer-${i}`, label: `Viewer ${i}`, hub: 'work' }));
   const peers = [{ id: 'peer', hub: 'work', kind: 'peer' }, ...others];
-  const model = { ...empty, rails: { local: [human, ...peers] },
+  const model = widgetMesh([human, ...peers], {
     edges: peers.map(({ id }) => ({ from: id, to: human.id, hub: 'work', unread_count: 1 })),
-    panel_bindings: { panel: { hub: 'work', listener_id: 'peer' } } };
+    panelBindings: { panel: { hub: 'work', listener_id: 'peer' } },
+  });
   const draw = (callsign) => renderCito(target, model, false, true, { tv: true,
     panels: [{ panel_key: 'panel', callsign, repo_name: 'service' }] });
   draw('FleetDashboard Architect');
@@ -1148,9 +1175,8 @@ test('Cito keeps actor label halos and docks unread capsules away from actor ink
   const target = setupDom(t);
   const viewport = {};
   setGlobal(t, 'window', viewport);
-  const { model, panels, options } = mesh();
+  const { model, panels, options } = mesh({ aggregateUnread: 1234 });
   const opts = { ...options, panels: panels.map((panel) => ({ ...panel, repo_name: 'release-checks' })) };
-  model.edges = model.edges.map((edge) => ({ ...edge, bidirectional: true, unread_count: 1234 }));
   for (const [innerWidth, innerHeight, width, height, font, tv] of [
     [3840, 2160, 1040, 300, 24, true], [1920, 1080, 700, 200, 16, true], [1133, 744, 530, 272, 12, false],
   ]) {
@@ -1305,19 +1331,29 @@ test('Cito pulses only unseen arrivals, and settles the single frame chain on pa
 test('Cito pulse history follows exact receipt aliases and accepts late and undated arrivals after eviction', (t) => {
   const target = setupDom(t);
   const clock = animationClock(t);
-  const { model, options } = mesh();
-  const [sample] = model.signals;
-  const draw = (signals, reduced = false) => renderCito(target, { ...model, signals }, false, reduced, options);
-  const raw = { ...sample, id: 'a:opaque:id' };
-  draw([raw]);
-  const receipt = { ...raw, id: '["a","opaque:id"]', receipt_aliases: [raw.id] };
-  draw([receipt]);
-  draw([raw]);
-  draw([receipt]);
+  const project = createCitoProjection();
+  const [panel_key] = panelKeys;
+  const panel = { panel_key, host_id: 'workstation', block_id: 'one', meta: { sid: 'alice-session' }, callsign: 'Alice' };
+  const send = (sig) => ({ ...panel, detail: { cito_tx: [{ sig, to: 'bob', ts: 59000 }] } });
+  const observation = { daemon: true, hostId: panel.host_id, nowMs: 59000 };
+  const sqlite = { ...observation, db_status: 'ok', db: { listeners: [
+    { hub: 'a', listener_id: 'alice', session_id: 'alice-session', title: 'Alice' },
+  ], signals: [{ hub: 'a', signal_id: 'opaque:id', listener_id: 'alice', from_listener_id: 'bob',
+    from_title: 'Bob', ts: 59000, preview: 'Ready' }] } };
+  const raw = project(observation, [send('a:opaque:id')]);
+  renderCito(target, raw, false, false, { panels: [panel] });
+  const receipt = project(sqlite, [send('a:opaque:id')]);
+  assert.deepEqual(receipt.signals.map(({ id, receipt_aliases }) => [id, receipt_aliases]),
+    [[raw.signals[0].id, ['["a","opaque:id"]']]]);
+  renderCito(target, receipt, false, false, { panels: [panel] });
+  renderCito(target, project(observation, [send('a:opaque:id')]), false, false, { panels: [panel] });
   assert.equal(clock.frames.size, 0, 'OSC and its correlated receipt never pulse twice in either direction');
-  const distinct = { ...raw, id: 'opaque:id' };
-  draw([distinct]);
+  const distinct = project(observation, [send('opaque:id')]);
+  renderCito(target, distinct, false, false, { panels: [panel] });
   assert.ok(target.querySelector('.packet'), 'a colon is not evidence of identity');
+  const model = distinct;
+  const [sample] = model.signals;
+  const draw = (signals, reduced = false) => renderCito(target, { ...model, signals }, false, reduced, { panels: [panel] });
   // Exceed the bounded history with real-sized signal windows while motion is paused.
   for (let start = 0; start < 4110; start += 30) {
     draw(Array.from({ length: 30 }, (_, i) => ({ ...sample, id: `receipt-${start + i}`, ts: 50_000 + start + i })), true);
@@ -1388,19 +1424,17 @@ test('Cito Telegraph rows have exactly three columns, namespace arrows and safe 
   assert.equal(feed.children[0], first, 'the responsive stylesheet does not require replacing ledger rows');
 });
 
-test('Cito preserves legacy previews, Expand focus and caller-owned freshness', (t) => {
+test('Cito preserves previews, Expand focus and caller-owned freshness', (t) => {
   const target = setupDom(t);
   const { model } = mesh();
-  const { signals, ...legacy } = model;
-  legacy.summary_lines = [{ from: signals[0].from, to: human.id, direction: 'inbound', text: '**Ready**' }];
   let clicks = 0;
-  renderCito(target, legacy, false, false, { onExpand: () => clicks++ });
+  renderCito(target, model, false, false, { onExpand: () => clicks++ });
   const expand = target.querySelector('.cito-expand');
   const row = target.querySelector('.signal');
-  assert.match(row.title, /Incoming · \*\*Ready\*\*$/);
+  assert.match(row.title, /Unread · \*\*Ready\*\*$/);
   assert.equal(row.children.length, 3);
   for (const icon of [createStatusIcon, undefined, () => null]) {
-    renderCito(target, { ...legacy, unread_count: 0 }, false, false, { createStatusIcon: icon, onExpand: () => clicks++ });
+    renderCito(target, { ...model, unread_count: 0 }, false, false, { createStatusIcon: icon, onExpand: () => clicks++ });
     const arrow = target.querySelector('.signal').querySelector('.cito-arrow');
     if (icon === createStatusIcon) {
       assert.deepEqual([arrow.tag, arrow.className], ['span', 'ico cito-arrow']);
@@ -1410,20 +1444,20 @@ test('Cito preserves legacy previews, Expand focus and caller-owned freshness', 
     } else assert.deepEqual([arrow.tag, arrow.className, arrow.textContent], ['span', 'cito-arrow', '→']);
   }
   expand.focus();
-  renderCito(target, { ...legacy, db_status: 'stale' }, false, false, { onExpand: () => clicks += 2 });
+  renderCito(target, { ...model, db_status: 'stale' }, false, false, { onExpand: () => clicks += 2 });
   assert.equal(target.querySelector('.cito-status'), undefined, 'freshness is not inferred from the model');
   assert.equal(document.activeElement, expand);
   expand.click();
   assert.equal(clicks, 2);
   const edge = target.querySelector('.edge');
-  renderCito(target, legacy, false, false, { citoUncertain: true });
+  renderCito(target, model, false, false, { citoUncertain: true });
   assert.equal(target.querySelector('.cito-status').textContent, 'STALE');
   assert.equal(target.querySelector('.cito-expand'), undefined);
   const svg = target.querySelector('.topology');
   assert.ok(hasClass(svg, 'stale'));
   assert.equal(svg.querySelector('.edge'), edge);
   assert.ok([...withClass(svg, 'edge'), ...withClass(svg, 'edge-underlay')].every((path) => path.getAttribute('style') === undefined));
-  renderCito(target, legacy, false, false);
+  renderCito(target, model, false, false);
   assert.equal(hasClass(svg, 'stale'), false);
   assert.equal(svg.querySelector('.edge'), edge);
 });

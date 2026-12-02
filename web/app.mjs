@@ -485,7 +485,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     bench.render({ snapshot, panelKey: selectedPanelKey, panel, selectionNote, spriteCache,
       view: !inspect.hidden ? 'inspect' : !plan.hidden ? 'plan' : null, ambient: tv && !isPinned() });
     const compact = window.innerHeight <= 780 && !expanded;
-    const collapsed = wide.matches && window.innerHeight < 620 && !expanded;
+    const collapsed = !tv && wide.matches && window.innerHeight < 620 && !expanded;
     cito.classList.toggle('collapsed', collapsed);
     if (!cito.hidden) {
       const degraded = feedPaused() || citoUncertain;

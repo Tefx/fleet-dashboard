@@ -1,13 +1,10 @@
 const NS = 'http://www.w3.org/2000/svg';
 const ROUTE_LIMIT = 12;
 const SIGNAL_HISTORY_LIMIT = 4096;
-const HUMAN = JSON.stringify(['human']);
 const scenes = new WeakMap();
 const identifier = (value) => typeof value === 'string' && value.length > 0;
-const scoped = (hub, id) => JSON.stringify(['listener', hub, id]);
 const direction = (from, to) => JSON.stringify([from, to]);
 const pair = (from, to) => from < to ? direction(from, to) : direction(to, from);
-const inputNodes = (model) => [...(model.rails?.local ?? []), ...(model.rails?.remote ?? [])];
 
 function svgElement(name, attributes = {}, text) {
   const node = document.createElementNS(NS, name);
@@ -24,11 +21,9 @@ function element(tag, className, text) {
 }
 
 export function hasCito(model, citoUncertain = false) {
-  return Boolean(model && (citoUncertain || (model.actors?.length ?? (model.rails?.local?.length || model.rails?.remote?.length)) ||
-    (model.routes ?? model.edges)?.length || (model.signals ?? model.summary_lines)?.length ||
-    model.unread_count || model.unread_count === null ||
-    (model.topology_counts?.standby_count ?? model.standby_count) ||
-    (model.topology_counts?.omitted_active_routes ?? model.omitted_active_routes)));
+  return Boolean(model && (citoUncertain || model.actors?.length || model.routes?.length || model.signals?.length ||
+    model.unread_count || model.unread_count === null || model.topology_counts?.standby_count ||
+    model.topology_counts?.omitted_active_routes));
 }
 
 export function normalizePanelBindings(model, panelKey) {
@@ -37,16 +32,6 @@ export function normalizePanelBindings(model, panelKey) {
   const value = bindings[panelKey];
   return (Array.isArray(value) ? value : [value])
     .filter((row) => row != null && typeof row === 'object' && !Array.isArray(row));
-}
-
-function address(id) {
-  if (id.startsWith('["listener",')) {
-    try {
-      const row = JSON.parse(id);
-      if (Array.isArray(row) && row.length === 3 && identifier(row[1]) && identifier(row[2])) return row;
-    } catch { /* Not a collector-scoped address. */ }
-  }
-  return [];
 }
 
 function hash(text) {
@@ -75,181 +60,21 @@ function canonicalCito(model, panels, options) {
     return human ? base : joinPanel(base, panels.get(actor.panel_key), actor.panel_key, options);
   });
   const index = new Map(actors.map((actor) => [actor.id, actor]));
-  const routes = model.routes.map((route) => {
-    const { from, to, recent } = route;
-    const bidirectional = from !== to && route.bidirectional === true;
-    const unread = route.unread_count ?? (typeof route.unread === 'number' ? route.unread : Number(route.unread === true));
-    const laneUnread = route.laneUnread ?? [bidirectional ? 0 : unread, 0];
-    const pairUnread = route.pairUnread ?? (bidirectional && !route.laneUnread ? unread : 0);
-    return { ...route, key: pair(from, to), unread, bidirectional, pairUnread, laneUnread,
-      activity: unread ? 2 : recent ? 1 : 0, focused: Boolean(index.get(from)?.focused || index.get(to)?.focused) };
-  }).sort((a, b) => b.activity - a.activity || Number(b.focused) - Number(a.focused));
-  const signals = (model.signals ?? []).map((signal) => ({ ...signal,
-    fromActor: signal.from_actor !== undefined ? signal.from_actor : signal.fromActor !== undefined ? signal.fromActor : signal.from,
-    toActor: signal.to_actor !== undefined ? signal.to_actor : signal.toActor !== undefined ? signal.toActor : signal.to }));
-  return { actors, routes, signals,
-    standbyCount: model.topology_counts?.standby_count ?? model.standby_count ?? 0,
-    omittedActive: model.topology_counts?.omitted_active_routes ?? model.omitted_active_routes ?? 0,
+  const routes = model.routes.map((route) => ({ ...route,
+    focused: Boolean(index.get(route.from)?.focused || index.get(route.to)?.focused),
+  })).sort((a, b) => b.activity - a.activity || Number(b.focused) - Number(a.focused));
+  return { actors, routes, signals: model.signals ?? [],
+    standbyCount: model.topology_counts?.standby_count ?? 0,
+    omittedActive: model.topology_counts?.omitted_active_routes ?? 0,
     label: (id) => index.get(id)?.label };
 }
 
 export function resolveCitoActors(model, panels = [], options = {}) {
+  if (!model?.actors || !model.routes) {
+    return { actors: [], routes: [], signals: [], standbyCount: 0, omittedActive: 0, label: () => undefined };
+  }
   const panelIndex = new Map(panels.map((panel) => [panel.panel_key ?? JSON.stringify([panel.host_id, panel.block_id]), panel]));
-  if (model.actors && model.routes) return canonicalCito(model, panelIndex, options);
-
-  // Reconcile legacy producer counts in raw address space before folding aliases.
-  const bindings = new Map();
-  for (const key of Object.keys(model.panel_bindings ?? {})) {
-    for (const row of normalizePanelBindings(model, key)) {
-      const { hub, listener_id, public_id } = row;
-      for (const id of [listener_id, public_id]) {
-        if (!identifier(id) || (!identifier(hub) && !id.startsWith('["osc",'))) continue;
-        const alias = scoped(hub ?? null, id);
-        const canonical = scoped(hub ?? null, identifier(listener_id) ? listener_id : id);
-        const match = bindings.get(alias);
-        if (!match) bindings.set(alias, { canonical, key });
-        else if (match.canonical !== canonical) match.ambiguous = true;
-        else if (match.key !== key) match.key = undefined;
-      }
-    }
-  }
-  const identity = (id, hub, listenerId = id) => {
-    const [, embeddedHub, embeddedId] = address(id);
-    const scope = embeddedHub ?? (id.startsWith('["osc",') || id.startsWith('["osc-peer",') ? null : identifier(hub) ? hub : null);
-    const alias = scoped(scope, embeddedId ?? listenerId);
-    const binding = bindings.get(alias);
-    return [binding && !binding.ambiguous ? binding.canonical : scope ? alias : JSON.stringify(['opaque', id]),
-      binding && !binding.ambiguous ? binding.key : undefined, scoped(scope, embeddedId ?? id)];
-  };
-  const nodes = inputNodes(model);
-  const aliases = new Map();
-  const actors = new Map();
-  const observed = new Map();
-  const routeEvidence = new Set();
-  const remember = (node, rawKey, actorId) => {
-    observed.set(rawKey, { id: node.id, actorId, hasRoutes: node.has_routes === true || observed.get(rawKey)?.hasRoutes });
-    if (node.has_routes === true) routeEvidence.add(actorId);
-  };
-  const isHuman = ({ id, kind, label }) => kind === 'human' || (kind == null && (id === '@Human' || label === '@Human'));
-  function readableTitle({ id, label, kind, listener_id, public_id }) {
-    const title = label?.trim();
-    if (!title || title === '@Human' || (kind === 'peer' && title === 'Peer')) return;
-    const prefix = title.endsWith('…') ? title.slice(0, -1) : '';
-    if ([id, listener_id, public_id, address(id)[2]].some((raw) => raw === title || (prefix && raw?.startsWith(prefix)))) return;
-    if (/^(?:[a-f\d]{16,}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(title)) return;
-    return label;
-  }
-  function include(node, reported) {
-    const { id, kind } = node;
-    if (!identifier(id)) return undefined;
-    const [key, panelKey, rawKey] = identity(id, node.hub, node.listener_id ?? node.public_id ?? id);
-    // Producers may use @Human as a display fallback on a positively typed peer.
-    const human = isHuman(node);
-    const actorId = human ? HUMAN : key;
-    const panel = !human && panelIndex.get(panelKey);
-    const actor = joinPanel({ id: actorId, rawId: id, kind: human ? 'human' : kind ?? 'peer',
-      label: human ? '@Human' : readableTitle(node), monogram: human ? '◈' : '◇' }, panel, human ? undefined : panelKey, options);
-    const previous = actors.get(actorId);
-    if (!previous || (panel && !previous.callsign) || (!previous.label && actor.label)) actors.set(actorId, actor);
-    else if (actor.focused) previous.focused = true;
-    aliases.set(key, actorId);
-    if (reported) remember(node, rawKey, actorId);
-    return actorId;
-  }
-  // Index authoritative humans before other copies of the same scoped listener.
-  for (const node of nodes) if (isHuman(node)) include(node, true);
-  for (const node of nodes) {
-    if (!identifier(node.id) || isHuman(node)) continue;
-    const [key, , rawKey] = identity(node.id, node.hub, node.listener_id ?? node.public_id ?? node.id);
-    if (aliases.get(key) === HUMAN) remember(node, rawKey, HUMAN);
-    else include(node, true);
-  }
-  const byRaw = new Map();
-  for (const [rawKey, { id, actorId }] of observed) {
-    // An unqualified endpoint may resolve only if the raw key is unambiguous.
-    byRaw.set(id, byRaw.has(id) ? [undefined, null] : [rawKey, actorId]);
-  }
-  const rawConnected = new Set();
-  function endpoint(id, hub, label, kind) {
-    if (!identifier(id)) return [];
-    const [key, , rawKey] = identity(id, hub);
-    const match = observed.get(rawKey)?.actorId ?? aliases.get(key);
-    const resolved = match ? [rawKey, match] : !identifier(hub) && byRaw.has(id) ? byRaw.get(id) :
-      [rawKey, include({ id, hub, kind, label: kind == null && label === '@Human' ? undefined : label }, false)];
-    const actor = actors.get(resolved[1]);
-    if (actor && !actor.label) actor.label = readableTitle({ id, label, kind: kind ?? actor.kind });
-    if (resolved[0] !== undefined) rawConnected.add(resolved[0]);
-    return resolved;
-  }
-  const signals = (model.signals ?? model.summary_lines ?? []).map((signal) => {
-    const [fromRaw, fromActor] = endpoint(signal.from, signal.hub, signal.from_label, signal.from_kind);
-    const [toRaw, toActor] = endpoint(signal.to, signal.hub, signal.to_label, signal.to_kind);
-    return { ...signal, fromRaw, fromActor, toRaw, toActor };
-  });
-  const routes = new Map();
-  function add(from, to, link) {
-    if (!from || !to) return;
-    const key = pair(from, to);
-    const unread = link.unread_count > 0 ? link.unread_count : Number(link.unread === true);
-    let route = routes.get(key);
-    if (!route) {
-      route = { key, from, to, laneUnread: [0, 0], pairUnread: 0, recent: false, bidirectional: false };
-      routes.set(key, route);
-    }
-    const aggregate = from !== to && link.bidirectional === true;
-    route.bidirectional = route.bidirectional || route.from !== from || aggregate;
-    route.recent = route.recent || link.recent === true;
-    if (aggregate) route.pairUnread += unread;
-    else route.laneUnread[Number(route.from !== from)] += unread;
-  }
-  const rawRanked = new Set();
-  for (const edge of model.edges ?? []) {
-    const [fromRaw, fromActor] = endpoint(edge.from, edge.hub);
-    const [toRaw, toActor] = endpoint(edge.to, edge.hub);
-    if (fromRaw !== undefined && toRaw !== undefined) rawRanked.add(pair(fromRaw, toRaw));
-    add(fromActor, toActor, edge);
-  }
-  const rawReconstructed = new Set();
-  const now = model.now_ms ?? options.nowMs;
-  for (const { fromRaw, toRaw, fromActor, toActor, ts, unread } of signals) {
-    if (!fromActor || !toActor) continue;
-    const rawPair = pair(fromRaw, toRaw);
-    if (rawRanked.has(rawPair)) continue;
-    const time = typeof ts === 'number' ? ts : Date.parse(ts);
-    const recent = Number.isFinite(now) && time <= now && now - time <= 1800000;
-    add(fromActor, toActor, { unread, recent });
-    if (unread === true || recent) rawReconstructed.add(rawPair);
-  }
-  const shortIds = new Set();
-  for (const id of [...actors.keys()].sort()) {
-    const actor = actors.get(id);
-    if (actor.label) continue;
-    let short = hash(id) & 0xffff;
-    while (shortIds.has(short)) short = (short + 1) & 0xffff;
-    shortIds.add(short);
-    actor.label = `◇ peer · #${short.toString(16).padStart(4, '0')}`;
-  }
-  const omittedActive = Math.max(0, (model.omitted_active_routes ?? 0) - rawReconstructed.size);
-  const connected = new Set();
-  for (const route of routes.values()) {
-    connected.add(route.from);
-    connected.add(route.to);
-    route.unread = route.pairUnread + route.laneUnread[0] + route.laneUnread[1];
-    route.activity = route.unread ? 2 : route.recent ? 1 : 0;
-    route.focused = actors.get(route.from).focused || actors.get(route.to).focused;
-  }
-  const standby = new Set();
-  let knownOvercount = 0;
-  // The producer count already covers retained standbys, including aliases.
-  for (const [rawKey, { actorId, hasRoutes }] of observed) {
-    if (rawConnected.has(rawKey) || hasRoutes) continue;
-    if (actorId === HUMAN || connected.has(actorId) || routeEvidence.has(actorId) || standby.has(actorId)) knownOvercount++;
-    else standby.add(actorId);
-  }
-  const standbyCount = Math.max(standby.size, (model.standby_count ?? 0) - knownOvercount);
-  return { actors: [...actors.values()].filter(({ id }) => connected.has(id) || id === HUMAN),
-    routes: [...routes.values()].sort((a, b) => b.activity - a.activity || Number(b.focused) - Number(a.focused)),
-    standbyCount, omittedActive, label: (id) => actors.get(id)?.label, signals };
+  return canonicalCito(model, panelIndex, options);
 }
 
 function formatAge(time, now) {
@@ -302,7 +127,8 @@ function routeLabel(from, to, options, bidirectional = false, summary = routeDir
 
 function renderLedger(scene, model, resolved, full, options) {
   const { feed } = scene;
-  const all = resolved.signals.slice(0, 30);
+  // The ledger can display canonical envelopes without a topology (using their display labels).
+  const all = (model.signals ?? []).slice(0, 30);
   const lines = full ? all : options.compact ? all.slice(0, 1) : all.length <= 2 ? all :
     [all[0], all.find((signal, i) => i > 0 && signal.unread) ?? all[1]];
   const rows = lines.map((signal) => {
@@ -310,8 +136,7 @@ function renderLedger(scene, model, resolved, full, options) {
     // supply a display label without inventing a topology identity.
     const from = resolved.label(signal.fromActor) ?? (signal.fromActor == null && signal.from_label || 'Unattributed');
     const to = resolved.label(signal.toActor) ?? (signal.toActor == null && signal.to_label || 'Unattributed');
-    return { from, to, status: signal.unread ? 'Unread' : signal.acknowledged ? 'Ack' :
-      model.signals == null ? signal.direction === 'inbound' ? 'Incoming' : 'Outgoing' : 'Sent',
+    return { from, to, status: signal.unread ? 'Unread' : signal.acknowledged ? 'Ack' : 'Sent',
     time: typeof signal.ts === 'number' ? signal.ts : Date.parse(signal.ts), preview: signal.text };
   });
   const empty = model.unread_count === null ? 'Cito data unavailable' :
@@ -915,7 +740,7 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
   const full = options.full ?? (options.tv === false && !options.compact);
   const stale = degraded || options.citoUncertain === true;
   const paused = stale || reducedMotion || options.dim || options.quiet || options.galleryDim || document.hidden;
-  const resolved = resolveCitoActors(model, options.panels, { ...options, nowMs: options.nowMs ?? Date.now() });
+  const resolved = resolveCitoActors(model, options.panels, options);
   const unread = model.unread_count === null ? null : model.unread_count ?? 0;
   const actorCount = resolved.actors.length;
   const prefix = `◈ CITO MESH · ${actorCount} ${actorCount === 1 ? 'actor' : 'actors'} · `;
