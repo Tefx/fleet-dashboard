@@ -19812,7 +19812,7 @@ phases:
   - id: v11.verify-delta-8
     name: 'Post-v11.16 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
       & Packaging'
-    status: claimed
+    status: pending
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -19891,5 +19891,3 @@ phases:
     depends_on:
     - v11.16
     agent: integration-verifier
-    claimed_by: integration-verifier
-    claimed_at: '2026-12-02T22:17:17.683684Z'
