@@ -18449,7 +18449,7 @@ phases:
   - id: v11.10
     name: web/markdown-inline.mjs gmu Dollar Close-Boundary & Unicode Coefficient
       Preservation
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -18518,6 +18518,23 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T20:07:59.313278Z'
+    done_at: '2026-12-02T20:09:35.937140+00:00'
+    evidence: '## Implementation Receipt (v11.10)
+
+      - Commit: 1dcd9e14767966f0ed721d037f96d54eddf7f445 (fast-forward merged onto
+      main; worktree removed)
+
+      - web/markdown-inline.mjs: compiled token with ''gmu'', required closing dollar
+      delimiters at end-of-input or closeBoundary, supported single-char formulas
+      and Unicode coefficient identifiers before operators without swallowing emphasis
+      after currency amounts.
+
+      - test/web-markdown.test.mjs: added witnesses for Budget $5k - **estimate**;
+      compare ($x - y$)., $2x - y$, $2θ - y$, $2x_1 - y$, $x$, and Cost $5k - refund
+      $10k - **net** $0.
+
+      - Checks: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      (24/0/0); git diff --check exit 0.'
   - id: v11.verify-delta-2
     name: Delta 2 Dual-Node Verification, Chromium Formula/Currency Smoke & Packaging/Docker
       Check
