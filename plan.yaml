@@ -14664,7 +14664,7 @@ phases:
   - id: v10.verify
     name: Dual-Node Full Suite, Real Producer-to-Browser Closed Loop & Packaging/Container
       Verification
-    status: claimed
+    status: pending
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -14760,8 +14760,6 @@ phases:
     - v10.11
     - v10.12
     agent: integration-verifier
-    claimed_by: integration-verifier
-    claimed_at: '2026-12-02T09:20:11.828715Z'
   - id: v10.gate
     name: Phase v10 Terminal FULL Gate & c01c807..HEAD Delta Closure
     status: pending
