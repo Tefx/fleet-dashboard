@@ -15824,7 +15824,7 @@ phases:
   - id: v10.verify-delta-2
     name: Post-v10.17 Dual-Node Full-Suite Verification & Unchanged Production Surface
       Check
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -15890,3 +15890,32 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T11:02:40.276132Z'
+    done_at: '2026-12-02T11:23:44.013108+00:00'
+    evidence: 'Artifact:
+
+      - Validated report: /tmp/fleet-v10-verify/v10.verify-delta-2.report.json (bound
+      to git:057dca082488bcdbc6caae10dfce7e8af3037ecf)
+
+
+      Verification:
+
+      - Run: review_report_validator.py --kind verifier --binding /tmp/fleet-v10-verify/v10.verify-delta-2.binding.json
+      /tmp/fleet-v10-verify/v10.verify-delta-2.report.json -> exit 0 (valid: true,
+      binding_checked: true, evidence_disposition: POSITIVE_EVIDENCE)
+
+      - Run: FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=<playwright-module-path>
+      node --test --test-concurrency=1 test/*.test.mjs (Node v26.13.1) -> exit 0 (398
+      total: 397 pass, 0 fail, 1 documented live-Rex skip)
+
+      - Run: FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=<playwright-module-path>
+      node --test --test-concurrency=1 test/*.test.mjs (Node v20.11.0) -> exit 0 (398
+      total: 396 pass, 0 fail, 2 documented skips: live-Rex + Node >=22.6 TS loader;
+      Chromium SQLite receipt aliases fallback passed)
+
+      - Run: git diff --name-only b223488ae04229ad04dbc99a19cf90f4a5fffce9..057dca082488bcdbc6caae10dfce7e8af3037ecf
+      -> only plan.yaml and test/live-smoke.test.mjs (0 production file changes)
+
+
+      Spec link:
+
+      - Phase v10 (v10.verify-delta-2)'
