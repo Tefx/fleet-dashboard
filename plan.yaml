@@ -18376,7 +18376,7 @@ phases:
       `/app.mjs` byte-match passed; container/image/temp dirs removed.'
   - id: v11.9
     name: bin/fleet-hub.mjs Longest-to-Shortest Darwin Entrypoint Candidate Resolution
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -18444,6 +18444,8 @@ phases:
     depends_on:
     - v11.7
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T20:07:58.560211Z'
   - id: v11.10
     name: web/markdown-inline.mjs gmu Dollar Close-Boundary & Unicode Coefficient
       Preservation
