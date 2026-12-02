@@ -13890,7 +13890,7 @@ phases:
       removed v10.3 worktree and synced CodeGraph.'
   - id: v10.4
     name: Bundled Pi Status Bridge Footer Restoration & Producer Telemetry Closure
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -13980,10 +13980,12 @@ phases:
     depends_on:
     - v10.3
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T08:00:23.788901Z'
   - id: v10.5
     name: Rex Collector Native Root C7 Scrubbing, Fixed Ingress Projection, Wake Freshness
       & Closed-Loop Tests
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14078,10 +14080,12 @@ phases:
     depends_on:
     - v10.3
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T08:00:23.789027Z'
   - id: v10.6
     name: Cito Unread/Degraded Authority, HTTP idle_sleep Quiescence, CLI Auth/Handover
       & Tizen Recovery Closure
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14186,10 +14190,12 @@ phases:
     depends_on:
     - v10.3
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T08:00:23.789094Z'
   - id: v10.7
     name: Cito Constellation Cache/Pulse/Accessibility, Prose Emoji Preservation &
       ES2020 Lint Gate Closure
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14288,10 +14294,12 @@ phases:
     depends_on:
     - v10.3
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T08:00:23.789157Z'
   - id: v10.8
     name: Web Async Boot/SSE Races, Clock/Freshness Anti-Conflation, TV D-Pad Reachability
       & Co-Frame UI Closure
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14398,6 +14406,8 @@ phases:
     depends_on:
     - v10.3
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T08:00:23.789220Z'
   - id: v10.9
     name: Release v0.8.0 Manifest & Architecture/Design Documentation Sync
     status: pending
