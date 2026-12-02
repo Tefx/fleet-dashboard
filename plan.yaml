@@ -17931,7 +17931,7 @@ phases:
   - id: v11.6
     name: web/cito-graph.mjs Single-Check Dock Header Height Re-Measure After Admission
       Overflow
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -18015,3 +18015,21 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T18:57:30.245949Z'
+    done_at: '2026-12-02T19:00:23.265368+00:00'
+    evidence: '## Implementation Receipt (`v11.6`)
+
+      - Commit: f4c91c21566cd3249f93b8de57b554407b625df9 (fast-forward merged onto
+      main; worktree removed)
+
+      - `web/cito-graph.mjs:renderCito`: added single-check dock header height re-measure
+      when `setOverflow` wraps `.cito-header` in `fitDock` mode, re-measuring `fitConstellation()`
+      once and re-admitting (or falling back to `.cito-route-list` below minimum drawable
+      height) with zero `while (true)` loops.
+
+      - `test/web-widgets.test.mjs`: added deterministic regression reproducing header-wrap
+      shrinkage and verifying both re-measure and `.cito-route-list` fallback.
+
+      - Checks: `node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs`
+      (55/0/0); Chromium smoke filter `1133x744|fallback|compact|constellation` (4/0/0)
+      + omission-header test including `1133x744` (1/0/0); `git diff --check` exit
+      0.'
