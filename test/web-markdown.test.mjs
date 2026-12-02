@@ -115,10 +115,9 @@ test('dollar formulas retain delimiters and inline syntax, and currency remains 
 
 test('numeric coefficients preserve formula operators without consuming currency or emphasis', (t) => {
   setupDom(t);
-  for (const formula of ['$2x - y$', '$2θ - y$', '$2x_1 - y$', '$x$']) assertLiteral(formula);
-  assert.deepEqual(shape(renderMarkdownInline('**compare $[$ now**')), ['#fragment', '', [
-    ['strong', '', ['compare $[$ now']],
-  ]]);
+  for (const formula of ['$2x - y$', '$2θ - y$', '$2x_1 - y$', '$2² - y$', '$2₁ - y$', '$x$']) {
+    assertLiteral(formula);
+  }
   const source = 'Price $5 - **total**: $2x - y$ - *estimate* $20';
   const projected = renderMarkdownInline(source);
   assert.deepEqual(shape(projected), ['#fragment', '', [
@@ -133,6 +132,7 @@ test('dollar formula closers cannot consume the opening dollar of a word or pric
   for (const [source, before, strong, after] of [
     ['Budget $5k - **estimate**; compare ($x - y$).', 'Budget $5k', 'estimate', '; compare ($x - y$).'],
     ['Budget $5k - **estimate**; compare ($* - b$).', 'Budget $5k', 'estimate', '; compare ($* - b$).'],
+    ['Budget $5k - **estimate**; compare "$x - y$".', 'Budget $5k', 'estimate', '; compare "$x - y$".'],
     ['Cost $5k - refund $10k - **net** $0', 'Cost $5k refund $10k', 'net', ' $0'],
     ['Cost $$5k - **estimate** $$pending', 'Cost $$5k', 'estimate', ' $$pending'],
   ]) {
@@ -143,6 +143,9 @@ test('dollar formula closers cannot consume the opening dollar of a word or pric
   }
   assertLiteral('Compare ($$x - y$$).');
   for (const [source, children] of [
+    ['Budget $5k - "$x - y$"', ['Budget $5k', ' ', '"$x - y$"']],
+    ['Budget $5k - "$! - b$"', ['Budget $5k', ' ', '"$! - b$"']],
+    ['Budget $5k - ["$! - b$"]', ['Budget $5k', ' ', '["$! - b$"]']],
     [String.raw`\$x - y$`, [String.raw`\$x`, ' ', 'y$']],
     [String.raw`$x - y\$`, ['$x', ' ', String.raw`y\$`]],
     ['$x - y$$', ['$x', ' ', 'y$$']],
@@ -152,6 +155,11 @@ test('dollar formula closers cannot consume the opening dollar of a word or pric
     assert.deepEqual(shape(renderMarkdownInline(source)), ['#fragment', '', children], source);
     assert.equal(stripMarkdown(source), children.join(''), source);
   }
+});
+
+test('ASCII closing quotes and apostrophes stay literal inside dollar formulas', (t) => {
+  setupDom(t);
+  for (const formula of ['$s = "A - B"$', "$s = 'A - B'$", "$f' - g'$"]) assertLiteral(formula);
 });
 
 test('dollar formulas stay literal inside strong and emphasis delimiters', (t) => {
@@ -166,6 +174,10 @@ test('dollar formulas stay literal inside strong and emphasis delimiters', (t) =
     ['**$$x - y$$**', [['strong', '', ['$$x - y$$']]], '$$x - y$$'],
     ['**$2x - y$**', [['strong', '', ['$2x - y$']]], '$2x - y$'],
     ['**$2θ - y$**', [['strong', '', ['$2θ - y$']]], '$2θ - y$'],
+    ['**$2² - y$**', [['strong', '', ['$2² - y$']]], '$2² - y$'],
+    ['*$2₁ - y$*', [['em', '', ['$2₁ - y$']]], '$2₁ - y$'],
+    ['**$s = "A - B"$**', [['strong', '', ['$s = "A - B"$']]], '$s = "A - B"$'],
+    ['**compare $[$ now**', [['strong', '', ['compare $[$ now']]], 'compare $[$ now'],
     ['（**$x - y$**）', ['（', ['strong', '', ['$x - y$']], '）'], '（$x - y$）'],
     ['请看：**$x - y$**！', ['请看：', ['strong', '', ['$x - y$']], '！'], '请看：$x - y$！'],
     ['**see *$x - y$* here**', [['strong', '', ['see ', ['em', '', ['$x - y$']], ' here']]], 'see $x - y$ here'],
@@ -201,7 +213,8 @@ test('large dollar runs preserve projection within the runtime budget', (t) => {
 
 test('50 KB dollar inputs preserve plain text and DOM in under 50 ms each', (t) => {
   setupDom(t);
-  for (const [label, source] of [
+  for (const [label, source, budgetMs = 50] of [
+    ['ASCII digit run', '$' + '1'.repeat(50_000), 5],
     ['long numeric head without an operator', '$' + '1'.repeat(50_000) + 'x$'],
     ['repeated prices', '$1 '.repeat(17_000)],
     ['repeated numeric heads with operators', '$1 + '.repeat(17_000)],
@@ -214,7 +227,7 @@ test('50 KB dollar inputs preserve plain text and DOM in under 50 ms each', (t) 
     assert.equal(stripped, plain);
     assert.deepEqual(shape(fragment), ['#fragment', '', [plain]]);
     const timing = `${label} (${source.length} bytes): ${elapsed.toFixed(2)} ms`;
-    assert.ok(elapsed < 50, timing);
+    assert.ok(elapsed < budgetMs, timing);
     t.diagnostic(timing);
   }
 });

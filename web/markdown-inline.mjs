@@ -11,9 +11,9 @@ const token = new RegExp([
   /(?<marker>\*+)|(?<path>[/\\[\]{}])/.source,
 ].join('|'), 'gmu');
 // A numeric head needs an operator. Digits and the start of a coefficient are disjoint.
-const numMathHead = /\d+(?:[.,]\d+)*(?:[\p{L}_^\\{}][\p{L}\p{N}_^\\{}]*)?[\t ]*[=+*/^<>\\-]/uy;
+const numMathHead = /\d+(?:[.,]\d+)*(?:[\p{L}\p{No}_^\\{}][\p{L}\p{N}_^\\{}]*)?[\t ]*[=+*/^<>\\-]/uy;
 const mathBody = /[^$\r\n]*/uy;
-const mathClosePrefix = /[([{"'“‘（【「《]/;
+const mathClosePrefix = /[([{“‘（【「《]/;
 const openBoundary = /[\s(<"'“‘—：，。、；！？（【「《]/;
 const pathStart = /[./\\[\]{}]/;
 const cjkLetter = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]`;
@@ -54,9 +54,16 @@ function inlineParts(input) {
     const end = close + width;
     const before = text[close - 1];
     if (close === start || text[close] !== '$' || (width === 2 && text[close + 1] !== '$') ||
-        text[end] === '$' || /\s/.test(before) || before === '\\' ||
-        // A sole punctuation operand (e.g. $[$) is not an opening context.
-        (close > start + 1 && mathClosePrefix.test(before))) return -1;
+        text[end] === '$' || /\s/.test(before) || before === '\\') return -1;
+
+    // A sole punctuation operand (e.g. $[$) is not an opening context.
+    if (close > start + 1) {
+      if (mathClosePrefix.test(before)) return -1;
+      if (before === '"' || before === "'") {
+        const beforeQuote = text[close - 2];
+        if (!beforeQuote || openBoundary.test(beforeQuote) || mathClosePrefix.test(beforeQuote)) return -1;
+      }
+    }
 
     const after = text[end];
     if (!after || closeBoundary.test(after)) return end;
