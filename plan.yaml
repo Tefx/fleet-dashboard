@@ -14600,7 +14600,10 @@ phases:
       compact landscape constellation), zero horizontal overflow on 820x1180 ?mode=tv
       quiet/dim orbiter states, CJK boilerplate stripping in Task Intent, and D-pad
       ArrowUp/ArrowDown reachability with overflow cue to off-screen Fleet Pulse rows
-      at 820x1180 ?mode=tv.
+      plus immediate return-to-Stage focus reveal (`ArrowLeft`/`Back` -> focused Stage
+      row visible inside `[0, innerHeight]`, subsequent `ArrowUp` stays visible) at
+      820x1180 ?mode=tv, alongside reconciled Cito threshold and scroll-owner prose
+      in docs/ARCHITECTURE.md and docs/DESIGN.md.
 
       - Emit a schema-valid verifier.report.v2 receipt bound to current main HEAD.
 
@@ -14619,14 +14622,14 @@ phases:
 
       Admit:
 
-      - Witnessed inputs: merged v10.10..v10.12 main HEAD, docs/DESIGN.md, rendered
-      headless browser screenshots and DOM/accessibility probes.
+      - Witnessed inputs: merged v10.10..v10.13 main HEAD, docs/ARCHITECTURE.md, docs/DESIGN.md,
+      rendered headless browser screenshots and DOM/accessibility probes.
 
       - Checks: zero blocking UI/UX, semantic, accessibility, or clipping defects
       across all 9 viewports, 600x844 ?mode=tv fallback, and 4 theme/dim states; schema-valid
       verifier.report.v2 receipt.
 
-      - Dependencies: ["v10.10", "v10.11", "v10.12"] (parallel with v10.verify).
+      - Dependencies: ["v10.10", "v10.11", "v10.12", "v10.13"] (parallel with v10.verify).
 
 
       Recovery:
@@ -14660,6 +14663,7 @@ phases:
     - v10.10
     - v10.11
     - v10.12
+    - v10.13
     agent: uiux-auditor
   - id: v10.verify
     name: Dual-Node Full Suite, Real Producer-to-Browser Closed Loop & Packaging/Container
@@ -14685,8 +14689,11 @@ phases:
       - Verify npm pack --dry-run produces fleet-dashboard-0.8.0.tgz with dependencies:
       {} and exact documented file count.
 
-      - Verify deploy/tizen/build-wgt.sh --check plus full .zip archive build resolution
-      (including staged no-op seed.js when --default-hub is omitted).
+      - Verify `deploy/tizen/build-wgt.sh --check` plus full unsigned `.zip` archive
+      build resolution (including staged no-op/empty `seed.js` when `--default-hub`
+      is omitted); this satisfies the `tizen-wgt-archive` requirement in `plan.yaml#v10.verify`
+      (a signed `.wgt` requires external Tizen CLI + signing profile outside the host/repo
+      contract).
 
       - Verify Dockerfile non-root container build and GET /health smoke on an ephemeral
       high port, tearing down all spawned containers and child processes cleanly.
@@ -14708,17 +14715,19 @@ phases:
 
       Admit:
 
-      - Witnessed inputs: merged v10.10..v10.12 main HEAD, dual Node runtimes (26.x
+      - Witnessed inputs: merged v10.10..v10.13 main HEAD, dual Node runtimes (26.x
       and 20.11.0), packaging scripts, and Dockerfile.
 
       - Checks: 0 test failures and 0 unexpected skips on both Node versions (ONLY
       permitted boundary skips: opt-in live-Rex test under FLEET_SMOKE_LIVE_HOST=0
       isolation and Node >=22.6 TypeScript loader check on Node 20.11.0; all sqlite3,
       xmllint, zip, unzip, and Playwright tests running), closed-loop Chromium smoke
-      pass, npm pack + Tizen archive check pass, Docker non-root /health pass, schema-valid
-      verifier.report.v2 receipt.
+      pass, npm pack pass, `tizen-wgt-archive` check pass (`deploy/tizen/build-wgt.sh
+      --check` + unsigned `.zip` with staged empty `seed.js` satisfies the requirement;
+      signed `.wgt` requires external Tizen CLI + signing profile outside host/repo
+      contract), Docker non-root /health pass, schema-valid verifier.report.v2 receipt.
 
-      - Dependencies: ["v10.10", "v10.11", "v10.12"] (parallel with v10.uiux).
+      - Dependencies: ["v10.10", "v10.11", "v10.12", "v10.13"] (parallel with v10.uiux).
 
 
       Recovery:
@@ -14759,6 +14768,7 @@ phases:
     - v10.10
     - v10.11
     - v10.12
+    - v10.13
     agent: integration-verifier
   - id: v10.gate
     name: Phase v10 Terminal FULL Gate & c01c807..HEAD Delta Closure
@@ -15078,3 +15088,90 @@ phases:
       compact landscape TV 1133x744 and docked web, 480x272 on full web Cito tab !tv,
       single-column fallback below bounds). Verified git diff --check and node --test
       test/web-widgets.test.mjs (43/43 pass), and synced CodeGraph on main.
+  - id: v10.13
+    name: Portrait TV Stage Focus Reveal & Cito/Scroll-Owner Documentation Closure
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+
+      Deliver:
+
+      - [DELTA-01] web/app.mjs, test/live-smoke.test.mjs — In `< 1024px` document-scroll
+      portrait TV (`!landscape`), returning to Stage (`ArrowLeft`/`Back` from Workbench,
+      `ArrowDown` from Masthead), moving between Stage rows (`selectRow`/`changePage`),
+      or stepping up to Masthead controls (`ArrowUp` from row 0) must immediately
+      reveal the focused Stage row or Masthead target inside the viewport and update
+      overflow cues via `syncOverflow()`, without altering `>= 1024px` landscape `#workbench`
+      scroll ownership or ambient auto-carousel (`preventScroll: true`) focus behavior.
+      Add regression coverage in `test/live-smoke.test.mjs` (`820x1180 ?mode=tv` scroll
+      Pulse tail -> `ArrowLeft` -> focused Stage row visible inside `[0, innerHeight]`,
+      and subsequent `ArrowUp` stays visible).
+
+      - [DELTA-02] docs/ARCHITECTURE.md, docs/DESIGN.md — Reconcile Cito drawable
+      admission prose with `web/cito-graph.mjs:drawable()` across both sides of every
+      threshold: (1) `>= 2560x1400` 4K TV: `1040x300` minimum (single-column route
+      list below `1040x300`); (2) `< 1024px` portrait TV (`820x1180`, `600x844`):
+      strict `700x200` minimum (single-column route list directly below `700x200`);
+      (3) `>= 1024px` non-4K landscape TV (`1920x1080`, `1133x744`, `1440x850`): `700x200`
+      standard tier (`40px` sprites, `16px` labels), downgrading to compact `480x132`
+      SVG tier (`20px` sprites, `12px` labels) when either standard bound is unmet
+      (e.g. `699px` at `1920x1080`), and switching to the single-column route list
+      below `480x132`; (4) Web (`!tv`): `480x132` docked / `480x272` full Cito tab
+      (single-column route list below bounds). Also reconcile Workbench scroll-owner
+      prose (`docs/ARCHITECTURE.md`, `docs/DESIGN.md`) for `< 1024px` portrait TV
+      document-owned vertical scrolling + viewport-edge `↑`/`↓` cues + automatic return-to-Stage
+      focus reveal vs `>= 1024px` landscape TV `#workbench`-owned scrolling.
+
+      - Preserve strict ES2020/Tizen compatibility and 100% generic English copy (`alice`,
+      `workstation`, `https://rex.example.com`).
+
+
+      Implementation Notes (Non-Binding):
+
+      - `[DELTA-01]`: In `web/app.mjs`, inspect `focusAt()`, `wakeToStage()`, `selectRow()`,
+      `changePage()`, `handleTvKey()`, and `syncOverflow()`; on `!landscape` portrait
+      TV user focus transitions to Stage rows or Masthead targets, reveal targets
+      outside `[12, innerHeight - 12]` via `scrollIntoView({ block: ''nearest'', behavior:
+      ''auto'' })` and invoke `syncOverflow()`, keeping `preventScroll: true` for
+      ambient/non-portrait paths.
+
+      - `[DELTA-02]`: Cross-check `web/cito-graph.mjs:413-420` against `docs/ARCHITECTURE.md`
+      (~line 138 and Section 2.5 Cito Mesh) and `docs/DESIGN.md` (Sections 6, 7, and
+      8, ~lines 783-840).
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (isolated worktree; repo edits restricted to allowed_paths).
+
+      - scope.allowed_paths: ["web/app.mjs", "test/live-smoke.test.mjs", "docs/ARCHITECTURE.md",
+      "docs/DESIGN.md"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json"]
+
+      - Rollback: standard git revert on branch.
+
+
+      Admit:
+
+      - Witnessed inputs: `web/app.mjs`, `web/cito-graph.mjs`, `test/live-smoke.test.mjs`,
+      `docs/ARCHITECTURE.md`, `docs/DESIGN.md`.
+
+      - Checks: targeted `test/live-smoke.test.mjs` portrait TV focus-reveal regression,
+      ES2020 static lint test, and diff parity check of `docs/ARCHITECTURE.md` + `docs/DESIGN.md`
+      against `web/cito-graph.mjs` pass with 0 failures.
+
+      - Dependencies: [].
+
+
+      Recovery:
+
+      - Clean up temporary browser processes on exit; if a requirement conflicts with
+      existing contracts outside allowed_paths, stop and report without touching other
+      files.'
+    verification: Targeted test/live-smoke.test.mjs portrait TV return-to-Stage focus
+      reveal & ArrowUp regression, ES2020 static lint check, and docs/ARCHITECTURE.md
+      + docs/DESIGN.md parity check against web/cito-graph.mjs
+    agent: frontend-engineer
