@@ -17189,7 +17189,7 @@ phases:
   - id: v11.1
     name: Stateless Cito <hub>:sig_ Ingress Normalization & Deletion of reconcileReceipts
       + Legacy rails/edges/summary_lines
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -17276,6 +17276,32 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T18:17:42.321253Z'
+    done_at: '2026-12-02T18:27:38.602163+00:00'
+    evidence: '## Implementation Receipt (`v11.1`)
+
+      - Commit: 7b046ae0cf591893d0bc858fbf83ac4cef2c33c9 (rebased & fast-forward merged
+      onto main; worktree removed)
+
+      - `extensions/rex-status-bridge.mjs` & `src/collectors/cito-collector.mjs`:
+      normalized qualified `<hub>:<bare_sig>` Cito signal IDs at ingress (`cito_send`
+      receipt capture and `txHints` ingestion) into canonical `(hub, bare_sig)` sharing
+      primary `signalKey(hub, bare_sig)`, retaining `["osc-receipt", panelKey, rawId]`
+      only when `hub` is unknown.
+
+      - `src/collectors/cito-collector.mjs`, `src/core/cito-model.mjs`, & `src/server/http-server.mjs`:
+      deleted `reconcileReceipts()`, `previousReceipts`, `receiptIdentity()`, `receipt_aliases`,
+      `provisional_id`, qualified-ID expansion in `indexEvidence()`, `createCitoProjection()`,
+      `summaryLines()`, top-level `rails`/`edges`/`standby_count`/`summary_lines`,
+      and the duplicate raw-space `layout()` pass; switched `http-server.mjs` and
+      `cito-collector.mjs` to stateless `projectCitoForPanels(observation, panels)`.
+
+      - `test/rex-status-bridge.test.mjs`, `test/collectors-cito.test.mjs`, `test/core-cito-model.test.mjs`,
+      & `test/server-http.test.mjs`: updated to assert stateless canonical output
+      and normalized `<hub>:sig_` identity.
+
+      - Checks: `node --test test/rex-status-bridge.test.mjs test/collectors-cito.test.mjs
+      test/core-cito-model.test.mjs test/server-http.test.mjs` (108/0/0); combined
+      Wave 1 unit suite on merged `main` (182/0/0); `git diff --check` exit 0.'
   - id: v11.2
     name: web/cito-graph.mjs O(1) Deterministic Slot Geometry, Native Text Truncation,
       Fixed-Parameter Opaque Badges & Pure Set Signal Deduplication
