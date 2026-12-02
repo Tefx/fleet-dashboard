@@ -19269,7 +19269,7 @@ phases:
       28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
   - id: v11.14
     name: web/markdown-inline.mjs Odd Unescaped Quote Parity in findMathEnd
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -19356,6 +19356,26 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T21:42:02.694602Z'
+    done_at: '2026-12-02T21:43:36.872573+00:00'
+    evidence: '## Implementation Receipt (v11.14)
+
+      - Artifact: commit c6712a28c49a63ee904144a6d88428a74826dcd2 (fast-forwarded
+      onto main; worktree removed)
+
+      - Change: web/markdown-inline.mjs:findMathEnd added odd unescaped quote-parity
+      scan over [start, close) (consuming escape pairs via if (char === ''\\'') i++)
+      inside the ASCII quote check when preceded by start/openBoundary/mathClosePrefix,
+      resolving Compare ($f'''' - g''''$). and $s = "A - B "$ while keeping unmatched
+      opening quotes rejected and Theta(n) timing.
+
+      - Tests: test/web-markdown.test.mjs extended with Compare ($f'''' - g''''$).,
+      $s = "A - B "$, **Compare ($f'''' - g''''$).**, **$s = "A - B "$**, Compare
+      ($$f'''' - g''''$$)., $$s = "A - B "$$, backslash parity cases, and 50 KB quote
+      run (< 5 ms).
+
+      - Verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs -> 72 passed, 0 failed, 0 skipped on Node v26.13.1
+      (50K quote run 0.38 ms, 50K digit run 1.18 ms).'
   - id: v11.verify-delta-6
     name: Delta 6 Dual-Node Verification, Chromium Quote/Prime Math Probe & Packaging
       Check
