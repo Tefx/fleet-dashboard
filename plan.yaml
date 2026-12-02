@@ -16043,7 +16043,7 @@ phases:
       personal hostnames'
   - id: v10.uiux-delta-2
     name: Post-v10.18 DELTA Chromium Receipt-Identity & Short Landscape TV Audit
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -16120,6 +16120,20 @@ phases:
     agent: uiux-auditor
     claimed_by: uiux-auditor
     claimed_at: '2026-12-02T11:46:16.469552Z'
+    done_at: '2026-12-02T11:49:50.799489+00:00'
+    evidence: '## UI/UX DELTA Verifier Receipt
+
+      - Validated report: /tmp/fleet-v10-verify/v10.uiux-delta-2.report.json (bound
+      to git:96a22f5db6a312b4d401cead33feeb66802d5f40)
+
+      - Validator: `~/.pi/agent/scripts/review_report_validator.py --kind verifier`
+      exit 0 (valid: true, binding_checked: true, evidence_disposition: POSITIVE_EVIDENCE)
+
+      - Chromium checks (SQLite->SQLite+OSC->late canonical collision packet 2 [1->1->2,
+      40 positions each], SQLite->OSC-only non-replay [1->1->1->2], 1133x600 ?mode=tv
+      route-list persistence across 4 equivalent SSE revisions + interactive collapsed
+      Expand; 0 console/page errors; targeted live-smoke 4/4, targeted widgets 3/3):
+      PASS'
   - id: v10.verify-delta-3
     name: Post-v10.18 Dual-Node Full-Suite Verification & Unchanged Packaging Surface
       Check
