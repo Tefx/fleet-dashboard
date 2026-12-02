@@ -16718,7 +16718,7 @@ phases:
   - id: v10.uiux-delta-4
     name: Post-v10.21 DELTA Chromium Cold-Start Fallback Recovery, 4-Stage Collision
       & TV Audit
-    status: pending
+    status: claimed
     description: "step_type: verification\nrepo_change_policy: no_repo_change\n\n\
       Deliver:\n- Run a strictly read-only Chromium DELTA audit on ephemeral local\
       \ test servers (never touching port 4790 or live Rex sessions) over post-`v10.21`\
@@ -16755,9 +16755,11 @@ phases:
     depends_on:
     - v10.21
     agent: uiux-auditor
+    claimed_by: uiux-auditor
+    claimed_at: '2026-12-02T14:04:22.810845Z'
   - id: v10.verify-delta-5
     name: Post-v10.21 Dual-Node Full-Suite Verification & Unchanged Surface Check
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -16824,3 +16826,5 @@ phases:
     depends_on:
     - v10.21
     agent: integration-verifier
+    claimed_by: integration-verifier
+    claimed_at: '2026-12-02T14:04:22.811041Z'
