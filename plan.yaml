@@ -15824,7 +15824,7 @@ phases:
   - id: v10.verify-delta-2
     name: Post-v10.17 Dual-Node Full-Suite Verification & Unchanged Production Surface
       Check
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -15888,3 +15888,5 @@ phases:
     depends_on:
     - v10.17
     agent: integration-verifier
+    claimed_by: integration-verifier
+    claimed_at: '2026-12-02T11:02:40.276132Z'
