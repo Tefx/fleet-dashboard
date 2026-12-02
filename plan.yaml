@@ -14587,15 +14587,20 @@ phases:
       - Inspect all 9 canonical viewports (3840x2160 ?mode=tv, 1920x1080 ?mode=tv,
       1440x850 ?mode=tv, 1440x900 /, 1280x800 /, 1133x744 ?mode=tv, 820x1180 / and
       ?mode=tv, 768x1024 /, 390x844 /) and all 4 theme/dim states (light, dark, .quiet-gallery,
-      .gallery-dim) plus degraded, offline, and omitted-section fixtures.
+      .gallery-dim) plus degraded, offline, omitted-section, and 600x844 ?mode=tv
+      portrait fallback fixtures.
 
       - Verify co-frame semantic consistency (Masthead == Filter == Rows via display_summary;
       Rex stale vs Cito freshness separation; degraded unread_count: null rendering
       em-dash and unavailable copy), full Standby Hangar D-pad traversal (>= 4 pills),
       4-host offline visibility and filtered host slot guarantee, zero unrecoverable
       text clipping (1440x850 RAM readout and 390x844 header wrapping), hidden #views
-      on < 1024px ?mode=tv, and readable O(1) parametric Bezier constellations plus
-      deterministic route-list fallback.
+      on < 1024px ?mode=tv, readable O(1) parametric Bezier constellations plus deterministic
+      route-list fallback (including 600x844 ?mode=tv fallback vs 1133x744 ?mode=tv
+      compact landscape constellation), zero horizontal overflow on 820x1180 ?mode=tv
+      quiet/dim orbiter states, CJK boilerplate stripping in Task Intent, and D-pad
+      ArrowUp/ArrowDown reachability with overflow cue to off-screen Fleet Pulse rows
+      at 820x1180 ?mode=tv.
 
       - Emit a schema-valid verifier.report.v2 receipt bound to current main HEAD.
 
@@ -14614,14 +14619,14 @@ phases:
 
       Admit:
 
-      - Witnessed inputs: merged v10.9 main HEAD, docs/DESIGN.md, rendered headless
-      browser screenshots and DOM/accessibility probes.
+      - Witnessed inputs: merged v10.10..v10.12 main HEAD, docs/DESIGN.md, rendered
+      headless browser screenshots and DOM/accessibility probes.
 
       - Checks: zero blocking UI/UX, semantic, accessibility, or clipping defects
-      across all 9 viewports and 4 theme/dim states; schema-valid verifier.report.v2
-      receipt.
+      across all 9 viewports, 600x844 ?mode=tv fallback, and 4 theme/dim states; schema-valid
+      verifier.report.v2 receipt.
 
-      - Dependencies: ["v10.9"] (parallel with v10.verify).
+      - Dependencies: ["v10.10", "v10.11", "v10.12"] (parallel with v10.verify).
 
 
       Recovery:
@@ -14652,7 +14657,9 @@ phases:
     - web/cito-graph.mjs
     - test/live-smoke.test.mjs
     depends_on:
-    - v10.9
+    - v10.10
+    - v10.11
+    - v10.12
     agent: uiux-auditor
   - id: v10.verify
     name: Dual-Node Full Suite, Real Producer-to-Browser Closed Loop & Packaging/Container
@@ -14666,8 +14673,11 @@ phases:
       Deliver:
 
       - Run full unfiltered node --test --test-concurrency=1 on both active Node 26.x
-      and minimum supported Node 20.11.0, confirming 0 failures and 0 skipped tests
-      when sqlite3, xmllint, zip, unzip, and Playwright are present.
+      and minimum supported Node 20.11.0, confirming 0 failures and 0 unexpected skips
+      (all sqlite3, xmllint, zip, unzip, and Playwright tests running). The ONLY permitted
+      boundary skips are the opt-in live-Rex test (when FLEET_SMOKE_LIVE_HOST=0 under
+      no-live-Rex isolation) and the Node >=22.6 TypeScript loader check on minimum
+      supported Node 20.11.0.
 
       - Verify the real rex-status-bridge -> rex-collector -> http-server -> Chromium
       closed loop on ephemeral high ports (never touching port 4790 or live Rex sessions).
@@ -14698,23 +14708,28 @@ phases:
 
       Admit:
 
-      - Witnessed inputs: merged v10.9 main HEAD, dual Node runtimes (26.x and 20.11.0),
-      packaging scripts, and Dockerfile.
+      - Witnessed inputs: merged v10.10..v10.12 main HEAD, dual Node runtimes (26.x
+      and 20.11.0), packaging scripts, and Dockerfile.
 
-      - Checks: 0 test failures and 0 skips on both Node versions, closed-loop Chromium
-      smoke pass, npm pack + Tizen archive check pass, Docker non-root /health pass,
-      schema-valid verifier.report.v2 receipt.
+      - Checks: 0 test failures and 0 unexpected skips on both Node versions (ONLY
+      permitted boundary skips: opt-in live-Rex test under FLEET_SMOKE_LIVE_HOST=0
+      isolation and Node >=22.6 TypeScript loader check on Node 20.11.0; all sqlite3,
+      xmllint, zip, unzip, and Playwright tests running), closed-loop Chromium smoke
+      pass, npm pack + Tizen archive check pass, Docker non-root /health pass, schema-valid
+      verifier.report.v2 receipt.
 
-      - Dependencies: ["v10.9"] (parallel with v10.uiux).
+      - Dependencies: ["v10.10", "v10.11", "v10.12"] (parallel with v10.uiux).
 
 
       Recovery:
 
       - Always stop ephemeral servers/containers and delete temporary build outputs
       on exit; report failures in verifier.report.v2 without editing repo files.'
-    verification: Dual-Node (26.x & 20.11.0) unfiltered node --test --test-concurrency=1,
-      real bridge-to-Chromium closed loop, npm pack --dry-run, Tizen build check +
-      archive, and Docker non-root /health smoke emitting verifier.report.v2
+    verification: Dual-Node (26.x & 20.11.0) unfiltered node --test --test-concurrency=1
+      (0 failures, 0 unexpected skips; only opt-in FLEET_SMOKE_LIVE_HOST=0 live-Rex
+      and Node 20.11.0 TS loader boundary skips permitted), real bridge-to-Chromium
+      closed loop, npm pack --dry-run, Tizen build check + archive, and Docker non-root
+      /health smoke emitting verifier.report.v2
     evidence_template: '## Integration Verification Receipt
 
       - HEAD SHA: <git rev-parse HEAD>
@@ -14741,7 +14756,9 @@ phases:
     - src/collectors/rex-collector.mjs
     - src/server/http-server.mjs
     depends_on:
-    - v10.9
+    - v10.10
+    - v10.11
+    - v10.12
     agent: integration-verifier
   - id: v10.gate
     name: Phase v10 Terminal FULL Gate & c01c807..HEAD Delta Closure
@@ -14793,3 +14810,231 @@ phases:
     - v10.uiux
     - v10.verify
     agent: gate-reviewer
+  - id: v10.10
+    name: Default Omitted collector_mode to active in HTTP Cito Refresh
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+
+      Deliver:
+
+      - [VERIFY-01] src/server/http-server.mjs:refreshCito — When a collector or snapshot
+      omits `collector_mode`, default to `''active''` (matching `normalizeFleetSnapshot`)
+      so Cito refresh executes normally rather than being suppressed as `idle_sleep`,
+      resolving the `Chromium revokes gallery dim on Cito daemon loss` timeout in
+      `test/live-smoke.test.mjs`, while explicit `idle_sleep` snapshots continue to
+      quiesce periodic Cito refresh.
+
+      - [VERIFY-01-TEST] test/server-http.test.mjs — Add regression coverage proving
+      omitted `collector_mode` triggers Cito refresh alongside existing `idle_sleep`
+      quiescence coverage.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Inspect `src/server/http-server.mjs:refreshCito` (~line 233) where `rexCollector.getHealthMetrics?.().collector_mode
+      ?? snapshot.collector_mode` resolves to `undefined` when omitted; default the
+      fallback to `''active''` and keep explicit `''idle_sleep''` suppression intact.
+
+      - Preserve zero external runtime dependencies and read-only GET/HEAD API contracts.
+
+
+      Boundary:
+
+      - Owner: software-engineer (isolated worktree, repo edits restricted to allowed_paths).
+
+      - scope.allowed_paths: ["src/server/http-server.mjs", "test/server-http.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json"]
+
+      - Rollback: standard git revert on branch.
+
+
+      Admit:
+
+      - Witnessed inputs: `src/server/http-server.mjs`, `test/server-http.test.mjs`,
+      and the `revokes gallery dim on Cito daemon loss` case in `test/live-smoke.test.mjs`.
+
+      - Checks: `node --test test/server-http.test.mjs` and targeted `node --test
+      --test-name-pattern "revokes gallery dim on Cito daemon loss" test/live-smoke.test.mjs`
+      exit 0.
+
+      - Dependencies: [] (parallel with v10.11; strictly disjoint files).
+
+
+      Recovery:
+
+      - Clean up any ephemeral test servers on exit; if an unexpected contract conflict
+      appears, stop and report without touching files outside allowed_paths.'
+    verification: node --test test/server-http.test.mjs && node --test --test-name-pattern
+      "revokes gallery dim on Cito daemon loss" test/live-smoke.test.mjs
+    refs:
+    - src/server/http-server.mjs
+    - test/server-http.test.mjs
+    - test/live-smoke.test.mjs
+    agent: software-engineer
+  - id: v10.11
+    name: Close v10.uiux Portrait TV, CJK Intent, D-Pad & Cito Threshold Findings
+      and Sync Smoke Expectations
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+
+      Deliver:
+
+      - [UIUX-01] web/styles.css — Contain the TV `.wall[data-shift-x]` orbiter within
+      a viewport-width horizontal clipping boundary so `820x1180 ?mode=tv` quiet and
+      dim states maintain `documentElement.scrollWidth <= clientWidth` without removing
+      vertical document scroll access.
+
+      - [UIUX-02] web/workbench.mjs, test/live-smoke.test.mjs — Strip numbered boilerplate
+      (`1. ...`) in `curateIntent()` after full-width CJK sentence punctuation (`。`,
+      `！`, `？`) as well as ASCII `[.!?]` and newlines, preserving the rendered Task
+      Intent expectation (`test/live-smoke.test.mjs:1224`); align `assertInventory`
+      (`test/live-smoke.test.mjs:352`) wire `intent` expectation with `c7-redact.mjs:preview()`
+      single-line whitespace normalization (`'' ''` instead of `\n`).
+
+      - [UIUX-03] web/app.mjs, web/styles.css — Route D-pad `ArrowUp`/`ArrowDown`
+      scrolling in pinned Workbench to the active scroll owner (`document.scrollingElement`
+      when the workbench container is non-scrollable at `< 1024px ?mode=tv`) and expose
+      a visual overflow cue so off-screen Fleet Pulse rows at `820x1180 ?mode=tv`
+      are reachable via remote-only input.
+
+      - [UIUX-04] web/cito-graph.mjs, test/web-widgets.test.mjs, test/live-smoke.test.mjs
+      — Enforce explicit Cito drawable tiers so `< 1024px` portrait `?mode=tv` uses
+      the `700×200` TV floor (falling back to the single-column route list below `700×200`,
+      e.g. `600x844 ?mode=tv`), while `>= 1024px` compact landscape TV (`1133x744
+      ?mode=tv`) and web docks keep `480×132` (`480×272` full web Cito tab); add regressions
+      for `820x1180 ?mode=tv` D-pad Pulse tail + zero horizontal overflow and `600x844
+      ?mode=tv` route-list fallback, and update `test/live-smoke.test.mjs` for `v10.7`
+      contract expectations (route accessible summary `''λ Ophidia to Vector; 0 unread''`
+      around line 2770 and 6 SVG `<g>` layers with `packets` at index 2, `leaders`
+      at index 3, `badges` at index 4 around lines 3250-3256).
+
+
+      Implementation Notes (Non-Binding):
+
+      - `[UIUX-01]`: applying `overflow-x: hidden` on `:root.tv` clips the horizontal
+      orbiter transform while keeping vertical scrolling functional on portrait TV
+      viewports.
+
+      - `[UIUX-04]`: distinguish `< 1024px` portrait TV from `>= 1024px` compact landscape
+      TV in `web/cito-graph.mjs` (~line 415) while preserving strict ES2020/Tizen
+      compatibility (no `.at()`, `Object.hasOwn`, `structuredClone`, `Intl.Segmenter`,
+      `/v` regex, `:has()`, `color-mix()`, `backdrop-filter: blur()`, or SVG `<feGaussianBlur>`;
+      DOM text updates via `textContent` only).
+
+      - Because `v10.10` runs in parallel in a separate worktree, run targeted `test/live-smoke.test.mjs`
+      checks for the UIUX/smoke obligations above (the `revokes gallery dim on Cito
+      daemon loss` case is owned by `v10.10` and verified end-to-end after merge in
+      `v10.verify`).
+
+
+      Boundary:
+
+      - Owner: frontend-engineer (isolated worktree, repo edits restricted to allowed_paths).
+
+      - scope.allowed_paths: ["web/styles.css", "web/app.mjs", "web/workbench.mjs",
+      "web/cito-graph.mjs", "test/web-widgets.test.mjs", "test/live-smoke.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json"]
+
+      - Rollback: standard git revert on branch.
+
+
+      Admit:
+
+      - Witnessed inputs: `web/styles.css`, `web/app.mjs`, `web/workbench.mjs`, `web/cito-graph.mjs`,
+      `test/web-widgets.test.mjs`, `test/live-smoke.test.mjs`.
+
+      - Checks: `node --test test/web-widgets.test.mjs`, ES2020/Tizen compatibility
+      checks, and targeted `test/live-smoke.test.mjs` assertions covering `[UIUX-01]..[UIUX-04]`
+      and the updated `v10.7` contract expectations pass with 0 failures.
+
+      - Dependencies: [] (parallel with v10.10; strictly disjoint files).
+
+
+      Recovery:
+
+      - Clean up any temporary browser processes on exit; if a requirement conflicts
+      with docs/DESIGN.md outside UIUX-04 (which v10.12 reconciles), stop and report
+      without touching files outside allowed_paths.'
+    verification: node --test test/web-widgets.test.mjs && targeted test/live-smoke.test.mjs
+      assertions for UIUX-01..UIUX-04, inventory intent, route accessible summary,
+      and 6-group SVG layer order
+    refs:
+    - web/styles.css
+    - web/app.mjs
+    - web/workbench.mjs
+    - web/cito-graph.mjs
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    agent: frontend-engineer
+  - id: v10.12
+    name: Reconcile Cito Constellation Drawable Threshold Documentation in Architecture
+      and Design Docs
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+
+      Deliver:
+
+      - [UIUX-04-DOC] docs/ARCHITECTURE.md, docs/DESIGN.md — Reconcile documented
+      Cito constellation drawable threshold tiers to match the implemented explicit
+      tiers in `web/cito-graph.mjs`: `1040×300` at 4K TV, `700×200` on standard and
+      `< 1024px` portrait TV (falling back to the single-column route list below `700×200`),
+      `480×132` on `>= 1024px` compact landscape TV (`1133×744`) and web dock, and
+      `480×272` on the full web Cito tab.
+
+      - Keep 100% generic English copy with generic placeholders (`alice`, `workstation`,
+      `https://rex.example.com`) and zero personal hostnames or local machine paths.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Inspect merged `web/cito-graph.mjs` threshold constants first so both docs
+      reflect exact live numbers and viewport conditions without drift.
+
+
+      Boundary:
+
+      - Owner: executor (isolated worktree, documentation-only edits restricted to
+      allowed_paths).
+
+      - scope.allowed_paths: ["docs/ARCHITECTURE.md", "docs/DESIGN.md"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json"]
+
+      - Rollback: standard git revert on branch.
+
+
+      Admit:
+
+      - Witnessed inputs: merged `v10.11` `web/cito-graph.mjs`, `docs/ARCHITECTURE.md`,
+      `docs/DESIGN.md`.
+
+      - Checks: diff review confirms exact parity between documented thresholds and
+      `web/cito-graph.mjs` plus generic English copy compliance.
+
+      - Dependencies: ["v10.11"].
+
+
+      Recovery:
+
+      - If `web/cito-graph.mjs` constants differ from expected tiers, report the mismatch
+      rather than editing code files outside allowed_paths.'
+    verification: Verify docs/ARCHITECTURE.md and docs/DESIGN.md Cito threshold tiers
+      match web/cito-graph.mjs with generic English copy and zero personal paths/hostnames
+    refs:
+    - docs/ARCHITECTURE.md
+    - docs/DESIGN.md
+    - web/cito-graph.mjs
+    depends_on:
+    - v10.11
+    agent: executor
