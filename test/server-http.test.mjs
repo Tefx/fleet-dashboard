@@ -464,6 +464,24 @@ test('health reads cached observations without waking idle; snapshots delegate w
   });
 });
 
+for (const mode of [{}, { collector_mode: null }]) {
+  test(`Cito refreshes when collector mode is ${mode.collector_mode === null ? 'null' : 'omitted'}`, async (t) => {
+    const { collector } = source();
+    const { collector_mode: _snapshotMode, ...snapshot } = collector.getSnapshot();
+    const { collector_mode: _healthMode, ...metrics } = collector.getHealthMetrics();
+    const telemetry = { collector: { ...collector,
+      getSnapshot: () => ({ ...snapshot, ...mode }),
+      getHealthMetrics: () => ({ ...metrics, ...mode }),
+    } };
+    const citoCollector = createCitoCollector({ citoPort: 4290, citoDb: 'off',
+      fetchHealth: async () => Response.json({ ok: true }),
+    });
+    const { call } = await fixture(t, telemetry, { citoCollector });
+    const health = JSON.parse((await call('/health')).body);
+    assert.equal(health.cito_lifecycle, 'running');
+  });
+}
+
 test('Cito polling stops in idle sleep, refreshes on wake, then resumes periodic updates', async (t) => {
   const telemetry = source({ collector_mode: 'idle_sleep' });
   const interval = 80;

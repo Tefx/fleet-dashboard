@@ -232,7 +232,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
 
   function refreshCito(periodic = false) {
     if (!citoCollector || closeWork) return;
-    const mode = rexCollector.getHealthMetrics?.().collector_mode ?? snapshot.collector_mode;
+    const mode = rexCollector.getHealthMetrics?.()?.collector_mode ?? snapshot.collector_mode ?? 'active';
     const activated = citoMode !== 'active' && mode === 'active';
     citoMode = mode;
     if (mode !== 'active' || (!periodic && !activated) || citoWork) return;
