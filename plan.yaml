@@ -14477,7 +14477,7 @@ phases:
       synced CodeGraph.'
   - id: v10.9
     name: Release v0.8.0 Manifest & Architecture/Design Documentation Sync
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14557,6 +14557,18 @@ phases:
     agent: executor
     claimed_by: executor
     claimed_at: '2026-12-02T08:30:35.838406Z'
+    done_at: '2026-12-02T08:34:41.582040+00:00'
+    evidence: 'Implemented and integrated v10.9 at commit ab4450e3b73e9fd74ddf2dbf3a6d4fac4269a1e0:
+      bumped package.json version to "0.8.0" (dependencies: {}), updated README.md,
+      docs/ARCHITECTURE.md, and docs/DESIGN.md to match exact npm pack --dry-run total
+      files (28 files, fleet-dashboard-0.8.0.tgz), split web/{app,roster,workbench}.mjs
+      and src/core/c7-redact.mjs layout, display_summary / structured deltaEvents
+      / canonical cito-model projection, O(1) parametric cubic Bezier routing with
+      CSS .edge-underlay + paint-order: stroke + route-list fallback, 54:46 TV pane
+      share, and optional tool test-gating notes (sqlite3, xmllint, zip, unzip). Verified
+      npm pack --dry-run (28 files), deploy/tizen/build-wgt.sh --check, and node --test
+      test/cli-hub.test.mjs test/web-es2020-lint.test.mjs (20/20 passed, 0 skipped);
+      removed v10.9 worktree and synced CodeGraph.'
   - id: v10.uiux
     name: 9-Viewport Live Multimodal UI/UX, Co-Frame Semantic Consistency & TV D-Pad
       Audit
