@@ -821,10 +821,10 @@ Replaces the storage-leaking `LOCAL / REMOTE / HUMAN` bipartite rail graph and e
   - **Pixel Sprite Nodes & Single-Flight Packet Pulses**: Actors render cached integer-scaled SVG `<image href="data:image/png;base64,...">` sprites (`image-rendering: pixelated`, graceful fallback to geometric role-monogram circles) with two-line editorial labels (`◈ Cyrus` / `cito`); a single bounded `rAF` per container animates a `4×4` pixel packet pulse **only** on genuinely new `signal.id` arrivals.
 - **Measured Drawable Admission Bounds & Single-Column Fallback (`[SHARP]`)**:
   - Measured **after** heading, Telegraph Ledger lines, and chrome (`8px` min node separation, `12px`/`18px` edge clearance):
-    - **Native 4K (`3840×2160`)**: Dock `>= 440px`, Constellation at drawable `>= 1040×300` (up to `6` actors, `60px` sprites, `24–26px` labels).
-    - **`1080p` TV (`1920×1080`)**: Dock floor `>= 256px`, Constellation at drawable `>= 700×200` (up to `6` actors, `40px` sprites, `>= 16px` labels).
-    - **Desktop / iPad / Full Cito Tab**: Constellation at drawable `>= 520×144` (up to `6` actors); Full Cito Tab at `>= 520×272` admits up to **`12` actors**.
-    - **Below Admission Bounds (`1440×850` compact dock, `1133×744` when `< 144px` drawable, `< 620px` short window, `390×844` phone)**: Automatically switches to a crisp **Single-Column Canonical Route & Telegraph List** using the same `resolveCitoActors` identities.
+    - **Native 4K (`>= 2560×1400`, e.g. `3840×2160` `?mode=tv`)**: Dock `>= 440px`, Constellation at drawable `>= 1040×300` (up to `10` actors, `60px` sprites, `24–26px` labels).
+    - **Standard `1080p` TV (`1920×1080`) & `< 1024px` Portrait TV**: Dock floor `>= 256px`, Constellation at drawable `>= 700×200` (up to `6` actors, `40px` sprites, `>= 16px` labels; falling back to the single-column route list below `700×200`, e.g. `600×844 ?mode=tv`).
+    - **`>= 1024px` Compact Landscape TV (`1133×744`), Docked Web & Full Cito Tab (`!tv`)**: Constellation at drawable `>= 480×132` on `>= 1024px` compact landscape TV and docked web (up to `6` actors, `20px` sprites, `12px` landscape / `16px` portrait labels); Full Web Cito Tab (`!tv`) at `>= 480×272` admits up to **`12` actors**.
+    - **Below Admission Bounds (`1440×850` compact dock when `< 480×132` drawable, `1133×744` when `< 480×132` drawable, `< 620px` short window, `600×844 ?mode=tv`, `390×844` phone)**: Automatically switches to a crisp **Single-Column Canonical Route & Telegraph List** using the same `resolveCitoActors` identities.
 - **Compact 3-Column Telegraph Signal Ledger (`1–2` Docked, `<= 30` in `/` `Cito` Tab)**: Compact age (`6h`, `12m`), tight canonical handles with inline `12×8` `arrow_right` (or true two-way) vector SVG, maximizing horizontal width for `web/markdown-inline.mjs` message previews.
 
 ### 8. TV Interaction, 3-Zone Remote Navigation, Tizen `.wgt` Shell, Passe-Partout Mat, & Two-Stage Quiet Gallery (`[SHARP]`)
