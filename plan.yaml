@@ -19900,7 +19900,7 @@ phases:
   - id: v11.17
     name: Calibrate test/web-markdown.test.mjs Timing Guards for Non-Realtime JIT
       Variance (AGENTS.md Law I)
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -19965,3 +19965,5 @@ phases:
     depends_on:
     - v11.5
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T22:35:22.240243Z'
