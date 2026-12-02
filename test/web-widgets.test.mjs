@@ -362,6 +362,13 @@ test('Cito visibility follows content (including signal-only models) or stale/de
   assert.equal(hasCito(undefined), false);
   assert.equal(hasCito(null), false);
   assert.equal(hasCito(empty), false);
+  const canonical = { ...empty, actors: [], routes: [], signals: [], standby_count: 3, omitted_active_routes: 4,
+    topology_counts: { standby_count: 0, omitted_active_routes: 0 } };
+  assert.equal(hasCito(canonical), false, 'canonical zero overrides legacy raw counts');
+  for (const count of ['standby_count', 'omitted_active_routes']) {
+    assert.equal(hasCito({ ...canonical, standby_count: 0, omitted_active_routes: 0,
+      topology_counts: { ...canonical.topology_counts, [count]: 1 } }), true, count);
+  }
   for (const extension of [
     { lifecycle: 'degraded' }, { lifecycle: 'stale' }, { lifecycle: 'offline' },
     { db_status: 'degraded' }, { db_status: 'stale' }, { db_status: 'offline' },
@@ -507,7 +514,7 @@ test('Cito shows producer-retained endpoint titles and kinds beyond the rail cap
   assert.deepEqual(model.rails.remote.map(({ id }) => id), retained.map(({ id }) => id));
   assert.equal(model.edges.length, 0);
   const { actors } = resolveCitoActors(model);
-  assert.deepEqual(actors.map(({ kind, label }) => [kind, label]), [['peer', clipped.label], ['human', '@Human']]);
+  assert.deepEqual(actors.map(({ kind, label }) => [kind, label]), [['human', '@Human'], ['peer', clipped.label]]);
   renderCito(target, model, false, true);
   assert.deepEqual(withClass(target.querySelector('.cito-signal'), 'peer-handle').map((node) => node.textContent),
     [clipped.label, '@Human']);
@@ -712,13 +719,15 @@ test('Cito preserves active omissions as a retained actor crosses the 30-signal 
     assert.equal(model.rails.local.find(({ id }) => id === 'clipped').has_routes, true);
     assert.equal(model.omitted_active_routes, 4);
     assert.equal(model.signals.some(({ id }) => id === 'clipped-signal'), newer === 29);
-    renderCito(target, { ...model, now_ms: now }, false, true, { collapsed: true });
+    const omitted = newer === 29 ? 3 : 4;
+    assert.equal(model.topology_counts.omitted_active_routes, omitted);
+    renderCito(target, model, false, true, { collapsed: true });
     assert.equal(target.querySelector('.cito-route-list').children.length, newer === 29 ? 13 : 12);
-    assert.equal(target.querySelector('.topology-overflow').textContent, `+${newer === 29 ? 3 : 4} active/unread omitted`);
+    assert.equal(target.querySelector('.topology-overflow').textContent, `+${omitted} active/unread omitted`);
   }
 });
 
-test('Cito restores clipped raw human aliases on a ranked canonical route before counting omissions', (t) => {
+test('Cito uses folded human routes and canonical counts even when alias receipts leave the ledger', (t) => {
   const target = setupDom(t);
   const now = 100000;
   const agent = listener('a', 'agent');
@@ -738,18 +747,18 @@ test('Cito restores clipped raw human aliases on a ranked canonical route before
     for (const newer of new Set([30 - aliasCount, 29, 30])) {
       const sqliteSignals = [...Array.from({ length: newer }, (_, i) => signal(`ranked-${i}`, human.id, now - i)),
         ...aliases.map(({ id }, i) => signal(`alias-${i}`, id, now - 1000 - i))];
-      const model = { ...buildCitoModel({ nodes: [...nodes, ...aliases], edges, sqliteSignals, nowMs: now,
-        panelBindings: panel_bindings }), now_ms: now };
-      const restored = Math.min(aliasCount, 30 - newer);
+      const model = buildCitoModel({ nodes: [...nodes, ...aliases], edges, sqliteSignals, nowMs: now,
+        panelBindings: panel_bindings });
       assert.equal(model.omitted_active_routes, aliasCount);
       assert.equal(model.standby_count, 3);
+      assert.deepEqual(model.topology_counts, { standby_count: 1, omitted_active_routes: 0 });
+      assert.equal(model.signals.filter(({ id }) => id.startsWith('alias-')).length, Math.min(aliasCount, 30 - newer));
       const resolved = resolveCitoActors(model, panels);
-      assert.equal(resolved.routes.find(({ to }) => resolved.label(to) === '@Human').unread, 2 + newer + restored);
-      assert.equal(resolved.omittedActive, aliasCount - restored);
+      // Ranking counts all producer envelopes; the 30-signal cap only bounds the visible feed.
+      assert.equal(resolved.routes.find(({ to }) => resolved.label(to) === '@Human').unread, 2 + newer + aliasCount);
+      assert.equal(resolved.omittedActive, 0);
       renderCito(target, model, false, true, { panels, collapsed: true });
-      const omitted = aliasCount - restored;
-      assert.equal(target.querySelector('.topology-overflow').textContent,
-        `+1 standby${omitted ? ` · +${omitted} active/unread omitted` : ''}`);
+      assert.equal(target.querySelector('.topology-overflow').textContent, '+1 standby');
     }
   }
 });

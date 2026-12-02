@@ -25,7 +25,8 @@ function element(tag, className, text) {
 export function hasCito(model, citoUncertain = false) {
   return Boolean(model && (citoUncertain || (model.actors?.length ?? (model.rails?.local?.length || model.rails?.remote?.length)) ||
     (model.routes ?? model.edges)?.length || (model.signals ?? model.summary_lines)?.length || model.unread_count ||
-    model.standby_count || model.omitted_active_routes));
+    (model.topology_counts?.standby_count ?? model.standby_count) ||
+    (model.topology_counts?.omitted_active_routes ?? model.omitted_active_routes)));
 }
 
 export function normalizePanelBindings(model, panelKey) {
@@ -84,8 +85,10 @@ function canonicalCito(model, panels, options) {
   const signals = (model.signals ?? []).map((signal) => ({ ...signal,
     fromActor: signal.from_actor !== undefined ? signal.from_actor : signal.fromActor !== undefined ? signal.fromActor : signal.from,
     toActor: signal.to_actor !== undefined ? signal.to_actor : signal.toActor !== undefined ? signal.toActor : signal.to }));
-  return { actors, routes, signals, standbyCount: model.standby_count ?? 0,
-    omittedActive: model.omitted_active_routes ?? 0, label: (id) => index.get(id)?.label };
+  return { actors, routes, signals,
+    standbyCount: model.topology_counts?.standby_count ?? model.standby_count ?? 0,
+    omittedActive: model.topology_counts?.omitted_active_routes ?? model.omitted_active_routes ?? 0,
+    label: (id) => index.get(id)?.label };
 }
 
 export function resolveCitoActors(model, panels = [], options = {}) {
