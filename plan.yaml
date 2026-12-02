@@ -19711,7 +19711,7 @@ phases:
       28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
   - id: v11.16
     name: Fix V11-D08 Citation-After-Period Boundary in web/markdown-inline.mjs
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -19792,6 +19792,8 @@ phases:
     depends_on:
     - v11.verify-delta-7
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T22:16:04.767939Z'
   - id: v11.verify-delta-8
     name: 'Post-v11.16 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
       & Packaging'
