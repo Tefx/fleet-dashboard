@@ -19056,7 +19056,7 @@ phases:
   - id: v11.13
     name: web/markdown-inline.mjs Superscript/Subscript Coefficients & Bidirectional
       ASCII Quote Close Check
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -19137,6 +19137,8 @@ phases:
     depends_on:
     - v11.12
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T21:26:47.394675Z'
   - id: v11.verify-delta-5
     name: Delta 5 Dual-Node Verification, Chromium Superscript/Quote Math Probe &
       Packaging Check
