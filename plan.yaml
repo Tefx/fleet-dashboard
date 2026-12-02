@@ -18264,7 +18264,7 @@ phases:
   - id: v11.verify-delta-1
     name: Delta Dual-Node Verification, Chromium Formula Smoke & Packaging/Docker
       Check
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -18345,3 +18345,5 @@ phases:
     - v11.7
     - v11.8
     agent: integration-verifier
+    claimed_by: integration-verifier
+    claimed_at: '2026-12-02T19:41:17.202543Z'
