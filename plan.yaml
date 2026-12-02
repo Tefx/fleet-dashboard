@@ -17165,9 +17165,9 @@ phases:
 - id: v11
   name: 'v0.9.0: Native-Substrate Sub-Engine Elimination & O(1) Envelope De-Bloat'
   status: in_progress
-  gate: 'All v11 steps (v11.1..v11.8, v11.uiux, v11.verify, v11.verify-delta-1, v11.gate)
-    DONE; all five diagnosed higher-order sub-engines are deleted by name (relax,
-    fitText, getComputedTextLength, getBBox, dockBadge, overlaps, reconcileReceipts,
+  gate: 'All v11 steps (v11.1..v11.10, v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2,
+    v11.gate) DONE; all five diagnosed higher-order sub-engines are deleted by name
+    (relax, fitText, getComputedTextLength, getBBox, dockBadge, overlaps, reconcileReceipts,
     previousReceipts, receiptIdentity, receipt_aliases, provisional_id, createCitoProjection,
     summaryLines, top-level rails/edges/summary_lines, hasUnpairedCloser, filenameGlobEnd,
     globTailEnd, plainStem, mathSymbols, scriptLetters, mathCommand, projectMath,
@@ -17918,8 +17918,8 @@ phases:
 
       Deliver:
 
-      - Audit v11.uiux, v11.verify, and v11.verify-delta-1 verifier.report.v2 receipts
-      and inspect git diff ead1391..HEAD across all v11 changes.
+      - Audit v11.uiux, v11.verify, v11.verify-delta-1, and v11.verify-delta-2 verifier.report.v2
+      receipts and inspect git diff ead1391..HEAD across all v11 changes.
 
       - Verify complete removal by name of all five higher-order sub-engines (relax,
       fitText, getComputedTextLength, getBBox, dockBadge, overlaps, reconcileReceipts,
@@ -17934,9 +17934,11 @@ phases:
       GET/HEAD API preservation, and v0.9.0 manifest/docs/packaging consistency.
 
       - Apply AGENTS.md Law I (5fb63c5 SCOPE_BOUNDARY_CLOSE): do not fail the gate
-      on contrived non-UUID receipt collisions or NP-hard global curve/badge collision-free
+      on contrived non-UUID receipt collisions, NP-hard global curve/badge collision-free
       aesthetic oracles when opaque paint-order backing and .cito-route-list fallback
-      hold.
+      hold, or contrived unescaped multi-currency + unclosed-dollar prose combinations
+      in web/markdown-inline.mjs where all characters remain readable once V11-D02
+      witnesses pass.
 
       - Emit schema-valid gate.report.v2 validated by /Users/tefx/.pi/agent/scripts/review_report_validator.py
       --kind gate bound to main HEAD.
@@ -17986,6 +17988,7 @@ phases:
     - v11.uiux
     - v11.verify
     - v11.verify-delta-1
+    - v11.verify-delta-2
     agent: gate-reviewer
   - id: v11.6
     name: web/cito-graph.mjs Single-Check Dock Header Height Re-Measure After Admission
@@ -18371,3 +18374,226 @@ phases:
       - `DELTA1-DOCKER-NONROOT-HEALTH-SMOKE` (`PROVEN`): Docker build + non-root PID
       `1` UID `1000` `/health` (`ok: true`, `pid: 1`, `version: "0.9.0"`) + `/` and
       `/app.mjs` byte-match passed; container/image/temp dirs removed.'
+  - id: v11.9
+    name: bin/fleet-hub.mjs Longest-to-Shortest Darwin Entrypoint Candidate Resolution
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V11-D01] bin/fleet-hub.mjs:darwinEntrypoints — Replace darwinEntrypoint(command)
+      with darwinEntrypoints(command) returning all candidate prefixes of args ending
+      at (?:^|\/)(?:bin\/|\.bin\/)?fleet-hub(?:\.mjs)?(?= |$) ordered longest-to-shortest
+      (matches.reverse()), preserving fail-closed nodeFlags parsing and zero /usr/bin/ruby
+      or darwinArgv.
+
+      - [V11-D01] bin/fleet-hub.mjs:sameUidProcess — Test each candidate in order
+      (resolving relative candidates against peerCwd(pid)), catching ENOENT/ENOTDIR
+      per candidate and returning true only when realpathSync.native ends with /bin/fleet-hub.mjs,
+      stat(entry).isFile() holds, and ../../package.json has name === "fleet-dashboard"
+      with realpathSync(resolve(root, bin)) === entry.
+
+      - [V11-D01] test/cli-hub.test.mjs — Add regressions covering tools/bin/fleet-hub
+      sandbox/install/bin/fleet-hub.mjs, .bin/fleet-hub / bin/fleet-hub npm symlink,
+      and node /tmp/evil.mjs /real/bin/fleet-hub.mjs negative control (ENOTDIR fail-closed).
+
+
+      Implementation Notes (Non-Binding):
+
+      - Inspect bin/fleet-hub.mjs (darwinEntrypoint, peerCwd, sameUidProcess, nodeFlags)
+      from entry to exit; resolve peerCwd(pid) at most once when any candidate is
+      relative, and catch only ENOENT/ENOTDIR per candidate so unexpected errors still
+      fail closed.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: repository implementation inside allowed_paths;
+      material effects: repo files + ephemeral test processes/sockets; rollback: git
+      revert.
+
+      - scope.allowed_paths: ["bin/fleet-hub.mjs", "test/cli-hub.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json"]
+
+      - protected_state: live port 4790 hub and live Rex sessions untouched.
+
+
+      Admit:
+
+      - node --test test/cli-hub.test.mjs passes with 0 failures; zero /usr/bin/ruby
+      or darwinArgv in bin/fleet-hub.mjs.
+
+      - Consumers: v11.verify-delta-2, v11.gate.
+
+
+      Recovery:
+
+      - Fix failing handover or test assertions within allowed_paths and clean up
+      ephemeral test daemons/symlinks in finally; escalate if a constraint outside
+      allowed_paths blocks verification.'
+    verification: node --test test/cli-hub.test.mjs
+    refs:
+    - bin/fleet-hub.mjs
+    - test/cli-hub.test.mjs
+    depends_on:
+    - v11.7
+    agent: software-engineer
+  - id: v11.10
+    name: web/markdown-inline.mjs gmu Dollar Close-Boundary & Unicode Coefficient
+      Preservation
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V11-D02] web/markdown-inline.mjs:token — Compile token with ''gmu'' (ES2018
+      /u compliant with ES2020/M85, never /v); require the closing $ (and $$) of the
+      inline formula branch to sit at end-of-input or closeBoundary ((?=$|[\s.,!?;:)\]>}"''”’…—：，。、；！？）】」》])),
+      allow single-char formulas (?:[^$\r\n]*[^\s$])?, and widen numeric coefficient
+      identifiers to (?:[\p{L}\p{N}_^\\{}])* before [\t ]*[=+*/^<>\\-].
+
+      - [V11-D02] test/web-markdown.test.mjs — Verify "Budget $5k - **estimate**;
+      compare ($x - y$)." -> "Budget $5k estimate; compare ($x - y$)." with <strong>estimate</strong>,
+      "$2x - y$", "$2θ - y$", "$2x_1 - y$", "$x$", and "Cost $5k - refund $10k - **net**
+      $0".
+
+      - [SCOPE_BOUNDARY_CLOSE] (5fb63c5 Law I) — web/markdown-inline.mjs is a bounded
+      single-pass prose scanner, not a TeX parser; once those witnesses pass, contrived
+      unescaped multi-currency + unclosed-dollar prose combinations where all characters
+      remain readable are non-blocking, and zero deleted sub-engines (hasUnpairedCloser,
+      filenameGlobEnd, globTailEnd, plainStem, mathSymbols, scriptLetters, mathCommand,
+      projectMath, inlineMath) are reintroduced.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Inspect web/markdown-inline.mjs from entry to exit so switching token to ''gmu''
+      preserves ES2020/M85 compliance, textContent-only rendering, CJK emphasis joins,
+      and path/glob handling without unnecessary escapes under /u.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: repository implementation inside allowed_paths;
+      material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: ["web/markdown-inline.mjs", "test/web-markdown.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json", "bin/**"]
+
+      - protected_state: live port 4790 hub and live Rex sessions untouched.
+
+
+      Admit:
+
+      - node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs passes
+      with 0 failures.
+
+      - Consumers: v11.verify-delta-2, v11.gate.
+
+
+      Recovery:
+
+      - Fix failing markdown or ES2020 lint assertions within allowed_paths; stop
+      and report if an upstream consumer outside allowed_paths requires changes.'
+    verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+    refs:
+    - web/markdown-inline.mjs
+    - test/web-markdown.test.mjs
+    depends_on:
+    - v11.8
+    agent: frontend-engineer
+  - id: v11.verify-delta-2
+    name: Delta 2 Dual-Node Verification, Chromium Formula/Currency Smoke & Packaging/Docker
+      Check
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Run node --test test/cli-hub.test.mjs test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      on both Node 26.x and Node 20.11.0, verifying tools/bin/fleet-hub sandbox/install/bin/fleet-hub.mjs,
+      .bin/fleet-hub symlink, and evil.mjs rejection.
+
+      - Run targeted Chromium test/live-smoke.test.mjs + SQLite-to-Chromium Cito preview/tooltip
+      probe verifying "Budget $5k - **estimate**; compare ($x - y$)." (<strong>estimate</strong>
+      + literal ($x - y$)), "$2x - y$", and "$2θ - y$" (0 console/page errors).
+
+      - Run npm pack --dry-run (fleet-dashboard-0.9.0.tgz, 28 files, dependencies:
+      {}), deploy/tizen/build-wgt.sh --check, and Dockerfile non-root /health smoke
+      (version: "0.9.0", UID 1000).
+
+      - Emit schema-valid verifier.report.v2 bound to post-v11.9/v11.10 main HEAD
+      validated via ~/.pi/agent/scripts/review_report_validator.py --kind verifier.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Reuse v11.verify full-suite evidence for untouched suites; run only the targeted
+      delta cone plus packaging/Docker smoke.
+
+      - Use ephemeral high ports only and clean up temporary containers/archives/processes
+      in finally; never touch live port 4790 or live Rex sessions.
+
+
+      Boundary:
+
+      - owner: integration-verifier; authority: read-only test/browser/packaging/container
+      execution and report emission; no repository edits.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: repository working tree, live port 4790 hub, and live Rex
+      sessions untouched.
+
+
+      Admit:
+
+      - Valid verifier.report.v2 passing ~/.pi/agent/scripts/review_report_validator.py
+      --kind verifier bound to post-v11.9/v11.10 main HEAD with 0 test failures on
+      Node 26.x and Node 20.11.0, passing Chromium Cito preview/tooltip probe (0 console/page
+      errors), clean npm pack --dry-run (fleet-dashboard-0.9.0.tgz, 28 files, dependencies:
+      {}) and deploy/tizen/build-wgt.sh --check, and passing non-root Dockerfile /health
+      smoke (version: "0.9.0", UID 1000).
+
+      - Consumers: v11.gate.
+
+
+      Recovery:
+
+      - If Docker daemon, Playwright/Chromium, or Node 20.11.0 binary is absent, or
+      if any check fails, report exact blocker/failure witnesses without silently
+      skipping checks or editing repository files.'
+    verification: node --test test/cli-hub.test.mjs test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      on Node 26.x and Node 20.11.0, targeted Chromium test/live-smoke.test.mjs +
+      SQLite-to-Chromium Cito preview/tooltip probe, npm pack --dry-run, deploy/tizen/build-wgt.sh
+      --check, and Dockerfile non-root /health smoke emitting verifier.report.v2 validated
+      via ~/.pi/agent/scripts/review_report_validator.py --kind verifier.
+    refs:
+    - bin/fleet-hub.mjs
+    - test/cli-hub.test.mjs
+    - web/markdown-inline.mjs
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    - Dockerfile
+    - deploy/tizen/build-wgt.sh
+    depends_on:
+    - v11.9
+    - v11.10
+    agent: integration-verifier
