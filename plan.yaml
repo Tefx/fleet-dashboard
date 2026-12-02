@@ -17442,7 +17442,7 @@ phases:
   - id: v11.4
     name: bin/fleet-hub.mjs Pure Node/POSIX Handover Verification Without /usr/bin/ruby
       FFI
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -17511,6 +17511,23 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T18:17:42.321690Z'
+    done_at: '2026-12-02T18:21:57.498018+00:00'
+    evidence: '## Implementation Receipt (`v11.4`)
+
+      - Commit: 182147e512dcbee91fa1d9322dd61d1233f10e04 (fast-forward merged onto
+      main; worktree removed)
+
+      - `bin/fleet-hub.mjs`: deleted `darwinArgv` and `/usr/bin/ruby -rfiddle` `KERN_PROCARGS2`
+      kernel argv reader; added `darwinEntrypoint(command)` using `ps -ww -p <pid>
+      -o uid=,ucomm=` + `ps -ww -p <pid> -o command=` + `peerCwd` + `realpathSync.native`
+      + sibling `package.json` verification (supporting space-containing paths), while
+      preserving Linux `/proc/<pid>/cmdline`, `lsof`, and `/health` handover checks.
+
+      - `test/cli-hub.test.mjs`: updated handover tests including space-containing
+      install paths and zero `/usr/bin/ruby` invocations.
+
+      - Checks: `node --test test/cli-hub.test.mjs` (9 pass, 0 fail, 0 skip); `git
+      diff --check` exit 0.'
   - id: v11.5
     name: test/live-smoke.test.mjs Canonical Contraction Alignment, v0.9.0 Bump &
       Architecture/Design Docs Sync
