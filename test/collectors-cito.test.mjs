@@ -7,6 +7,7 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createCitoCollector, createCitoProjection, projectCitoForPanels, resolveCitoPort } from '../src/collectors/cito-collector.mjs';
 
 const liveHealth = async () => Response.json({ ok: true });
@@ -72,20 +73,78 @@ test('Cito port precedence and passive loopback GET with the default 400ms deadl
   assert.equal(await resolveCitoPort({ env: {}, configPath }), 4371);
   assert.equal(await resolveCitoPort({ env: {}, configPath: configPath + '.missing' }), 4290);
   await assert.rejects(resolveCitoPort({ citoPort: '4351/path' }), /Invalid Cito daemon port/);
+  let attempts = 0;
   const server = createServer((req, res) => {
+    attempts++;
     assert.equal(req.method, 'GET');
     assert.equal(req.url, '/health');
     res.writeHead(200, { 'Content-Type': 'application/json' }).write('{"ok":');
   });
   t.after(() => { server.closeAllConnections(); return new Promise((done) => server.close(done)); });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  const collector = createCitoCollector({ citoPort: server.address().port, citoDb: 'off' });
+  const collector = createCitoCollector({ citoPort: server.address().port, citoDb: 'off', env: {} });
   const start = performance.now();
   const model = await collector.collect();
   const elapsed = performance.now() - start;
   assert.ok(elapsed >= 350 && elapsed < 1_500, `health deadline: ${elapsed}ms`);
+  assert.equal(attempts, 1);
   assert.deepEqual([model.lifecycle, model.db_status, model.source, model.citoAvailable],
     ['unloaded', 'disabled', 'disabled', false]);
+});
+
+test('Cito health retries one transient fetch failure with the original deadline', async (t) => {
+  for (const code of ['ECONNRESET', 'UND_ERR_SOCKET']) {
+    for (const wrapped of [true, false]) {
+      await t.test(`${wrapped ? 'cause.code' : 'code'}: ${code}`, async () => {
+        const attempts = [];
+        const collector = createCitoCollector({ citoPort: 4290, citoDb: 'off', env: {}, async fetchHealth(url, options) {
+          attempts.push({ url, ...options });
+          if (attempts.length === 1) {
+            if (wrapped) throw new TypeError('fetch failed', { cause: { code } });
+            throw Object.assign(new Error('socket closed'), { code });
+          }
+          return liveHealth();
+        } });
+        assert.equal((await collector.collect()).lifecycle, 'running');
+        assert.equal(attempts.length, 2);
+        assert.strictEqual(attempts[1].signal, attempts[0].signal);
+        for (const { url, method, redirect } of attempts) {
+          assert.deepEqual([url, method, redirect], ['http://127.0.0.1:4290/health', 'GET', 'error']);
+        }
+      });
+    }
+  }
+});
+
+test('Cito health fails closed without extending the deadline or retrying non-transient failures', async (t) => {
+  const reset = new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+  const cases = [
+    ['repeated reset', () => { throw reset; }, 2],
+    ['connection refused', () => { throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }); }, 1],
+    ['HTTP error', () => Response.json({ ok: true }, { status: 503 }), 1],
+    ['invalid JSON', () => new Response('{'), 1],
+    ['oversized JSON', () => Response.json({ ok: true, padding: 'x'.repeat(16_384) }), 1],
+    ['abort error', () => { throw new DOMException('Aborted', 'AbortError'); }, 1],
+    ['timeout error', () => { throw new DOMException('Timed out', 'TimeoutError'); }, 1],
+    ['reset after deadline', async (signal) => {
+      await assert.rejects(delay(1_000, undefined, { signal }), { name: 'AbortError' });
+      throw reset;
+    }, 1],
+  ];
+  for (const [name, result, count] of cases) {
+    await t.test(name, async () => {
+      const signals = [];
+      const collector = createCitoCollector({ citoPort: 4290, citoDb: 'off', env: {}, healthTimeoutMs: 50,
+        async fetchHealth(_url, { signal }) {
+          signals.push(signal);
+          return result(signal);
+        } });
+      assert.equal((await collector.collect()).lifecycle, 'unloaded');
+      assert.equal(signals.length, count);
+      for (const signal of signals) assert.strictEqual(signal, signals[0]);
+      if (name === 'reset after deadline') assert.equal(signals[0].aborted, true);
+    });
+  }
 });
 
 test('missing DB and missing SQLite retain OSC topology without degraded alerts', async (t) => {

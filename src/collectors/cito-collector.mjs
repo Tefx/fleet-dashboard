@@ -73,7 +73,17 @@ export async function resolveCitoPort({ citoPort, env = process.env, configPath 
 async function health(fetchHealth, port, timeoutMs) {
   try {
     const signal = AbortSignal.timeout(timeoutMs);
-    const response = await fetchHealth(`http://127.0.0.1:${port}/health`, { method: 'GET', signal, redirect: 'error' });
+    const url = `http://127.0.0.1:${port}/health`;
+    const options = { method: 'GET', signal, redirect: 'error' };
+    let response;
+    try {
+      response = await fetchHealth(url, options);
+    } catch (error) {
+      // Older fetch implementations can reuse a socket the server just closed.
+      const socketClosed = [error?.cause?.code, error?.code].some((code) => code === 'ECONNRESET' || code === 'UND_ERR_SOCKET');
+      if (signal.aborted || !socketClosed) return false;
+      response = await fetchHealth(url, options);
+    }
     if (!response.ok) {
       await response.body?.cancel();
       return false;
