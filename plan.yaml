@@ -13528,7 +13528,7 @@ phases:
 - id: v10
   name: 'v0.8.0: Pi_down Surface Contraction, Canonical Cito/Persona Authority & Full-Repo
     DSE Closure'
-  status: pending
+  status: in_progress
   gate: Phase v10 (v0.8.0) passes when v10.1..v10.9 land all S-01..S-07 Pi_down contractions
     and B1-01..B1-16 DSE closures, v10.uiux passes 9-viewport multimodal/D-pad/co-frame
     verification, v10.verify passes dual-Node (26.x and 20.11.0) full-suite, real
@@ -13550,7 +13550,7 @@ phases:
   - id: v10.1
     name: Core Canonical C7 Redaction, Unified Persona Strategy, Canonical Cito Topology
       Projection & Structured Delta Events
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -13648,10 +13648,12 @@ phases:
     - test/cli-hub.test.mjs
     - docs/ARCHITECTURE.md
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T07:17:50.866508Z'
   - id: v10.2
     name: Cito Graph O(1) Parametric Bezier Contraction, Icon Deduplication & Tizen
       seed.js Archive Closure
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -13746,6 +13748,8 @@ phases:
     - test/tizen-shell.test.mjs
     - docs/DESIGN.md
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T07:17:50.866745Z'
   - id: v10.3
     name: web/app.mjs Modular Decoupling, renderAmbient Reflow-Loop Elimination, Dead
       CSS Removal & Shared-Chromium Smoke De-Bloat
