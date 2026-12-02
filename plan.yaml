@@ -15221,7 +15221,7 @@ phases:
   - id: v10.14
     name: Close V10-GATE-02 Legacy Tool-Emoji Stripping & V10-GATE-04 Single-Flight
       Cito Wake Latch
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15302,6 +15302,16 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T10:07:35.857469Z'
+    done_at: '2026-12-02T10:11:09.561724+00:00'
+    evidence: Merged commit e50c4d75756b1cdb052d98c277d729f06ddadba3 into main (.vectl/worktrees/v10.14
+      removed). Closed V10-GATE-02 (src/collectors/rex-collector.mjs applies activity/stripLegacyToolEmoji
+      across toolFields.name, toolFields.summary, and subagents[].active_tool while
+      preserving leading prose emoji in intent, message, nunc, and cito_tx.preview)
+      and V10-GATE-04 (src/server/http-server.mjs:refreshCito latches citoWakePending
+      on wake/activation while citoWork is in flight, clears on idle_sleep/close,
+      and settles one follow-up single-flight observation immediately in finally).
+      Verified node --test test/collectors-rex.test.mjs test/server-http.test.mjs
+      test/core-normalize.test.mjs (92/92 pass, 0 fail).
   - id: v10.15
     name: Close V10-GATE-03 Bidirectional SQLite <-> OSC Cito Arrival Identity Correlation
     status: claimed
