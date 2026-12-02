@@ -924,7 +924,7 @@ phases:
   const statuses = new Map([['larva-persona', 'Larva: orchestrator'], ['cito', 'Cito · workstation (3)'], ['nunc', '1']]);
   const ctx = { hasUI: true, mode: 'tui', cwd: mock.root,
     sessionManager: { getBranch: () => branch, getSessionId: () => 'session-alice', getSessionName: () => 'Build' },
-    ui: { setFooter: (factory) => factory({ terminal: { write: (raw) => osc.push(raw) } }, {}, {
+    ui: { setFooter: (factory) => factory?.({ terminal: { write: (raw) => osc.push(raw) } }, {}, {
       getExtensionStatuses: () => statuses, getGitBranch: () => 'work',
     }) },
   };
