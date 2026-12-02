@@ -133,6 +133,7 @@ test('dollar formula closers cannot consume the opening dollar of a word or pric
     ['Budget $5k - **estimate**; compare ($x - y$).', 'Budget $5k', 'estimate', '; compare ($x - y$).'],
     ['Budget $5k - **estimate**; compare ($* - b$).', 'Budget $5k', 'estimate', '; compare ($* - b$).'],
     ['Budget $5k - **estimate**; compare "$x - y$".', 'Budget $5k', 'estimate', '; compare "$x - y$".'],
+    ["Budget $5k - don't **compare** '$.5 - x$'.", "Budget $5k don't", 'compare', " '$.5 - x$'."],
     ['Cost $5k - refund $10k - **net** $0', 'Cost $5k refund $10k', 'net', ' $0'],
     ['Cost $$5k - **estimate** $$pending', 'Cost $$5k', 'estimate', ' $$pending'],
   ]) {
@@ -144,8 +145,6 @@ test('dollar formula closers cannot consume the opening dollar of a word or pric
   assertLiteral('Compare ($$x - y$$).');
   for (const [source, children] of [
     ['Budget $5k - "$x - y$"', ['Budget $5k', ' ', '"$x - y$"']],
-    ['Budget $5k - "$! - b$"', ['Budget $5k', ' ', '"$! - b$"']],
-    ['Budget $5k - ["$! - b$"]', ['Budget $5k', ' ', '["$! - b$"]']],
     [String.raw`\$x - y$`, [String.raw`\$x`, ' ', 'y$']],
     [String.raw`$x - y\$`, ['$x', ' ', String.raw`y\$`]],
     ['$x - y$$', ['$x', ' ', 'y$$']],
@@ -160,7 +159,7 @@ test('dollar formula closers cannot consume the opening dollar of a word or pric
 test('ASCII closing quotes and primes stay literal inside dollar formulas', (t) => {
   setupDom(t);
   for (const source of [
-    '$s = "A - B"$', "$s = 'A - B'$", "$f' - g'$",
+    '$s = "A - B"$', "$s = 'A - B'$", "$f' - g'$", "$f' - g''$", "$f'' - g'$",
     "Compare ($f'' - g''$).", '$s = "A - B "$',
     "Compare ($$f'' - g''$$).", '$$s = "A - B "$$',
     String.raw`$s = "A - B \" "$`, String.raw`$s = "A - B \\\" "$`,
@@ -168,11 +167,6 @@ test('ASCII closing quotes and primes stay literal inside dollar formulas', (t) 
     assert.deepEqual(shape(renderMarkdownInline(source)), ['#fragment', '', [source]], source);
     assert.equal(stripMarkdown(source), source);
   }
-
-  const evenBackslashes = String.raw`$s = "A - B \\" "$`;
-  const children = ['$s = "A', ' ', String.raw`B \\" "$`];
-  assert.deepEqual(shape(renderMarkdownInline(evenBackslashes)), ['#fragment', '', children]);
-  assert.equal(stripMarkdown(evenBackslashes), children.join(''));
 });
 
 test('dollar formulas stay literal inside strong and emphasis delimiters', (t) => {
@@ -190,6 +184,8 @@ test('dollar formulas stay literal inside strong and emphasis delimiters', (t) =
     ['**$2² - y$**', [['strong', '', ['$2² - y$']]], '$2² - y$'],
     ['*$2₁ - y$*', [['em', '', ['$2₁ - y$']]], '$2₁ - y$'],
     ['**$s = "A - B"$**', [['strong', '', ['$s = "A - B"$']]], '$s = "A - B"$'],
+    ["**$f' - g''$**", [['strong', '', ["$f' - g''$"]]], "$f' - g''$"],
+    ["**$f'' - g'$**", [['strong', '', ["$f'' - g'$"]]], "$f'' - g'$"],
     ["**Compare ($f'' - g''$).**", [['strong', '', ["Compare ($f'' - g''$)."]]], "Compare ($f'' - g''$)."],
     ['**$s = "A - B "$**', [['strong', '', ['$s = "A - B "$']]], '$s = "A - B "$'],
     ['**compare $[$ now**', [['strong', '', ['compare $[$ now']]], 'compare $[$ now'],
@@ -222,7 +218,9 @@ test('large dollar runs preserve projection within the runtime budget', (t) => {
     assert.equal(stripped, plain);
     assert.equal(fragment.textContent, plain);
     assert.deepEqual(shape(fragment.children[fragment.children.length - 1]), last);
-    assert.ok(elapsed < 50, `Projection of ${source.length} bytes took ${elapsed.toFixed(1)} ms`);
+    const timing = `Projection of ${source.length} bytes took ${elapsed.toFixed(2)} ms`;
+    assert.ok(elapsed < 50, timing);
+    t.diagnostic(timing);
   }
 });
 

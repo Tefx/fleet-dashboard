@@ -57,25 +57,10 @@ function inlineParts(input) {
         text[end] === '$' || /\s/.test(before) || before === '\\') return -1;
 
     // A sole punctuation operand (e.g. $[$) is not an opening context.
-    if (close > start + 1) {
-      if (mathClosePrefix.test(before)) return -1;
-      if (before === '"' || before === "'") {
-        const beforeQuote = text[close - 2];
-        if (!beforeQuote || openBoundary.test(beforeQuote) || mathClosePrefix.test(beforeQuote)) {
-          // Scan only this dollar gap. Consuming escape pairs leaves quotes after even backslash runs visible.
-          let odd = false;
-          for (let i = start; i < close; i++) {
-            const char = text[i];
-            if (char === '\\') i++;
-            else if (char === before) odd = !odd;
-          }
-          if (odd) return -1;
-        }
-      }
-    }
+    if (close > start + 1 && mathClosePrefix.test(before)) return -1;
 
+    if (markerCloseBoundary(end)) return end;
     const after = text[end];
-    if (!after || closeBoundary.test(after)) return end;
     if (after !== '*' || pathWord) return -1;
     const stars = text[end + 1] === '*' ? 2 : 1;
     return markerCloseBoundary(end + stars) && openers.some((opener) => opener.width === stars) ? end : -1;
