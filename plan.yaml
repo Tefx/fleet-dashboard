@@ -18767,7 +18767,7 @@ phases:
   - id: v11.verify-delta-3
     name: Delta 3 Dual-Node Verification, Chromium Emphasis-Wrapped Formula Smoke
       & Packaging Check
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -18847,3 +18847,22 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T20:38:57.043635Z'
+    done_at: '2026-12-02T20:50:22.999653+00:00'
+    evidence: '## Verification Receipt (v11.verify-delta-3)
+
+      - Validator: review_report_validator.py --kind verifier --binding /tmp/fleet-v11-verify/v11.verify-delta-3.binding.json
+      /tmp/fleet-v11-verify/v11.verify-delta-3.report.json (exit 0, valid: true, binding_checked:
+      true, evidence_disposition: POSITIVE_EVIDENCE, bound git:c09075863bba551c2991c1f5c6a10ce05ac24ae0)
+
+      - DELTA3-DUAL-NODE-MARKDOWN-ES2020-AND-WIDGETS (PROVEN): node --test test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs test/web-widgets.test.mjs passed 70/0/0 on both
+      Node v26.13.1 and Node v20.11.0.
+
+      - DELTA3-CHROMIUM-EMPHASIS-FORMULA-PREVIEW-TOOLTIP (PROVEN): Chromium test/live-smoke.test.mjs
+      passed 70/0/1 (live-host skipped); SQLite-to-Chromium .cito-signals DOM & native
+      title tooltip probe verified **$x - y$**, *$x - y$*, **$$x - y$$**, **$2θ -
+      y$**, and Budget $5k - **estimate**; compare ($x - y$). preserving every formula
+      hyphen with 0 console/page errors.
+
+      - DELTA3-NPM-PACK-AND-TIZEN-CHECK (PROVEN): npm pack --dry-run (fleet-dashboard-0.9.0.tgz,
+      28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
