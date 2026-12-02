@@ -115,7 +115,10 @@ test('dollar formulas retain delimiters and inline syntax, and currency remains 
 
 test('numeric coefficients preserve formula operators without consuming currency or emphasis', (t) => {
   setupDom(t);
-  assertLiteral('$2x - y$');
+  for (const formula of ['$2x - y$', '$2θ - y$', '$2x_1 - y$', '$x$']) assertLiteral(formula);
+  assert.deepEqual(shape(renderMarkdownInline('**compare $[$ now**')), ['#fragment', '', [
+    ['strong', '', ['compare $[$ now']],
+  ]]);
   const source = 'Price $5 - **total**: $2x - y$ - *estimate* $20';
   const projected = renderMarkdownInline(source);
   assert.deepEqual(shape(projected), ['#fragment', '', [
@@ -123,6 +126,21 @@ test('numeric coefficients preserve formula operators without consuming currency
   ]]);
   assert.equal(stripMarkdown(source), 'Price $5 total: $2x - y$ estimate $20');
   assert.equal(projected.textContent, stripMarkdown(source));
+});
+
+test('dollar formula closers cannot consume the opening dollar of a word or price', (t) => {
+  setupDom(t);
+  for (const [source, before, strong, after] of [
+    ['Budget $5k - **estimate**; compare ($x - y$).', 'Budget $5k', 'estimate', '; compare ($x - y$).'],
+    ['Cost $5k - refund $10k - **net** $0', 'Cost $5k refund $10k', 'net', ' $0'],
+    ['Cost $$5k - **estimate** $$pending', 'Cost $$5k', 'estimate', ' $$pending'],
+  ]) {
+    const fragment = renderMarkdownInline(source);
+    assert.equal(stripMarkdown(source), `${before} ${strong}${after}`);
+    assert.equal(fragment.textContent, `${before} ${strong}${after}`);
+    assert.deepEqual(fragment.children.filter((node) => node.tag).map(shape), [['strong', '', [strong]]]);
+  }
+  assertLiteral('Compare ($$x - y$$).');
 });
 
 test('long runs of incomplete tokens stay literal without hiding later clean spans', (t) => {

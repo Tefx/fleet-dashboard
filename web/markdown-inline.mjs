@@ -1,17 +1,18 @@
 // This is a prose projection, not a Markdown document renderer. Links lose their destination.
 // Each variable-length branch consumes a run or stops at its next delimiter.
 // In particular, an invalid link cannot retry its destination from a nested '['.
-const token = new RegExp([
-  /(?<prefix>^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+)/,
-  /(?<!`)`(?<code>[^`\r\n]+)`(?!`)/,
-  /\[(?<label>[^\[\]\r\n]+)\]\((?:[^()[\]\s]|\([^()[\]\s]*\))*\)/,
-  // Require an operator after a number or coefficient term so prices don't swallow later tokens.
-  /(?<![\\$])(?:\$\$[^$\r\n]+\$\$(?!\$)|\$(?:(?![\s\d])|(?=\d+(?:[.,]\d+)*[A-Za-z]*[\t ]*[=+*/^<>\\-]))[^$\r\n]*[^\s$]\$(?![\d$]))/,
-  /(?<line>[\r\n]+)|(?<space>[^\S\r\n]+(?:-[\t ]+)*)/,
-  /(?<marker>\*+)|(?<path>[/\\[\]{}])/,
-].map(({ source }) => source).join('|'), 'gm');
-const openBoundary = /[\s(<"'“‘—：，。、；！？（【「《]/;
 const closeBoundary = /[\s.,!?;:)\]>}"'”’…—：，。、；！？）】」》]/;
+const token = new RegExp([
+  /(?<prefix>^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+)/.source,
+  /(?<!`)`(?<code>[^`\r\n]+)`(?!`)/.source,
+  /\[(?<label>[^\[\]\r\n]+)\]\((?:[^()[\]\s]|\([^()[\]\s]*\))*\)/.source,
+  // Require an operator after a number or coefficient term so prices don't swallow later tokens.
+  /(?<![\\$])(?:\$\$[^$\r\n]+\$\$|\$(?:(?![\s\d$])|(?=\d+(?:[.,]\d+)*(?:[\p{L}\p{N}_^\\{}])*[\t ]*[=+*/^<>\\-]))(?:[^$\r\n]*[^\s$])?\$)/u.source +
+    `(?=$|${closeBoundary.source})`,
+  /(?<line>[\r\n]+)|(?<space>[^\S\r\n]+(?:-[\t ]+)*)/.source,
+  /(?<marker>\*+)|(?<path>[/\\[\]{}])/.source,
+].join('|'), 'gmu');
+const openBoundary = /[\s(<"'“‘—：，。、；！？（【「《]/;
 const pathStart = /[./\\[\]{}]/;
 const cjkLetter = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]`;
 const cjkJoin = new RegExp(`(?<=${cjkLetter}\\p{M}*)\\*{1,2}(?=${cjkLetter})`, 'uy');
