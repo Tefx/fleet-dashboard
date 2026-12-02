@@ -13776,7 +13776,7 @@ phases:
   - id: v10.3
     name: web/app.mjs Modular Decoupling, renderAmbient Reflow-Loop Elimination, Dead
       CSS Removal & Shared-Chromium Smoke De-Bloat
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -13874,6 +13874,20 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T07:34:54.479090Z'
+    done_at: '2026-12-02T08:00:17.135183+00:00'
+    evidence: 'Implemented and integrated v10.3 at commit 162e8f4dcb13644b9a5820ae01a95965f822f6ce:
+      decoupled web/app.mjs into web/{app,roster,workbench}.mjs (consuming /api/persona.mjs
+      role helpers, canonical snapshot.cito topology, and structured deltaEvents)
+      with atomic updates to src/server/http-server.mjs ASSETS and test/web-es2020-lint.test.mjs;
+      replaced renderAmbient() synchronous reflow loop with single-pass viewport-tier
+      static item budgets; removed dead .right.view-cito / .signal-feed CSS and unconsumed
+      updateFocus handled field; refactored test/live-smoke.test.mjs to share a single
+      suite-scoped Chromium browser with per-test BrowserContexts and updated O(1)
+      Bezier route assertions. Verified node --test test/web-es2020-lint.test.mjs
+      test/focus-controller.test.mjs test/server-http.test.mjs test/web-widgets.test.mjs
+      (111/111 passed) and node --test --test-concurrency=1 test/live-smoke.test.mjs
+      (65/65 passed, optional live-host test skipped with FLEET_SMOKE_LIVE_HOST=0);
+      removed v10.3 worktree and synced CodeGraph.'
   - id: v10.4
     name: Bundled Pi Status Bridge Footer Restoration & Producer Telemetry Closure
     status: pending
