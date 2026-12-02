@@ -265,7 +265,7 @@ UNION ALL SELECT 'work',CASE i WHEN 1 THEN 'sent-review' ELSE 'tablet-back-'||i 
 // The public HTTP server and real collectors share a kernel-assigned port. The
 // CLI's flag parser rejects port 0; do not release a reservation and race to bind.
 async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs = false, flatPreview = false, releaseChecks = false, ledgerClip = false, denseTvMesh = false, denseTabletMesh = false,
-  citoNow, authToken, maxClients, initialInventory } = {}, run) {
+  citoNow, citoPollMs, healthTimeoutMs = 2_000, authToken, maxClients, initialInventory } = {}, run) {
   const scratch = await mkdtemp(join(tmpdir(), 'fleet-live-'));
   const seededCito = rich || quietCitoDb === 'sqlite';
   let cito;
@@ -307,8 +307,8 @@ esac
     rexCollector = createRexCollector(config);
     const citoPort = await resolveCitoPort(config);
     assert.notEqual(citoPort, 4790, 'Smoke collection must not contact the default fleet hub');
-    const citoCollector = createCitoCollector({ ...config, citoPort, citoHostId: config.citoHost, now: citoNow });
-    hub = createHttpServer({ authToken, maxClients, ...config, rexCollector, citoCollector, version, heartbeatMs: 50 });
+    const citoCollector = createCitoCollector({ ...config, citoPort, citoHostId: config.citoHost, now: citoNow, healthTimeoutMs });
+    hub = createHttpServer({ authToken, maxClients, ...config, rexCollector, citoCollector, version, heartbeatMs: 50, citoPollMs });
     await listenWithHandover(hub.server, config);
     await rexCollector.start();
     const base = `http://${loopback}:${hub.server.address().port}`;
@@ -4560,7 +4560,7 @@ test('Chromium short landscape TV keeps routes visible across equivalent SSE fra
 
 test('Chromium SQLite receipt aliases prevent packet replay on OSC-only fallback', {
   skip: !playwrightModule, timeout: 35_000,
-}, () => withHub({ rich: true, releaseChecks: true, initialInventory: { citoTx: [] } },
+}, () => withHub({ rich: true, releaseChecks: true, citoPollMs: 500, initialInventory: { citoTx: [] } },
   ({ base, citoDb, request, updateInventory }) => withChromium((browser) => withPage(browser, viewports[1], async (page) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await openDashboard(page, base, true);
@@ -4584,7 +4584,12 @@ test('Chromium SQLite receipt aliases prevent packet replay on OSC-only fallback
         '${ts}',0,NULL,'RECEIVED',NULL);
     `], { timeout: 2000 });
     const signal = (preview) => page.locator('#cito .cito-signal').filter({ hasText: preview });
-    const read = async () => (await (await request('/api/snapshot')).json()).cito;
+    const read = async () => {
+      const { cito, snapshot_rev } = await (await request('/api/snapshot')).json();
+      assert.equal(cito.lifecycle, 'running',
+        `Expected a healthy Cito daemon (snapshot ${snapshot_rev}, lifecycle ${cito.lifecycle}, source ${cito.source}, DB ${cito.db_status})`);
+      return cito;
+    };
     const sqliteId = JSON.stringify(['work', 'packet-fallback']);
     const tx = { sig: 'work:packet-fallback', to: 'vector', ts, preview: 'OSC delivery' };
     const oscId = JSON.stringify(['osc-receipt', panelKey, tx.sig]);
@@ -4594,9 +4599,9 @@ test('Chromium SQLite receipt aliases prevent packet replay on OSC-only fallback
         .map((row) => [row.source, row.id, row.receipt_aliases]), [[source, id, aliases]]);
     };
     await signal('SQLite delivery').waitFor();
+    await checkReceipt('sqlite', sqliteId, undefined);
     await page.waitForFunction((tally) => tally.count >= 1, packetCount);
     await packet.waitFor({ state: 'detached' });
-    await checkReceipt('sqlite', sqliteId, undefined);
 
     await updateInventory({ citoTx: [tx], panelRem: 3 });
     await page.locator('[data-counter="reminders"][data-count="3"]').waitFor();
@@ -4613,6 +4618,7 @@ test('Chromium SQLite receipt aliases prevent packet replay on OSC-only fallback
     await updateInventory({ citoTx: [tx, { ...tx, sig: 'new-delivery', preview: 'New OSC delivery',
       ts: new Date(now + 1).toISOString() }] });
     await signal('New OSC delivery').waitFor();
+    assert.equal((await read()).source, 'osc_only');
     await page.waitForFunction((tally) => tally.count >= 2, packetCount);
     assert.equal(await packetCount.evaluate((tally) => tally.count), 2, 'a distinct delivery on the fallback route must animate');
   }))));
