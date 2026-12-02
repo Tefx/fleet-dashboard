@@ -16971,7 +16971,7 @@ phases:
       \ `bin/**`, `package.json`, `Dockerfile`, and `deploy/tizen/**` untouched"
   - id: v10.uiux-delta-5
     name: Post-v10.22 DELTA Chromium Sent-Canonical, Cold-Start Fallback & TV Audit
-    status: claimed
+    status: done
     description: "step_type: verification\nrepo_change_policy: no_repo_change\n\n\
       Deliver:\n- Run a strictly read-only Chromium DELTA audit on ephemeral local\
       \ test servers (never touching port 4790 or live Rex sessions) over post-`v10.22`\
@@ -17016,6 +17016,33 @@ phases:
     agent: uiux-auditor
     claimed_by: uiux-auditor
     claimed_at: '2026-12-02T14:41:45.317806Z'
+    done_at: '2026-12-02T14:46:04.189321+00:00'
+    evidence: '## Verification Receipt (`v10.uiux-delta-5`)
+
+      - Validator: `review_report_validator.py --kind verifier --binding /tmp/fleet-v10-verify/v10.uiux-delta-5.binding.json
+      /tmp/fleet-v10-verify/v10.uiux-delta-5.report.json` (`exit 0`, `valid: true`,
+      `binding_checked: true`, `evidence_disposition: POSITIVE_EVIDENCE`, bound `git:22dd6e25617e42f6daa4d0c7bd36e4d0e24d9ad9`)
+
+      - `UIUX-DELTA5-SENT-CANONICAL` (`PROVEN`): sent-only canonical primary (`source=osc`,
+      `id=K_sql`, `receipt_aliases=[K_osc]`, `provisional_id` omitted) -> literal
+      inbound/sent `K_osc` animated `1 -> 2 -> 2` (`0` repeat replay); sent-only ->
+      OSC-only fallback (`provisional_id: true`) -> literal SQLite recovery -> repeat
+      animated `1 -> 1 -> 2 -> 2`.
+
+      - `UIUX-DELTA5-COLD-FALLBACK-RECOVERY` (`PROVEN`): cold-start OSC fallback join
+      (`provisional_id: true`) -> repeat fallback -> SQLite recovery with original
+      row absent -> repeat recovery animated `0 -> 0 -> 1 -> 1`.
+
+      - `UIUX-DELTA5-4STAGE-COLLISION` (`PROVEN`): 4-stage `SQLite -> SQLite+OSC ->
+      OSC-only fallback -> literal SQLite recovery + repeat` animated `1 -> 1 -> 1
+      -> 2 -> 2`.
+
+      - `UIUX-DELTA5-TV-ROUTE-LIST-STEADY-CONSOLE-CLEAN` (`PROVEN`): `1133x600 ?mode=tv`
+      `.cito-route-list` stayed visible (`525.59375 x 95.5625` px, `0` hidden samples
+      across 182 frames, `0` console/page errors); `1133x600 /` opened collapsed and
+      expanded via `Enter`; targeted committed Chromium tests `8/0/0`, targeted widget
+      tests `7/0/0`. Reused `v10.uiux` (`bcc353e`), `v10.uiux-delta-3` (`0565743`),
+      and `v10.uiux-delta-4` (`7d1068f`) for unchanged surfaces.'
   - id: v10.verify-delta-6
     name: Post-v10.22 Dual-Node Full-Suite Verification & Unchanged Packaging Check
     status: claimed
