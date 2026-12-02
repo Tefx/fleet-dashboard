@@ -15090,7 +15090,7 @@ phases:
       test/web-widgets.test.mjs (43/43 pass), and synced CodeGraph on main.
   - id: v10.13
     name: Portrait TV Stage Focus Reveal & Cito/Scroll-Owner Documentation Closure
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15175,3 +15175,5 @@ phases:
       reveal & ArrowUp regression, ES2020 static lint check, and docs/ARCHITECTURE.md
       + docs/DESIGN.md parity check against web/cito-graph.mjs
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T09:35:10.111415Z'
