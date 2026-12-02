@@ -17911,7 +17911,7 @@ phases:
       removed.'
   - id: v11.gate
     name: Phase v11 Terminal FULL Gate & ead1391..HEAD Pi_down De-Bloat Verification
-    status: pending
+    status: claimed
     description: 'step_type: gate
 
       repo_change_policy: no_repo_change
@@ -18011,6 +18011,8 @@ phases:
     - v11.15
     - v11.verify-delta-7
     agent: gate-reviewer
+    claimed_by: gate-reviewer
+    claimed_at: '2026-12-02T22:11:12.037496Z'
   - id: v11.6
     name: web/cito-graph.mjs Single-Check Dock Header Height Re-Measure After Admission
       Overflow
