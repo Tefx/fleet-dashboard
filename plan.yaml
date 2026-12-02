@@ -17165,19 +17165,19 @@ phases:
 - id: v11
   name: 'v0.9.0: Native-Substrate Sub-Engine Elimination & O(1) Envelope De-Bloat'
   status: in_progress
-  gate: 'All v11 steps (v11.1..v11.12, v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2,
-    v11.verify-delta-3, v11.verify-delta-4, v11.gate) DONE; all five diagnosed higher-order
-    sub-engines are deleted by name (relax, fitText, getComputedTextLength, getBBox,
-    dockBadge, overlaps, reconcileReceipts, previousReceipts, receiptIdentity, receipt_aliases,
-    provisional_id, createCitoProjection, summaryLines, top-level rails/edges/summary_lines,
-    hasUnpairedCloser, filenameGlobEnd, globTailEnd, plainStem, mathSymbols, scriptLetters,
-    mathCommand, projectMath, inlineMath, darwinArgv, /usr/bin/ruby); package.json
-    is at 0.9.0 with dependencies: {}; docs/ARCHITECTURE.md, docs/DESIGN.md, and README.md
-    match v0.9.0; unfiltered node --test --test-concurrency=1 passes on both Node
-    26.x and Node 20.11.0; npm pack --dry-run, deploy/tizen/build-wgt.sh --check,
-    and Dockerfile non-root /health smoke pass; v11.uiux passes all 9 viewports and
-    4 theme/dim states under Law I native-substrate calibration; v11.gate emits schema-valid
-    gate.report.v2 PASS bound to main HEAD.'
+  gate: 'All v11 steps (v11.1..v11.13, v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2,
+    v11.verify-delta-3, v11.verify-delta-4, v11.verify-delta-5, v11.gate) DONE; all
+    five diagnosed higher-order sub-engines are deleted by name (relax, fitText, getComputedTextLength,
+    getBBox, dockBadge, overlaps, reconcileReceipts, previousReceipts, receiptIdentity,
+    receipt_aliases, provisional_id, createCitoProjection, summaryLines, top-level
+    rails/edges/summary_lines, hasUnpairedCloser, filenameGlobEnd, globTailEnd, plainStem,
+    mathSymbols, scriptLetters, mathCommand, projectMath, inlineMath, darwinArgv,
+    /usr/bin/ruby); package.json is at 0.9.0 with dependencies: {}; docs/ARCHITECTURE.md,
+    docs/DESIGN.md, and README.md match v0.9.0; unfiltered node --test --test-concurrency=1
+    passes on both Node 26.x and Node 20.11.0; npm pack --dry-run, deploy/tizen/build-wgt.sh
+    --check, and Dockerfile non-root /health smoke pass; v11.uiux passes all 9 viewports
+    and 4 theme/dim states under Law I native-substrate calibration; v11.gate emits
+    schema-valid gate.report.v2 PASS bound to main HEAD.'
   context: Consumes the converged 5fb63c5 Native-Substrate De-Bloat Audit Ledger pinned
     at HEAD ead1391ee0fecf568e1ae7125079ff87357f4797 (v0.8.0). Eliminates five accreted
     higher-order sub-engines (Pi_down-01..05) across 4 strictly file-disjoint Wave
@@ -17919,8 +17919,8 @@ phases:
       Deliver:
 
       - Audit v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2, v11.verify-delta-3,
-      and v11.verify-delta-4 verifier.report.v2 receipts and inspect git diff ead1391..HEAD
-      across all v11 changes (including v11.12).
+      v11.verify-delta-4, and v11.verify-delta-5 verifier.report.v2 receipts and inspect
+      git diff ead1391..HEAD across all v11 changes (including v11.12 and v11.13).
 
       - Verify complete removal by name of all five higher-order sub-engines (relax,
       fitText, getComputedTextLength, getBBox, dockBadge, overlaps, reconcileReceipts,
@@ -17939,7 +17939,7 @@ phases:
       aesthetic oracles when opaque paint-order backing and .cito-route-list fallback
       hold, or contrived unescaped multi-currency + unclosed-dollar prose combinations
       in web/markdown-inline.mjs where all characters remain readable once V11-D02,
-      V11-D03, V11-D04, and V11-D05 witnesses pass.
+      V11-D03, V11-D04, V11-D05, V11-D06, and V11-D07 witnesses pass.
 
       - Emit schema-valid gate.report.v2 validated by /Users/tefx/.pi/agent/scripts/review_report_validator.py
       --kind gate bound to main HEAD.
@@ -17994,6 +17994,8 @@ phases:
     - v11.verify-delta-3
     - v11.12
     - v11.verify-delta-4
+    - v11.13
+    - v11.verify-delta-5
     agent: gate-reviewer
   - id: v11.6
     name: web/cito-graph.mjs Single-Check Dock Header Height Re-Measure After Admission
@@ -19051,3 +19053,167 @@ phases:
 
       - DELTA4-NPM-PACK-AND-TIZEN-CHECK (PROVEN): npm pack --dry-run (fleet-dashboard-0.9.0.tgz,
       28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
+  - id: v11.13
+    name: web/markdown-inline.mjs Superscript/Subscript Coefficients & Bidirectional
+      ASCII Quote Close Check
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V11-D06] web/markdown-inline.mjs:numMathHead — Admit Unicode Other_Number
+      superscripts/subscripts (\p{No}, e.g. ², ₁) as the start of an optional coefficient
+      while remaining strictly disjoint from ASCII digits (\d), preserving Theta(n)
+      zero-backtracking linear timing (< 5 ms on 50 KB ''1''s) while rendering $2²
+      - y$, $2₁ - y$, **$2² - y$**, and *$2₁ - y$* verbatim.
+
+      - [V11-D07] web/markdown-inline.mjs:findMathEnd — Distinguish directional opening
+      brackets/quotes from bidirectional ASCII quotes (" and ''): treat " or '' immediately
+      before a candidate closing $ as an opening quote ONLY when preceded by start-of-string,
+      openBoundary, or an opening bracket/quote. Preserve - in $s = "A - B"$, $s =
+      ''A - B''$, **$s = "A - B"$**, and $f'' - g''$, while still preventing false
+      closure in Budget $5k - "$x - y$", Budget $5k - **estimate**; compare "$x -
+      y$"., and **compare $[$ now**.
+
+      - [Invariants] web/markdown-inline.mjs — Preserve ES2020/M85 ''gmu''/''uy''
+      compatibility (no /v or /d), textContent-only DOM (zero innerHTML), closeBoundary
+      unchanged, and zero reintroduced v11.3 deleted symbols.
+
+      - [Tests] test/web-markdown.test.mjs — Extend with DOM-shape and stripMarkdown
+      regressions for $2² - y$, $2₁ - y$, **$2² - y$**, *$2₁ - y$*, $s = "A - B"$,
+      $s = ''A - B''$, **$s = "A - B"$**, $f'' - g''$, Budget $5k - "$x - y$", and
+      Budget $5k - **estimate**; compare "$x - y$"., keeping all V11-D02..V11-D05
+      and 50 KB < 50 ms Theta(n) tests passing.
+
+
+      Implementation Notes (Non-Binding):
+
+      - For [V11-D06], update numMathHead optional coefficient start class from [\p{L}_^\\{}]
+      to [\p{L}\p{No}_^\\{}]: /\d+(?:[.,]\d+)*(?:[\p{L}\p{No}_^\\{}][\p{L}\p{N}_^\\{}]*)?[\t
+      ]*[=+*/^<>\\-]/uy (still 100% disjoint from \d).
+
+      - For [V11-D07], narrow mathClosePrefix to directional opening brackets/quotes
+      /[([{\u201c\u2018\uff08\u3010\u300c\u300a]/ and guard bidirectional quotes ("
+      / '') in findMathEnd only when (!text[close - 2] || openBoundary.test(text[close
+      - 2]) || mathClosePrefix.test(text[close - 2])) (still preserving sole punctuation
+      operand handling when close === start + 1).
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: repository implementation inside allowed_paths;
+      material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: ["web/markdown-inline.mjs", "test/web-markdown.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: live port 4790 hub and live Rex sessions untouched.
+
+
+      Admit:
+
+      - node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs test/web-widgets.test.mjs
+      passes with 0 failures.
+
+      - V11-D06, V11-D07, V11-D02..V11-D05 witnesses and 50 KB < 50 ms (< 5 ms on
+      50 KB ''1''s) Theta(n) linear guards pass; ES2020/M85 ''gmu''/''uy'', textContent-only
+      DOM, and zero reintroduced v11.3 symbols hold.
+
+      - Consumers: v11.verify-delta-5, v11.gate.
+
+
+      Recovery:
+
+      - Fix failing markdown, ES2020 lint, or widget assertions within allowed_paths;
+      stop and report if any consumer outside allowed_paths requires edits.'
+    verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs
+    depends_on:
+    - v11.12
+    agent: frontend-engineer
+  - id: v11.verify-delta-5
+    name: Delta 5 Dual-Node Verification, Chromium Superscript/Quote Math Probe &
+      Packaging Check
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Run dual-Node (v26.13.1 + v20.11.0) node --test test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs test/web-widgets.test.mjs (0 failed/cancelled)
+      plus the 50-85 KB Theta(n) timing guards (< 50 ms).
+
+      - Run targeted Chromium FLEET_SMOKE_LIVE_HOST=0 node --test --test-name-pattern
+      "Cito|Markdown|markdown|ledger|tooltip|render" test/live-smoke.test.mjs (reusing
+      v11.verify-delta-4''s full 70/0/1 Chromium pass for untouched viewports/SSE)
+      plus a real SQLite-to-Chromium .cito-signals DOM and native title tooltip probe
+      verifying $2² - y$, $2₁ - y$, $s = "A - B"$, $s = ''A - B''$, Budget $5k - **estimate**;
+      compare "$x - y$"., Budget $5k - **estimate**; compare ($* - b$)., *Budget $5k
+      - compare ($* - b$)*, **$x - y$**, and *$2θ - y$* with 0 console/page errors.
+
+      - Confirm npm pack --dry-run (fleet-dashboard-0.9.0.tgz, dependencies: {}) and
+      deploy/tizen/build-wgt.sh --check exit 0.
+
+      - Emit schema-valid verifier.report.v2 bound to post-v11.13 main HEAD validated
+      by review_report_validator.py --kind verifier.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Reuse v11.verify and v11.verify-delta-1..4 evidence for untouched suites,
+      untouched viewports/SSE, and CLI/Docker checks; run only the targeted web/markdown-inline.mjs
+      delta cone, Chromium probe, linear-time check, and packaging/Tizen checks.
+
+      - Use ephemeral high ports only and clean up temporary processes/files in finally;
+      never touch live port 4790 or live Rex sessions.
+
+
+      Boundary:
+
+      - owner: integration-verifier; authority: read-only test/browser/packaging execution
+      and report emission; no repository edits.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: repository working tree, live port 4790 hub, and live Rex
+      sessions untouched.
+
+
+      Admit:
+
+      - Valid verifier.report.v2 passing review_report_validator.py --kind verifier
+      bound to post-v11.13 main HEAD with 0 failed/cancelled tests on Node v26.13.1
+      and v20.11.0, passing 50-85 KB Theta(n) timing guards (< 50 ms), passing targeted
+      Chromium smoke and SQLite-to-Chromium .cito-signals DOM/tooltip probe (0 console/page
+      errors), and exit 0 for npm pack --dry-run (fleet-dashboard-0.9.0.tgz, dependencies:
+      {}) and deploy/tizen/build-wgt.sh --check.
+
+      - Consumers: v11.gate.
+
+
+      Recovery:
+
+      - If Playwright/Chromium or Node v20.11.0 binary is absent, or if any check
+      fails, report exact blocker/failure witnesses without silently skipping checks
+      or editing repository files.'
+    verification: Dual-Node (v26.13.1 + v20.11.0) node --test test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs test/web-widgets.test.mjs + 50-85 KB Theta(n)
+      timing guards, targeted Chromium FLEET_SMOKE_LIVE_HOST=0 node --test --test-name-pattern
+      "Cito|Markdown|markdown|ledger|tooltip|render" test/live-smoke.test.mjs + SQLite-to-Chromium
+      .cito-signals DOM/tooltip probe, npm pack --dry-run, and deploy/tizen/build-wgt.sh
+      --check emitting verifier.report.v2 validated via review_report_validator.py
+      --kind verifier.
+    depends_on:
+    - v11.13
+    agent: integration-verifier
