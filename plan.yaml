@@ -16247,7 +16247,7 @@ phases:
   - id: v10.19
     name: Pi_down Canonical Cito Receipt Contraction, Source-Partitioned Alias Tracking
       & Cross-Panel Scope Closure
-    status: pending
+    status: claimed
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- [V10-GATE-03-DELTA-COLLECTOR] src/collectors/cito-collector.mjs:\n\
       \  - In `indexEvidence`, index `${row.hub}:${row.signal_id}` as a qualified\
@@ -16324,6 +16324,8 @@ phases:
     - test/web-widgets.test.mjs
     - test/live-smoke.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T12:33:29.062904Z'
   - id: v10.uiux-delta-3
     name: Post-v10.19 DELTA Chromium 4-Stage Collision, Cross-Panel & Short Landscape
       TV Audit
