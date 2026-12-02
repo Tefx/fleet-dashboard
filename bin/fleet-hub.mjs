@@ -229,9 +229,9 @@ function darwinEntrypoint(command) {
     if (flag === '--') break;
     if (!nodeFlags.has(flag)) return null;
   }
-  // ps flattens argv. Treat the leading path through the first entrypoint
-  // suffix as a candidate, preserving spaces for the on-disk package check.
-  return /^((?:.*?\/)?bin\/fleet-hub\.mjs)(?= |$)/.exec(args)?.[1] ?? null;
+  // ps flattens argv. Keep spaces through the first entrypoint suffix, which
+  // may be the npm bin symlink. The resolved target must still pass the package check.
+  return /^((?:.*?\/)?bin\/fleet-hub(?:\.mjs)?)(?= |$)/.exec(args)?.[1] ?? null;
 }
 
 async function sameUidProcess(pid, signal) {

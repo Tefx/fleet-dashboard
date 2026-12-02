@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,10 +66,11 @@ async function freePort() {
 
 async function peer(t, { app = 'fleet-hub', oldVersion = '0.0.1', pid = null, authToken, healthDelay = 0,
   entrypoint = 'fleet-hub.mjs', packageName = 'fleet-dashboard', bin = { 'fleet-hub': './bin/fleet-hub.mjs' },
-  relative = false, nodeFlags = [], scriptArgs = [] } = {}) {
-  const root = await dir(t, 'fleet CLI install-');
+  relative = false, npmLink = false, nodeFlags = [], scriptArgs = [] } = {}) {
+  const prefix = await dir(t, 'fleet CLI install-');
+  const root = npmLink ? join(prefix, 'lib', 'node_modules', 'fleet-dashboard') : prefix;
   const script = join('bin', entrypoint);
-  await mkdir(join(root, 'bin'));
+  await mkdir(join(root, 'bin'), { recursive: true });
   if (packageName !== null) {
     await writeFile(join(root, 'package.json'), JSON.stringify({ name: packageName, version: oldVersion, bin }));
   }
@@ -97,7 +98,13 @@ async function peer(t, { app = 'fleet-hub', oldVersion = '0.0.1', pid = null, au
     server.listen(0, bind, () => console.log(server.address().port));
     process.on('SIGTERM', () => server.close(() => process.exit(0)));
   `);
-  const listener = child(t, [...nodeFlags, relative ? script : join(root, script), ...scriptArgs], process.env, root);
+  let entry = relative ? script : join(root, script);
+  if (npmLink) {
+    await mkdir(join(prefix, 'bin'));
+    entry = join(prefix, 'bin', 'fleet-hub');
+    await symlink(`../lib/node_modules/fleet-dashboard/${script}`, entry);
+  }
+  const listener = child(t, [...nodeFlags, entry, ...scriptArgs], process.env, root);
   const port = Number(await until(() => /^(\d+)\n/.exec(listener.out())?.[1]));
   return { ...listener, port, bind: loopback };
 }
@@ -215,6 +222,22 @@ test('native same-UID version handover replaces the CLI listener from an absolut
   assert.equal((await old.result).code, 0);
 });
 
+test('macOS version handover replaces a CLI listener launched through an npm bin symlink with spaces',
+  { skip: process.platform !== 'darwin', timeout: 8_000 }, async (t) => {
+    const old = await peer(t, { npmLink: true, nodeFlags: ['--no-warnings', '--'], scriptArgs: ['--bind', loopback] });
+    assert.notEqual(version, '0.0.1');
+    assert.equal((await health(old.port))?.pid, old.proc.pid);
+    const fresh = child(t, [hub, '--port', String(old.port), '--cito-db', 'off', '--cito-port', '1', '--rex-bin', '/nonexistent/rex']);
+    const current = await until(async () => {
+      const value = await health(old.port);
+      return value?.pid === fresh.proc.pid && value;
+    });
+    assert.equal(current.version, version);
+    assert.deepEqual(await old.result, { code: 0, signal: null, stdout: `${old.port}\n`, stderr: '' });
+    fresh.proc.kill('SIGTERM');
+    assert.equal((await fresh.result).code, 0);
+  });
+
 test('authenticated native handover accepts slow health within the shared deadline and fails closed after it', { timeout: 8_000 }, async (t) => {
   const authToken = 'example-token';
   const slow = await peer(t, { authToken, healthDelay: 700 });
@@ -268,7 +291,10 @@ test('authenticated handover does not send a token to an unverified process', { 
   const authToken = 'example-token';
   for (const identity of [{ entrypoint: 'unrelated.mjs', bin: { 'fleet-hub': hub }, scriptArgs: [hub] },
     { packageName: null }, { packageName: 'unrelated' }, { bin: null },
-    { relative: true, bin: { 'fleet-hub': './package.json' } }, { nodeFlags: ['--trace-exit'] }]) {
+    { relative: true, bin: { 'fleet-hub': './package.json' } }, { nodeFlags: ['--trace-exit'] },
+    { npmLink: true, entrypoint: 'unrelated.mjs', bin: { 'fleet-hub': './bin/unrelated.mjs' } },
+    { npmLink: true, packageName: 'unrelated' }, { npmLink: true, bin: { 'fleet-hub': './package.json' } },
+    { npmLink: true, nodeFlags: ['--trace-exit'] }]) {
     const old = await peer(t, { ...identity, authToken });
     const server = replacement(t);
     await assert.rejects(listenWithHandover(server, { ...old, authToken }, { container: false }), (error) => {
