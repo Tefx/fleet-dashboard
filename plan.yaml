@@ -16417,7 +16417,7 @@ phases:
   - id: v10.verify-delta-4
     name: Post-v10.20 Dual-Node Full-Suite Verification & Unchanged Packaging Surface
       Check
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -16503,6 +16503,29 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T13:31:05.781554Z'
+    done_at: '2026-12-02T13:48:12.673525+00:00'
+    evidence: '## Dual-Node Integration DELTA Verifier Receipt
+
+      - Validated report: `/tmp/fleet-v10-verify/v10.verify-delta-4.report.v2.json`
+      (bound to `git:4874ffcf2d81b2eb9a1d53cec54d4c36334b4c2f`)
+
+      - Validator: `~/.pi/agent/scripts/review_report_validator.py --kind verifier`
+      exit 0 (`valid: true`, `binding_checked: true`, `evidence_disposition: POSITIVE_EVIDENCE`)
+
+      - Node `26.x` (`26.13.1`) full suite: `FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=<playwright-module-path>
+      node --test --test-concurrency=1 test/*.test.mjs` (417 total, 416 pass, 0 fail,
+      1 documented live-Rex skip, exit 0)
+
+      - Node `20.11.0` full suite: `FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=<playwright-module-path>
+      <node-20.11.0> --test --test-concurrency=1 test/*.test.mjs` (417 total, 415
+      pass, 0 fail, 2 documented boundary skips: live-Rex + TS loader, exit 0)
+
+      - Unchanged packaging surfaces (`package.json`, `Dockerfile`, `deploy/tizen/**`
+      since `daabec9fa41ac017add67dca4ad1792d21fe5627`): CONFIRMED (reusing `v10.verify`
+      `npm pack`, `build-wgt.sh`, and Docker receipts)
+
+      - Both `v10.19` recovery/cross-panel regressions and `v10.20` health retry/fail-closed
+      + `Chromium TV Pause` passed on both Node runtimes'
   - id: v10.20
     name: Retry Transient Keep-Alive Socket Resets in Cito Daemon Health Probe
     status: done
