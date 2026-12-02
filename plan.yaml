@@ -15406,7 +15406,7 @@ phases:
   - id: v10.16
     name: Close V10-GATE-01 Canonical-Only Cito Graph, V10-GATE-05 Short Landscape
       TV Route List & E2E Arrival Smoke
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15498,6 +15498,19 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T10:13:53.943350Z'
+    done_at: '2026-12-02T10:27:08.986458+00:00'
+    evidence: Merged commit 605d2dc36d777c476794a3857fb5fc390d50f09a into main (.vectl/worktrees/v10.16
+      removed). Closed V10-GATE-01 (deleted ~180 lines of duplicate legacy browser
+      topology resolver from web/cito-graph.mjs so resolveCitoActors/hasCito/renderLedger
+      consume only canonical actors, routes, signals, and topology_counts; updated
+      test/web-widgets.test.mjs to execute real buildCitoModel()/projectCitoForPanels()
+      producer outputs) and V10-GATE-05 (web/app.mjs:489 gates collapsed with !tv
+      so 1133x600 ?mode=tv keeps .cito-route-list visible across repeated equivalent
+      SSE frames while interactive / retains Expand). Added Chromium regressions in
+      test/live-smoke.test.mjs for 1133x600 ?mode=tv route-list persistence and real
+      cito-collector SQLite->SQLite+OSC->OSC-only non-replay. Verified ES2020/widget/core-model/collector
+      suites (91/91 pass), web-markdown (13/13 pass), and targeted Chromium smoke
+      (9/9 pass).
   - id: v10.uiux-delta
     name: Post-Repair DELTA UI/UX, Short Landscape TV & Canonical Cito Multimodal
       Audit
