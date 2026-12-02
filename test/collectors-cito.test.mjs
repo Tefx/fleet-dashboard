@@ -7,7 +7,7 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
-import { createCitoCollector, projectCitoForPanels, resolveCitoPort } from '../src/collectors/cito-collector.mjs';
+import { createCitoCollector, createCitoProjection, projectCitoForPanels, resolveCitoPort } from '../src/collectors/cito-collector.mjs';
 
 const liveHealth = async () => Response.json({ ok: true });
 const oscPanel = { host_id: 'workstation', block_id: 'build', pid: 74, meta: { sid: 'alice-session', mesh: 'alice (3)' },
@@ -181,11 +181,9 @@ test('SQLite-first correlation survives OSC-only fallback, isolates other panels
       const otherId = oscReceipt('fresh', 'other');
       const receipts = (model) => model.signals.filter(({ id }) => [sqliteId, senderId, otherId].includes(id))
         .map(({ id, receipt_aliases, source }) => [id, receipt_aliases, source]);
-      const independent = projectCitoForPanels(await collector.observe(), [other, sender]);
-      assert.deepEqual(receipts(independent),
-        [[sqliteId, undefined, 'sqlite'], [otherId, undefined, 'osc'], [senderId, undefined, 'osc']]);
       assert.deepEqual(receipts(await collector.collect()), [[sqliteId, undefined, 'sqlite']]);
-      assert.deepEqual(receipts(await collector.collect([sender])), [[sqliteId, [senderId], 'sqlite']]);
+      assert.deepEqual(receipts(await collector.collect([other])),
+        [[sqliteId, undefined, 'sqlite'], [otherId, undefined, 'osc']]);
       assert.deepEqual(receipts(await collector.collect([other, sender])),
         [[sqliteId, [senderId], 'sqlite'], [otherId, undefined, 'osc']]);
       assert.deepEqual(receipts(await collector.collect([other])),
@@ -205,26 +203,79 @@ test('SQLite-first correlation survives OSC-only fallback, isolates other panels
     }
   });
 
-test('a retained OSC alias cannot claim a different delivery’s canonical SQLite ID',
+test('cross-panel SQLite receipt correlation checks sender ownership and destination before claiming an alias',
   { skip: !hasSqlite && 'sqlite3 missing' }, async (t) => {
     const path = join(await fixture(t), 'state.sqlite');
-    try {
+    execFileSync('sqlite3', [path, `${schema}
+INSERT INTO local_listeners VALUES ('work','bob','bob-public','bob-session',75,'Bob','ACTIVE','local://'),
+  ('work','charlie','charlie-public','charlie-session',76,'Charlie','ACTIVE','local://');
+UPDATE local_signals SET from_listener_id='bob-public' WHERE signal_id='fresh';
+CREATE TABLE local_sent_idempotency (hub, signal_id, to_listener_id, status);
+INSERT INTO local_sent_idempotency VALUES ('work','sent-1','alice','PUBLISHED');`]);
+    const options = { citoDb: path, citoPort: 4290, fetchHealth: liveHealth, citoHostId: 'workstation' };
+    const observation = await createCitoCollector(options).observe();
+    const bob = observation.db.listeners.find(({ listener_id }) => listener_id === 'bob');
+    const remoteBob = { ...observation, directory: [bob], db: { ...observation.db,
+      listeners: observation.db.listeners.filter((row) => row !== bob) } };
+    const report = (sig, block_id, to, sid) => ({ host_id: options.citoHostId, block_id, meta: { sid },
+      detail: { cito_tx: { sig, to, ts: '2026-01-03' } } });
+    const wrongTarget = report('fresh', 'bob', 'carol', 'bob-session');
+    assert.ok(projectCitoForPanels(observation, [wrongTarget]).signals.some(({ id }) => id === oscReceipt('fresh', 'bob')),
+      'even the bound sender must report a compatible destination');
+    for (const [label, data, raw, to, sid, boundBeforeReporting] of [
+      ['inbound wrong destination', remoteBob, 'fresh', 'carol', null],
+      ['inbound local sender', observation, 'fresh', 'alice', null],
+      ['inbound directory owner', remoteBob, 'fresh', 'alice', null, true],
+      ['inbound unrelated bound peer', observation, 'fresh', 'alice', 'charlie-session'],
+      ['sent wrong destination', observation, 'sent-1', 'carol', null],
+      ['sent matching destination but hubless', observation, 'sent-1', 'alice', null],
+    ]) {
+      const sender = report(raw, 'bob', 'alice-public', 'bob-session');
+      const other = report(raw, 'other', to, sid);
+      const key = JSON.stringify(['work', raw]);
+      const senderId = oscReceipt(raw, 'bob');
+      const otherId = oscReceipt(raw, 'other');
+      const relevant = (model) => new Map(model.signals.filter(({ id }) => [key, senderId, otherId].includes(id))
+        .map(({ id, receipt_aliases, source }) => [id, [source, receipt_aliases]]));
+      const inbound = raw === 'fresh';
+      const sqlite = [key, ['sqlite', undefined]];
+      const independent = [otherId, ['osc', undefined]];
+      const correlated = inbound ? [key, ['sqlite', [senderId]]] : [senderId, ['osc', [key]]];
+      for (const senderFirst of [false, true]) {
+        const project = createCitoProjection();
+        project(data);
+        const firstPanels = senderFirst ? [sender] : boundBeforeReporting ?
+          [other, { ...sender, detail: {} }] : [other];
+        assert.deepEqual(relevant(project(data, firstPanels)),
+          new Map(senderFirst ? [correlated] : inbound ? [sqlite, independent] : [independent]), label);
+        const panels = senderFirst ? [sender, other] : [other, sender];
+        assert.deepEqual(relevant(project(data, panels)), new Map([correlated, independent]), label);
+        assert.deepEqual(relevant(project({ ...data, db: undefined, directory: undefined }, panels)),
+          new Map([[senderId, ['osc', [key]]], independent]), `${label}: OSC-only fallback`);
+      }
+    }
+  });
+
+test('a retained OSC alias cannot claim a different delivery’s canonical SQLite ID',
+  { skip: !hasSqlite && 'sqlite3 missing' }, async (t) => {
+    const root = await fixture(t);
+    for (const sqliteFirst of [false, true]) {
+      const path = join(root, `${sqliteFirst}.sqlite`);
       const panels = [{ ...oscPanel, detail: { cito_tx: { hub: 'work', sig: 'work:fresh', to: 'bob' } } }];
       const key = '["work","fresh"]';
       const reusedId = '["work","work:fresh"]';
       const collector = createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth, citoHostId: 'workstation' });
-      assert.equal((await collector.collect(panels)).signals[0].id, reusedId);
+      if (!sqliteFirst) assert.equal((await collector.collect(panels)).signals[0].id, reusedId);
       execFileSync('sqlite3', [path, schema]);
+      if (sqliteFirst) assert.equal((await collector.collect()).signals[0].id, key);
       const correlated = (await collector.collect(panels)).signals[0];
-      assert.deepEqual([correlated.id, correlated.receipt_aliases], [reusedId, [key]]);
+      assert.deepEqual([correlated.id, correlated.receipt_aliases], sqliteFirst ? [key, [reusedId]] : [reusedId, [key]]);
       execFileSync('sqlite3', [path, `INSERT INTO local_signals VALUES
         ('work','work:fresh','alice','bob','Bob','Distinct delivery','2026-01-03',0,'local://','RECEIVED',NULL);`]);
       const { signals } = await collector.collect(panels);
       const deliveries = signals.filter(({ id }) => id === key || id === reusedId)
         .map(({ id, text, receipt_aliases }) => [id, text, receipt_aliases]);
       assert.deepEqual(deliveries, [[reusedId, 'Distinct delivery', undefined], [key, 'Ready for review', undefined]]);
-    } finally {
-      await rm(path, { force: true });
     }
   });
 

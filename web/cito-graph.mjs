@@ -637,7 +637,8 @@ function observeSignals(scene, signals) {
     if (!identifier(signal.id)) continue;
     const keys = [signal.id, ...(signal.receipt_aliases ?? []).filter(identifier)];
     if (scene.observed && !keys.some((key) => scene.seen.has(key))) arrivals.push(signal);
-    for (const key of keys) scene.seen.add(key);
+    // An alias can later become a different delivery's canonical ID.
+    scene.seen.add(signal.id);
   }
   while (scene.seen.size > SIGNAL_HISTORY_LIMIT) scene.seen.delete(scene.seen.values().next().value);
   scene.observed = true;

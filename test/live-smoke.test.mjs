@@ -4558,7 +4558,9 @@ test('Chromium short landscape TV keeps routes visible across equivalent SSE fra
     }));
 });
 
-test('Chromium SQLite receipt aliases prevent packet replay on OSC-only fallback', {
+for (const collision of [false, true]) test(collision ?
+  'Chromium pulses a late SQLite delivery that reuses a receipt alias' :
+  'Chromium SQLite receipt aliases prevent packet replay on OSC-only fallback', {
   skip: !playwrightModule, timeout: 35_000,
 }, () => withHub({ rich: true, releaseChecks: true, citoPollMs: 500, initialInventory: { citoTx: [] } },
   ({ base, citoDb, request, updateInventory }) => withChromium((browser) => withPage(browser, viewports[1], async (page) => {
@@ -4591,8 +4593,8 @@ test('Chromium SQLite receipt aliases prevent packet replay on OSC-only fallback
       return cito;
     };
     const sqliteId = JSON.stringify(['work', 'packet-fallback']);
-    const tx = { sig: 'work:packet-fallback', to: 'vector', ts, preview: 'OSC delivery' };
-    const oscId = JSON.stringify(['osc-receipt', panelKey, tx.sig]);
+    const tx = { sig: 'work:packet-fallback', to: 'vector', ts, preview: 'OSC delivery', ...(collision && { hub: 'work' }) };
+    const oscId = JSON.stringify(collision ? ['work', tx.sig] : ['osc-receipt', panelKey, tx.sig]);
     const checkReceipt = async (source, id, aliases) => {
       const { signals } = await read();
       assert.deepEqual(signals.filter((row) => [sqliteId, oscId].includes(row.id))
@@ -4607,6 +4609,21 @@ test('Chromium SQLite receipt aliases prevent packet replay on OSC-only fallback
     await page.locator('[data-counter="reminders"][data-count="3"]').waitFor();
     await checkReceipt('sqlite', sqliteId, [oscId]);
     assert.equal(await packetCount.evaluate((tally) => tally.count), 1, 'SQLite + OSC must not replay');
+
+    if (collision) {
+      execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
+        INSERT INTO local_signals VALUES ('work','work:packet-fallback','alice','vector','Vector','Distinct SQLite delivery',
+          '${new Date(now + 1).toISOString()}',0,NULL,'RECEIVED',NULL);
+      `], { timeout: 2000 });
+      await signal('Distinct SQLite delivery').waitFor();
+      const { signals } = await read();
+      assert.deepEqual(signals.filter(({ id }) => id === sqliteId || id === oscId)
+        .map(({ id, source, receipt_aliases }) => [id, source, receipt_aliases]),
+      [[oscId, 'sqlite', undefined], [sqliteId, 'sqlite', undefined]]);
+      await page.waitForFunction((tally) => tally.count >= 2, packetCount, { timeout: 5_000 });
+      assert.equal(await packetCount.evaluate((tally) => tally.count), 2, 'only the distinct SQLite delivery must animate');
+      return;
+    }
 
     await rm(citoDb);
     await signal('OSC delivery').waitFor();

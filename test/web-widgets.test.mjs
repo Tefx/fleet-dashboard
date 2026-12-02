@@ -1346,6 +1346,8 @@ test('Cito pulse history follows exact receipt aliases and accepts late and unda
   assert.deepEqual(receipt.signals.map(({ id, receipt_aliases }) => [id, receipt_aliases]),
     [[raw.signals[0].id, ['["a","opaque:id"]']]]);
   renderCito(target, receipt, false, false, { panels: [panel] });
+  renderCito(target, project(sqlite, [panel]), false, false, { panels: [panel] });
+  assert.equal(clock.frames.size, 0, 'SQLite-only must not replay the earlier OSC delivery');
   renderCito(target, project(observation, [send('a:opaque:id')]), false, false, { panels: [panel] });
   assert.equal(clock.frames.size, 0, 'OSC and its correlated receipt never pulse twice in either direction');
   const distinct = project(observation, [send('opaque:id')]);
@@ -1367,6 +1369,39 @@ test('Cito pulse history follows exact receipt aliases and accepts late and unda
     clock.step(650);
     assert.equal(clock.frames.size, 0);
   }
+});
+
+test('Cito pulses a late SQLite delivery whose canonical ID was previously only a receipt alias', (t) => {
+  const target = setupDom(t);
+  const clock = animationClock(t);
+  const project = createCitoProjection();
+  const panel = { host_id: 'workstation', block_id: 'one', meta: { sid: 'alice-session' }, callsign: 'Alice' };
+  const original = { hub: 'work', signal_id: 'fresh', listener_id: 'alice', from_listener_id: 'bob',
+    from_title: 'Bob', ts: 59000, preview: 'Ready' };
+  const panels = [{ ...panel, detail: { cito_tx: { hub: 'work', sig: 'work:fresh', to: 'bob' } } }];
+  const draw = (signals, currentPanels = panels) => {
+    const model = project({ daemon: true, hostId: panel.host_id, nowMs: 59000, db_status: 'ok', db: {
+      listeners: [{ hub: 'work', listener_id: 'alice', session_id: 'alice-session', title: 'Alice' }], signals,
+    } }, currentPanels);
+    renderCito(target, model, false, false, { panels: currentPanels });
+    return model.signals.map(({ id, receipt_aliases }) => [id, receipt_aliases]);
+  };
+  const key = '["work","fresh"]', collision = '["work","work:fresh"]';
+  draw([], [panel]);
+  assert.deepEqual(draw([original], [panel]), [[key, undefined]]);
+  assert.ok(target.querySelector('.packet'));
+  clock.step(0);
+  clock.step(650);
+  assert.deepEqual(draw([original]), [[key, [collision]]]);
+  assert.equal(clock.frames.size, 0, 'corroboration does not replay the original');
+
+  const both = [original, { ...original, signal_id: 'work:fresh', ts: 58000, preview: 'Distinct delivery' }];
+  assert.deepEqual(draw(both), [[key, undefined], [collision, undefined]]);
+  assert.ok(target.querySelector('.packet'), 'the literal SQLite ID must animate despite its former alias');
+  clock.step(1000);
+  clock.step(1650);
+  draw(both);
+  assert.equal(clock.frames.size, 0, 'neither delivery replays');
 });
 
 test('Cito Telegraph rows have exactly three columns, namespace arrows and safe Markdown previews', (t) => {

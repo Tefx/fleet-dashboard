@@ -336,8 +336,30 @@ function projectTopology(panels, db, hostId, directory = [], previousReceipts) {
     for (const hint of hints) {
       const rawId = hint.sig ?? hint.id;
       const hintedHub = identifier(hint.hub) ? hint.hub : null;
-      const matches = (evidence.get(rawId) ?? []).filter(({ hub, signal_id }) => hintedHub !== null ? hub === hintedHub :
-        !boundHubs.size || boundHubs.has(hub) || `${hub}:${signal_id}` === rawId);
+      const matches = (evidence.get(rawId) ?? []).filter((row) => {
+        const { hub, signal_id } = row;
+        if (hintedHub !== null ? hub !== hintedHub : boundHubs.size && !boundHubs.has(hub) && `${hub}:${signal_id}` !== rawId) {
+          return false;
+        }
+        const matchedAtHub = matched.filter((listener) => listener.hub === hub);
+        const target = identifier(hint.to) ? canonical(hub, hint.to) : null;
+        if (row.to_listener_id !== undefined) {
+          // Sent records prove a local send, but do not identify its listener.
+          return matchedAtHub.length > 0 || (hintedHub !== null && host_id === hostId &&
+            (target === null || target === canonical(hub, row.to_listener_id)));
+        }
+        const receiver = canonical(hub, row.listener_id);
+        const sender = identifier(row.from_listener_id) ? canonical(hub, row.from_listener_id) : null;
+        if (matchedAtHub.length) {
+          return matchedAtHub.some(({ listener_id }) => listener_id === receiver) ||
+            (matchedAtHub.some(({ listener_id }) => listener_id === sender) && (target === null || target === receiver));
+        }
+        if (target === null || target !== receiver) return false;
+        if (sender === null) return true;
+        const senderKey = listenerKey(hub, sender);
+        const owner = owners.get(senderKey);
+        return !localKeys.has(senderKey) && (!owner || owner.key === key);
+      });
       const receipts = new Set(matches.map(({ hub, signal_id }) => signalKey(hub, signal_id)));
       const destinations = new Map(matches.filter((row) => row.to_listener_id !== undefined)
         .map((row) => [JSON.stringify([row.hub, canonical(row.hub, row.to_listener_id)]), row]));
