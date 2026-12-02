@@ -18767,7 +18767,7 @@ phases:
   - id: v11.verify-delta-3
     name: Delta 3 Dual-Node Verification, Chromium Emphasis-Wrapped Formula Smoke
       & Packaging Check
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -18845,3 +18845,5 @@ phases:
     depends_on:
     - v11.11
     agent: integration-verifier
+    claimed_by: integration-verifier
+    claimed_at: '2026-12-02T20:38:57.043635Z'
