@@ -19506,7 +19506,7 @@ phases:
       28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
   - id: v11.15
     name: Pi_down Delete Quote-Parity Loop and Reuse markerCloseBoundary in findMathEnd
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -19590,6 +19590,19 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T22:03:24.331456Z'
+    done_at: '2026-12-02T22:04:51.150203+00:00'
+    evidence: "## Implementation Receipt (v11.15)\n- Commit: ccfdddde22489105fb8d4615832c9d1c3dd5726b\
+      \ (main ff-merged, worktree .vectl/worktrees/v11.15 removed)\n- Changes (web/markdown-inline.mjs\
+      \ -15 LOC net, test/web-markdown.test.mjs):\n  - web/markdown-inline.mjs:findMathEnd\
+      \ deleted ASCII quote-parity & backslash-escape scan loop, retaining directional\
+      \ mathClosePrefix only, and replaced raw closeBoundary.test(after) with markerCloseBoundary(end)\
+      \ so decimal '$.5' cannot close an earlier dollar candidate.\n  - test/web-markdown.test.mjs:\
+      \ added Budget $5k - don't **compare** '$.5 - x$'. and mixed-prime $f' - g''$,\
+      \ $f'' - g'$, **$f' - g''$**, **$f'' - g'$** witnesses; pruned synthetic '$!\
+      \ - b$' and evenBackslashes assertions per v11.15 / sig_0ee7fe82.\n- Verification\
+      \ (Node v26.13.1): node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs\
+      \ test/web-widgets.test.mjs -> 72/72 passed (0 failed, 255 ms); 50KB ASCII quote\
+      \ run 0.08 ms, ASCII digit run 1.03 ms, all 50-85KB linear guards < 28 ms."
   - id: v11.verify-delta-7
     name: 'Post-v11.15 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
       & Packaging'
