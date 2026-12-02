@@ -15007,7 +15007,7 @@ phases:
   - id: v10.12
     name: Reconcile Cito Constellation Drawable Threshold Documentation in Architecture
       and Design Docs
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15070,3 +15070,11 @@ phases:
     agent: executor
     claimed_by: executor
     claimed_at: '2026-12-02T09:18:39.445982Z'
+    done_at: '2026-12-02T09:20:07.583383+00:00'
+    evidence: Merged commit ece99eb9fa359f7de300f15ab8da2ef93dbf755d into main (.vectl/worktrees/v10.12
+      removed). Reconciled Cito Constellation drawable admission bounds in docs/ARCHITECTURE.md
+      and docs/DESIGN.md with web/cito-graph.mjs:drawable() (1040x300 at >=2560x1400
+      4K TV, 700x200 on standard 1080p TV and <1024px portrait TV, 480x132 on >=1024px
+      compact landscape TV 1133x744 and docked web, 480x272 on full web Cito tab !tv,
+      single-column fallback below bounds). Verified git diff --check and node --test
+      test/web-widgets.test.mjs (43/43 pass), and synced CodeGraph on main.
