@@ -14812,7 +14812,7 @@ phases:
     agent: gate-reviewer
   - id: v10.10
     name: Default Omitted collector_mode to active in HTTP Cito Refresh
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14877,6 +14877,15 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T09:02:46.067209Z'
+    done_at: '2026-12-02T09:06:52.759447+00:00'
+    evidence: Merged commit 5402f5f5fca753901421aa0ee2959ec2d04bd21d into main (worktree
+      .vectl/worktrees/v10.10 removed). Updated src/server/http-server.mjs:refreshCito()
+      to default nullish collector_mode to 'active' while preserving explicit 'idle_sleep'
+      suppression, and added regression coverage for omitted and null collector_mode
+      in test/server-http.test.mjs. Verified `node --test test/server-http.test.mjs`
+      (23/23 pass) and `FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=/Users/tefx/.npm/_npx/41b79885fbdb2a18/node_modules/playwright/index.mjs
+      node --test --test-name-pattern "revokes gallery dim on Cito daemon loss" test/live-smoke.test.mjs`
+      (1/1 pass).
   - id: v10.11
     name: Close v10.uiux Portrait TV, CJK Intent, D-Pad & Cito Threshold Findings
       and Sync Smoke Expectations
