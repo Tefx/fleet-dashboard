@@ -16417,7 +16417,7 @@ phases:
   - id: v10.verify-delta-4
     name: Post-v10.19 Dual-Node Full-Suite Verification & Unchanged Packaging Surface
       Check
-    status: claimed
+    status: pending
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -16500,5 +16500,3 @@ phases:
     depends_on:
     - v10.19
     agent: integration-verifier
-    claimed_by: integration-verifier
-    claimed_at: '2026-12-02T12:41:41.741780Z'
