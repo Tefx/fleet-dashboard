@@ -14572,7 +14572,7 @@ phases:
   - id: v10.uiux
     name: 9-Viewport Live Multimodal UI/UX, Co-Frame Semantic Consistency & TV D-Pad
       Audit
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -14667,6 +14667,15 @@ phases:
     agent: uiux-auditor
     claimed_by: uiux-auditor
     claimed_at: '2026-12-02T09:55:23.748675Z'
+    done_at: '2026-12-02T09:56:06.148417+00:00'
+    evidence: 'Verifier report /tmp/fleet-v10-verify/v10.uiux.report.v4.json (validator
+      exit 0, valid:true, binding_checked:true, evidence_disposition:POSITIVE_EVIDENCE)
+      bound to git:bcc353e295059d55b27905bb82479a975b40c93d: all 8 requirements PROVEN
+      (9-viewport-multimodal-audit across all 9 viewports / 4 theme+dim states, co-frame-semantic-consistency,
+      standby-hangar-dpad-traversal, 4-host-offline-filtered-visibility, uiux-01 TV
+      orbiter containment, uiux-02 CJK curateIntent, uiux-03 portrait TV D-pad scroll
+      + DELTA-01 immediate Stage/Masthead focus reveal, uiux-04 Cito drawable thresholds
+      across 23 Chromium probes + reconciled Design §6/§8 and Architecture §2.5).'
   - id: v10.verify
     name: Dual-Node Full Suite, Real Producer-to-Browser Closed Loop & Packaging/Container
       Verification
