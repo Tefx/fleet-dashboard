@@ -14889,7 +14889,7 @@ phases:
   - id: v10.11
     name: Close v10.uiux Portrait TV, CJK Intent, D-Pad & Cito Threshold Findings
       and Sync Smoke Expectations
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14987,6 +14987,23 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T09:02:46.067339Z'
+    done_at: '2026-12-02T09:18:35.894403+00:00'
+    evidence: 'Rebased onto main and merged commit db08b41637af476eb6e039c9673eaff24b02ea6d
+      (original worktree commit 85d52110c4814b0f11212b5d2dcea0cce61f46ba; .vectl/worktrees/v10.11
+      removed). Closed UIUX-01..UIUX-04 and synced test/live-smoke.test.mjs with v10.7/c7-redact:
+      (1) web/styles.css clips .wall[data-shift-x] horizontally at :root.tv body without
+      breaking root vertical scrolling and adds ↑/↓ document overflow cues; (2) web/workbench.mjs
+      exports curateIntent() stripping numbered boilerplate after full-width CJK punctuation
+      (。！？) as well as ASCII [.!?]/newlines, and test/live-smoke.test.mjs:353 aligns
+      assertInventory wire intent to single-line c7-redact preview(); (3) web/app.mjs
+      dispatches D-pad vertical scrolling and overflow cues to tvScrollOwner() (document.scrollingElement
+      when #workbench is overflow-y: visible at <1024px TV); (4) web/cito-graph.mjs
+      enforces 700x200 on <1024px portrait TV while preserving 480x132 for >=1024px
+      compact landscape TV (1133x744) and web docks (480x272 full web Cito tab); (5)
+      test/live-smoke.test.mjs updates route aria-label (''λ Ophidia to Vector; 0
+      unread'') and 6-group SVG layer indices, plus new regression tests in test/web-widgets.test.mjs
+      (54/54 pass) and test/live-smoke.test.mjs (67/67 pass, 1 expected FLEET_SMOKE_LIVE_HOST=0
+      skip excluding the v10.10-covered daemon-loss test).'
   - id: v10.12
     name: Reconcile Cito Constellation Drawable Threshold Documentation in Architecture
       and Design Docs
