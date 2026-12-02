@@ -15090,7 +15090,7 @@ phases:
       test/web-widgets.test.mjs (43/43 pass), and synced CodeGraph on main.
   - id: v10.13
     name: Portrait TV Stage Focus Reveal & Cito/Scroll-Owner Documentation Closure
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15177,3 +15177,14 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T09:35:10.111415Z'
+    done_at: '2026-12-02T09:41:58.704520+00:00'
+    evidence: Merged commit 4a041f8b68af626e6e5557f3dcc30e9bc3a46725 into main (.vectl/worktrees/v10.13
+      removed). Closed DELTA-01 (web/app.mjs focusTvStageControl() immediately reveals
+      offscreen Stage/Masthead controls within [12, innerHeight-12] and calls syncOverflow()
+      on !landscape remote navigation, verified by new 820x1180 ArrowLeft+ArrowUp
+      same-event regression in test/live-smoke.test.mjs) and DELTA-02 (docs/ARCHITECTURE.md
+      and docs/DESIGN.md reconciled on both sides of all Cito drawable admission tiers
+      including >=1024px non-4K landscape compact downgrade 480x132 vs <1024px portrait
+      strict 700x200 fallback, plus portrait vs landscape TV Workbench scroll ownership).
+      Verified node --test test/web-es2020-lint.test.mjs test/web-widgets.test.mjs
+      (54/54 pass) and targeted test/live-smoke.test.mjs (21/21 pass).
