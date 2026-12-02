@@ -18094,7 +18094,7 @@ phases:
       0.'
   - id: v11.7
     name: bin/fleet-hub.mjs macOS Symlinked fleet-hub CLI Handover Resolution
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -18158,10 +18158,12 @@ phases:
     depends_on:
     - v11.4
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T19:39:15.150232Z'
   - id: v11.8
     name: web/markdown-inline.mjs Preserve Spaced Operators Inside Dollar-Delimited
       Formulas
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -18225,6 +18227,8 @@ phases:
     depends_on:
     - v11.3
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T19:39:15.150396Z'
   - id: v11.verify-delta-1
     name: Delta Dual-Node Verification, Chromium Formula Smoke & Packaging/Docker
       Check
