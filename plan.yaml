@@ -14812,7 +14812,7 @@ phases:
     agent: gate-reviewer
   - id: v10.10
     name: Default Omitted collector_mode to active in HTTP Cito Refresh
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14875,10 +14875,12 @@ phases:
     - test/server-http.test.mjs
     - test/live-smoke.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T09:02:46.067209Z'
   - id: v10.11
     name: Close v10.uiux Portrait TV, CJK Intent, D-Pad & Cito Threshold Findings
       and Sync Smoke Expectations
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14974,6 +14976,8 @@ phases:
     - test/web-widgets.test.mjs
     - test/live-smoke.test.mjs
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T09:02:46.067339Z'
   - id: v10.12
     name: Reconcile Cito Constellation Drawable Threshold Documentation in Architecture
       and Design Docs
