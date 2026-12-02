@@ -15514,7 +15514,7 @@ phases:
   - id: v10.uiux-delta
     name: Post-Repair DELTA UI/UX, Short Landscape TV & Canonical Cito Multimodal
       Audit
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -15599,6 +15599,19 @@ phases:
     agent: uiux-auditor
     claimed_by: uiux-auditor
     claimed_at: '2026-12-02T10:27:16.383380Z'
+    done_at: '2026-12-02T10:32:32.976003+00:00'
+    evidence: 'Verifier report /tmp/fleet-v10-verify/v10.uiux-delta.report.json (validator
+      exit 0, valid:true, binding_checked:true, evidence_disposition:POSITIVE_EVIDENCE)
+      bound to git:b223488ae04229ad04dbc99a19cf90f4a5fffce9: all 4 DELTA requirements
+      PROVEN with rendered Chromium screenshots and DOM probes alongside reused v10.uiux
+      9-viewport baseline: (1) 1133x600 ?mode=tv keeps .cito-route-list display:block
+      across initial load + 3 equivalent SSE frames while interactive / retains Expand;
+      (2) canonical-only web/cito-graph.mjs renders constellation, route-list fallback,
+      and empty state with 0 errors + 54/54 widget/ES2020 tests; (3) real Rex collector
+      strips decorative tool prefixes across meta.tool, meta.last, running/completed
+      tools, and subagents while keeping prose emoji in intent/message/nunc/cito_tx.preview;
+      (4) SQLite -> SQLite+OSC -> OSC-only fallback emits cumulative packets 1->1->1->2
+      (zero replay).'
   - id: v10.verify-delta
     name: Post-Repair DELTA Dual-Node Suite & Real Producer-to-Browser Closed-Loop
       Verification
