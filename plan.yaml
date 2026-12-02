@@ -17305,7 +17305,7 @@ phases:
   - id: v11.2
     name: web/cito-graph.mjs O(1) Deterministic Slot Geometry, Native Text Truncation,
       Fixed-Parameter Opaque Badges & Pure Set Signal Deduplication
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -17390,6 +17390,30 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T18:17:42.321517Z'
+    done_at: '2026-12-02T18:27:42.899815+00:00'
+    evidence: '## Implementation Receipt (`v11.2`)
+
+      - Commit: 84fe9788d716067cc0eb7a28d2cbe371f81d90eb (rebased & fast-forward merged
+      onto main; worktree removed)
+
+      - `web/cito-graph.mjs` & `web/styles.css`: deleted `relax()`, `fitText()`, `measure()`,
+      `getComputedTextLength()`, `getBBox()`, `dockBadge()`, `overlaps()`, `obstacles`,
+      dashed leader lines, and the `while (true)` iterative actor-shrinking loop;
+      implemented `O(1)` deterministic geometric slot coordinates, bounded code-point
+      truncation with `paint-order: stroke` halo + full `title` tooltips, fixed-parameter
+      (`t = 0.5` / `t = 0.72`) opaque `var(--ground)` unread pills, deterministic
+      `.cito-route-list` fallback below minimum drawable bounds, and pure `Set` `observeSignals`
+      deduplication with `SIGNAL_HISTORY_LIMIT = 4096` FIFO eviction (zero `receipt_aliases`
+      / `provisional_id`).
+
+      - `test/web-widgets.test.mjs`: switched import from `createCitoProjection` to
+      stateless `projectCitoForPanels` and verified `O(1)` slot geometry, 100% admitted-route
+      drawing, fixed-parameter pills, `.cito-route-list` fallback, and pure `Set`
+      deduplication.
+
+      - Checks: `node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs`
+      (54/0/0); combined Wave 1 unit suite on merged `main` (182/0/0); `git diff --check`
+      exit 0.'
   - id: v11.3
     name: web/markdown-inline.mjs Single-Pass O(n) Inline Token Scanner
     status: done
