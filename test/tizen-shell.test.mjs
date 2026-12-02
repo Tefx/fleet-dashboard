@@ -651,7 +651,18 @@ test('package check validates staged manifest, privileges, classic scripts and i
   for (const privilege of ['tv.inputdevice', 'internet', 'network.public']) assert.ok(manifest.includes(`/privilege/${privilege}"`));
   assert.doesNotMatch(unzip('-p', zip, 'index.html'), /type\s*=\s*"module"/i);
   build('--output-dir', temp);
-  assert.doesNotMatch(unzip('-Z1', zip), /seed\.js|README|gen-assets/);
+  const scripts = [...unzip('-p', zip, 'index.html').matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)]
+    .map(([, src]) => src).filter((src) => !src.startsWith('$WEBAPIS/'));
+  assert.deepEqual(scripts, ['seed.js', 'lan-discovery.js', 'tizen-shell.js']);
+  for (const script of scripts) {
+    const code = unzip('-p', zip, script);
+    if (script === 'seed.js') {
+      const window = {};
+      runInNewContext(code, { window });
+      assert.deepEqual(window, {}, 'unseeded archive does not set a default hub');
+    } else assert.equal(code, read(script));
+  }
+  assert.doesNotMatch(unzip('-Z1', zip), /README|gen-assets/);
   assert.deepEqual(seedState(), before);
   const rejected = spawnSync('bash', [join(root, 'build-wgt.sh'), '--check', '--default-hub', `${saved}/?token=example`], { encoding: 'utf8' });
   assert.notEqual(rejected.status, 0);

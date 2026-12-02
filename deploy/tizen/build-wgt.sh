@@ -4,7 +4,6 @@ set -euo pipefail
 source_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 check=false
 hub=''
-seed_requested=false
 profile=''
 output="$source_dir/build"
 
@@ -19,7 +18,7 @@ while (($#)); do
     --default-hub|--profile|--output-dir)
       (($# >= 2)) && [[ -n "$2" && "$2" != --* ]] || fail "Missing value for $1"
       case "$1" in
-        --default-hub) hub=$2; seed_requested=true ;;
+        --default-hub) hub=$2 ;;
         --profile) profile=$2 ;;
         --output-dir) output=$2 ;;
       esac
@@ -40,10 +39,10 @@ done
 
 node --check "$stage/lan-discovery.js"
 node --check "$stage/tizen-shell.js"
-node - "$stage" "$seed_requested" "$hub" <<'NODE'
+node - "$stage" "$hub" <<'NODE'
 const { readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
-const [stage, shouldSeed, hub] = process.argv.slice(2);
+const [stage, hub] = process.argv.slice(2);
 const html = readFileSync(join(stage, 'index.html'), 'utf8');
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
 const expected = ['$WEBAPIS/webapis/webapis.js', 'seed.js', 'lan-discovery.js', 'tizen-shell.js'];
@@ -65,15 +64,18 @@ for (const [file, width, height] of [['icon.png', 512, 512], ['splash.png', 1920
     throw new Error(`Unexpected PNG header or dimensions: ${file}`);
   }
 }
-if (shouldSeed === 'true') {
+let seed = '';
+if (hub) {
   const { runInNewContext } = require('node:vm');
   const window = {};
   runInNewContext(readFileSync(join(stage, 'lan-discovery.js'), 'utf8'), { window, URL });
   const origin = window.FleetLanDiscovery.origin(hub);
   if (!origin) throw new Error('Default hub must be an HTTP(S) origin without credentials or parameters');
-  writeFileSync(join(stage, 'seed.js'), `window.FLEET_TIZEN_SEED = ${JSON.stringify(origin)};\n`);
+  seed = `window.FLEET_TIZEN_SEED = ${JSON.stringify(origin)};\n`;
 }
+writeFileSync(join(stage, 'seed.js'), seed);
 NODE
+node --check "$stage/seed.js"
 
 manifest="$stage/config.xml"
 xmllint --nonet --noout "$manifest"

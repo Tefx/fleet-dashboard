@@ -23,9 +23,9 @@ function element(tag, className, text) {
 }
 
 export function hasCito(model, citoUncertain = false) {
-  return Boolean(model && (citoUncertain || model.rails?.local?.length || model.rails?.remote?.length ||
-    model.edges?.length || (model.signals ?? model.summary_lines)?.length || model.unread_count || model.standby_count ||
-    model.omitted_active_routes));
+  return Boolean(model && (citoUncertain || (model.actors?.length ?? (model.rails?.local?.length || model.rails?.remote?.length)) ||
+    (model.routes ?? model.edges)?.length || (model.signals ?? model.summary_lines)?.length || model.unread_count ||
+    model.standby_count || model.omitted_active_routes));
 }
 
 export function normalizePanelBindings(model, panelKey) {
@@ -52,8 +52,47 @@ function hash(text) {
   return value >>> 0;
 }
 
-/** Reconcile producer counts in raw address space before folding aliases. */
+function joinPanel(actor, panel, panelKey, options) {
+  const focused = panelKey != null && (options.selectedPanelKey == null ? panel?.focused === true : panelKey === options.selectedPanelKey);
+  if (!panel) return { ...actor, focused };
+  const persona = panel.meta?.persona ?? panel.persona;
+  const callsign = panel.callsign || panel.repo_name || 'Agent';
+  const monogram = options.personaMonogram?.(persona) || panel.monogram || '◇';
+  return { ...actor, kind: 'agent', label: `${monogram} ${callsign}`, callsign, persona, monogram,
+    repo_name: panel.repo_name, projectKey: panel.mission_key, archetype: options.personaArchetype?.(persona) ?? panel.archetype,
+    display_state: panel.display_state, stale: panel.stale, focused };
+}
+
+// Canonical endpoints already refer to actor IDs. The panel join adds only
+// presentation data; it does not reinterpret IDs or reconstruct routes from signals.
+function canonicalCito(model, panels, options) {
+  const actors = model.actors.map((actor) => {
+    const human = actor.kind === 'human';
+    const base = { ...actor, monogram: human ? '◈' : '◇' };
+    return human ? base : joinPanel(base, panels.get(actor.panel_key), actor.panel_key, options);
+  });
+  const index = new Map(actors.map((actor) => [actor.id, actor]));
+  const routes = model.routes.map((route) => {
+    const { from, to, recent } = route;
+    const bidirectional = from !== to && route.bidirectional === true;
+    const unread = route.unread_count ?? (typeof route.unread === 'number' ? route.unread : Number(route.unread === true));
+    const laneUnread = route.laneUnread ?? [bidirectional ? 0 : unread, 0];
+    const pairUnread = route.pairUnread ?? (bidirectional && !route.laneUnread ? unread : 0);
+    return { ...route, key: pair(from, to), unread, bidirectional, pairUnread, laneUnread,
+      activity: unread ? 2 : recent ? 1 : 0, focused: Boolean(index.get(from)?.focused || index.get(to)?.focused) };
+  }).sort((a, b) => b.activity - a.activity || Number(b.focused) - Number(a.focused));
+  const signals = (model.signals ?? []).map((signal) => ({ ...signal,
+    fromActor: signal.from_actor !== undefined ? signal.from_actor : signal.fromActor !== undefined ? signal.fromActor : signal.from,
+    toActor: signal.to_actor !== undefined ? signal.to_actor : signal.toActor !== undefined ? signal.toActor : signal.to }));
+  return { actors, routes, signals, standbyCount: model.standby_count ?? 0,
+    omittedActive: model.omitted_active_routes ?? 0, label: (id) => index.get(id)?.label };
+}
+
 export function resolveCitoActors(model, panels = [], options = {}) {
+  const panelIndex = new Map(panels.map((panel) => [panel.panel_key ?? JSON.stringify([panel.host_id, panel.block_id]), panel]));
+  if (model.actors && model.routes) return canonicalCito(model, panelIndex, options);
+
+  // Reconcile legacy producer counts in raw address space before folding aliases.
   const bindings = new Map();
   for (const key of Object.keys(model.panel_bindings ?? {})) {
     for (const row of normalizePanelBindings(model, key)) {
@@ -69,7 +108,6 @@ export function resolveCitoActors(model, panels = [], options = {}) {
       }
     }
   }
-  const panelIndex = new Map(panels.map((panel) => [panel.panel_key ?? JSON.stringify([panel.host_id, panel.block_id]), panel]));
   const identity = (id, hub, listenerId = id) => {
     const [, embeddedHub, embeddedId] = address(id);
     const scope = embeddedHub ?? (id.startsWith('["osc",') || id.startsWith('["osc-peer",') ? null : identifier(hub) ? hub : null);
@@ -104,17 +142,8 @@ export function resolveCitoActors(model, panels = [], options = {}) {
     const human = isHuman(node);
     const actorId = human ? HUMAN : key;
     const panel = !human && panelIndex.get(panelKey);
-    const persona = panel?.meta?.persona;
-    const actor = {
-      id: actorId, rawId: id, kind: human ? 'human' : panel ? 'agent' : kind ?? 'peer',
-      label: human ? '@Human' : readableTitle(node),
-      callsign: panel ? panel.callsign || panel.repo_name || 'Agent' : undefined,
-      monogram: human ? '◈' : panel ? options.personaMonogram?.(persona) || panel.monogram || '◇' : '◇',
-      repo_name: panel?.repo_name, projectKey: panel?.mission_key,
-      archetype: panel ? options.personaArchetype?.(persona) ?? panel.archetype : undefined,
-      display_state: panel?.display_state, focused: panelKey != null && panelKey === options.selectedPanelKey,
-    };
-    if (panel) actor.label = `${actor.monogram} ${actor.callsign}`;
+    const actor = joinPanel({ id: actorId, rawId: id, kind: human ? 'human' : kind ?? 'peer',
+      label: human ? '@Human' : readableTitle(node), monogram: human ? '◈' : '◇' }, panel, human ? undefined : panelKey, options);
     const previous = actors.get(actorId);
     if (!previous || (panel && !previous.callsign) || (!previous.label && actor.label)) actors.set(actorId, actor);
     else if (actor.focused) previous.focused = true;
@@ -260,24 +289,19 @@ function renderLedger(scene, model, resolved, full, options) {
   const rows = lines.map((signal) => {
     // Known endpoints use canonical labels; incomplete envelopes can still
     // supply a display label without inventing a topology identity.
-    const from = resolved.label(signal.fromActor) ?? (!signal.from && signal.from_label || 'Unattributed');
-    const to = resolved.label(signal.toActor) ?? (!signal.to && signal.to_label || 'Unattributed');
+    const from = resolved.label(signal.fromActor) ?? (signal.fromActor == null && signal.from_label || 'Unattributed');
+    const to = resolved.label(signal.toActor) ?? (signal.toActor == null && signal.to_label || 'Unattributed');
     return { from, to, status: signal.unread ? 'Unread' : signal.acknowledged ? 'Ack' :
       model.signals == null ? signal.direction === 'inbound' ? 'Incoming' : 'Outgoing' : 'Sent',
     time: typeof signal.ts === 'number' ? signal.ts : Date.parse(signal.ts), preview: signal.text };
   });
   const empty = model.unread_count ? `${model.unread_count} unread` : 'No recent signals';
-  const scrollFeed = full && rows.length && options.signalFeed !== false;
-  const key = JSON.stringify([rows, empty, full, scrollFeed]);
+  const key = JSON.stringify([rows, empty]);
   if (key !== scene.ledgerKey || options.markdown !== scene.markdown || options.createStatusIcon !== scene.icon) {
-    const scroll = scrollFeed && scene.ledgerKey !== undefined ? feed.scrollTop : 0;
     scene.ledgerKey = key;
     scene.markdown = options.markdown;
     scene.icon = options.createStatusIcon;
     const fragment = document.createDocumentFragment();
-    feed.className = scrollFeed ? 'cito-signals signal-feed' : 'cito-signals';
-    if (scrollFeed) feed.tabIndex = 0;
-    else feed.removeAttribute?.('tabindex');
     scene.ages = rows.map(({ time, from, to, status, preview }) => {
       const row = element('li', 'signal cito-signal');
       const age = element('span', 'cito-age mono');
@@ -303,7 +327,6 @@ function renderLedger(scene, model, resolved, full, options) {
     if (!rows.length) fragment.append(element('li', 'signal muted', empty));
     feed.textContent = '';
     feed.append(...fragment.children);
-    if (scroll) feed.scrollTop = scroll;
   }
   const ageNow = options.nowMs ?? model.now_ms ?? Date.now();
   updateCitoAges(scene.container, ageNow);
@@ -377,7 +400,8 @@ function drawable(scene, options, full) {
 }
 
 function admit({ actors, routes, omittedActive }, cap) {
-  const ids = new Set(actors.some(({ id }) => id === HUMAN) ? [HUMAN] : []);
+  const human = actors.find(({ kind }) => kind === 'human');
+  const ids = new Set(human ? [human.id] : []);
   const links = [];
   for (const route of routes) {
     if (Number.isFinite(cap) && links.length === ROUTE_LIMIT) break;
@@ -427,10 +451,10 @@ function lattice(actors, { width, height, sprite, font, label, clearance }, extr
 
 function relax(actors, links, { width, height }, packing) {
   const { x, y, x0, y0, left, top, bottom, pitchX, pitchY } = packing;
-  const humanIndex = actors.findIndex(({ id }) => id === HUMAN);
-  const pts = actors.map(({ id }) => {
+  const humanIndex = actors.findIndex(({ kind }) => kind === 'human');
+  const pts = actors.map(({ id }, i) => {
     const angle = hash(id) / 4294967296 * 2 * Math.PI;
-    return id === HUMAN ? { x: x0, y: y0, vx: 0, vy: 0 } : {
+    return i === humanIndex ? { x: x0, y: y0, vx: 0, vy: 0 } : {
       x: clamp(x0 + Math.cos(angle) * width * 0.34, left, width - left),
       y: clamp(y0 + Math.sin(angle) * height * 0.37, top, bottom), vx: 0, vy: 0,
     };
@@ -459,7 +483,7 @@ function relax(actors, links, { width, height }, packing) {
       }
     }
     for (let i = 0; i < count; i++) {
-      if (actors[i].id === HUMAN) continue;
+      if (i === humanIndex) continue;
       const p = pts[i];
       p.vx = (p.vx + (x0 - p.x) * 0.002) * 0.65;
       p.vy = (p.vy + (y0 - p.y) * 0.002) * 0.65;
@@ -479,7 +503,7 @@ function relax(actors, links, { width, height }, packing) {
       }
     }
     pts.forEach((p, i) => {
-      if (actors[i].id === HUMAN) return;
+      if (i === humanIndex) return;
       let best = 0, distance = Infinity;
       slots.forEach(({ x, y }, j) => {
         const d = ((x - p.x) / pitchX) ** 2 + ((y - p.y) / pitchY) ** 2;
@@ -507,293 +531,34 @@ function cubic(points) {
     point: (t) => cubicPoint(points, t) };
 }
 
-const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-
-function cubicHull(points) {
-  const [a, b, c, d] = points;
-  const left = Math.min(a.x, b.x, c.x, d.x), right = Math.max(a.x, b.x, c.x, d.x);
-  const top = Math.min(a.y, b.y, c.y, d.y), bottom = Math.max(a.y, b.y, c.y, d.y);
-  return { points, left, right, top, bottom, span: Math.max(right - left, bottom - top), halves: undefined };
-}
-
-const halfPoint = ([a, b, c, d]) => ({ x: (a.x + 3 * b.x + 3 * c.x + d.x) / 8,
-  y: (a.y + 3 * b.y + 3 * c.y + d.y) / 8 });
-
-function splitHull(hull, center) {
-  if (!hull.halves) {
-    const [a, b, c, d] = hull.points;
-    const ab = midpoint(a, b), bc = midpoint(b, c), cd = midpoint(c, d);
-    const e = midpoint(ab, bc), f = midpoint(bc, cd), m = center ?? halfPoint(hull.points);
-    hull.halves = [cubicHull([a, ab, e, m]), cubicHull([m, f, cd, d])];
-  }
-  return hull.halves;
-}
-
-function pointClear({ x, y }, labels, disks) {
-  for (const { left, top, right, bottom } of labels) if (left <= x && x <= right && top <= y && y <= bottom) return false;
-  for (const p of disks) if ((x - p.x) ** 2 + (y - p.y) ** 2 <= p.r ** 2) return false;
-  return true;
-}
-
-function outsideLabel(hull, label) {
-  if (!overlaps(hull, label)) return true;
-  if (hull.span <= 0.25) return false;
-  const center = hull.halves?.[0].points[3] ?? halfPoint(hull.points);
-  if (center.x >= label.left && center.x <= label.right && center.y >= label.top && center.y <= label.bottom) return false;
-  const [first, second] = splitHull(hull, center);
-  return outsideLabel(first, label) && outsideLabel(second, label);
-}
-
-function outsideDisk(hull, disk) {
-  const { x, y, r } = disk;
-  const dx = Math.max(0, hull.left - x, x - hull.right), dy = Math.max(0, hull.top - y, y - hull.bottom);
-  if (dx * dx + dy * dy > r * r) return true;
-  if (hull.span <= 0.25) return false;
-  const center = hull.halves?.[0].points[3] ?? halfPoint(hull.points);
-  if ((center.x - x) ** 2 + (center.y - y) ** 2 <= r * r) return false;
-  const [first, second] = splitHull(hull, center);
-  return outsideDisk(first, disk) && outsideDisk(second, disk);
-}
-
-function hullClear(hull, labels, disks) {
-  const [a, b, c, d] = hull.points;
-  if (!pointClear(halfPoint(hull.points), labels, disks) ||
-      !pointClear({ x: (27 * a.x + 27 * b.x + 9 * c.x + d.x) / 64,
-        y: (27 * a.y + 27 * b.y + 9 * c.y + d.y) / 64 }, labels, disks) ||
-      !pointClear({ x: (a.x + 9 * b.x + 27 * c.x + 27 * d.x) / 64,
-        y: (a.y + 9 * b.y + 27 * c.y + 27 * d.y) / 64 }, labels, disks)) return false;
-  // Certify each obstacle independently, reusing each De Casteljau split
-  // across obstacles and the later twin check instead of copying obstacle lists.
-  for (const label of labels) if (!outsideLabel(hull, label)) return false;
-  for (const disk of disks) if (!outsideDisk(hull, disk)) return false;
-  return true;
-}
-
-function closePoints(p, q) {
-  const dx = p.x - q.x, dy = p.y - q.y;
-  return dx * dx + dy * dy < 9;
-}
-
-function hullsSeparated(a, b) {
-  const x = a.left > b.right ? a.left - b.right : b.left > a.right ? b.left - a.right : 0;
-  if (x >= 3) return true;
-  const y = a.top > b.bottom ? a.top - b.bottom : b.top > a.bottom ? b.top - a.bottom : 0;
-  if (x * x + y * y >= 9) return true;
-  if (closePoints(a.points[0], b.points[0]) || closePoints(a.points[3], b.points[3]) ||
-      closePoints(a.points[0], b.points[3]) || closePoints(a.points[3], b.points[0])) return false;
-  // A close sample can reject a pair, but only disjoint bounds can certify
-  // its clearance. An ambiguous subpixel hull must never approve a crossing.
-  if (a.span < b.span) { const temp = a; a = b; b = temp; }
-  if (a.span <= 0.25) return false;
-  const [first, second] = splitHull(a);
-  const center = first.points[3], dx = a.points[3].x - a.points[0].x, dy = a.points[3].y - a.points[0].y;
-  // Look for a failed certificate in the half closer to the opposing hull first.
-  if (dx * (b.left + b.right - 2 * center.x) + dy * (b.top + b.bottom - 2 * center.y) > 0) {
-    return hullsSeparated(second, b) && hullsSeparated(first, b);
-  }
-  return hullsSeparated(first, b) && hullsSeparated(second, b);
-}
-
-function curves(from, to, positions, labels, { sprite, width, height }, twin) {
+// Construct each lane directly from its endpoints. Crossings with other
+// routes and actor labels are resolved by SVG paint order, not by rerouting.
+function curves(from, to, positions, { sprite, width, height }, twin) {
   const a = positions.get(from), b = positions.get(to);
-  const r = sprite / 2, dock = r + 7;
+  const r = sprite / 2, dock = r + 7, inset = 5;
   const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
-  // Keep control points inside the frame, which also bounds the whole cubic.
-  const snap = (value, limit) => Math.round(2 * clamp(value, 5, limit - 5)) / 2;
-  const at = (p, x, y) => ({ x: snap(p.x + x, width), y: snap(p.y + y, height) });
-  const disks = [...positions].map(([id, p]) => ({ ...p, r: id === from || id === to ? r : r + 3 }));
-  // Callers admit both ports before testing the cubic interior.
-  const fit = (points) => {
-    const hull = cubicHull(points);
-    if (hullClear(hull, labels, disks)) return hull;
-  };
-  if (!length) {
-    // Prefer an upper loop, then try either shoulder if the label row above blocks it.
-    const side = a.x < width / 2 ? 1 : -1;
-    const up = [0, -1], shoulders = [[side, 0], [-side, 0]];
-    for (const [ux, uy] of a.y >= 2 * dock + 5 ? [up, ...shoulders] : [...shoulders, up]) {
-      const p = (reach, across) => at(a, ux * reach - uy * across, uy * reach + ux * across);
-      const start = p(dock, -r * 0.7), end = p(dock, r * 0.7);
-      if (!pointClear(start, labels, disks) || !pointClear(end, labels, disks)) continue;
-      const loop = fit([start, p(2 * dock, -dock), p(2 * dock, dock), end]);
-      if (loop) return [cubic(loop.points)];
-    }
-  } else {
-    const ux = dx / length, uy = dy / length;
-    const point = (p, along, across) => at(p, along * ux - across * uy, along * uy + across * ux);
-    const shoulder = (p, c, along, bow, offset, steer) => {
-      if (!bow) return point(p, along, offset / 2);
-      const x = c.x - p.x, y = c.y - p.y;
-      const forward = x * ux + y * uy, side = (y * ux - x * uy) * steer;
-      const scale = dock / (Math.hypot(forward, side) || dock);
-      return point(p, forward * scale, side * scale + offset / 2);
-    };
-    const lane = twin ? Math.max(10, r * 0.55) : 0;
-    const bows = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 3, -3];
-    const reach = Math.max(dock, length / 3);
-    const arm = (base, along, bow, steer, offset) => {
-      const control = point(base, along, bow * dock + offset);
-      return { port: shoulder(base, control, Math.sign(along) * dock, bow, offset, steer), control };
-    };
-    const through = (start, end) => fit([start.port, start.control, end.control, end.port]);
-    const reaches = new Set([reach, dock, dock / 2]);
-    const steers = [1, 0.3, 2, 0];
-    const extent = (x, y) => Math.abs(x) * (width - 10) + Math.abs(y) * (height - 10);
-    const long = extent(ux, uy), normal = extent(-uy, ux) / dock;
-    const mirror = (values) => values.flatMap((value) => [value, -value]);
-    const compact = [...bows, ...mirror([4, 5])];
-    const spread = (span, steps) => [...new Set([...steps, span / 3, span * 2 / 3, span]
-      .map((value) => Math.min(value, span)))];
-    if (!twin) {
-      for (const along of reaches) for (const bow of bows) {
-        const start = arm(a, along, bow, 1, 0), end = arm(b, -along, bow, 1, 0);
-        if (!pointClear(start.port, labels, disks) || !pointClear(end.port, labels, disks)) continue;
-        const hull = through(start, end);
-        if (hull) return [cubic(hull.points)];
-      }
-      const shoulders = [0, ...mirror(spread(normal, [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]))];
-      const lengths = new Set([length / 2, ...reaches, ...spread(long, [2, 3, 4, 5, 6, 6.75, 8, 10].map((n) => n * dock))]);
-      for (const steer of steers) for (const along of lengths) {
-        const options = (base, distance) => shoulders.map((bow) => arm(base, distance, bow, steer, 0))
-          .filter(({ port }) => pointClear(port, labels, disks));
-        const starts = options(a, along), ends = options(b, -along);
-        for (const start of starts) for (const end of ends) {
-          const hull = through(start, end);
-          if (hull) return [cubic(hull.points)];
-        }
-      }
-      return;
-    }
-    // A large constellation can contend for the same narrow passages across
-    // many links. Spend its search on distinct shoulder directions rather
-    // than certifying every cross-product of almost identical lanes.
-    const dense = positions.size > 8;
-    const wide = [...new Set([...compact, ...mirror([normal / 3, normal].filter((bow) => bow > 5))])];
-    const lengths = new Set([...reaches, length / 2, length * 2 / 3, ...(!dense ? [length * 3 / 4, long] : []),
-      ...(dense ? [4, 6.75] : [2, 4, 6.75]).map((n) => Math.min(n * dock, long))]);
-    const pools = [[], []];
-    const ports = pools.map(() => [new Map(), new Map()]);
-    const armSets = new Map();
-    const arms = (atStart, along, steer, i) => {
-      const index = `${atStart},${along},${steer},${i}`;
-      if (armSets.has(index)) return armSets.get(index);
-      const offset = i ? -lane : lane;
-      const base = atStart ? a : b, sign = atStart ? 1 : -1;
-      const portCache = ports[i][Number(!atStart)];
-      const entries = wide.map((bow) => {
-        const { port, control } = arm(base, sign * along, bow, steer, offset);
-        const key = `${port.x},${port.y};${control.x},${control.y}`;
-        if (!portCache.has(key)) portCache.set(key, pointClear(port, labels, disks) ? { port, control, arcs: new Map() } : null);
-        return portCache.get(key);
-      });
-      armSets.set(index, entries);
-      return entries;
-    };
-    const laneHull = (start, end, i) => {
-      if (!start || !end) return;
-      if (!start.arcs.has(end)) {
-        const hull = through(start, end);
-        if (hull) {
-          hull.stations = [0.15, 0.5, 0.85].map((t) => {
-            const p = cubicPoint(hull.points, t);
-            return ux * (p.y - a.y) - uy * (p.x - a.x);
-          });
-          pools[i].push(hull);
-        }
-        start.arcs.set(end, hull);
-      }
-      return start.arcs.get(end);
-    };
-    const gap = (p, q) => Math.min(p.stations[0] - q.stations[0], p.stations[1] - q.stations[1], p.stations[2] - q.stations[2]);
-    const separated = (p, q) => p && q && gap(p, q) >= 6 && hullsSeparated(p, q);
-    const drawPair = (p, q) => [cubic(p.points), cubic([...q.points].reverse())];
-    const grid = (along, end, steer, tuples, visit, requireBoth = false) => {
-      const a0 = arms(true, along, steer, 0), a1 = arms(true, along, steer, 1);
-      const b0 = arms(false, end, steer, 0), b1 = arms(false, end, steer, 1);
-      if (requireBoth && ((!pools[0].length && (!a0.some(Boolean) || !b0.some(Boolean))) ||
-          (!pools[1].length && (!a1.some(Boolean) || !b1.some(Boolean))))) return;
-      for (let i = 0; i < tuples.length; i++) {
-        const tuple = tuples[i], first = tuple[0], last = tuple[1];
-        if (!(a0[first] && b0[last]) && !(a1[first] && b1[last])) continue;
-        const result = visit(a0[first], b0[last], a1[first], b1[last]);
-        if (result) return result;
-      }
-    };
-    const shared = (a0, b0, a1, b1) => {
-      const p = laneHull(a0, b0, 0), q = laneHull(a1, b1, 1);
-      if (separated(p, q)) return drawPair(p, q);
-    };
-    const symmetric = wide.map((_, i) => [i, i]);
-    for (const along of reaches) {
-      const arcs = grid(along, along, 1, symmetric.slice(0, bows.length), shared);
-      if (arcs) return arcs;
-    }
-    for (const steer of dense ? [1, 0.3] : steers) for (const along of lengths) {
-      const arcs = grid(along, along, steer, symmetric, shared);
-      if (arcs) return arcs;
-    }
-    const shoulders = (indices) => indices.flatMap((first) => indices.map((last) => [first, last]));
-    const compactShoulders = shoulders(compact.map((_, i) => i).filter((i) => !dense || Number.isInteger(compact[i])))
-      .filter(([first, last]) => first !== last);
-    for (const steer of dense ? [1] : steers) for (const along of lengths) {
-      const arcs = grid(along, along, steer, compactShoulders, shared);
-      if (arcs) return arcs;
-    }
-    // Stations rank fallback pairs but never certify clearance. Only a
-    // bounded shortlist advances to the expensive continuous twin check.
-    const [forward, reverse] = pools;
-    const shortlist = [];
-    const limit = 32;
-    const nominate = (p, q) => {
-      if (!dense) {
-        if (separated(p, q)) return drawPair(p, q);
-        return;
-      }
-      const score = gap(p, q);
-      if (score < 6 || (shortlist.length === limit && score <= shortlist[limit - 1].score) ||
-          closePoints(p.points[0], q.points[0]) || closePoints(p.points[3], q.points[3])) return;
-      const i = shortlist.findIndex((entry) => score > entry.score);
-      if (i === -1) shortlist.push({ p, q, score });
-      else shortlist.splice(i, 0, { p, q, score });
-      if (shortlist.length > limit) shortlist.pop();
-    };
-    const certify = () => {
-      const pair = shortlist.find(({ p, q }) => hullsSeparated(p, q));
-      shortlist.length = 0;
-      if (pair) return drawPair(pair.p, pair.q);
-    };
-    for (const p of forward) for (const q of reverse) {
-      const arcs = nominate(p, q);
-      if (arcs) return arcs;
-    }
-    const matched = certify();
-    if (matched) return matched;
-    const match = (start, end, i) => {
-      if (!start || !end || start.arcs.has(end)) return;
-      const hull = laneHull(start, end, i);
-      if (!hull) return;
-      for (const other of pools[1 - i]) {
-        const arcs = i ? nominate(other, hull) : nominate(hull, other);
-        if (arcs) return arcs;
-      }
-    };
-    const straddle = (a0, b0, a1, b1) => match(a0, b0, 0) ?? match(a1, b1, 1);
-    const full = shoulders(wide.map((_, i) => i).filter((i) => !dense || i >= compact.length || Number.isInteger(wide[i])));
-    const outerShoulders = full.filter(([first, last]) => first >= compact.length || last >= compact.length);
-    const asymmetric = [[2 / 3, 1 / 3], [3 / 4, 1 / 4], [1 / 2, 1 / 4]]
-      .flatMap(([a, b]) => [[a * length, b * length], [b * length, a * length]]);
-    // A blocked end can need a longer shoulder at one port, not both.
-    for (const steer of [1, 2]) {
-      for (const [along, end] of asymmetric) {
-        const arcs = grid(along, end, steer, dense ? outerShoulders : full, straddle, true) ?? certify();
-        if (arcs) return arcs;
-      }
-      for (const along of lengths) {
-        const arcs = grid(along, along, steer, outerShoulders, straddle, true) ?? certify();
-        if (arcs) return arcs;
-      }
-    }
+  if (from === to) {
+    const up = a.y >= 2 * dock + inset;
+    const ux = up ? 0 : a.x < width / 2 ? 1 : -1, uy = up ? -1 : 0;
+    const shoulder = up ? dock : Math.min(dock, a.y - inset, height - inset - a.y);
+    const port = Math.min(r * 0.7, shoulder * 0.7);
+    const p = (reach, across) => ({ x: a.x + ux * reach - uy * across, y: a.y + uy * reach + ux * across });
+    return [cubic([p(dock, -port), p(2 * dock, -shoulder), p(2 * dock, shoulder), p(dock, port)])];
   }
+  const ux = dx / length, uy = dy / length;
+  const at = (along) => ({ x: a.x + along * ux, y: a.y + along * uy });
+  const shift = (p, normal) => ({ x: p.x - normal * uy, y: p.y + normal * ux });
+  const along = Math.min(dock, length / 3);
+  const start = at(along), end = at(length - along);
+  const first = at((length + along) / 3), second = at((2 * length - along) / 3);
+  const room = ({ x, y }) => Math.min(uy ? Math.min(x - inset, width - inset - x) / Math.abs(uy) : Infinity,
+    ux ? Math.min(y - inset, height - inset - y) / Math.abs(ux) : Infinity);
+  const bow = Math.min(dock, length / 6, room(first), room(second));
+  if (!twin) return [cubic([start, shift(first, bow), shift(second, bow), end])];
+  const lane = Math.min(Math.max(5, r * 0.35), room(start), room(end));
+  const spread = Math.max(lane, bow);
+  return [cubic([shift(start, lane), shift(first, spread), shift(second, spread), shift(end, lane)]),
+    cubic([shift(end, -lane), shift(second, -spread), shift(first, -spread), shift(start, -lane)])];
 }
 
 function fitText(node, text, width, measure, lineStep = 0) {
@@ -839,9 +604,8 @@ function paintActors(scene, actors, size, options) {
   const { names, nodes } = scene;
   const pending = [];
   const radius = size.sprite / 2, lineStep = size.font + 2, baseline = radius + size.font - 2;
-  const ink = 'paint-order:stroke;stroke:var(--ground);stroke-width:3px;stroke-linejoin:round';
-  const attrs = { 'text-anchor': 'middle',
-    style: `font:500 ${size.font}px var(--font-sans,sans-serif);fill:var(--text,currentColor);${ink}` };
+  const halo = 'paint-order:stroke;stroke:var(--ground);stroke-width:3px;stroke-linejoin:round';
+  const labelFont = `${size.font}px var(--font-sans,sans-serif)`;
   const repoY = radius + size.font * 2 - 4;
   const ids = new Set(actors.map(({ id }) => id));
   for (const [id, { group }] of nodes) if (!ids.has(id)) { group.remove(); nodes.delete(id); }
@@ -849,8 +613,8 @@ function paintActors(scene, actors, size, options) {
     const { id, label, monogram, repo_name, focused, archetype, display_state } = actor;
     const cache = options.spriteCache;
     const poses = cache?.get?.(archetype);
-    const state = options.spritePose?.(display_state) ?? display_state;
-    const frame = id === HUMAN ? cache?.human?.[0] : (poses?.get(state) ?? poses?.get('working'))?.[0];
+    const state = actor.stale ? 'sleep' : options.spritePose?.(display_state) ?? display_state;
+    const frame = actor.kind === 'human' ? cache?.human?.[0] : (poses?.get(state) ?? poses?.get('working'))?.[0];
     const url = frame && options.spriteDataUrl?.(frame);
     const png = typeof url === 'string' && url.startsWith('data:image/png;base64,') ? url : undefined;
     const key = JSON.stringify([actor, size.sprite, size.font, size.label]);
@@ -877,10 +641,11 @@ function paintActors(scene, actors, size, options) {
         style: 'image-rendering:pixelated' }));
     } else group.append(svgElement('text', { 'text-anchor': 'middle', 'dominant-baseline': 'central',
       style: `font-size:${size.font}px;fill:${ink}` }, monogram));
-    const name = svgElement('text', { ...attrs, class: 'cito-actor-name', y: baseline }, label);
+    const name = svgElement('text', { 'text-anchor': 'middle', class: 'cito-actor-name', y: baseline,
+      style: `font:500 ${labelFont};fill:var(--text,currentColor);${halo}` }, label);
     group.append(name);
-    const repo = repo_name && svgElement('text', { ...attrs, class: 'cito-actor-repo', y: repoY,
-      style: `font:${size.font}px var(--font-sans,sans-serif);${ink}` }, repo_name);
+    const repo = repo_name && svgElement('text', { 'text-anchor': 'middle', class: 'cito-actor-repo', y: repoY,
+      style: `font:${labelFont};${halo}` }, repo_name);
     if (repo) group.append(repo);
     pending.push({ record, name, repo, label, repo_name, wrapHeight: 0 });
   }
@@ -951,52 +716,39 @@ function dockBadge(point, w, h, size, placed) {
 function paintRoutes(scene, actors, links, size) {
   const { routes, projects, leaders, badges, positions } = scene;
   projects.textContent = routes.textContent = leaders.textContent = badges.textContent = '';
-  const labelBoxes = [];
   const placed = actors.flatMap(({ id }) => {
     const { x, y } = positions.get(id);
-    const boxes = scene.nodes.get(id).obstacles.map(({ left, top, right, bottom }) =>
+    return scene.nodes.get(id).obstacles.map(({ left, top, right, bottom }) =>
       ({ left: left + x, right: right + x, top: top + y, bottom: bottom + y }));
-    // Text needs room for its painted outline; badges keep the full actor padding.
-    const inset = ACTOR_PAD - 2;
-    for (const { left, top, right, bottom } of boxes.slice(1)) {
-      labelBoxes.push({ left: left + inset, top: top + inset, right: right - inset, bottom: bottom - inset });
-    }
-    return boxes;
   });
   const previous = new Map();
   for (const { id, projectKey } of actors) {
     if (!projectKey) continue;
     const neighbor = previous.get(projectKey);
-    const arc = neighbor && curves(neighbor, id, positions, labelBoxes, size)?.[0];
+    const arc = neighbor && curves(neighbor, id, positions, size)[0];
     if (arc) projects.append(svgElement('path', { class: 'cito-project-arc', d: arc.d,
       fill: 'none', stroke: 'var(--chart-grid)', 'stroke-width': 1, 'stroke-dasharray': '2 4' }));
     previous.set(projectKey, id);
   }
   scene.curves = new Map();
   const labels = new Map(actors.map(({ id, label }) => [id, label]));
-  const drawnKeys = new Set();
-  for (const { key, from, to, unread, laneUnread, pairUnread, recent, focused, bidirectional } of links) {
-    const arcs = curves(from, to, positions, labelBoxes, size, bidirectional);
-    if (!arcs) continue;
-    drawnKeys.add(key);
+  for (const { from, to, unread, laneUnread, pairUnread, recent, focused, bidirectional } of links) {
+    const arcs = curves(from, to, positions, size, bidirectional);
     const pairTotal = pairUnread > 0;
     for (const [i, arc] of arcs.entries()) {
       const [a, b] = i ? [to, from] : [from, to];
       scene.curves.set(direction(a, b), arc);
       const badgeCount = pairTotal ? (i ? 0 : unread) : laneUnread[i];
       const tone = (pairTotal || badgeCount) ? 'unread' : recent ? 'recent' : 'quiet';
-      const ink = tone === 'unread' ? 'var(--violet)' : tone === 'recent' ? 'var(--cpu)' : 'var(--subtle)';
-      const edge = svgElement('path', { class: `edge ${tone}${focused ? ' focused' : ''}`,
-        d: arc.d, fill: 'none', stroke: ink, 'stroke-width': focused ? 4 : 2 });
+      const edge = svgElement('path', { class: `edge ${tone}${focused ? ' focused' : ''}`, d: arc.d });
       const laneTitle = `${labels.get(a)} → ${labels.get(b)}`;
       const badgeTitle = pairTotal ? `${labels.get(from)} ↔ ${labels.get(to)} · ${unread} unread across both directions` :
         `${laneTitle} · ${badgeCount} unread`;
       edge.append(svgElement('title', {}, !pairTotal && badgeCount ? badgeTitle : laneTitle));
-      routes.append(svgElement('path', { class: 'edge-underlay', d: arc.d, fill: 'none', stroke: 'var(--ground)',
-        'stroke-width': size.font >= 24 ? 9 : 5 }), edge);
+      routes.append(svgElement('path', { class: 'edge-underlay', d: arc.d }), edge);
       const tip = arc.endPos, base = arc.tipFrom;
       const angle = Math.atan2(tip.y - base.y, tip.x - base.x) * 180 / Math.PI;
-      routes.append(svgElement('path', { class: 'cito-route-tip', d: 'M0 0 L-7 -4 L-7 4 Z', fill: ink,
+      routes.append(svgElement('path', { class: `cito-route-tip ${tone}`, d: 'M0 0 L-7 -4 L-7 4 Z', fill: 'var(--route-ink)',
         transform: `translate(${tip.x} ${tip.y}) rotate(${angle})` }));
       if (!badgeCount) continue;
       const text = `${pairTotal ? '↔ ' : ''}•${badgeCount}`;
@@ -1011,13 +763,12 @@ function paintRoutes(scene, actors, links, size) {
       const badge = svgElement('g', { class: 'edge-unread-badge', 'aria-label': badgeTitle });
       if (x !== point.x || y !== point.y) leaders.append(svgElement('line', { x1: point.x, y1: point.y, x2: x, y2: y,
         stroke: 'var(--violet)', 'stroke-dasharray': '2 2' }));
-      badge.append(svgElement('rect', { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: h / 2,
-        stroke: 'var(--violet)', fill: 'var(--ground)' }), svgElement('text', { x, y, 'text-anchor': 'middle',
-        'dominant-baseline': 'central', style: `font-size:${size.font}px;fill:var(--violet)` }, text));
+      badge.append(svgElement('rect', { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: h / 2 }),
+        svgElement('text', { x, y, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+          style: `font-size:${size.font}px` }, text));
       badges.append(badge);
     }
   }
-  return drawnKeys;
 }
 
 function stopPulse(scene) {
@@ -1053,7 +804,7 @@ function pulseAlong(scene, arc) {
   if (!arc || scene.pulse || !scene.svg.isConnected || !globalThis.requestAnimationFrame) return;
   const { x, y } = arc.startPos;
   const dot = svgElement('rect', { class: 'packet', x: Math.round(x) - 2, y: Math.round(y) - 2,
-    width: 4, height: 4, style: 'fill:var(--cpu);stroke:none' });
+    width: 4, height: 4, style: 'stroke:none' });
   scene.routes.append(dot);
   const pulse = { dot, visibility: () => { if (document.hidden) stopPulse(scene); } };
   scene.pulse = pulse;
@@ -1225,7 +976,7 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
     const { actors, links } = admitted;
     const extraLabelHeight = Math.max(0, ...actors.map(({ id }) => scene.nodes.get(id).extraLabelHeight));
     const height = fitDock ? scene.header.getBoundingClientRect().height : 0;
-    setOverflow(admitted.omitted, admitted.quietOmitted);
+    const overflow = setOverflow(admitted.omitted, admitted.quietOmitted);
     if (fitDock && scene.header.getBoundingClientRect().height > height) {
       const measured = fitConstellation();
       if (!measured) return fallback();
@@ -1254,22 +1005,15 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
     const routeKey = JSON.stringify([links, actors.map(({ label, repo_name }) => [label, repo_name])]);
     if (routeKey !== scene.routeKey) {
       stopPulse(scene);
-      scene.drawnKeys = paintRoutes(scene, actors, links, size);
+      paintRoutes(scene, actors, links, size);
       scene.routeKey = routeKey;
     }
-    const omittedRoutes = resolved.routes.filter(({ key }) => !scene.drawnKeys.has(key));
-    const activeOmitted = omittedRoutes.filter(({ activity }) => activity > 0).length;
-    const beforeOverflow = fitDock ? scene.header.getBoundingClientRect().height : 0;
-    const overflow = setOverflow(resolved.omittedActive + activeOmitted, omittedRoutes.length - activeOmitted);
-    if (fitDock && scene.header.getBoundingClientRect().height > beforeOverflow) {
-      const measured = fitConstellation();
-      if (!measured) return fallback();
-      if (shrinkTo(measured)) continue;
-    }
-    const label = `Cito constellation: ${actors.length} actors, ${scene.drawnKeys.size} routes${overflow ? `; ${overflow}` : ''}`;
+    const label = `Cito constellation: ${actors.length} actors, ${links.length} routes${overflow ? `; ${overflow}` : ''}`;
     if (svg.getAttribute('aria-label') !== label) svg.setAttribute('aria-label', label);
-    if (full && !options.tv && omittedRoutes.length) showRoutes(scene, omittedRoutes, resolved, options, full);
-    else clearRoutes(scene);
+    if (full && !options.tv && links.length < resolved.routes.length) {
+      const admittedKeys = new Set(links.map(({ key }) => key));
+      showRoutes(scene, resolved.routes.filter(({ key }) => !admittedKeys.has(key)), resolved, options, full);
+    } else clearRoutes(scene);
     break;
   }
   if (paused || model.lifecycle !== 'running') stopPulse(scene);
