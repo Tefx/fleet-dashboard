@@ -17164,7 +17164,7 @@ phases:
       from `v10.uiux-delta-5`).'
 - id: v11
   name: 'v0.9.0: Native-Substrate Sub-Engine Elimination & O(1) Envelope De-Bloat'
-  status: pending
+  status: in_progress
   gate: 'All v11 steps (v11.1..v11.5, v11.uiux, v11.verify, v11.gate) DONE; all five
     diagnosed higher-order sub-engines are deleted by name (relax, fitText, getComputedTextLength,
     getBBox, dockBadge, overlaps, reconcileReceipts, previousReceipts, receiptIdentity,
@@ -17189,7 +17189,7 @@ phases:
   - id: v11.1
     name: Stateless Cito <hub>:sig_ Ingress Normalization & Deletion of reconcileReceipts
       + Legacy rails/edges/summary_lines
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -17274,10 +17274,12 @@ phases:
     - src/core/cito-model.mjs
     - src/server/http-server.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T18:17:42.321253Z'
   - id: v11.2
     name: web/cito-graph.mjs O(1) Deterministic Slot Geometry, Native Text Truncation,
       Fixed-Parameter Opaque Badges & Pure Set Signal Deduplication
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -17360,9 +17362,11 @@ phases:
     - web/styles.css
     - test/web-widgets.test.mjs
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T18:17:42.321517Z'
   - id: v11.3
     name: web/markdown-inline.mjs Single-Pass O(n) Inline Token Scanner
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -17433,10 +17437,12 @@ phases:
     - web/markdown-inline.mjs
     - test/web-markdown.test.mjs
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T18:17:42.321611Z'
   - id: v11.4
     name: bin/fleet-hub.mjs Pure Node/POSIX Handover Verification Without /usr/bin/ruby
       FFI
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -17503,6 +17509,8 @@ phases:
     - bin/fleet-hub.mjs
     - test/cli-hub.test.mjs
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T18:17:42.321690Z'
   - id: v11.5
     name: test/live-smoke.test.mjs Canonical Contraction Alignment, v0.9.0 Bump &
       Architecture/Design Docs Sync
