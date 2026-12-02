@@ -16875,7 +16875,7 @@ phases:
   - id: v10.22
     name: Bijective provisional_id Envelope Tagging Across Collector, Model & Cito
       Graph
-    status: pending
+    status: claimed
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- `src/collectors/cito-collector.mjs`\
       \ (`receiptIdentity`, `txHints`):\n  - Extend `receiptIdentity(id, alias, provisional\
@@ -16944,6 +16944,8 @@ phases:
     depends_on:
     - v10.21
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T14:34:49.669161Z'
   - id: v10.uiux-delta-5
     name: Post-v10.22 DELTA Chromium Sent-Canonical, Cold-Start Fallback & TV Audit
     status: pending
