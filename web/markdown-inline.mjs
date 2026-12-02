@@ -1,182 +1,72 @@
 // This is a prose projection, not a Markdown document renderer. Links lose their destination.
-// Strip Markdown block markers, not prose (including leading emoji).
-const linePrefix = /^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+/gm;
-const mathSymbols = new Map([['le', '≤'], ['ge', '≥'], ['times', '×'], ['dots', '…'], ['to', '→'], ['neq', '≠']]);
-const scriptLetters = Array.from('𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵');
-const mathCommand = String.raw`\\(?:(${[...mathSymbols.keys()].join('|')})(?![A-Za-z])|(text|mathcal)\{([^{}$\r\n]*)\})`;
-const projectMath = new RegExp(mathCommand, 'g');
-// Require a recognized LaTeX command. A number immediately after the opener
-// must be followed by a math operator or command, not ordinary price prose.
-const mathBody = '[^$`\\r\\n]';
-const inlineMath = String.raw`(?<![\\$])\$(?!\s)(?:(?!\d)|(?=\d+(?:[.,]\d+)*[\t ]*(?:[=+*/^<>-]|\\)))` +
-  String.raw`(?=${mathBody}*?${mathCommand})(?<math>${mathBody}+)(?<!\s)\$(?![\d$])`;
-const syntax = new RegExp(/`([^`\r\n]+)`|\[([^\[\]\r\n]+)\]\((?:[^()\s]|\([^()\s]*\))*\)|([\t ]+(?:-[\t ]+)+|[\r\n]+)/.source +
-  '|' + inlineMath + '|\\*+|`+', 'g');
-const openBoundary = /[\s([{<"'“‘—]/;
-const cjkOpenBoundary = /[：，。、；！？（【「《]/;
-const closeBoundary = /[\s.,!?;:)\]}>"'”’…—：，。、；！？）】」》]/;
-const cjkScript = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]`;
-const cjkJoin = new RegExp(`(?<=${cjkScript}\\p{M}*)\\*{1,2}(?=${cjkScript})`, 'uy');
-// Bracket classes and brace alternatives are opaque parts of a glob token.
-const globPart = String.raw`(?:[\w\p{L}\p{N}\p{M}?-]|\[[^\]\s]+\]|\{[^{}\s]+\})`;
-const filenameTail = new RegExp(`(?:${globPart}|[.*])*\\.${globPart}+`, 'uy');
-const pathTail = new RegExp(`(?:${globPart}|[.*\\/\\\\])*`, 'uy');
-const leafExtension = new RegExp(`[^/\\\\]\\.${globPart}+$`, 'u');
-const extensionStart = new RegExp(`\\.${globPart}`, 'u');
-const terminalMarker = /(\*{1,2})[.?]*$/;
-const pathSeparator = /[/\\]/;
-const pathStart = /[./\\]/;
-
-function globTailEnd(pattern, text, start) {
-  pattern.lastIndex = start;
-  return pattern.test(text) ? pattern.lastIndex : start;
-}
-
-function canClose(text, at, stop) {
-  const after = text[stop];
-  return at > 0 && !/[\s*/\\]/.test(text[at - 1]) && (!after || closeBoundary.test(after)) &&
-    !/^\.\w/.test(text.slice(stop, stop + 2));
-}
-
-function canOpen(text, at, stop) {
-  const before = text[at - 1];
-  const after = text[stop];
-  if (!after || /\s/.test(after)) return false;
-  if (!before || openBoundary.test(before) || cjkOpenBoundary.test(before)) return true;
-  // A decomposed CJK letter still delimits emphasis without spaces.
-  cjkJoin.lastIndex = at;
-  return cjkJoin.test(text);
-}
-
-function filenameGlobEnd(text, before, marker, start) {
-  if (marker === '*') return globTailEnd(filenameTail, text, start);
-  // CJK punctuation can introduce a bare glob. Require another wildcard
-  // in the name so a clipped strong marker before a plain filename still disappears.
-  if (marker === '**' && cjkOpenBoundary.test(before)) {
-    const end = globTailEnd(filenameTail, text, start);
-    if (/[*?]|\[[^\]\s]+\]|\{[^{}\s]+\}/.test(text.slice(start, end))) return end;
-  }
-  return start;
-}
-
-function hasUnpairedCloser(text, start) {
-  const suffix = new RegExp(syntax);
-  suffix.lastIndex = start;
-  let globEnd = start;
-  const stack = ['*'];
-  for (const { 0: raw, index: at } of text.matchAll(suffix)) {
-    if (at < globEnd || !/^\*+$/.test(raw)) continue;
-    const stop = at + raw.length;
-    const before = text[at - 1] ?? '';
-    let marker = raw;
-    let pos = at;
-    const path = pathSeparator.test(before);
-    if (path) {
-      globEnd = globTailEnd(pathTail, text, stop);
-      const terminal = terminalMarker.exec(text.slice(stop, globEnd));
-      if (!terminal) continue;
-      marker = terminal[1];
-      pos = stop + terminal.index;
-      // A single path-end star inside strong emphasis stays literal.
-      if (marker === '*' && (stack[stack.length - 1] !== '*' || !leafExtension.test(text.slice(at, pos)))) continue;
-    } else if (raw !== '*' && raw !== '**') continue;
-
-    const idx = stack.lastIndexOf(marker);
-    if (idx >= 0 && canClose(text, pos, pos + marker.length)) {
-      if (idx === 0) return true;
-      stack.splice(idx);
-    } else if (!path && !pathStart.test(text[stop]) && canOpen(text, at, stop)) {
-      const filenameEnd = filenameGlobEnd(text, before, raw, stop);
-      if (filenameEnd > stop) {
-        globEnd = filenameEnd;
-        if (idx > 0) continue; // A literal filename glob does not replace a local opener.
-      }
-      if (idx > 0) stack.splice(idx, 1);
-      stack.push(raw);
-    }
-  }
-  return false;
-}
+// Each variable-length branch consumes a run or stops at its next delimiter.
+// In particular, an invalid link cannot retry its destination from a nested '['.
+const token = new RegExp([
+  /(?<prefix>^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+)/,
+  /(?<!`)`(?<code>[^`\r\n]+)`(?!`)/,
+  /\[(?<label>[^\[\]\r\n]+)\]\((?:[^()[\]\s]|\([^()[\]\s]*\))*\)/,
+  // Numeric openers need an operator; prices must not swallow later inline tokens.
+  /(?<![\\$])(?:\$\$[^$\r\n]+\$\$(?!\$)|\$(?:(?![\s\d])|(?=\d+(?:[.,]\d+)*[\t ]*[=+*/^<>\\-]))[^$\r\n]*[^\s$]\$(?![\d$]))/,
+  /(?<line>[\r\n]+)|(?<space>[^\S\r\n]+(?:-[\t ]+)*)/,
+  /(?<marker>\*+)|(?<path>[/\\[\]{}])/,
+].map(({ source }) => source).join('|'), 'gm');
+const openBoundary = /[\s(<"'“‘—：，。、；！？（【「《]/;
+const closeBoundary = /[\s.,!?;:)\]>}"'”’…—：，。、；！？）】」》]/;
+const pathStart = /[./\\[\]{}]/;
+const cjkLetter = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]`;
+const cjkJoin = new RegExp(`(?<=${cjkLetter}\\p{M}*)\\*{1,2}(?=${cjkLetter})`, 'uy');
 
 function inlineParts(input) {
-  const text = String(input ?? '').trim().replace(linePrefix, '');
+  const text = String(input ?? '').trim();
   const parts = [];
-  const openers = [];
-  let globEnd = 0;
-  const truncated = text.endsWith('…');
-  const end = text.length - Number(truncated);
+  const openers = []; // At most one opener per marker width.
   let cursor = 0;
-  const closingOpener = (at, marker) => canClose(text, at, at + marker.length)
-    ? openers.findIndex((entry) => entry.marker === marker) : -1;
-  for (const match of text.matchAll(syntax)) {
-    const [raw, code, label, separator] = match;
-    const at = match.index;
-    if (at < globEnd) continue;
+  let pathWord = false;
+  const emit = (at, end, part) => {
     if (at > cursor) parts.push({ text: text.slice(cursor, at) });
-    cursor = at + raw.length;
-    if (code !== undefined) parts.push({ tag: 'code', text: code });
-    else if (label !== undefined) parts.push({ text: label });
-    else if (separator) parts.push({ text: ' ' });
-    else if (match.groups.math !== undefined) {
-      const projected = match.groups.math.replace(projectMath, (_, operator, wrapper, body) => {
-        if (operator) return mathSymbols.get(operator);
-        return wrapper === 'mathcal' ? body.replace(/[A-Z]/g, (letter) => scriptLetters[letter.charCodeAt(0) - 65]) : body;
-      });
-      parts.push({ text: projected });
-    } else if (/^[*`]+$/.test(raw)) {
-      const before = text[at - 1] ?? '';
-      const after = text[cursor] ?? '';
-      const em = raw === '*' || raw === '**';
-      if (raw[0] === '*' && pathSeparator.test(before)) {
-        globEnd = globTailEnd(pathTail, text, cursor);
-        // Preserve terminal single-star wildcards on leaves without an extension.
-        if (openers.length) {
-          const terminal = terminalMarker.exec(text.slice(cursor, globEnd));
-          if (terminal) {
-            const pos = cursor + terminal.index;
-            const marker = terminal[1];
-            if (closingOpener(pos, marker) >= 0 && (marker === '**' ||
-              (leafExtension.test(text.slice(at, pos)) && !hasUnpairedCloser(text, globEnd)))) globEnd = pos;
-          }
-        }
-        parts.push({ text: raw });
-        continue;
-      }
-      const i = em ? closingOpener(at, raw) : -1;
-      if (i >= 0) {
-        const [{ part }] = openers.splice(i); // Do not cross an unclosed inner marker.
-        part.tag = raw === '**' ? 'strong' : 'em';
+    if (part) parts.push(part);
+    cursor = end;
+  };
+
+  for (const { 0: raw, index: at, groups } of text.matchAll(token)) {
+    const { prefix, code, label, line, space, marker, path } = groups;
+    const end = at + raw.length;
+    if (prefix || line) {
+      openers.length = 0;
+      pathWord = false;
+      emit(at, end, line ? { text: ' ' } : null);
+    } else if (space) {
+      pathWord = false;
+      if (space.includes('-')) emit(at, end, { text: ' ' });
+    } else if (code !== undefined) emit(at, end, { tag: 'code', text: code });
+    else if (label !== undefined && !pathWord) emit(at, end, { text: label });
+    else if (path || label !== undefined) {
+      // Don't style a path/glob, or use any of its stars to close earlier prose.
+      openers.length = 0;
+      pathWord = true;
+    } else if (marker) {
+      const before = text[at - 1];
+      const after = text[end];
+      const opener = openers.findIndex(({ width }) => width === marker.length);
+      if (!pathWord && opener >= 0 && before && !/\s/.test(before) &&
+          (!after || closeBoundary.test(after)) &&
+          (after !== '.' || !text[end + 1] || closeBoundary.test(text[end + 1]))) {
+        const [{ part }] = openers.splice(opener);
+        part.tag = marker === '**' ? 'strong' : 'em';
         part.text = '';
-        parts.push({ close: true, text: '' });
+        emit(at, end, { close: true, text: '' });
       } else {
-        const opensPath = em && pathStart.test(after);
-        const leading = !parts.length && !opensPath;
-        const token = cursor >= end && em ? /\S+$/.exec(text.slice(0, cursor))?.[0] ?? '' : '';
-        const stem = token.slice(0, -1);
-        const plainStem = stem.replace(/\[[^\]\s]+\]|\{[^{}\s]+\}/g, 'x');
-        const trailing = cursor >= end && !(em && (before === '.' || pathSeparator.test(token) ||
-          (raw === '*' && (/(?:^|[^*])\*(?!\*)/.test(plainStem) || stem !== plainStem) && extensionStart.test(plainStem))));
-        const opening = !opensPath && canOpen(text, at, cursor);
-        // Only the initial marker can open emphasis; stars inside the filename
-        // are literal. A later closing marker can still pair with the opener.
-        const filenameEnd = opening || !before ? filenameGlobEnd(text, before, raw, cursor) : cursor;
-        const preserveGlob = filenameEnd > cursor;
-        if (preserveGlob) globEnd = filenameEnd;
-        // A plain filename can be clipped at the preview edge without an ellipsis.
-        const clipped = leading || trailing || (opening && (truncated ||
-          (!preserveGlob && raw === '**' && cjkOpenBoundary.test(before) && globTailEnd(filenameTail, text, cursor) === end)));
-        const part = { text: (em || raw === '`') && clipped && !preserveGlob ? '' : raw };
-        parts.push(part);
-        if (em && opening) {
-          const previous = openers.findIndex((entry) => entry.marker === raw);
-          // A literal filename glob must not replace an outer emphasis opener.
-          if (previous < 0 || !preserveGlob) {
-            if (previous >= 0) openers.splice(previous, 1);
-            openers.push({ marker: raw, part });
-          }
-        }
+        cjkJoin.lastIndex = at;
+        if (!pathWord && marker.length <= 2 && after && !/\s/.test(after) && !pathStart.test(after) &&
+            (!before || openBoundary.test(before) || cjkJoin.test(text))) {
+          if (opener >= 0) openers.splice(opener);
+          const part = { text: marker };
+          openers.push({ width: marker.length, part });
+          emit(at, end, part);
+        } else if (before && !/\s/.test(before)) openers.length = 0;
       }
     }
+    // Dollar spans need no projection: leaving them in the pending text keeps them literal.
   }
   if (cursor < text.length) parts.push({ text: text.slice(cursor) });
   return parts;
@@ -196,7 +86,7 @@ export function renderMarkdownInline(text) {
       const node = document.createElement(part.tag);
       if (part.tag === 'code') {
         node.className = 'md-code';
-        node.append(document.createTextNode(part.text));
+        node.textContent = part.text;
       } else parents.push(node);
       parent.append(node);
     } else if (part.text) parent.append(document.createTextNode(part.text));

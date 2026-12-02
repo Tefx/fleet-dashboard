@@ -37,298 +37,119 @@ function setupDom(t) {
 const textContent = (node) => node.text ?? node.children.map(textContent).join('');
 const shape = (node) => node.text ?? [node.tag, node.className, node.children.map(shape)];
 
-test('inline Markdown builds a fragment with nested code, strong, emphasis and separate literal text', (t) => {
+function assertLiteral(source) {
+  assert.equal(stripMarkdown(source), source);
+  const fragment = renderMarkdownInline(source);
+  assert.equal(fragment.textContent, source);
+  assert.ok(fragment.children.every((node) => typeof node.text === 'string'), source);
+}
+
+test('inline Markdown builds a fragment with nested code, strong, emphasis and text-only links', (t) => {
   setupDom(t);
-  const source = '### **Read `src/*.mjs`** - *review* [`guide`](https://example.com/a(b)) and `x - y`';
+  const source = '### **Read `src/*.mjs`, then *review* [`guide`](https://example.com/a(b))** - `x - y`';
   const projected = renderMarkdownInline(source);
   assert.deepEqual(shape(projected), ['#fragment', '', [
-    ['strong', '', ['Read ', ['code', 'md-code', ['src/*.mjs']]]], ' ',
-    ['em', '', ['review']], ' ', '`guide`', ' and ', ['code', 'md-code', ['x - y']],
+    ['strong', '', ['Read ', ['code', 'md-code', ['src/*.mjs']], ', then ', ['em', '', ['review']], ' ', '`guide`']],
+    ' ', ['code', 'md-code', ['x - y']],
   ]]);
-  assert.equal(stripMarkdown(source), 'Read src/*.mjs review `guide` and x - y');
-  assert.equal(textContent(projected), stripMarkdown(source));
+  assert.equal(stripMarkdown(source), 'Read src/*.mjs, then review `guide` x - y');
+  assert.equal(projected.textContent, stripMarkdown(source));
 });
 
-test('leading block markers and flattened list joins disappear without stripping interior hashes', (t) => {
+test('leading block markers and spaced hyphens flatten without stripping interior hashes', (t) => {
   setupDom(t);
-  for (const marker of ['#', '##', '###', '####', '#####', '######', '>', '-', '*', '1.', '23.']) {
-    const source = `${marker} One - Two\r\n${marker} Three`;
-    assert.equal(textContent(renderMarkdownInline(source)), 'One Two Three');
+  for (const marker of ['#', '######', '>', '-', '*', '1.', '23.']) {
+    const source = `${marker} One - - Two\r\n  ${marker} Three`;
+    assert.equal(renderMarkdownInline(source).textContent, 'One Two Three');
     assert.equal(stripMarkdown(source), 'One Two Three');
   }
-  const literal = 'issue #123, foo # bar, C#, F#, #tag, ####### literal';
-  for (const [source, plain] of [
-    [`请看：**重要更新**，以及*次要说明*！\n### Check the **signed release** - ${literal} \`### literal\``,
-      `请看：重要更新，以及次要说明！ Check the signed release ${literal} ### literal`],
-    ['请看：**重要更新**！\n# Check', '请看：重要更新！ Check'],
-    ['build ## 2', 'build ## 2'],
-    ...[2, 3, 4, 5, 6].map((size) => [`Intro\t${'#'.repeat(size)}\tHeading`, `Intro\t${'#'.repeat(size)}\tHeading`]),
-  ]) {
-    assert.equal(textContent(renderMarkdownInline(source)), plain);
-    assert.equal(stripMarkdown(source), plain);
-  }
+  assertLiteral('issue #123, foo # bar, C#, F#, #tag, ####### literal');
   assert.equal(stripMarkdown('> ### **Title**'), 'Title');
   assert.equal(stripMarkdown(null), '');
   assert.deepEqual(renderMarkdownInline('').children, []);
 });
 
-test('inline LaTeX projects named symbols and wrappers without altering currency or code', (t) => {
+test('leading emoji survive block marker stripping, with adjacent CJK emphasis', (t) => {
   setupDom(t);
-  const formula = String.raw`$x \le y \neq z \to 2 \times 3 \ge \dots \text{on }\mathcal{S}$`;
-  const mathText = 'x ≤ y ≠ z → 2 × 3 ≥ … on 𝒮';
-  const source = `Price $5.00–$10 and $20; **${formula}**; code \`${formula}\`.`;
+  const input = '### 📖查看：**更新**，以及*说明*！\n- ✍🏽 Keep 🧑‍🔧 inside';
+  const projected = renderMarkdownInline(input);
+  assert.deepEqual(shape(projected), ['#fragment', '', [
+    '📖查看：', ['strong', '', ['更新']], '，以及', ['em', '', ['说明']], '！', ' ', '✍🏽 Keep 🧑‍🔧 inside',
+  ]]);
+  assert.equal(stripMarkdown(input), '📖查看：更新，以及说明！ ✍🏽 Keep 🧑‍🔧 inside');
+  assert.equal(projected.textContent, stripMarkdown(input));
+  assertLiteral('✅');
+});
+
+test('bare paths, globs and unmatched delimiters stay literal', (t) => {
+  setupDom(t);
+  for (const source of [
+    '*.mjs **/src README.* src/**/foo*',
+    'Match *worker.mjs and *worker_[ab].log or *worker_{build*,test*}.log',
+    '备注：*测试*.脚本…', '*file*.*', 'Artifacts: release*.tar.gz*…',
+    String.raw`*Review src\*.mjs*`, '**Review src/*.mjs**', '*see [ab]*', '**see {a,b}**',
+    'src/[abc](pattern)', '*Clipped', '**unfinished…', 'end*', 'Clipped`', '`src/…',
+    'build_123*opaque node**id run`id foo/bar_baz',
+  ]) assertLiteral(source);
+  const source = '*Unpaired then **clean**; *next* and src/**/foo*';
+  const fragment = renderMarkdownInline(source);
+  assert.equal(fragment.textContent, '*Unpaired then clean; next and src/**/foo*');
+  assert.deepEqual(fragment.children.filter((node) => node.tag).map(shape), [
+    ['strong', '', ['clean']], ['em', '', ['next']],
+  ]);
+  assert.equal(stripMarkdown(source), fragment.textContent);
+});
+
+test('dollar formulas retain delimiters and inline syntax, and currency remains readable', (t) => {
+  setupDom(t);
+  assertLiteral(String.raw`$x * y \le \mathcal{S}$ and $$a - b * c$$`);
+  assertLiteral('$*a* + `b` + [c](d)$ and $2 - *a*$');
+  const source = 'Price $5.00–$10; **total** $20; code `$x * y$`';
   const projected = renderMarkdownInline(source);
   assert.deepEqual(shape(projected), ['#fragment', '', [
-    'Price $5.00–$10 and $20; ', ['strong', '', [mathText]], '; code ', ['code', 'md-code', [formula]], '.',
+    'Price $5.00–$10; ', ['strong', '', ['total']], ' $20; code ', ['code', 'md-code', ['$x * y$']],
   ]]);
-  assert.equal(stripMarkdown(source), `Price $5.00–$10 and $20; ${mathText}; code ${formula}.`);
-  for (const [input, expected] of [
-    [String.raw`结果：$2 \times 3$，$\le$。`, '结果：2 × 3，≤。'],
-    [String.raw`$5, then $x \to 2$; literal \$100 / $USD / $x$ / $\unknown$`,
-      String.raw`$5, then x → 2; literal \$100 / $USD / $x$ / $\unknown$`],
-    [String.raw`$5 and $10; src\text{logs}\*.mjs; build ## 2`, String.raw`$5 and $10; src\text{logs}\*.mjs; build ## 2`],
-  ]) {
-    assert.equal(stripMarkdown(input), expected);
-    assert.equal(textContent(renderMarkdownInline(input)), expected);
-  }
+  assert.equal(stripMarkdown(source), 'Price $5.00–$10; total $20; code $x * y$');
+  assert.equal(projected.textContent, stripMarkdown(source));
 });
 
-test('inline prose retains leading emoji and their modifiers, including next to CJK', (t) => {
+test('long runs of incomplete tokens stay literal without hiding later clean spans', (t) => {
   setupDom(t);
-  const input = '### 📖查看：**更新**，src/**/*.mjs\n- ✍️ Editing *worker.[ch] – keep 🔧 inside';
-  const expected = '📖查看：更新，src/**/*.mjs ✍️ Editing *worker.[ch] – keep 🔧 inside';
-  assert.equal(stripMarkdown(input), expected);
-  const rendered = renderMarkdownInline(input);
-  assert.equal(textContent(rendered), expected);
-  assert.deepEqual(emphasisNodes(rendered), [['strong', '更新']]);
-  assert.equal(stripMarkdown('📖 **/src `🔧`'), '📖 **/src 🔧');
-  assert.equal(stripMarkdown('✅'), '✅');
-  assert.equal(stripMarkdown('✍🏽 Nunc summary updated'), '✍🏽 Nunc summary updated');
-  assert.equal(stripMarkdown('🔧tools/**/*.mjs'), '🔧tools/**/*.mjs');
-  assert.equal(stripMarkdown('🧑‍🔧 New tool'), '🧑‍🔧 New tool');
+  const prefix = `[link](unfinished`.repeat(10000) + ' '.repeat(10000) + '***'.repeat(10000);
+  const source = `${prefix}\n*clean*`;
+  const fragment = renderMarkdownInline(source);
+  assert.equal(fragment.textContent, `${prefix} clean`);
+  assert.deepEqual(shape(fragment.children[fragment.children.length - 1]), ['em', '', ['clean']]);
+  assert.equal(stripMarkdown(source), fragment.textContent);
 });
 
-test('clipped edge markers disappear without modifying opaque interior bytes or path globs', (t) => {
+test('Cito rows and tooltips agree on emoji, clean emphasis, literal paths and formulas', (t) => {
   setupDom(t);
-  const opaque = 'build_123*opaque node**id run`id foo/bar_baz src/*.mjs';
-  for (const [source, plain] of [
-    [opaque, opaque], ['**Clipped ' + opaque, 'Clipped ' + opaque], [`${opaque} tail*`, `${opaque} tail`],
-    ['*Clipped', 'Clipped'], ['Clipped**', 'Clipped'], ['`Clipped', 'Clipped'], ['Clipped`', 'Clipped'],
-    ['Clipped*…', 'Clipped…'], ['src/foo*…', 'src/foo*…'],
-    ['Please **review … and che…', 'Please review … and che…'],
-    ['Please *review … and che…', 'Please review … and che…'],
-    ['Please `src/…', 'Please src/…'],
-    ['Please `src/tools/hel…', 'Please src/tools/hel…'],
-    ['Check **worker.mjs before deploying…', 'Check worker.mjs before deploying…'],
-    ['**build.mjs…', 'build.mjs…'], ['**worker.mjs', 'worker.mjs'], ['**build.mjs', 'build.mjs'],
-    ['*review', 'review'], ['`src/', 'src/'],
-    ['Match *test.mjs then *review … and che…', 'Match *test.mjs then review … and che…'],
-    [`Please **review ${opaque}…`, `Please review ${opaque}…`],
-    ['Keep **bold** and `src/*.mjs` but *sk…', 'Keep bold and src/*.mjs but sk…'],
-    ['### **Clipped', 'Clipped'], ['*.mjs **/src README.* src/**/foo*', '*.mjs **/src README.* src/**/foo*'],
-    ['Use *this* then src/*.mjs.', 'Use this then src/*.mjs.'],
-    ['**See *this* and `a*b`**', 'See this and a*b'],
-  ]) {
-    assert.equal(stripMarkdown(source), plain, source);
-    assert.equal(textContent(renderMarkdownInline(source)), plain, source);
-  }
-});
-
-test('literal filename globs survive at the start of previews and inside prose', (t) => {
-  setupDom(t);
-  for (const glob of ['*test.mjs', '*worker_*.log', '*worker_[ab].log', '*worker_{a,b}.log', '*worker.[ch]',
-    '*worker_{build*,test*}.log', '*.mjs', 'src/**/foo*', 'foo/*.mjs']) {
-    for (const prefix of ['', 'Match ']) {
-      for (const suffix of [' before review.', ' before rev…', '…', '']) {
-        const source = `${prefix}${glob}${suffix}`;
-        const rendered = renderMarkdownInline(source);
-        assert.equal(textContent(rendered), source, source);
-        assert.ok(rendered.children.every((node) => typeof node.text === 'string'), source);
-        assert.equal(stripMarkdown(source), source, source);
-      }
-    }
-  }
-  for (const [marker, tag, filename] of [
-    ['*', 'em', 'test.mjs'], ['*', 'em', 'worker_[ab].log'], ['*', 'em', 'worker.[ch]'],
-    ['*', 'em', 'worker_{build*,test*}.log'], ['**', 'strong', 'worker.mjs'],
-  ]) {
-    const source = `${marker}${filename} and logs${marker}…`;
-    assert.deepEqual(shape(renderMarkdownInline(source)), ['#fragment', '', [
-      [tag, '', [`${filename} and logs`]], '…',
-    ]]);
-    assert.equal(stripMarkdown(source), `${filename} and logs…`);
-  }
-});
-
-const globEmphasisCases = [
-  ['Upgrade to [v1.2]*…', 'Upgrade to [v1.2]…'],
-  ['Upgrade to [v1.2]*', 'Upgrade to [v1.2]'],
-  ['Upgrade to {v1.2}*…', 'Upgrade to {v1.2}…'],
-  ['*[v1.2]*', '[v1.2]', 'em', '[v1.2]'],
-  ['**worker.mjs', 'worker.mjs'],
-  ['Artifacts: worker[12].mjs*', 'Artifacts: worker[12].mjs*'],
-  ['Artifacts: worker[12].mjs*…', 'Artifacts: worker[12].mjs*…'],
-  ['Artifacts: worker{dev,prod}.mjs*', 'Artifacts: worker{dev,prod}.mjs*'],
-  ['Artifacts: worker{dev,prod}.mjs*…', 'Artifacts: worker{dev,prod}.mjs*…'],
-  ['Artifacts: [v1.2].txt*', 'Artifacts: [v1.2].txt*'],
-  ['Artifacts: *.tar.gz*…', 'Artifacts: *.tar.gz*…'],
-  ['Artifacts: *.tar.gz*', 'Artifacts: *.tar.gz*'],
-  ['Artifacts: release*.tar.gz*…', 'Artifacts: release*.tar.gz*…'],
-  ['Artifacts: release*.tar.gz*', 'Artifacts: release*.tar.gz*'],
-  ['Artifacts: *.[ch]*…', 'Artifacts: *.[ch]*…'],
-  ['Artifacts: worker.[ch]*…', 'Artifacts: worker.[ch]*…'],
-  ['Artifacts: worker.[ch]*', 'Artifacts: worker.[ch]*'],
-  ['Artifacts: worker.{js,mjs}*…', 'Artifacts: worker.{js,mjs}*…'],
-  ['Artifacts: foo.bar[12]*…', 'Artifacts: foo.bar[12]*…'],
-  ['*worker.[ch]', '*worker.[ch]'],
-  ['*worker_{build*,test*}.log', '*worker_{build*,test*}.log'],
-  ['Artifacts: release**.tar.gz*…', 'Artifacts: release**.tar.gz…'],
-  ['test.mjs*…', 'test.mjs…'],
-  ['src/*.tar.gz*', 'src/*.tar.gz*'],
-  [String.raw`Artifacts: src\foo.tar.gz*…`, String.raw`Artifacts: src\foo.tar.gz*…`],
-  ['Clipped*…', 'Clipped…'],
-  ['Clipped*', 'Clipped'],
-  ['*test.mjs and logs*…', 'test.mjs and logs…', 'em', 'test.mjs and logs'],
-  ['*Review src/**/foo.mjs* and src/*.mjs* now', 'Review src/**/foo.mjs* and src/*.mjs now', 'em', 'Review src/**/foo.mjs* and src/*.mjs'],
-  ['*Review src/*.mjs* and *other src/*.mjs* now', 'Review src/*.mjs and other src/*.mjs now', 'em', 'Review src/*.mjs', 'other src/*.mjs'],
-  ['*Review src/**/foo.mjs* and tests* now', 'Review src/**/foo.mjs* and tests now', 'em', 'Review src/**/foo.mjs* and tests'],
-  ['*Review src/**/foo.mjs* now', 'Review src/**/foo.mjs now', 'em', 'Review src/**/foo.mjs'],
-  ['*Review src/*.mjs* and *other*', 'Review src/*.mjs and other', 'em', 'Review src/*.mjs', 'other'],
-  ['*Review src/*.mjs* and `logs*`', 'Review src/*.mjs and logs*', 'em', 'Review src/*.mjs'],
-  ['**Review src/*.mjs** now', 'Review src/*.mjs now', 'strong', 'Review src/*.mjs'],
-  ['**Review src/*.mjs**?', 'Review src/*.mjs?', 'strong', 'Review src/*.mjs'],
-  ['**Review src/*.mjs**?!', 'Review src/*.mjs?!', 'strong', 'Review src/*.mjs'],
-  ['*Review src/*.mjs*?', 'Review src/*.mjs?', 'em', 'Review src/*.mjs'],
-  ['*Review src/**/foo* and tests* now', 'Review src/**/foo* and tests now', 'em', 'Review src/**/foo* and tests'],
-  ['*Review src/**/foo*…', 'Review src/**/foo*…'],
-  ['*Check src/*.mjs and src/**/foo*…', 'Check src/*.mjs and src/**/foo*…'],
-  ['*Review src/**/.env*…', 'Review src/**/.env*…'],
-  ['*Review src/**/README.*…', 'Review src/**/README.*…'],
-  ['**Review src/**/foo**?', 'Review src/**/foo?', 'strong', 'Review src/**/foo'],
-  ['*Check *worker.mjs* now', 'Check *worker.mjs now', 'em', 'Check *worker.mjs'],
-  ['*Check *worker.mjs*?', 'Check *worker.mjs?', 'em', 'Check *worker.mjs'],
-].map(([source, plain, tag, ...texts]) => [source, plain, texts.map((text) => [tag, text])]).concat([
-  ['*Review src/*.mjs* and **scan src/*.mjs* for tests**', 'Review src/*.mjs and scan src/*.mjs* for tests',
-    [['em', 'Review src/*.mjs'], ['strong', 'scan src/*.mjs* for tests']]],
-  ['*Review src/*.mjs* and **bold** and tests* now', 'Review src/*.mjs* and bold and tests now',
-    [['em', 'Review src/*.mjs* and bold and tests', [['strong', 'bold']]]]],
-  ['*Review src/*.mjs* and **scan src/*.mjs** and src/*.mjs* now', 'Review src/*.mjs* and scan src/*.mjs and src/*.mjs now',
-    [['em', 'Review src/*.mjs* and scan src/*.mjs and src/*.mjs', [['strong', 'scan src/*.mjs']]]]],
-]);
-
-const emphasisNodes = (fragment) => fragment.children.filter((node) => node.tag === 'em' || node.tag === 'strong')
-  .map((node) => {
-    const nested = emphasisNodes(node);
-    return nested.length ? [node.tag, node.textContent, nested] : [node.tag, node.textContent];
-  });
-
-test('CJK punctuation delimits paired emphasis and clipped markers', (t) => {
-  setupDom(t);
-  const cases = [
-    ['请看：**重要更新**，以及*次要说明*！', '请看：重要更新，以及次要说明！',
-      [['strong', '重要更新'], ['em', '次要说明']]],
-    ...Array.from('：，。、；！？', (mark) => [`甲${mark}**更新**${mark}乙`, `甲${mark}更新${mark}乙`, [['strong', '更新']]]),
-    ...['（）', '【】', '「」', '《》'].map(([open, close]) =>
-      [`${open}**测试**${close}`, `${open}测试${close}`, [['strong', '测试']]]),
-    ...['が', 'か\u3099'].map((letter) => [`${letter}*${letter}*！`, `${letter}${letter}！`, [['em', letter]]]),
-    ['请看：**未闭合…', '请看：未闭合…', []],
-    ['「*未闭合…', '「未闭合…', []],
-    ['…未闭合**', '…未闭合', []],
-    ['…未闭合*', '…未闭合', []],
-  ];
-  for (const [source, plain, emphasized] of cases) {
-    const rendered = renderMarkdownInline(source);
-    assert.deepEqual(emphasisNodes(rendered), emphasized, source);
-    assert.equal(textContent(rendered), plain, source);
-    assert.equal(stripMarkdown(source), plain, source);
-  }
-});
-
-test('path globs preserve interior wildcards but allow matching emphasis at the path end', (t) => {
-  setupDom(t);
-  for (const [marker, tag] of [['**', 'strong'], ['*', 'em']]) {
-    for (const path of ['src/*.mjs', 'src/**/foo.mjs', String.raw`src\*.mjs`, 'src/*worker_{build*,test*}.log',
-      'src/*.[ch]', 'src/*worker.{build*,test*}']) {
-      for (const suffix of [' now', '', '…', '.']) {
-        const body = `Review ${path}`;
-        const source = `${marker}${body}${marker}${suffix}`;
-        const fragment = renderMarkdownInline(source);
-        const [styled, ...rest] = fragment.children;
-        assert.equal(styled.tag, tag, source);
-        assert.equal(styled.textContent, body, source);
-        assert.equal(rest.map(textContent).join(''), suffix, source);
-        assert.equal(stripMarkdown(source), body + suffix, source);
-      }
-    }
-  }
-  for (const [source, plain, emphasized] of [
-    ...globEmphasisCases,
-    ['查看 *worker.[ch] 或 src/*.mjs', '查看 *worker.[ch] 或 src/*.mjs', []],
-    ['构建：*worker.[ch]，src/*.mjs', '构建：*worker.[ch]，src/*.mjs', []],
-    ['备注：*测试*.js…', '备注：*测试*.js…', []],
-    ...['*が*.js', '*か\u3099*.js', '*café*.txt', '*cafe\u0301*.txt', 'src/*か\u3099*.js', 'src/*cafe\u0301*.txt'].map((glob) =>
-      [`备注：${glob}…`, `备注：${glob}…`, []]),
-    ['*Review src/*か\u3099*.js*。', 'Review src/*か\u3099*.js。', [['em', 'Review src/*か\u3099*.js']]],
-    ['备注：**worker?.mjs…', '备注：**worker?.mjs…', []],
-    ['备注：**测试*.js…', '备注：**测试*.js…', []],
-    ['备注：**worker[１２].mjs…', '备注：**worker[１２].mjs…', []],
-    ['备注：**worker{开发,生产}.mjs…', '备注：**worker{开发,生产}.mjs…', []],
-    ['备注：*版Ⅳ*.脚本…', '备注：*版Ⅳ*.脚本…', []],
-    ['*查看 src/*.脚本*。', '查看 src/*.脚本。', [['em', '查看 src/*.脚本']]],
-    ['构建：**release*.tar.gz*…', '构建：**release*.tar.gz*…', []],
-    ['Check **release*.tar.gz*…', 'Check release*.tar.gz*…', []],
-    ['构建：**worker.mjs…', '构建：worker.mjs…', []],
-    ['请看：**重要.js', '请看：重要.js', []],
-    ['请看：**重要.js**！', '请看：重要.js！', [['strong', '重要.js']]],
-    ['构建：**release*.tar.gz**。', '构建：release*.tar.gz。', [['strong', 'release*.tar.gz']]],
-    ['查看：*Review src/*.mjs*，以及测试*。', '查看：Review src/*.mjs*，以及测试。',
-      [['em', 'Review src/*.mjs*，以及测试']]],
-    ['查看：*Review src/*.mjs*。', '查看：Review src/*.mjs。', [['em', 'Review src/*.mjs']]],
-    ['**See src/**/foo*', 'See src/**/foo*', []],
-    ['**See src/*.{build*,test*}', 'See src/*.{build*,test*}', []],
-    ['*Review src/*.mjs**', 'Review src/*.mjs**', []],
-    ['**Review src/*.mjs***', 'Review src/*.mjs***', []],
-    ['*Review src/*.mjs*.log', 'Review src/*.mjs*.log', []],
-  ]) {
-    const rendered = renderMarkdownInline(source);
-    assert.deepEqual(emphasisNodes(rendered), emphasized, source);
-    assert.equal(textContent(rendered), plain, source);
-    assert.equal(stripMarkdown(source), plain, source);
-  }
-});
-
-test('Cito rows and tooltips agree on emoji, path emphasis, literal globs, and clipped markers', (t) => {
-  setupDom(t);
-  const globs = 'src/**/foo*, src/*.mjs, *worker_[ab].log, *worker.[ch], *worker_{build*,test*}.log';
-  for (const [source, plain, emphasized] of [
-    ...globEmphasisCases,
-    ['✅', '✅', []],
-    ['> ✍️ **Nunc** summary updated', '✍️ Nunc summary updated', [['strong', 'Nunc']]],
-    ['*Review src/*.mjs* now', 'Review src/*.mjs now', [['em', 'Review src/*.mjs']]],
-    ['**See src/**/foo*', 'See src/**/foo*', []],
-    [`Match ${globs}. Check **worker.mjs before deploying…`, `Match ${globs}. Check worker.mjs before deploying…`, []],
-  ]) {
-    const target = new Element('section');
-    renderCito(target, { lifecycle: 'running', now_ms: 1000,
-      signals: [{ from_label: 'Alice', to_label: 'Bob', unread: true, ts: 0, text: source }],
-    }, false, true, { markdown, createStatusIcon });
-    const [row] = target.children[0].children[1].children;
-    const [age, route, body] = row.children;
-    assert.deepEqual([age.textContent, route.textContent, body.textContent], ['1s ago', 'AliceBob', `● ${plain}`], source);
-    const arrow = route.children[1];
-    assert.equal(arrow.className, 'ico cito-arrow');
-    assert.equal(arrow.children[0].attributes.viewBox, '0 0 12 8');
-    assert.deepEqual(emphasisNodes(body.children[1]), emphasized, source);
-    assert.equal(row.title, `1s ago · Alice → Bob · Unread · ${plain}`, source);
-  }
+  const source = '> ✍️ **Review** src/**/*.mjs and $x*y$';
+  const plain = '✍️ Review src/**/*.mjs and $x*y$';
+  const target = new Element('section');
+  renderCito(target, { lifecycle: 'running', now_ms: 1000,
+    signals: [{ from_label: 'Alice', to_label: 'Bob', unread: true, ts: 0, text: source }],
+  }, false, true, { markdown, createStatusIcon });
+  const [row] = target.children[0].children[1].children;
+  const [age, route, body] = row.children;
+  assert.deepEqual([age.textContent, route.textContent, body.textContent], ['1s ago', 'AliceBob', `● ${plain}`]);
+  const arrow = route.children[1];
+  assert.equal(arrow.className, 'ico cito-arrow');
+  assert.equal(arrow.children[0].attributes.viewBox, '0 0 12 8');
+  assert.deepEqual(shape(body.children[1]), ['#fragment', '', ['✍️ ', ['strong', '', ['Review']], ' src/**/*.mjs and $x*y$']]);
+  assert.equal(row.title, `1s ago · Alice → Bob · Unread · ${plain}`);
 });
 
 test('inline projection never creates raw HTML elements or navigable links', (t) => {
   setupDom(t);
-  const label = '<img src=x>';
-  const source = `[${label}](javascript:void(0)) **<b>Text</b>**`;
-  assert.deepEqual(shape(renderMarkdownInline(source)), ['#fragment', '', [label, ' ', ['strong', '', ['<b>Text</b>']]]]);
-  assert.equal(stripMarkdown(source), `${label} <b>Text</b>`);
+  const label = '<img src=x onerror=alert(1)>';
+  const source = `[${label}](javascript:void(0)) **<input autofocus>** \`<script>alert(1)</script>\``;
+  assert.deepEqual(shape(renderMarkdownInline(source)), ['#fragment', '', [
+    label, ' ', ['strong', '', ['<input autofocus>']], ' ', ['code', 'md-code', ['<script>alert(1)</script>']],
+  ]]);
+  assert.equal(stripMarkdown(source), `${label} <input autofocus> <script>alert(1)</script>`);
+  assertLiteral('<script>alert(1)</script>');
 });
 
 test('all 12 status icons have distinct monochrome 16×16 geometry and consistent aliases', (t) => {
