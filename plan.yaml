@@ -16636,7 +16636,7 @@ phases:
       \ paths or personal hostnames"
   - id: v10.21
     name: Symmetric Canonical/Provisional ID Projection in Cito Graph observeSignals
-    status: claimed
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- Keep `src/collectors/cito-collector.mjs`\
       \ and `src/core/cito-model.mjs` 100% untouched.\n- In `web/cito-graph.mjs:observeSignals`,\
@@ -16693,6 +16693,28 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T13:59:21.065481Z'
+    done_at: '2026-12-02T14:04:18.663578+00:00'
+    evidence: "## Implementation Receipt\n- Commit: e47b9262f94e8750c699ffe698d580f68a5e7694\
+      \ (fast-forward merged onto main; worktree removed)\n- `web/cito-graph.mjs:observeSignals`:\
+      \ replaced asymmetric alias branch with symmetric `(canonicalIds, provisionalIds)`\
+      \ projection so correlated `osc` deliveries record `receipt_aliases` (evicting\
+      \ provisional `signal.id`) while `sqlite` deliveries record `signal.id` (evicting\
+      \ provisional `receipt_aliases`), preserving `SIGNAL_HISTORY_LIMIT = 4096` FIFO\
+      \ order and guaranteeing `K_sql in scene.seen && K_osc not in scene.seen` across\
+      \ cold-start OSC fallback joins, missed SQLite polls, and post-eviction literal\
+      \ recovery.\n- `test/web-widgets.test.mjs` & `test/live-smoke.test.mjs`: added\
+      \ deterministic unit + committed Chromium real-SQLite cold-start fallback join\
+      \ -> old-row eviction -> literal SQLite recovery regressions (`0 -> 0 -> 1 ->\
+      \ 1`) alongside existing SQLite-first, OSC-first, and missed-SQLite-frame sequences.\n\
+      - `SCOPE_BOUNDARY_CLOSE`: multi-cycle reuse of identical synthetic string IDs\
+      \ across `> 4096`-item `SIGNAL_HISTORY_LIMIT` eviction or multi-hub non-UUID\
+      \ literal collisions is explicitly non-blocking once the symmetric `(canonicalIds,\
+      \ provisionalIds)` invariant holds.\n- Checks:\n  - `node --test test/web-widgets.test.mjs\
+      \ test/web-es2020-lint.test.mjs test/collectors-cito.test.mjs` (96 pass, 0 fail,\
+      \ 0 skip)\n  - `FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=<playwright-module-path>\
+      \ node --test --test-name-pattern 'receipt|alias|fallback|cross-panel' test/live-smoke.test.mjs`\
+      \ (7 pass, 0 fail, 0 skip)\n  - `git diff --check` exit 0; `src/**`, `extensions/**`,\
+      \ `bin/**`, `package.json`, `Dockerfile`, and `deploy/tizen/**` untouched"
   - id: v10.uiux-delta-4
     name: Post-v10.21 DELTA Chromium Cold-Start Fallback Recovery, 4-Stage Collision
       & TV Audit
