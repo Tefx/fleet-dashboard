@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, open } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { access, open, stat } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
+import { clipUtf8, preview as c7Preview, previewIdentity, stripLegacyToolEmoji } from '../src/core/c7-redact.mjs';
 import { validHostSys } from '../src/core/host-sys.mjs';
 import { personaIcon } from '../src/core/persona.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
@@ -12,6 +13,7 @@ const MAX_PLAN_BYTES = 1024 * 1024;
 const PULSE_MS = 5_000;
 const TRAIL_LIMIT = 8;
 const GIT_COOLDOWN_MS = 10_000;
+const GIT_PULSE_MS = 30_000;
 const gitExec = promisify(execFile);
 const SUPERVISOR_SYMBOL = Symbol.for('larva.0.9.native-subagent-supervisor');
 const BEGIN = '\x1b]7501;';
@@ -23,181 +25,8 @@ const text = (value) => typeof value === 'string' ? value : '';
 const plain = (value) => stripVTControlCharacters(text(value)).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').trim();
 const bytes = (value) => Buffer.byteLength(value, 'utf8');
 
-function clip(value, limit) {
-  if (bytes(value) <= limit) return value;
-  let used = 0;
-  let end = 0;
-  for (const char of value) {
-    used += bytes(char);
-    if (used > limit) break;
-    end += char.length;
-  }
-  return value.slice(0, end);
-}
-
-const SHELL_STOP = /[ \n;&|<>()]/;
-const KV_STOP = /[ \n;,]/;
-const HEADER = /(?:(?:proxy-)?authorization|cookie|set-cookie|x-api-key) *:/iy;
-const BASIC_BEARER = /(?:basic|bearer)(?: *: *| +)/iy;
-const OPTION = /(--(?:header|user|proxy-user|oauth2-bearer))(?:=| +)|(-[hu]) */iy;
-// A failed scheme probe cannot restart inside a maximal scheme-character run.
-const URL_SPAN = /(?<![a-z\d+.-])[a-z][a-z\d+.-]*:\/\/[^ \n<>"'`]+/i;
-const REDACTED = '[redacted]';
-const REDACTED_URL = '[redacted URL]';
-
-function spaceEnd(source, i) {
-  while (source[i] === ' ') i++;
-  return i;
-}
-
-const isQuote = (c) => c === '"' || c === "'";
-
-// Quotes and escapes cannot extend a word past a physical line.
-function quoteEnd(source, start) {
-  const quote = source[start];
-  let i = start + 1;
-  for (; i < source.length && source[i] !== '\n'; i++) {
-    if (source[i] === quote) return i + 1;
-    if (quote === '"' && source[i] === '\\' && i + 1 < source.length && source[i + 1] !== '\n') i++;
-  }
-  return i;
-}
-
-function wordEnd(source, start, stop = SHELL_STOP) {
-  let i = start;
-  for (; i < source.length && !stop.test(source[i]);) {
-    if (isQuote(source[i])) {
-      i = quoteEnd(source, i);
-      continue;
-    }
-    if (source[i] === '\\' && i + 1 < source.length && source[i + 1] !== '\n') i++;
-    i++;
-  }
-  return i;
-}
-
-function credentialEnd(source, start) {
-  const quoted = isQuote(source[start]);
-  const body = quoted ? spaceEnd(source, start + 1) : start;
-  HEADER.lastIndex = body;
-  if (HEADER.test(source)) {
-    if (quoted) return wordEnd(source, start);
-    // An unquoted credential header has no reliable value delimiter besides the line break.
-    const lineEnd = source.indexOf('\n', HEADER.lastIndex);
-    return lineEnd === -1 ? source.length : lineEnd;
-  }
-  BASIC_BEARER.lastIndex = body;
-  if (!BASIC_BEARER.test(source)) return start;
-  if (quoted) return wordEnd(source, start);
-  const value = BASIC_BEARER.lastIndex;
-  const end = wordEnd(source, value);
-  return end !== value ? end : start;
-}
-
-function withUrlSpans(source, candidates) {
-  return source.includes('://') ? new RegExp(`(${URL_SPAN.source})|${candidates.source}`, 'gi') : candidates;
-}
-
-function scrubStructured(source) {
-  const candidates = withUrlSpans(source, /(?<!\w)[abcpsx]|["']|(?<![^ \n;&|()])-/gi);
-  const parts = [];
-  let copied = 0;
-  for (let match; (match = candidates.exec(source));) {
-    const start = match.index;
-    let end;
-    let marker = REDACTED;
-    if (match[1]) {
-      // A credential value starting with // can also look like a URL scheme.
-      HEADER.lastIndex = start;
-      if (HEADER.test(source)) {
-        end = credentialEnd(source, start);
-      } else {
-        if (!/[@?#]|auth|token|secret|password/i.test(match[1])) continue;
-        end = candidates.lastIndex;
-        marker = REDACTED_URL;
-      }
-    } else if (match[0] === '-') {
-      OPTION.lastIndex = start;
-      const option = OPTION.exec(source);
-      if (!option) continue;
-      const value = spaceEnd(source, OPTION.lastIndex);
-      const flag = option[1] ?? option[2];
-      const name = flag.toLowerCase();
-      if (name === '--header' || name === '-h') {
-        end = credentialEnd(source, value);
-        if (isQuote(source[value])) marker = `${flag} ${REDACTED}`;
-      } else {
-        end = wordEnd(source, value);
-      }
-      if (end === value) continue;
-    } else {
-      end = credentialEnd(source, start);
-      if (end === start) continue;
-    }
-    parts.push(source.slice(copied, start), marker);
-    copied = candidates.lastIndex = end;
-  }
-  return parts.length ? parts.join('') + source.slice(copied) : source;
-}
-
-function scrubMatches(source, candidates, valueEnd) {
-  const parts = [];
-  let copied = 0;
-  for (let match; (match = candidates.exec(source));) {
-    const after = candidates.lastIndex;
-    const end = valueEnd(match, after);
-    if (end === after) continue;
-    parts.push(source.slice(copied, match.index), REDACTED);
-    copied = candidates.lastIndex = end;
-  }
-  return parts.length ? parts.join('') + source.slice(copied) : source;
-}
-
-function scrubJsonCredentials(source) {
-  const key = /(?<!\\)("(?:[^"\\\n]|\\[^\n])*")[ \n]*:[ \n]*(?=")/g;
-  const credential = /^(?:api[ _-]?key|(?:access|refresh)[ _-]?token|token|secret|password|passwd|(?:proxy-)?authorization|bearer|x-api-key|(?:set-)?cookie)$/i;
-  return scrubMatches(source, key, ([, raw], after) => {
-    let decoded;
-    try { decoded = JSON.parse(raw); } catch { return after; }
-    return credential.test(decoded) ? quoteEnd(source, after) : after;
-  });
-}
-
-function scrubAssignments(source) {
-  // Failed identifier probes cannot restart inside a run. Standalone URLs are
-  // not assignments, though an assignment can still have a URL as its value.
-  const key = /(?<![\w.-])(?:--)?(?:(?:api[ _-]?key|access[ _-]?token|refresh[ _-]?token|token|password|passwd|secret)\b["']?(?: *[:=] *| +)|[a-z_][\w.-]* *= *)/gi;
-  return scrubMatches(source, withUrlSpans(source, key), (match, after) => {
-    if (match[1]) return after;
-    return source.startsWith(REDACTED_URL, after) ? after + REDACTED_URL.length : wordEnd(source, after, KV_STOP);
-  });
-}
-
-function scrubTokens(source) {
-  // Consume a full first segment even when its tail fails. In particular,
-  // a hyphen inside a segment must not restart a failed scan at another eyJ.
-  const jwt = /\beyJ[\w-]+/g;
-  const tail = /\.[\w-]+\.[\w-]+/y;
-  return scrubMatches(source, jwt, (_match, after) => {
-    tail.lastIndex = after;
-    return tail.test(source) ? tail.lastIndex : after;
-  }).replace(/\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[\w-]+/g, REDACTED);
-}
-
-// C7: sanitize the complete string before measuring or clipping any preview.
-// Tool arguments, tool error messages, and raw tool output are never used as previews.
-function preview(value, limit, format = (lines) => lines) {
-  const lines = stripVTControlCharacters(text(value)).replace(/\r\n?/g, '\n')
-    .replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ');
-  const clean = scrubTokens(scrubAssignments(scrubStructured(scrubJsonCredentials(lines))));
-  return clip(format(clean).replace(/\n+/g, ' ').trim().toWellFormed(), limit);
-}
-
-// These identifiers participate in exact downstream joins: omit, never clip or rewrite.
-function identity(value, limit) {
-  return typeof value === 'string' && value.length > 0 && bytes(value) <= limit &&
-    preview(value, limit) === value ? value : undefined;
-}
+// Strip terminal formatting before handing display text to the ANSI-free C7 core.
+const preview = (value, limit, format) => c7Preview(stripVTControlCharacters(text(value)), limit, format);
 
 function frame(id, state, app, msg, title, progress) {
   const parts = [...(id ? [`id=${id}`] : []), `state=${state}`];
@@ -338,7 +167,7 @@ function projectPlan(source, claims = new Map()) {
   for (const p of phases) {
     p.done = p.claimed = 0;
     for (const s of p.steps) {
-      if (doneStep(s)) { p.done++; doneIds.add(s.id); doneIds.add(`${p.id}.${s.id}`); }
+      if (doneStep(s)) { p.done++; doneIds.add(s.id); }
       const claim = claims.get(s.id) ?? claims.get(`${p.id}.${s.id}`);
       if (s.status === 'pending' && claim) { s.status = 'claimed'; s.claimed_by = claim.agent; }
       if (claimedStep(s)) p.claimed++;
@@ -355,7 +184,7 @@ function projectPlan(source, claims = new Map()) {
   let activePhase;
   let last_phase = null;
   for (const p of phases) {
-    const id = identity(p.id, 128);
+    const id = previewIdentity(p.id, 128);
     if (!id) continue;
     const inPipeline = p.status !== 'done' && pipeline.length < 6;
     if (trail.length === TRAIL_LIMIT && !inPipeline && p !== selected && p !== tail) continue;
@@ -380,8 +209,8 @@ function projectPlan(source, claims = new Map()) {
     }
     const unfinished = priority.flat();
     const steps = unfinished.slice(0, 12).flatMap(({ step, locked }) => {
-      const id = identity(step.id, 128);
-      const depends_on = step.depends_on.map((dep) => identity(dep, 128));
+      const id = previewIdentity(step.id, 128);
+      const depends_on = step.depends_on.map((dep) => previewIdentity(dep, 128));
       // An incomplete edge list would advertise a different DAG. Omit the row instead.
       if (!id || depends_on.includes(undefined)) return [];
       return { id, name: preview(step.name, 44), status: preview(step.status, 24),
@@ -418,42 +247,49 @@ async function readPlan(cwd) {
     const source = override && await readBounded(resolve(cwd, override)).catch(() => null);
     return source ? projectPlan(source) : null;
   }
-  // Check a local plan or the nearest Git root, including its linked worktree's common directory.
+
+  let path;
+  let gitDir;
+  let commonDir;
   for (let dir = cwd; ; dir = dirname(dir)) {
     const marker = join(dir, '.git');
-    const repo = await access(marker).then(() => true, () => false);
-    const paths = [];
-    const claims = new Map();
-    if (repo) {
+    if (!gitDir && await access(marker).then(() => true, () => false)) {
       const link = /^gitdir: (.+)$/.exec((await readBounded(marker, 4096).catch(() => '') ?? '').trimEnd());
-      const gitDir = link ? resolve(dir, link[1]) : marker;
-      const common = link ? (await readBounded(join(gitDir, 'commondir'), 4096).catch(() => null))?.trimEnd() : null;
-      const commonDir = common ? resolve(gitDir, common) : gitDir;
-      if (common) paths.push(join(dirname(commonDir), 'plan.yaml'));
-      paths.push(join(dir, 'plan.yaml'));
-      try {
-        const head = await readBounded(join(gitDir, 'HEAD'), 4096);
-        const branch = /^ref: refs\/heads\/(.+)$/.exec(head?.trimEnd())?.[1];
-        const data = object(JSON.parse(await readBounded(join(commonDir, 'vectl', 'claims.json'))));
-        for (const [key, value] of Object.entries(data)) {
-          if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-          const claim = value;
-          if (claim.branch && claim.branch !== branch) continue;
-          const id = typeof claim.step_id === 'string' ? claim.step_id : key.split(':').at(-1);
-          if (ID.test(id)) claims.set(id, claim);
-        }
-      } catch { /* Claims are optional; the persisted plan is still useful. */ }
-    } else if (dir === cwd) paths.push(join(dir, 'plan.yaml'));
-    for (const path of paths) {
-      try {
-        const source = await readBounded(path);
-        return source ? projectPlan(source, claims) : null;
-      } catch (error) {
-        if (object(error).code !== 'ENOENT') return null;
+      gitDir = link ? resolve(dir, link[1]) : marker;
+      const common = link && (await readBounded(join(gitDir, 'commondir'), 4096).catch(() => null))?.trimEnd();
+      commonDir = common ? resolve(gitDir, common) : gitDir;
+      if (gitDir !== commonDir) {
+        // Vectl resolves linked worktrees to the main root, even if its plan is absent.
+        const main = basename(commonDir) === '.git' && await stat(commonDir).then((s) => s.isDirectory(), () => false);
+        path = join(main ? dirname(commonDir) : cwd, 'plan.yaml');
+        break;
       }
     }
-    if (repo || dirname(dir) === dir) return null;
+    if (!path) {
+      const candidate = join(dir, 'plan.yaml');
+      if (await access(candidate).then(() => true, (error) => error.code !== 'ENOENT')) path = candidate;
+    }
+    if ((path && gitDir) || dirname(dir) === dir) break;
   }
+  if (!path) return null;
+  const source = await readBounded(path).catch(() => null);
+  if (!source) return null;
+  const claims = new Map();
+  if (gitDir) {
+    try {
+      const head = await readBounded(join(gitDir, 'HEAD'), 4096);
+      const branch = /^ref: refs\/heads\/(.+)$/.exec(head?.trimEnd())?.[1];
+      const data = object(JSON.parse(await readBounded(join(commonDir, 'vectl', 'claims.json'))));
+      for (const [key, value] of Object.entries(data)) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+        const claim = value;
+        if (claim.branch && claim.branch !== branch) continue;
+        const id = typeof claim.step_id === 'string' ? claim.step_id : key.split(':').at(-1);
+        if (ID.test(id)) claims.set(id, claim);
+      }
+    } catch { /* Claims are optional; the persisted plan is still useful. */ }
+  }
+  return projectPlan(source, claims);
 }
 
 function memorySlots(branch) {
@@ -474,14 +310,17 @@ function larva(statuses, branch) {
   const present = statuses.has('larva-persona') || statuses.has('larva') || statuses.has('larva-subagents') ||
     statuses.has('larva-reminders') || Boolean(saved);
   const label = /^(?:Larva:\s*|🎭\s*(?:⚠️?\s*)?)([\w.-]+)/i.exec(badge)?.[1];
-  const persona = identity(label ?? object(saved?.data).persona_id, 80);
-  const counts = /^(?:🤖|subagents:)\s*(\d+)(?:\s*·\s*(\d+)\s*🛑)?/iu.exec(plain(statuses.get('larva-subagents')));
-  const count = Number(counts?.[1] ?? 0) + Number(counts?.[2] ?? 0);
+  const persona = previewIdentity(label ?? object(saved?.data).persona_id, 80);
+  const segments = /^(?:🤖|subagents:)\s*(.*)$/iu.exec(plain(statuses.get('larva-subagents')))?.[1];
+  const count = segments?.split('·').reduce((sum, segment) => {
+    const number = /^\s*(\d+)\s*(?:[?❓❔🛑]\uFE0F?)?\s*$/u.exec(segment)?.[1];
+    return sum + Number(number ?? 0);
+  }, 0);
   return { persona: persona && persona !== 'none' ? persona : 'engineer', sub: Number.isSafeInteger(count) ? count : 0, present };
 }
 
 function toolName(value) {
-  return clip(preview(value, Infinity).replace(/^mcp__.+__/, ''), 64);
+  return clipUtf8(c7Preview(stripLegacyToolEmoji(stripVTControlCharacters(text(value)))).replace(/^mcp__.+__/, ''), 64);
 }
 
 export function summarizeToolCall(name, args) {
@@ -494,20 +333,20 @@ export function summarizeToolCall(name, args) {
       ? 'Running tests' : 'Running shell command';
   }
   if (['edit', 'write', 'read'].includes(low)) {
-    const path = clip(preview(rec.path, Infinity).split(/[\\/]/).at(-1), 44);
+    const path = clipUtf8(preview(rec.path).split(/[\\/]/).at(-1), 44);
     return `${low === 'read' ? 'Reading' : 'Editing'} ${path || 'file'}`;
   }
   if (low === 'grep' || low === 'find') return 'Searching files';
   if (low.includes('codegraph_explore')) return 'Exploring CodeGraph';
   if (low === 'larva_subagent') {
-    const target = identity(rec.persona_id, 36);
+    const target = previewIdentity(rec.persona_id, 36);
     return `Dispatching ${target && /^[\w.-]+$/.test(target) ? target : 'subagent'}`;
   }
   if (low === 'larva_subagent_wait' || low === 'larva_subagent_select') return 'Waiting on subagents';
   if (low.includes('vectl_claim')) return 'Claiming Vectl step';
   if (low.includes('vectl_complete')) return 'Completing Vectl step';
   if (low.includes('vectl_mutate')) return 'Updating Vectl plan';
-  return clip(tool, 48);
+  return clipUtf8(tool, 48);
 }
 
 // Only the two known receipt tools use this adapter. Results are never rendered as text.
@@ -600,6 +439,12 @@ async function captureSubagents(supervisor) {
   } catch { return null; }
 }
 
+async function gitStamp(gitDir) {
+  const times = await Promise.all(['HEAD', 'index'].map((name) =>
+    stat(join(gitDir, name), { bigint: true }).then(({ mtimeNs }) => mtimeNs, () => null)));
+  return times.join(':');
+}
+
 async function sampleGit(cwd, run, signal) {
   const git = async (...args) => {
     signal.throwIfAborted();
@@ -607,8 +452,10 @@ async function sampleGit(cwd, run, signal) {
       { cwd, signal, timeout: 3000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024, encoding: 'utf8' })).stdout;
   };
   try {
-    const porcelain = await git('status', '--porcelain=v1', '-z', '--no-renames');
     const [gitDir, commonDir] = (await git('rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir')).trimEnd().split('\n');
+    // Capture before reading status so a concurrent change remains visible to the next pulse.
+    const stamp = await gitStamp(gitDir);
+    const porcelain = await git('status', '--porcelain=v1', '-z', '--no-renames');
     const diff = (...revs) => git('diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--numstat', '-z', ...revs, '--');
     const changes = await diff('HEAD').catch(async () => `${await diff('--cached')}${await diff()}`);
     let ins = 0;
@@ -617,7 +464,8 @@ async function sampleGit(cwd, run, signal) {
       const row = /^(\d+)\t(\d+)\t/.exec(item);
       if (row) { ins += Number(row[1]); del += Number(row[2]); }
     }
-    return { dirty: porcelain.split('\0').length - 1, ins, del, ...(commonDir && gitDir !== commonDir ? { wt: true } : {}) };
+    const value = { dirty: porcelain.split('\0').length - 1, ins, del, ...(commonDir && gitDir !== commonDir ? { wt: true } : {}) };
+    return { value, gitDir, stamp };
   } catch { return null; }
 }
 
@@ -688,7 +536,7 @@ export default function rexStatusBridge(pi, {
     const nuncCount = slotRows.length || count(Number(nuncBadge?.replace(/^[↻!]/u, '')));
     const sm = s.ctx.sessionManager;
     const sessionId = sm.getSessionId();
-    const sid = identity(sessionId, 128);
+    const sid = previewIdentity(sessionId, 128);
     const rem = Number(/\d+/.exec(plain(statuses.get('larva-reminders') ?? statuses.get('reminders')))?.[0] ?? 0);
     const context = s.ctx.getContextUsage?.();
     const winTok = count(context?.contextWindow ?? s.ctx.model?.contextWindow);
@@ -726,7 +574,7 @@ export default function rexStatusBridge(pi, {
     }
     send(s, 'pi/detail', structured('pi/detail', 'pi', {
       intent, tools, in_flight: inFlight,
-      cito_tx: citoTx, subagents, git: s.git,
+      cito_tx: citoTx, subagents, git: s.git?.value ?? null,
       usage: { ...usage, ctx_tok: Number.isFinite(context?.tokens) ? count(context.tokens) : null, win_tok: winTok },
     }, [tools, subagents, citoTx, inFlight]));
     const slots = slotRows.slice(0, TRAIL_LIMIT).map((value) => ({
@@ -800,6 +648,16 @@ export default function rexStatusBridge(pi, {
     }).catch(() => { /* Optional telemetry must not disrupt the session. */ });
   }
 
+  async function pollGit(s) {
+    if (s.gitPending || s.gitInFlight) return;
+    const previous = s.git;
+    const due = monotonicClock() - s.lastGitAt >= GIT_PULSE_MS && !isEco(s, wallClock());
+    if (!due && (!previous || await gitStamp(previous.gitDir) === previous.stamp)) return;
+    if (active !== s || s.git !== previous || s.gitPending || s.gitInFlight) return;
+    s.gitPending = true;
+    refreshGit(s);
+  }
+
   function refreshSubagents(s) {
     const supervisor = globalThis[SUPERVISOR_SYMBOL] ?? process[SUPERVISOR_SYMBOL];
     if (!supervisor) { s.supervisorRows = null; return; }
@@ -819,7 +677,7 @@ export default function rexStatusBridge(pi, {
     s.polling = true;
     refreshSubagents(s);
     try {
-      const plan = await readPlan(s.ctx.cwd);
+      const [plan] = await Promise.all([readPlan(s.ctx.cwd), pollGit(s)]);
       if (active !== s) return;
       s.plan = plan;
       refreshTelemetry(s);
@@ -851,7 +709,7 @@ export default function rexStatusBridge(pi, {
       abort: new AbortController(), git: null, gitPending: true, gitInFlight: false, lastGitAt: -Infinity,
     };
     active = s;
-    // The public footer factory is Pi's supported read-only view of extension statuses.
+    // Borrow the public footer data without taking over Pi's footer rendering.
     ctx.ui.setFooter((tui, _theme, data) => {
       s.statuses = () => data.getExtensionStatuses();
       s.gitBranch = () => data.getGitBranch?.();
@@ -859,12 +717,9 @@ export default function rexStatusBridge(pi, {
       // On modern Pi the root record already has an owner. Do not overwrite its
       // prompt/compaction/retry state or clear its record on session replacement.
       s.nativeRoot = typeof tui.terminal.setProgramStatus === 'function';
-      return { invalidate() {}, render(width) {
-        // Bound columns conservatively and keep the other extensions' badges visible.
-        const footer = Array.from(s.statuses().values(), plain).filter(Boolean).join(' · ');
-        return footer ? [clip(footer, width)] : [];
-      } };
+      return { invalidate() {}, render: () => [] };
     });
+    ctx.ui.setFooter(undefined);
     process.once('exit', stop);
     s.pulse = scheduleInterval(() => poll(s).catch(() => { /* Retry on the next pulse. */ }), PULSE_MS);
     s.pulse?.unref?.();
@@ -944,9 +799,9 @@ export default function rexStatusBridge(pi, {
   pi.on('tool_execution_start', (event) => {
     if (!active) return;
     const name = toolName(event.toolName);
-    const persona = name === 'larva_subagent' ? identity(object(event.args).persona_id, 80) : undefined;
+    const persona = name === 'larva_subagent' ? previewIdentity(object(event.args).persona_id, 80) : undefined;
     const summary = summarizeToolCall(event.toolName, event.args);
-    active.inFlight.set(event.toolCallId, { id: identity(event.toolCallId, 128), name, summary, started_at: wallClock(),
+    active.inFlight.set(event.toolCallId, { id: previewIdentity(event.toolCallId, 128), name, summary, started_at: wallClock(),
       began: monotonicClock(), persona, nested: event.parentToolCallId !== undefined });
     refreshTelemetry(active);
     publish(active);
@@ -965,9 +820,9 @@ export default function rexStatusBridge(pi, {
     }
     if (!event.isError && name === 'cito_send') {
       const data = receipt(event.result, (r) => typeof r.to === 'string' && typeof r.signal_id === 'string');
-      const to = identity(data.to, 128);
-      const sig = identity(data.signal_id, 128);
-      const hub = identity(data.hub, 128);
+      const to = previewIdentity(data.to, 128);
+      const sig = previewIdentity(data.signal_id, 128);
+      const hub = previewIdentity(data.hub, 128);
       // Keep legacy unscoped hints, but never use them to establish a duplicate.
       if (to && sig && (data.hub === undefined || hub) &&
           !(hub && s.citoTx.some((row) => row.hub === hub && row.sig === sig))) {

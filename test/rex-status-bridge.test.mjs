@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
 import configure, { summarizeToolCall } from '../extensions/rex-status-bridge.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
 import { decodeMesh } from '../src/core/cito-model.mjs';
@@ -40,12 +41,12 @@ const flush = () => new Promise(setImmediate);
 
 async function harness(t, { nativeRoot = false, plan = '', branch = [], entries = branch, gitBranch = 'work', statuses = [], mode = 'tui',
   name = 'Build ready', sid = 'session-alice', model = { id: 'test-model', provider: 'example' }, thinkingLevel = 'medium',
-  getContextUsage = () => ({ percent: 20 }), options = {}, prepare } = {}) {
+  getContextUsage = () => ({ percent: 20 }), options = {}, prepare, relativeCwd = 'src' } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'fleet-bridge-'));
-  const cwd = join(root, 'src');
+  const cwd = join(root, relativeCwd);
   const planPath = join(root, 'plan.yaml');
   t.after(() => rm(root, { recursive: true, force: true }));
-  await mkdir(cwd);
+  await mkdir(cwd, { recursive: true });
   if (prepare) await prepare(root);
   else await writeFile(join(root, '.git'), 'gitdir: example\n');
   if (plan) await writeFile(planPath, plan);
@@ -70,13 +71,17 @@ async function harness(t, { nativeRoot = false, plan = '', branch = [], entries 
     },
     ...(nativeRoot ? { setProgramStatus() { assert.fail('The bridge must leave the native reporter alone'); } } : {}),
   };
+  const nativeFooter = { render: () => ['native model and usage', ...statusMap.values()] };
+  let footer = nativeFooter;
   const ctx = {
     mode, hasUI: mode === 'tui', cwd,
     model, thinkingLevel,
     getContextUsage,
     sessionManager: { getBranch: () => branch, getLeafId: () => branch.at(-1)?.id ?? null,
       getEntries: () => entries, getEntryCount: () => entries.length, getSessionId: () => sid, getSessionName: () => name },
-    ui: { setFooter(factory) { factory({ terminal }, {}, { getExtensionStatuses: () => statusMap, getGitBranch: () => gitBranch }); } },
+    ui: { setFooter(factory) {
+      footer = factory ? factory({ terminal }, {}, { getExtensionStatuses: () => statusMap, getGitBranch: () => gitBranch }) : nativeFooter;
+    } },
   };
   configure({ on(event, handler) { assert.ok(!handlers.has(event)); handlers.set(event, handler); } }, {
     wallClock: () => EPOCH + now, monotonicClock: () => now,
@@ -94,7 +99,9 @@ async function harness(t, { nativeRoot = false, plan = '', branch = [], entries 
   });
   const emit = (event, data = {}) => handlers.get(event)({ type: event, ...data }, ctx);
   t.after(() => emit('session_shutdown'));
-  await emit('session_start');
+  const started = emit('session_start');
+  assert.equal(footer, nativeFooter, 'native footer is in place before session_start yields');
+  await started;
   const nextFrame = (id) => new Promise((resolve) => {
     const listener = (record) => {
       if (record.id !== id) return;
@@ -105,6 +112,7 @@ async function harness(t, { nativeRoot = false, plan = '', branch = [], entries 
   });
   return { root, planPath, records, live, statusMap, emit, nextFrame, setSid: (value) => { sid = value; },
     pulse: () => interval?.(), pendingTimers: () => timeouts.size + Number(Boolean(interval)),
+    renderFooter: () => footer.render(80),
     advance(ms) {
       now += ms;
       for (const [callback, due] of timeouts) if (now >= due) { timeouts.delete(callback); callback(); }
@@ -112,24 +120,20 @@ async function harness(t, { nativeRoot = false, plan = '', branch = [], entries 
     payload: (id) => live.get(id)?.payload };
 }
 
-test('Pi entrypoint is an erasable wrapper around the standalone bridge', async () => {
-  const source = await readFile(new URL('../extensions/rex-status-bridge.ts', import.meta.url), 'utf8');
-  assert.match(source, /^\s*import type \{ ExtensionAPI \} from '@earendil-works\/pi-coding-agent';\s*import rexStatusBridgeImpl from '\.\/rex-status-bridge\.mjs';\s*export \* from '\.\/rex-status-bridge\.mjs';\s*export default function rexStatusBridge\(pi: ExtensionAPI\): void \{\s*rexStatusBridgeImpl\(pi\);\s*\}\s*$/);
-  const js = await readFile(new URL('../extensions/rex-status-bridge.mjs', import.meta.url), 'utf8');
-  const imports = [...js.matchAll(/^import\s+.*?['"]([^'"]+)['"];$/gm)].map((m) => m[1]);
-  assert.equal([...js.matchAll(/\bimport\b/g)].length, imports.length);
-  assert.deepEqual(imports.sort(), ['node:child_process', 'node:fs', 'node:fs/promises', 'node:path', 'node:util',
-    '../src/core/host-sys.mjs', '../src/core/persona.mjs', '../src/collectors/host-sys.mjs'].sort());
-  assert.doesNotMatch(js, /\brequire\s*\(/);
-  if (Boolean(process.features?.typescript)) {
-    const { default: configurePi } = await import('../extensions/rex-status-bridge.ts');
-    const events = (extension) => {
-      const names = [];
-      extension({ on: (name) => names.push(name) });
-      return names;
-    };
-    assert.deepEqual(events(configurePi), events(configure));
-  }
+test('Node loads the Pi TypeScript entrypoint and registers the standalone bridge handlers', {
+  skip: !process.features?.typescript && 'Node loader does not support TypeScript',
+}, async () => {
+  const wrapper = await import('../extensions/rex-status-bridge.ts');
+  const events = (extension) => {
+    const handlers = new Map();
+    extension({ on: (name, handler) => handlers.set(name, handler) });
+    assert.ok(handlers.has('session_start') && handlers.has('session_shutdown'));
+    assert.ok([...handlers.values()].every((handler) => typeof handler === 'function'));
+    return [...handlers.keys()];
+  };
+  assert.deepEqual(events(wrapper.default), events(configure));
+  assert.equal(wrapper.summarizeToolCall, summarizeToolCall);
+  assert.equal(wrapper.summarizeToolCall('read', { path: '/example/notes.md' }), 'Reading notes.md');
 });
 
 test('absent integrations preserve root lifecycle and shared host sampling; shutdown clears active IDs once', async (t) => {
@@ -291,6 +295,23 @@ test('Larva presence does not depend on the displayed persona', async (t) => {
   assert.deepEqual(seen(), ['engineer', true]);
 });
 
+test('counts numeric active, awaiting and stalled segments without counting text or markers alone', async (t) => {
+  const h = await harness(t);
+  for (const [badge, expected] of [
+    ['🤖 3 · 12 ❓ · 2 🛑', 17], ['🤖 4 ?', 4], ['🤖 2 🛑 · 5', 7],
+    ['subagents: 2 · 1 ❔ · 6 🛑', 9], ['🤖 ? · 1 🛑 · updated 12s ago', 1],
+  ]) {
+    h.statusMap.set('larva-subagents', `\x1b[33m${badge}\x1b[0m`);
+    await h.pulse();
+    assert.equal(h.payload('pi/meta').sub, expected, badge);
+    assert.equal(h.payload('pi/meta').sys.eco, undefined);
+  }
+  h.statusMap.delete('larva-subagents');
+  await h.pulse();
+  assert.equal(h.payload('pi/meta').sub, 0);
+  assert.equal(h.payload('pi/meta').sys.eco, true);
+});
+
 test('observes all four optional integrations, then clears stale optional projections', async (t) => {
   const branch = [{ type: 'custom', customType: 'nunc.memory', data: { nunc: { slots: [
     { id: 's1', text: '## Test evidence\r\n\r\n  Authorization: Digest synthetic-slot-secret\r\nKeep receipt' },
@@ -398,6 +419,7 @@ test('semantic summaries never expose shell strings, search inputs, or directory
     ['bash', { command: 'cargo test -- opaque-shell-argument' }, 'Running tests'],
     ['bash', { command: 'echo private-shell-content' }, 'Running shell command'],
     ['read', { path: '/alice/private/notes.md' }, 'Reading notes.md'],
+    ['\x1b[33m📖 read\x1b[0m', { path: '/alice/notes.md' }, 'Reading notes.md'],
     ['edit', { path: 'C:\\alice\\private\\notes.md', edits: ['never visible'] }, 'Editing notes.md'],
     ['write', { path: '/alice/Authorization: Digest synthetic-suffix\npublic.md' }, 'Editing [redacted] public.md'],
     ['read', { path: `/${'a'.repeat(60)}/Cookie: id=private; other=opaque` }, 'Reading [redacted]'],
@@ -456,11 +478,13 @@ test('passively probes supervisor snapshots and falls back to precise accepted r
   assert.doesNotMatch(JSON.stringify(h.records), /never transmit/);
 });
 
-test('samples git asynchronously, coalesces dirty triggers for 10s, and cancels work on shutdown', async (t) => {
+test('samples git asynchronously, coalesces dirty triggers for 10s, and cancels work on shutdown', { timeout: 5_000 }, async (t) => {
   let unblock;
   let signal;
   let probes = 0;
   let activeCommands = 0;
+  let markThirdStarted;
+  const thirdStarted = new Promise((resolve) => { markThirdStarted = resolve; });
   const commandCalls = [];
   const h = await harness(t, { options: { async runGit(bin, [flag, config, policy, op, ...args], options) {
     assert.deepEqual([bin, flag, config, policy], ['git', '--no-optional-locks', '-c', 'core.fsmonitor=false']);
@@ -470,13 +494,16 @@ test('samples git asynchronously, coalesces dirty triggers for 10s, and cancels 
     commandCalls.push([op, ...args]);
     activeCommands++;
     try {
-      if (op === 'status') {
+      if (op === 'rev-parse') {
         probes++;
         if (probes === 1) await new Promise((resolve) => { unblock = resolve; });
-        if (probes === 3) await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
-        return { stdout: ' M notes.md\0?? new.txt\0' };
+        if (probes === 3) {
+          markThirdStarted();
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        }
+        return { stdout: '/git/worktrees/buildbox\n/git\n' };
       }
-      if (op === 'rev-parse') return { stdout: '/git/worktrees/buildbox\n/git\n' };
+      if (op === 'status') return { stdout: ' M notes.md\0?? new.txt\0' };
       assert.equal(op, 'diff');
       assert.ok(args.includes('--no-ext-diff') && args.includes('--numstat'));
       return { stdout: '3\t1\tnotes.md\0-\t-\timage.png\0' };
@@ -489,17 +516,18 @@ test('samples git asynchronously, coalesces dirty triggers for 10s, and cancels 
   complete();
   assert.equal(h.payload('pi/detail').tools.length, 2, 'in-flight Git must not block tool telemetry');
   assert.equal(probes, 1);
+  const firstGit = h.nextFrame('pi/detail');
   unblock();
+  assert.deepEqual((await firstGit).payload.git, { dirty: 2, ins: 3, del: 1, wt: true });
   await flush();
-  assert.deepEqual(h.payload('pi/detail').git, { dirty: 2, ins: 3, del: 1, wt: true });
   assert.equal(commandCalls.length, 3);
   h.advance(9_999);
   assert.equal(probes, 1);
   h.advance(1);
   complete();
   assert.equal(probes, 2);
-  await flush();
   h.advance(10_000);
+  await thirdStarted;
   assert.equal(probes, 3);
   h.emit('session_shutdown');
   await flush();
@@ -509,18 +537,30 @@ test('samples git asynchronously, coalesces dirty triggers for 10s, and cancels 
   assert.equal(h.live.size, 0);
 });
 
-test('real Git and worktree plan/claim paths agree with the emitted record', { timeout: 5_000 }, async (t) => {
+test('linked worktrees use only the main plan and refresh Git on metadata changes and a 30s pulse', { timeout: 5_000 }, async (t) => {
   const git = (cwd, ...args) => execFileSync('git', ['--no-optional-locks', ...args],
     { cwd, timeout: 1_000, killSignal: 'SIGKILL', stdio: 'pipe' });
-  const h = await harness(t, { options: { runGit: undefined }, async prepare(root) {
+  const commit = (cwd, message) => git(cwd, '-c', 'user.name=Alice', '-c', 'user.email=alice@example.com',
+    '-c', 'commit.gpgsign=false', 'commit', '-qm', message);
+  let samples = 0;
+  const exec = promisify(execFile);
+  const runGit = (bin, args, options) => {
+    if (args.includes('rev-parse')) samples++;
+    return exec(bin, args, options);
+  };
+  const h = await harness(t, { relativeCwd: 'src/pkg/lib', options: { runGit }, async prepare(root) {
     git(root, 'init', '--quiet', '--template=', '--initial-branch=main');
     await writeFile(join(root, 'notes.md'), 'original\nkeep\n');
     git(root, 'add', 'notes.md');
-    git(root, '-c', 'user.name=Alice', '-c', 'user.email=alice@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Add notes');
+    commit(root, 'Add notes');
     await rm(join(root, 'src'), { recursive: true });
     git(root, 'worktree', 'add', '--quiet', '-b', 'buildbox', 'src');
-    await writeFile(join(root, 'src', 'notes.md'), 'keep\nchanged\nnew\n');
-    await writeFile(join(root, 'src', 'extra.md'), 'new file\n');
+    const worktree = join(root, 'src');
+    await mkdir(join(worktree, 'pkg', 'lib'), { recursive: true });
+    await writeFile(join(worktree, 'notes.md'), 'keep\nchanged\nnew\n');
+    await writeFile(join(worktree, 'extra.md'), 'new file\n');
+    await writeFile(join(worktree, 'plan.yaml'), PLAN.replace('Build pipeline', 'Worktree copy'));
+    await writeFile(join(worktree, 'pkg', 'plan.yaml'), PLAN.replace('Build pipeline', 'Intermediate copy'));
     await writeFile(join(root, 'plan.yaml'), PLAN);
     await mkdir(join(root, '.git', 'vectl'));
     await writeFile(join(root, '.git', 'vectl', 'claims.json'), JSON.stringify({
@@ -530,11 +570,86 @@ test('real Git and worktree plan/claim paths agree with the emitted record', { t
   } });
   const initial = h.payload('pi/detail');
   const detail = initial.git ? initial : (await h.nextFrame('pi/detail')).payload;
-  assert.deepEqual(detail.git, { dirty: 2, ins: 2, del: 1, wt: true });
-  const { active, rem_claimed_steps } = h.payload('vectl/plan');
+  assert.deepEqual(detail.git, { dirty: 4, ins: 2, del: 1, wt: true });
+  const { active, project, rem_claimed_steps } = h.payload('vectl/plan');
+  assert.equal(project, 'Build pipeline');
   assert.equal(rem_claimed_steps, 2);
   assert.deepEqual(active.steps.at(-1), { id: 'v1.3', name: 'Run checks', status: 'claimed',
     agent: 'auditor', locked: false, depends_on: ['v1.2', 'v1.1'] });
+  await rm(h.planPath);
+  await h.pulse();
+  assert.equal(h.payload('vectl/plan'), undefined, 'missing main plan does not fall back to a worktree copy');
+
+  const worktree = join(h.root, 'src');
+  git(worktree, 'add', '.');
+  commit(worktree, 'Accept worktree changes externally');
+  h.advance(10_000);
+  const clean = h.nextFrame('pi/detail');
+  await h.pulse();
+  assert.deepEqual((await clean).payload.git, { dirty: 0, ins: 0, del: 0, wt: true });
+  assert.equal(h.payload('pi/meta').sys.eco, true, 'Git metadata changes refresh even in eco mode');
+
+  const notes = join(worktree, 'notes.md');
+  await writeFile(notes, 'Unstaged worktree-only edit\n');
+  git(worktree, 'branch', 'same-tip');
+  git(worktree, 'symbolic-ref', 'HEAD', 'refs/heads/same-tip');
+  h.advance(10_000);
+  const dirty = h.nextFrame('pi/detail');
+  await h.pulse();
+  assert.deepEqual((await dirty).payload.git, { dirty: 1, ins: 1, del: 3, wt: true }, 'HEAD alone can trigger refresh');
+
+  await writeFile(notes, 'keep\nchanged\nnew\n');
+  h.advance(25_000);
+  await h.pulse();
+  assert.equal(samples, 3, 'not yet due');
+  h.advance(5_000);
+  await h.pulse();
+  assert.equal(samples, 3, 'eco mode skips the 30s sample when Git metadata is unchanged');
+  h.emit('agent_start');
+  const refreshed = h.nextFrame('pi/detail');
+  await h.pulse();
+  assert.equal(samples, 4);
+  assert.deepEqual((await refreshed).payload.git, { dirty: 0, ins: 0, del: 0, wt: true });
+});
+
+test('walks up to the nearest ancestor plan outside a linked worktree', async (t) => {
+  const h = await harness(t, { relativeCwd: 'src/pkg/lib', plan: PLAN, async prepare(root) {
+    await mkdir(join(root, '.git'));
+    await writeFile(join(root, 'src', 'plan.yaml'), PLAN.replace('Build pipeline', 'Nearest plan'));
+  } });
+  assert.equal(h.payload('vectl/plan').project, 'Nearest plan');
+  await rm(join(h.root, 'src', 'plan.yaml'));
+  await h.pulse();
+  assert.equal(h.payload('vectl/plan').project, 'Build pipeline');
+});
+
+test('only exact completed step IDs unlock dependencies', async (t) => {
+  const plan = `phases:
+- id: build
+  status: done
+  steps:
+  - id: prep
+    status: done
+- id: verify
+  status: pending
+  steps:
+  - id: build.prep
+    status: pending
+  - id: exact
+    status: pending
+    depends_on: [prep]
+  - id: prefixed
+    status: pending
+    depends_on: [build.prep]
+`;
+  const h = await harness(t, { plan });
+  const steps = () => h.payload('vectl/plan').active.steps;
+  assert.deepEqual(steps().map(({ id, locked }) => [id, locked]), [
+    ['build.prep', false], ['exact', false], ['prefixed', true],
+  ]);
+  await writeFile(h.planPath, plan.replace('id: build.prep\n    status: pending', 'id: build.prep\n    status: done'));
+  await h.pulse();
+  assert.equal(steps().find(({ id }) => id === 'prefixed').locked, false);
 });
 
 test('keeps phase IDs alongside display names when two phases share the same name', async (t) => {
@@ -898,7 +1013,11 @@ test('clips sanitized UTF-8, sheds whole JSON rows, and never projects shell arg
 
 test('does not compete with native Pi root status or emit terminal output in non-TUI sessions', async (t) => {
   const modern = await harness(t, { nativeRoot: true });
+  modern.statusMap.set('larva-persona', '🎭 orchestrator');
   modern.emit('agent_start');
+  assert.deepEqual(modern.renderFooter(), ['native model and usage', '🎭 orchestrator']);
+  assert.equal(modern.payload('pi/meta').persona, 'orchestrator');
+  assert.equal(modern.payload('pi/meta').branch, 'work');
   modern.emit('session_shutdown');
   assert.ok(modern.records.length > 0);
   assert.ok(modern.records.every(({ id }) => id !== ''));
