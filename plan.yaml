@@ -20328,7 +20328,7 @@ phases:
   - id: v11.verify-delta-10
     name: 'Post-v11.19 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
       & Packaging'
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -20414,3 +20414,5 @@ phases:
     depends_on:
     - v11.19
     agent: integration-verifier
+    claimed_by: integration-verifier
+    claimed_at: '2026-12-02T23:05:07.433048Z'
