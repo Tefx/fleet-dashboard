@@ -5,8 +5,8 @@ const token = new RegExp([
   /(?<prefix>^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+)/,
   /(?<!`)`(?<code>[^`\r\n]+)`(?!`)/,
   /\[(?<label>[^\[\]\r\n]+)\]\((?:[^()[\]\s]|\([^()[\]\s]*\))*\)/,
-  // Numeric openers need an operator; prices must not swallow later inline tokens.
-  /(?<![\\$])(?:\$\$[^$\r\n]+\$\$(?!\$)|\$(?:(?![\s\d])|(?=\d+(?:[.,]\d+)*[\t ]*[=+*/^<>\\-]))[^$\r\n]*[^\s$]\$(?![\d$]))/,
+  // Require an operator after a number or coefficient term so prices don't swallow later tokens.
+  /(?<![\\$])(?:\$\$[^$\r\n]+\$\$(?!\$)|\$(?:(?![\s\d])|(?=\d+(?:[.,]\d+)*[A-Za-z]*[\t ]*[=+*/^<>\\-]))[^$\r\n]*[^\s$]\$(?![\d$]))/,
   /(?<line>[\r\n]+)|(?<space>[^\S\r\n]+(?:-[\t ]+)*)/,
   /(?<marker>\*+)|(?<path>[/\\[\]{}])/,
 ].map(({ source }) => source).join('|'), 'gm');

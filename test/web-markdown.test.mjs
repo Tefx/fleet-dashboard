@@ -113,6 +113,18 @@ test('dollar formulas retain delimiters and inline syntax, and currency remains 
   assert.equal(projected.textContent, stripMarkdown(source));
 });
 
+test('numeric coefficients preserve formula operators without consuming currency or emphasis', (t) => {
+  setupDom(t);
+  assertLiteral('$2x - y$');
+  const source = 'Price $5 - **total**: $2x - y$ - *estimate* $20';
+  const projected = renderMarkdownInline(source);
+  assert.deepEqual(shape(projected), ['#fragment', '', [
+    'Price $5', ' ', ['strong', '', ['total']], ': $2x - y$', ' ', ['em', '', ['estimate']], ' $20',
+  ]]);
+  assert.equal(stripMarkdown(source), 'Price $5 total: $2x - y$ estimate $20');
+  assert.equal(projected.textContent, stripMarkdown(source));
+});
+
 test('long runs of incomplete tokens stay literal without hiding later clean spans', (t) => {
   setupDom(t);
   const prefix = `[link](unfinished`.repeat(10000) + ' '.repeat(10000) + '***'.repeat(10000);
