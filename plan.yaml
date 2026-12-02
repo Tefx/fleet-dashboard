@@ -17162,3 +17162,646 @@ phases:
       ES2020 lint, and Chromium `sent`-canonical / cold-start / 4-stage regressions
       passed on both Node versions; `main` advanced only by `plan.yaml` (`d79f646`
       from `v10.uiux-delta-5`).'
+- id: v11
+  name: 'v0.9.0: Native-Substrate Sub-Engine Elimination & O(1) Envelope De-Bloat'
+  status: pending
+  gate: 'All v11 steps (v11.1..v11.5, v11.uiux, v11.verify, v11.gate) DONE; all five
+    diagnosed higher-order sub-engines are deleted by name (relax, fitText, getComputedTextLength,
+    getBBox, dockBadge, overlaps, reconcileReceipts, previousReceipts, receiptIdentity,
+    receipt_aliases, provisional_id, createCitoProjection, summaryLines, top-level
+    rails/edges/summary_lines, hasUnpairedCloser, filenameGlobEnd, globTailEnd, plainStem,
+    mathSymbols, scriptLetters, mathCommand, projectMath, inlineMath, darwinArgv,
+    /usr/bin/ruby); package.json is at 0.9.0 with dependencies: {}; docs/ARCHITECTURE.md,
+    docs/DESIGN.md, and README.md match v0.9.0; unfiltered node --test --test-concurrency=1
+    passes on both Node 26.x and Node 20.11.0; npm pack --dry-run, deploy/tizen/build-wgt.sh
+    --check, and Dockerfile non-root /health smoke pass; v11.uiux passes all 9 viewports
+    and 4 theme/dim states under Law I native-substrate calibration; v11.gate emits
+    schema-valid gate.report.v2 PASS bound to main HEAD.'
+  context: Consumes the converged 5fb63c5 Native-Substrate De-Bloat Audit Ledger pinned
+    at HEAD ead1391ee0fecf568e1ae7125079ff87357f4797 (v0.8.0). Eliminates five accreted
+    higher-order sub-engines (Pi_down-01..05) across 4 strictly file-disjoint Wave
+    1 parallel steps (v11.1..v11.4), aligns live E2E smoke + v0.9.0 manifest + docs
+    in Wave 2 (v11.5), and verifies via parallel read-only v11.uiux and v11.verify
+    before terminal v11.gate.
+  depends_on:
+  - v10
+  steps:
+  - id: v11.1
+    name: Stateless Cito <hub>:sig_ Ingress Normalization & Deletion of reconcileReceipts
+      + Legacy rails/edges/summary_lines
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [Pi_down-02-BE] extensions/rex-status-bridge.mjs and src/collectors/cito-collector.mjs
+      — Normalize qualified <hub>:<bare_sig> Cito signal IDs at ingress (cito_send
+      receipt capture and txHints ingestion) into canonical (hub, bare_sig) so OSC
+      outbound hints and SQLite rows under the same hub share the identical primary
+      signalKey(hub, bare_sig), retaining panel-scoped ["osc-receipt", panelKey, rawId]
+      only when hub is unknown.
+
+      - [Pi_down-02-BE] src/collectors/cito-collector.mjs, src/core/cito-model.mjs,
+      src/server/http-server.mjs — Delete reconcileReceipts(), previousReceipts cross-poll
+      state, receiptIdentity(), receipt_aliases, provisional_id, qualified-ID expansion
+      in indexEvidence(), and stateful createCitoProjection(); switch http-server.mjs
+      and cito-collector.mjs to call stateless projectCitoForPanels(observation, panels)
+      directly.
+
+      - [Pi_down-03] src/core/cito-model.mjs — Delete summaryLines(), top-level rails,
+      edges, standby_count, and summary_lines, and the duplicate raw-space layout(index,
+      rankEdges(...)) pass so buildCitoModel runs one ranking/admission pass and emits
+      canonical { lifecycle, db_status, source, unread_count, now_ms?, panel_bindings,
+      actors, routes, signals, topology_counts }.
+
+      - [Tests] Update test/rex-status-bridge.test.mjs, test/collectors-cito.test.mjs,
+      test/core-cito-model.test.mjs, and test/server-http.test.mjs to assert stateless
+      canonical output and normalized <hub>:sig_ identity without rails/edges/summary_lines/receipt_aliases/provisional_id.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Keep src/core/cito-model.mjs and src/collectors/cito-collector.mjs strictly
+      zero-DOM and zero-ANSI pure.
+
+      - Seam contract with parallel v11.2: projectCitoForPanels(observation, panels
+      = []) remains the exported stateless projection entry point and emits canonical
+      { lifecycle, db_status, source, unread_count, now_ms?, panel_bindings, actors,
+      routes, signals, topology_counts }.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: repository implementation inside allowed_paths;
+      rollback: git revert.
+
+      - scope.allowed_paths: ["extensions/rex-status-bridge.mjs", "src/collectors/cito-collector.mjs",
+      "src/core/cito-model.mjs", "src/server/http-server.mjs", "test/rex-status-bridge.test.mjs",
+      "test/collectors-cito.test.mjs", "test/core-cito-model.test.mjs", "test/server-http.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json", "bin/**"]
+
+      - protected_state: live port 4790 hub and live Rex sessions untouched.
+
+
+      Admit:
+
+      - Targeted backend/extension unit tests pass with 0 failures; grep confirms
+      zero remaining definitions or references to reconcileReceipts, receiptIdentity,
+      receipt_aliases, provisional_id, createCitoProjection, or summaryLines inside
+      allowed_paths.
+
+
+      Recovery:
+
+      - If an unowned test file references removed exports (such as test/web-widgets.test.mjs
+      or test/live-smoke.test.mjs), do not edit outside allowed_paths; those consumers
+      are owned by v11.2 and v11.5 respectively.'
+    verification: node --test test/rex-status-bridge.test.mjs test/collectors-cito.test.mjs
+      test/core-cito-model.test.mjs test/server-http.test.mjs
+    evidence_template: Files edited, deleted symbols confirmed, and node --test output
+      for rex-status-bridge, collectors-cito, core-cito-model, and server-http.
+    refs:
+    - AGENTS.md
+    - docs/ARCHITECTURE.md
+    - extensions/rex-status-bridge.mjs
+    - src/collectors/cito-collector.mjs
+    - src/core/cito-model.mjs
+    - src/server/http-server.mjs
+    agent: software-engineer
+  - id: v11.2
+    name: web/cito-graph.mjs O(1) Deterministic Slot Geometry, Native Text Truncation,
+      Fixed-Parameter Opaque Badges & Pure Set Signal Deduplication
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [Pi_down-01] web/cito-graph.mjs and web/styles.css — Delete four accreted
+      layout/measurement sub-engines: (1) relax() spring simulation, greedy slot reassignment,
+      and iterative lattice sliding; compute actor (x, y) coordinates in O(1) directly
+      from deterministic geometric slots (@Human centered/focal anchor, remaining
+      admitted actors on a deterministic ellipse or fixed grid within drawable bounds);
+      (2) fitText(), measure(), getComputedTextLength(), and getBBox() synchronous
+      SVG text-length probing; render actor labels and repo names via native CSS truncation
+      or bounded code-point truncation with paint-order: stroke halo backing and full
+      title tooltip; (3) dockBadge() 2D collision search, overlaps(), obstacles, and
+      dashed leader lines; anchor unread pills directly at fixed curve parameters
+      (t = 0.5 for pairUnread, t = 0.72 for directional laneUnread) using opaque var(--ground)
+      pill backing; (4) while (true) iterative actor-shrinking re-render loop in renderCito;
+      compute slot capacity in O(1) once from container dimensions, admit actors in
+      one pass, and fall back deterministically to .cito-route-list below minimum
+      drawable bounds.
+
+      - [Pi_down-02-FE] web/cito-graph.mjs:observeSignals — Simplify signal deduplication
+      to a pure Set check on signal.id with SIGNAL_HISTORY_LIMIT = 4096 FIFO eviction
+      and zero receipt_aliases or provisional_id branches.
+
+      - [Tests] test/web-widgets.test.mjs — Switch import from createCitoProjection
+      to stateless projectCitoForPanels, remove legacy rails/edges/summary_lines,
+      receipt_aliases/provisional_id, and spring/dockBadge assertions, and verify
+      O(1) deterministic slot rendering, 100% admitted-route drawing, fixed-parameter
+      unread pills, .cito-route-list fallback, and pure Set packet deduplication.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Preserve strict ES2020/M85 compatibility and textContent-only DOM updates
+      (zero innerHTML, no backdrop-filter or SVG feGaussianBlur).
+
+      - Seam contract with parallel v11.1: projectCitoForPanels is already exported
+      by src/collectors/cito-collector.mjs at base HEAD; test pure Set observeSignals
+      deduplication directly on canonical signal envelopes so test/web-widgets.test.mjs
+      passes both before and after v11.1 merges (post-merge closed-loop Producer->Consumer
+      verification executes in v11.5).
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: repository implementation inside allowed_paths;
+      rollback: git revert.
+
+      - scope.allowed_paths: ["web/cito-graph.mjs", "web/styles.css", "test/web-widgets.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json", "bin/**"]
+
+      - protected_state: live port 4790 hub and live Rex sessions untouched.
+
+
+      Admit:
+
+      - node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs passes
+      with 0 failures; zero definitions or calls remain for relax, fitText, getComputedTextLength,
+      getBBox, dockBadge, overlaps, receipt_aliases, or provisional_id in web/cito-graph.mjs.
+
+
+      Recovery:
+
+      - If an E2E smoke test in test/live-smoke.test.mjs expects removed DOM geometry
+      or leader lines, do not edit outside allowed_paths; v11.5 owns test/live-smoke.test.mjs
+      alignment.'
+    verification: node --test test/web-widgets.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: Deleted sub-engine symbols, O(1) slot/badge geometry behavior,
+      and node --test output for web-widgets and web-es2020-lint.
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/cito-graph.mjs
+    - web/styles.css
+    - test/web-widgets.test.mjs
+    agent: frontend-engineer
+  - id: v11.3
+    name: web/markdown-inline.mjs Single-Pass O(n) Inline Token Scanner
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [Pi_down-04] web/markdown-inline.mjs — Delete the two-pass glob/emphasis lookahead
+      state machine (hasUnpairedCloser, filenameGlobEnd, globTailEnd, plainStem) and
+      the LaTeX math symbol/calligraphic projection sub-engine (mathSymbols, scriptLetters,
+      mathCommand, projectMath, inlineMath), replacing them with a single-pass O(n)
+      inline projection scanner.
+
+      - [Contract] Preserve exact exports renderMarkdownInline(text) and stripMarkdown(text)
+      with textContent-only DOM construction (zero innerHTML, strict ES2020/M85 compatibility):
+      strip leading block markers (heading hashes, blockquote marker, unordered/ordered
+      list prefixes) while preserving leading prose emoji; render inline code spans
+      as code.md-code, markdown links as their label text, line breaks and spaced
+      hyphen separators as spaces, and clean bounded strong/emphasis spans when free
+      of path/glob delimiters (slash, backslash, square bracket, curly brace), leaving
+      bare globs/paths, dollar-delimited formulas, and unmatched delimiters as safe
+      literal text.
+
+      - [Tests] test/web-markdown.test.mjs — Prune coupled LaTeX and nested-glob combinatorial
+      matrices and assert safe inline code, emphasis, links, leading emoji preservation,
+      XSS safety, and literal readability of globs, paths, and math expressions.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Suppressing a dangling preview-edge asterisk or backtick immediately before
+      a trailing ellipsis is acceptable if done cleanly within the single O(n) pass
+      without multi-pass backtracking.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: repository implementation inside allowed_paths;
+      rollback: git revert.
+
+      - scope.allowed_paths: ["web/markdown-inline.mjs", "test/web-markdown.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json", "bin/**"]
+
+      - protected_state: live port 4790 hub and live Rex sessions untouched.
+
+
+      Admit:
+
+      - node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs passes
+      with 0 failures; zero definitions or references remain for hasUnpairedCloser,
+      filenameGlobEnd, globTailEnd, plainStem, mathSymbols, scriptLetters, mathCommand,
+      projectMath, or inlineMath.
+
+
+      Recovery:
+
+      - If an upstream prose snapshot in test/live-smoke.test.mjs expects legacy LaTeX
+      symbol rewriting, defer that update to v11.5 rather than editing outside allowed_paths.'
+    verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+    evidence_template: Deleted scanner/math symbols, preserved export behavior, and
+      node --test output for web-markdown and web-es2020-lint.
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/markdown-inline.mjs
+    - test/web-markdown.test.mjs
+    agent: frontend-engineer
+  - id: v11.4
+    name: bin/fleet-hub.mjs Pure Node/POSIX Handover Verification Without /usr/bin/ruby
+      FFI
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [Pi_down-05] bin/fleet-hub.mjs — Delete darwinArgv and the /usr/bin/ruby -rfiddle
+      sysctl(KERN_PROCARGS2) kernel-memory unpacker so daemon version handover has
+      zero dependency on macOS system Ruby or Fiddle.
+
+      - [Handover Contract] Under the cooperative local daemon boundary (partial S_local-coop),
+      preserve connectedOwner (lsof same-UID socket-endpoint check), ownsListener(pid,
+      target, port), and /health { ok: true, app: "fleet-hub", pid, version } verification;
+      on macOS verify same-UID node/nodejs process identity via ps -ww -p <pid> -o
+      uid=,ucomm= plus entrypoint extraction via ps -ww -p <pid> -o command= matching
+      /bin/fleet-hub.mjs (including install paths containing spaces), resolving relative
+      script paths via peerCwd(pid) and verifying realpathSync plus sibling package.json
+      name === "fleet-dashboard" and bin["fleet-hub"].
+
+      - [Tests] test/cli-hub.test.mjs — Update handover tests (including install paths
+      with spaces) and assert zero /usr/bin/ruby invocations.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Preserve Linux /proc/<pid>/cmdline handling untouched; ensure fail-closed
+      refusal when ps, lsof, or sibling package.json identity checks do not confirm
+      a same-UID fleet-hub daemon.
+
+
+      Boundary:
+
+      - owner: software-engineer; authority: repository implementation inside allowed_paths;
+      rollback: git revert.
+
+      - scope.allowed_paths: ["bin/fleet-hub.mjs", "test/cli-hub.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json"]
+
+      - protected_state: live port 4790 hub and live Rex sessions untouched (tests
+      must use ephemeral ports only).
+
+
+      Admit:
+
+      - node --test test/cli-hub.test.mjs passes with 0 failures; grep confirms zero
+      darwinArgv or /usr/bin/ruby references in bin/fleet-hub.mjs.
+
+
+      Recovery:
+
+      - Keep all test daemon launches on ephemeral high ports with guaranteed try/finally
+      SIGTERM cleanup; stop and report if OS process-inspection commands are unavailable
+      in the sandbox.'
+    verification: node --test test/cli-hub.test.mjs
+    evidence_template: Removed darwinArgv and /usr/bin/ruby FFI path, space-path macOS
+      handover verification, and node --test test/cli-hub.test.mjs output.
+    refs:
+    - AGENTS.md
+    - docs/ARCHITECTURE.md
+    - bin/fleet-hub.mjs
+    - test/cli-hub.test.mjs
+    agent: software-engineer
+  - id: v11.5
+    name: test/live-smoke.test.mjs Canonical Contraction Alignment, v0.9.0 Bump &
+      Architecture/Design Docs Sync
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [Closed-Loop Smoke Alignment] test/live-smoke.test.mjs — Align E2E smoke assertions
+      with merged v11.1..v11.4: replace legacy cito.rails, cito.edges, and cito.summary_lines
+      assertions with canonical cito.actors and cito.routes; replace synthetic receipt_aliases/provisional_id
+      smoke cases with a real closed-loop Producer->Consumer <hub>:sig_<hex> OSC-to-SQLite
+      single-pulse and distinct-signal test; update Cito constellation smoke assertions
+      to verify v11.2 O(1) deterministic slot geometry, fixed-parameter unread pills,
+      and .cito-route-list fallback.
+
+      - [Release Bump] package.json — Bump version to 0.9.0 while keeping dependencies:
+      {} and all existing package metadata unchanged.
+
+      - [Docs Sync] README.md, docs/ARCHITECTURE.md, and docs/DESIGN.md — Sync documentation
+      to v0.9.0 covering the stateless canonical Cito model (no rails/edges/summary_lines/receipt_aliases/provisional_id),
+      O(1) deterministic Cito slot geometry + fixed-parameter opaque badges, single-pass
+      O(n) inline Markdown scanner, and Ruby-free POSIX daemon handover, using English
+      copy and generic placeholders (alice, workstation, https://rex.example.com).
+
+
+      Implementation Notes (Non-Binding):
+
+      - Verify no stray personal paths, hostnames, or obsolete sub-engine references
+      remain in README.md, docs/ARCHITECTURE.md, or docs/DESIGN.md.
+
+      - Keep live-smoke servers strictly on ephemeral ports; never touch port 4790
+      or live Rex sessions.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: repository implementation inside allowed_paths;
+      rollback: git revert.
+
+      - scope.allowed_paths: ["test/live-smoke.test.mjs", "package.json", "README.md",
+      "docs/ARCHITECTURE.md", "docs/DESIGN.md"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "bin/**"]
+
+      - protected_state: live port 4790 hub and live Rex sessions untouched.
+
+
+      Admit:
+
+      - npm pack --dry-run (showing fleet-dashboard-0.9.0.tgz), deploy/tizen/build-wgt.sh
+      --check, test/web-es2020-lint.test.mjs, and serial test/live-smoke.test.mjs
+      all pass with 0 failures.
+
+
+      Recovery:
+
+      - If a real regression in v11.1..v11.4 production code surfaces during live-smoke
+      execution, stop and report the exact failing seam rather than editing outside
+      allowed_paths or weakening assertions.'
+    verification: npm pack --dry-run && deploy/tizen/build-wgt.sh --check && node
+      --test test/web-es2020-lint.test.mjs && node --test --test-concurrency=1 test/live-smoke.test.mjs
+    evidence_template: Aligned live-smoke closed-loop tests, package.json 0.9.0 diff,
+      synced docs list, and outputs of npm pack --dry-run, build-wgt.sh --check, web-es2020-lint,
+      and live-smoke.test.mjs.
+    refs:
+    - AGENTS.md
+    - package.json
+    - README.md
+    - docs/ARCHITECTURE.md
+    - docs/DESIGN.md
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v11.1
+    - v11.2
+    - v11.3
+    - v11.4
+    agent: frontend-engineer
+  - id: v11.uiux
+    name: 9-Viewport Live Multimodal UI/UX Audit on O(1) Native-Substrate Surfaces
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Execute a read-only 9-viewport live multimodal UI/UX audit against the integrated
+      v0.9.0 web wallboard across all 4 theme/dim states (light, dark, .quiet-gallery,
+      .gallery-dim) on an ephemeral port.
+
+      - Verify readable O(1) deterministic Cito constellations (opaque pill and paint-order
+      label backing, deterministic .cito-route-list fallback below minimum drawable
+      bounds), readable single-pass inline Markdown prose across Stage, Workbench,
+      and Cito surfaces, co-frame semantic consistency, TV D-pad navigation, and zero
+      browser console or uncaught page errors.
+
+      - Emit schema-valid verifier.report.v2 calibrated to AGENTS.md Law I (5fb63c5):
+      treat minor curve/label crossings resolved by paint-order halo or opaque pill
+      backing where all data and controls remain accessible as non-blocking Pareto
+      surfaces (never demand spring simulation or collision solvers).
+
+
+      Implementation Notes (Non-Binding):
+
+      - Launch ephemeral fixture hub instances only; never connect to port 4790 or
+      live Rex sessions; clean up spawned browsers and processes in finally.
+
+
+      Boundary:
+
+      - owner: uiux-auditor; authority: read-only browser/runtime observation and
+      report emission; no repository edits.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: repository working tree, live port 4790 hub, and live Rex
+      sessions untouched.
+
+
+      Admit:
+
+      - Valid verifier.report.v2 bound to current main HEAD covering all 9 canonical
+      viewports and 4 theme/dim states with zero blocking defects.
+
+
+      Recovery:
+
+      - If Chromium or Playwright is unavailable in the environment, report BLOCKED
+      with exact diagnostic output rather than fabricating visual inspection evidence.'
+    verification: Read-only multimodal verification across all 9 canonical viewports
+      and 4 theme/dim states emitting verifier.report.v2 bound to HEAD.
+    evidence_template: Schema-valid verifier.report.v2 bound to HEAD covering 9 viewports
+      x 4 theme/dim states, Cito constellation/fallback inspection, Markdown prose
+      readability, TV D-pad check, and console error count.
+    refs:
+    - AGENTS.md
+    - docs/DESIGN.md
+    - web/cito-graph.mjs
+    - web/markdown-inline.mjs
+    - web/styles.css
+    depends_on:
+    - v11.5
+    agent: uiux-auditor
+  - id: v11.verify
+    name: Dual-Node Full Suite, Closed-Loop <hub>:sig_ Telemetry & Packaging/Container
+      Smoke
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Run unfiltered node --test --test-concurrency=1 on both active Node 26.x and
+      minimum supported Node 20.11.0.
+
+      - Verify the real closed-loop telemetry path (extensions/rex-status-bridge ->
+      rex-collector -> cito-collector -> http-server -> Chromium) including normalized
+      <hub>:sig_ single-pulse and distinct-signal behavior, read-only GET/HEAD enforcement,
+      and Ruby-free daemon handover.
+
+      - Verify packaging and container delivery: npm pack --dry-run (fleet-dashboard-0.9.0.tgz
+      with 28 files and dependencies: {}), deploy/tizen/build-wgt.sh --check plus
+      clean .zip packaging check, and Dockerfile non-root /health smoke on ephemeral
+      high ports.
+
+      - Emit schema-valid verifier.report.v2 bound to current main HEAD.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Use ephemeral high ports only and clean up temporary containers/archives/processes
+      in finally; never touch port 4790 or live Rex sessions.
+
+
+      Boundary:
+
+      - owner: integration-verifier; authority: read-only test/container/packaging
+      execution and report emission; no repository edits.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: repository working tree, live port 4790 hub, and live Rex
+      sessions untouched.
+
+
+      Admit:
+
+      - Valid verifier.report.v2 bound to current main HEAD with 0 test failures on
+      Node 26.x and Node 20.11.0, verified closed-loop telemetry, clean npm pack and
+      Tizen .wgt/.zip checks, and passing non-root Dockerfile /health smoke.
+
+
+      Recovery:
+
+      - If Docker daemon or Node 20.11.0 binary is absent, report exact blocker status
+      without silently skipping the check.'
+    verification: Unfiltered node --test --test-concurrency=1 on Node 26.x and Node
+      20.11.0, npm pack --dry-run, deploy/tizen/build-wgt.sh --check, and Dockerfile
+      non-root /health smoke emitting verifier.report.v2.
+    evidence_template: Schema-valid verifier.report.v2 bound to HEAD with Node 26.x
+      and Node 20.11.0 full serial test totals, closed-loop telemetry proof, npm pack/Tizen
+      build receipts, and Dockerfile /health output.
+    refs:
+    - AGENTS.md
+    - docs/ARCHITECTURE.md
+    - package.json
+    - Dockerfile
+    - deploy/tizen/build-wgt.sh
+    depends_on:
+    - v11.5
+    agent: integration-verifier
+  - id: v11.gate
+    name: Phase v11 Terminal FULL Gate & ead1391..HEAD Pi_down De-Bloat Verification
+    status: pending
+    description: 'step_type: gate
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Audit v11.uiux and v11.verify verifier.report.v2 receipts and inspect git
+      diff ead1391..HEAD across all v11 changes.
+
+      - Verify complete removal by name of all five higher-order sub-engines (relax,
+      fitText, getComputedTextLength, getBBox, dockBadge, overlaps, reconcileReceipts,
+      previousReceipts, receiptIdentity, receipt_aliases, provisional_id, createCitoProjection,
+      summaryLines, top-level rails/edges/summary_lines, hasUnpairedCloser, filenameGlobEnd,
+      globTailEnd, plainStem, mathSymbols, scriptLetters, mathCommand, projectMath,
+      inlineMath, darwinArgv, /usr/bin/ruby) with net production simplification across
+      the phase.
+
+      - Verify zero external runtime dependencies (dependencies: {}), zero innerHTML,
+      zero personal paths or hostnames, strict ES2020/M85 web compatibility, read-only
+      GET/HEAD API preservation, and v0.9.0 manifest/docs/packaging consistency.
+
+      - Apply AGENTS.md Law I (5fb63c5 SCOPE_BOUNDARY_CLOSE): do not fail the gate
+      on contrived non-UUID receipt collisions or NP-hard global curve/badge collision-free
+      aesthetic oracles when opaque paint-order backing and .cito-route-list fallback
+      hold.
+
+      - Emit schema-valid gate.report.v2 validated by /Users/tefx/.pi/agent/scripts/review_report_validator.py
+      --kind gate bound to main HEAD.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Verify that v1..v10 history and plan.yaml immutability invariants remained
+      intact and no unowned scratch files or runtime artifacts are tracked.
+
+
+      Boundary:
+
+      - owner: gate-reviewer; authority: read-only terminal phase acceptance gate;
+      no repository edits.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: repository working tree, live port 4790 hub, and live Rex
+      sessions untouched.
+
+
+      Admit:
+
+      - Valid gate.report.v2 passing review_report_validator.py --kind gate bound
+      to main HEAD with verdict PASS and zero unresolved blocking findings.
+
+
+      Recovery:
+
+      - On FAIL, list exact failing invariant IDs, file:symbol witnesses, and minimal
+      remediation scope so the orchestrator can plan a bounded repair step without
+      reopening completed v1..v10 history.'
+    verification: python3 /Users/tefx/.pi/agent/scripts/review_report_validator.py
+      --kind gate on emitted gate.report.v2 bound to main HEAD.
+    evidence_template: Schema-valid gate.report.v2 validated by review_report_validator.py
+      --kind gate bound to main HEAD summarizing v11.uiux, v11.verify, deleted sub-engine
+      audit, and net ead1391..HEAD diff verdict.
+    refs:
+    - AGENTS.md
+    - docs/ARCHITECTURE.md
+    - docs/DESIGN.md
+    - package.json
+    depends_on:
+    - v11.uiux
+    - v11.verify
+    agent: gate-reviewer
