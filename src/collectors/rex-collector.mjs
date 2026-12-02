@@ -221,7 +221,7 @@ function startedAt(value) {
   return Date.parse(value);
 }
 const time = (value) => Number.isFinite(startedAt(value)) ? value : undefined;
-const toolFields = { id: identity, name: clean, summary: clean, ms: number, err: bool, is_error: bool };
+const toolFields = { id: identity, name: activity, summary: activity, ms: number, err: bool, is_error: bool };
 const citoHint = rowOf({ to: identity, sig: identity, id: identity, hub: identity, preview: clean, ts: time });
 const citoHints = filterRows(citoHint);
 const detailFields = {
@@ -231,7 +231,7 @@ const detailFields = {
     input: number, output: number, cacheRead: number, cacheWrite: number, ctx: number, win: number, cache: number, cost: number }),
   tools: filterRows(rowOf(toolFields)),
   in_flight: filterRows(rowOf({ ...toolFields, started_at: time })),
-  subagents: filterRows(rowOf({ id: identity, persona: clean, status: clean, active_tool: clean, age_s: number, thinking: bool })),
+  subagents: filterRows(rowOf({ id: identity, persona: clean, status: clean, active_tool: activity, age_s: number, thinking: bool })),
   // Older Cito producers emitted a single hint instead of an array.
   cito_tx: (value) => Array.isArray(value) ? citoHints(value) : citoHint(value),
 };

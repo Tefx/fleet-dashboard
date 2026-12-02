@@ -981,9 +981,11 @@ phases:
   const malformed = (id, payload) => ({ id, msg: JSON.stringify({ v: 1, unexpected: 'fixture-extra', ...payload }) });
   const records = [
     { app: 'pi', state: 'blocked', title: '📖 \x1b[31mTOKEN="fixture-secret"\x1b[0m', msg: '🐚 Open https://alice:fixture-secret@example.com' },
-    malformed('pi/meta', { mesh: { value: 'fixture-extra' }, persona: 'orchestrator', sys: { ts: now, extra: 'fixture-extra' } }),
-    malformed('pi/detail', { intent: '📖 Keep décor', tools: [{ name: 'read', summary: '📖 TOKEN=fixture-secret', args: 'fixture-extra' }],
-      in_flight: [{ name: 'read', started_at: now, elapsed_ms: 9_999 }], subagents: [{ persona: 'engineer', extra: 'fixture-extra' }],
+    malformed('pi/meta', { mesh: { value: 'fixture-extra' }, persona: 'orchestrator', sys: { ts: now, extra: 'fixture-extra' },
+      tool: '📖 read', last: '📖 Reading checklist.md', nunc: '📖 Keep note' }),
+    malformed('pi/detail', { intent: '📖 Keep décor', tools: [{ name: '📖 read', summary: '📖 TOKEN=fixture-secret', args: 'fixture-extra' }],
+      in_flight: [{ name: '📖 read', summary: '📖 Reading checklist.md', started_at: now, elapsed_ms: 9_999 }],
+      subagents: [{ persona: 'engineer', active_tool: '📖 read', extra: 'fixture-extra' }],
       cito_tx: [{ to: 'alice', preview: '📖 TOKEN=fixture-secret', extra: 'fixture-extra' }],
       git: { branch: 'TOKEN=fixture-secret', extra: 'fixture-extra' }, usage: { turns: 2, extra: 'fixture-extra' } }),
     malformed('vectl/plan', { total_phases: 1, done_phases: 0, rem_total_steps: 1, rem_done_steps: 1,
@@ -997,9 +999,11 @@ phases:
   const [admitted] = native.panels;
   assert.deepEqual([admitted.title, admitted.message], ['📖 [redacted]', '🐚 Open [redacted URL]']);
   assert.equal(native.events.find(({ kind }) => kind === 'blocked').reason, admitted.message);
-  assert.deepEqual(admitted.meta, { v: 1, persona: 'orchestrator', sys: { ts: now } });
-  assert.deepEqual(admitted.detail, { v: 1, intent: '📖 Keep décor', tools: [{ name: 'read', summary: '📖 [redacted]' }],
-    in_flight: [{ name: 'read', started_at: now, elapsed_ms: 750 }], subagents: [{ persona: 'engineer' }],
+  assert.deepEqual(admitted.meta, { v: 1, persona: 'orchestrator', sys: { ts: now },
+    tool: 'read', last: 'Reading checklist.md', nunc: '📖 Keep note' });
+  assert.deepEqual(admitted.detail, { v: 1, intent: '📖 Keep décor', tools: [{ name: 'read', summary: '[redacted]' }],
+    in_flight: [{ name: 'read', summary: 'Reading checklist.md', started_at: now, elapsed_ms: 750 }],
+    subagents: [{ persona: 'engineer', active_tool: 'read' }],
     cito_tx: [{ to: 'alice', preview: '📖 [redacted]' }], git: { branch: '[redacted]' }, usage: { turns: 2 } });
   assert.deepEqual(admitted.plan, { v: 1, complete: false, total_phases: 1, done_phases: 0, rem_total_steps: 1,
     rem_done_steps: 1, phases: [{ id: 'build' }], pipeline: [{ id: 'build' }], last_phase: { id: 'build' },

@@ -191,6 +191,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   let snapshotRev = 0;
   let frame;
   let citoWork;
+  let citoWakePending = false;
   let citoMode;
   let citoTimer;
   let heartbeatTimer;
@@ -230,25 +231,37 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
     }
   }
 
-  function refreshCito(periodic = false) {
+  function refreshCito(trigger) {
     if (!citoCollector || closeWork) return;
     const mode = rexCollector.getHealthMetrics?.()?.collector_mode ?? snapshot.collector_mode ?? 'active';
     const activated = citoMode !== 'active' && mode === 'active';
     citoMode = mode;
-    if (mode !== 'active' || (!periodic && !activated) || citoWork) return;
+    if (mode !== 'active') {
+      citoWakePending = false;
+      return;
+    }
+    if (citoWork) {
+      if (activated || trigger === 'wake') citoWakePending = true;
+      return;
+    }
+    if (!activated && !citoWakePending && trigger !== 'periodic') return;
+    citoWakePending = false;
     citoWork = Promise.resolve().then(() => citoCollector.observe())
       .catch(() => ({ hostId: observation?.hostId, db_status: 'degraded' }))
       .then((next) => {
         if (closeWork) return;
         observation = next;
         publish();
-      }).finally(() => { citoWork = undefined; });
+      }).finally(() => {
+        citoWork = undefined;
+        if (citoWakePending) refreshCito();
+      });
   }
 
   function wakeRex() {
     const waking = rexCollector.wake();
     // Rex changes mode before its first new snapshot is ready.
-    refreshCito();
+    refreshCito('wake');
     return waking;
   }
 
@@ -341,7 +354,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
       refreshCito();
     });
     refreshCito();
-    if (citoCollector) citoTimer = setInterval(() => refreshCito(true), citoPollMs);
+    if (citoCollector) citoTimer = setInterval(() => refreshCito('periodic'), citoPollMs);
     heartbeatTimer = setInterval(() => {
       const comment = `: heartbeat ${Math.floor(performance.now())}\n\n`;
       for (const client of clients) {
@@ -351,6 +364,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   });
 
   function close() {
+    citoWakePending = false;
     closeWork ??= Promise.resolve().then(async () => {
       clearInterval(citoTimer);
       clearInterval(heartbeatTimer);

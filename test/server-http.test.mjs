@@ -509,6 +509,61 @@ test('Cito polling stops in idle sleep, refreshes on wake, then resumes periodic
   assert.equal(reads, before + 1);
 });
 
+for (const scenario of ['GET wake', 'active GET wake', 'published activation', 'idle sleep', 'unpublished idle sleep', 'close']) {
+  test(`Cito settles a pending wake after ${scenario} without overlapping observations`, async (t) => {
+    let setLiveMode;
+    const telemetry = source({ collector_mode: 'active' }, async (_publish, setMode) => {
+      setLiveMode = setMode;
+      setMode('active');
+    });
+    const first = deferred();
+    const followUp = deferred();
+    const events = [];
+    let reads = 0;
+    const citoCollector = { async observe() {
+      const read = ++reads;
+      events.push(`start ${read}`);
+      await (read === 1 ? first : followUp).promise;
+      events.push(`finish ${read}`);
+      return { daemon: true, db_status: 'disabled' };
+    } };
+    const { call, close } = await fixture(t, telemetry, { citoCollector, citoPollMs: 60_000 });
+    try {
+      assert.deepEqual(events, ['start 1']);
+      if (scenario !== 'active GET wake') telemetry.publish({ collector_mode: 'idle_sleep' });
+      if (scenario === 'published activation') {
+        telemetry.publish({ collector_mode: 'active' });
+      } else {
+        assert.equal((await call('/api/snapshot')).status, 200);
+        assert.equal((await call('/api/snapshot?again')).status, 200);
+      }
+      assert.deepEqual(events, ['start 1'], 'wake never starts a concurrent observation');
+
+      if (scenario === 'idle sleep') telemetry.publish({ collector_mode: 'idle_sleep' });
+      if (scenario === 'unpublished idle sleep') {
+        telemetry.publish({ collector_mode: 'active' });
+        setLiveMode('idle_sleep');
+      }
+      const closing = scenario === 'close' ? close() : undefined;
+      first.resolve();
+      // Promise continuations drain before this checkpoint, with the periodic poll still idle.
+      await new Promise(setImmediate);
+      await closing;
+      const suppressed = scenario.endsWith('idle sleep') || scenario === 'close';
+      assert.deepEqual(events, suppressed ? ['start 1', 'finish 1'] : ['start 1', 'finish 1', 'start 2']);
+      if (!suppressed) {
+        followUp.resolve();
+        await new Promise(setImmediate);
+        assert.deepEqual(events, ['start 1', 'finish 1', 'start 2', 'finish 2'], 'pending wakes coalesce');
+      }
+    } finally {
+      first.resolve();
+      followUp.resolve();
+      await close();
+    }
+  });
+}
+
 test('Cito refresh publishes collector-owned stale topology and rebinds it to each Rex generation', async (t) => {
   const listener = { hub: 'local', listener_id: 'alice', public_id: 'alice', session_id: 'session-alice', unread_count: 2 };
   const good = { daemon: true, db_status: 'ok', hostId: host.host_id, nowMs: 123, db: { listeners: [listener], unread: 2 } };
