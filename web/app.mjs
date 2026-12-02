@@ -141,12 +141,12 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   let connection = 'Connecting…';
   let pausedStreamLive;
   let spriteCache;
-  let spriteRequest;
-  let spriteAttempts = 0;
-  let toolClockPausedAt;
+  let feedPausedAt;
   let toolClockOffset = 0;
   let toolObservations = new Map();
-  const toolNow = (tick = now()) => (toolClockPausedAt ?? tick) - toolClockOffset;
+  const toolNow = (tick = now()) => (feedPausedAt?.tick ?? tick) - toolClockOffset;
+  const feedPaused = () => !streamLive();
+  const animationPaused = () => motion.matches || feedPaused() || Boolean(focus.paused);
 
   function observeTools() {
     if (!snapshot || wasOmitted(snapshot, 'inventory')) return;
@@ -154,23 +154,23 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     const observations = new Map();
     for (const panel of snapshot.panels) {
       const previous = toolObservations.get(panel.panel_key);
-      if (panel.detail_omitted || (!panel.detail && wasOmitted(snapshot, 'detail'))) {
-        if (previous) observations.set(panel.panel_key, previous);
-        continue;
-      }
+      const staleAt = panel.stale === true ? previous?.staleAt ?? at : undefined;
+      const resumeAfter = staleAt === undefined && previous?.staleAt !== undefined ? at - previous.staleAt : 0;
       const samples = new Map();
-      for (const tool of records(panel.detail?.in_flight)) {
-        const elapsed = tool.elapsed_ms;
+      const omitted = panel.detail_omitted || (!panel.detail && wasOmitted(snapshot, 'detail'));
+      const elapsedByTool = omitted ? [...(previous?.samples ?? [])].map(([key, sample]) => [key, sample.elapsed]) :
+        records(panel.detail?.in_flight).map((tool) => [toolKey(tool), tool.elapsed_ms]);
+      for (const [key, elapsed] of elapsedByTool) {
         if (!Number.isFinite(elapsed)) continue;
-        const key = toolKey(tool);
-        const prior = previous?.get(key);
-        // Only a changed Rex sample can re-anchor a running tool. A Cito-only
-        // publication (or recovery of an equivalent frame) repeats the sample.
-        const keep = prior && (prior.elapsed === elapsed || toolClockPausedAt !== undefined);
-        samples.set(key, keep ? prior : { elapsed, sampledAt: at,
-          base: prior ? Math.max(elapsed, prior.base + at - prior.sampledAt) : elapsed });
+        const prior = previous?.samples.get(key);
+        // Equivalent Rex observations (including Cito-only publications) do not
+        // re-anchor a live sample. Exclude stale time when that panel resumes.
+        const sampledAt = (prior?.sampledAt ?? (staleAt ?? at)) + (prior ? resumeAfter : 0);
+        const keep = prior && (prior.elapsed === elapsed || feedPausedAt !== undefined || staleAt !== undefined);
+        samples.set(key, keep ? { ...prior, sampledAt } : { elapsed, sampledAt: staleAt ?? at,
+          base: prior ? Math.max(elapsed, prior.base + at - sampledAt) : elapsed });
       }
-      if (samples.size) observations.set(panel.panel_key, samples);
+      if (samples.size) observations.set(panel.panel_key, { samples, staleAt });
     }
     toolObservations = observations;
   }
@@ -185,9 +185,11 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
 
   function renderFleet(panels) {
     const summary = snapshot?.summary;
+    const display = snapshot?.display_summary ?? summary;
     for (const [i, [field, title]] of counters.entries()) {
-      const count = field === 'unread_count' ? snapshot?.cito?.unread_count : field === 'blocked' && summary ?
-        amount(summary.blocked) + amount(summary.error) + amount(summary.unattended) : summary?.[field];
+      const count = field === 'unread_count' ? snapshot?.cito?.unread_count : field === 'blocked' && display ?
+        amount(display.blocked) + amount(display.error) + amount(display.unattended) :
+        field === 'subagents' || field === 'reminders' ? summary?.[field] : display?.[field];
       const [counter, digits] = countNodes[i];
       counter.hidden = i >= 5 && count === 0 && phone.matches;
       const reading = numeric(count);
@@ -221,32 +223,40 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       const counts = byHost.get(panel.host_id);
       const state = displayState(panel);
       if (isUrgentState(state)) counts.blocked++;
-      // Match the producer's fleet working counter, which includes work displayed as sub-wait.
-      if (panel.effective_state === 'working') counts.working++;
+      if (state === 'working') counts.working++;
       if (state === 'idle') counts.idle++;
     }
     const shed = wasOmitted(snapshot, 'inventory');
     const live = pausedStreamLive ?? streamLive();
+    const filtered = tv ? hostControl.value : 'all';
     const key = JSON.stringify([hosts.map(({ host_id, reachable, complete_inventory, load_level, stale, eco, sys, history }) =>
       [host_id, reachable, complete_inventory, load_level, stale, eco,
         sys && [sys.cpu_pct, sys.mem_pct, sys.mem_used_bytes, sys.mem_total_bytes, sys.load1 ?? sys.load_avg?.[0], sys.swap_gb, sys.pressure],
         Array.isArray(history) ? history.map((sample) => [sample?.cpu_pct, sample?.mem_pct]) : []]),
-    [...byHost], cap, live, snapshot?.bootstrapping, shed]);
+    [...byHost], cap, live, snapshot?.bootstrapping, shed, filtered]);
     if (hostKey === key) return;
     hostKey = key;
     hostStrip.hidden = hosts.length === 0 && !shed;
     const hostsView = get('hosts');
-    const priority = ['overloaded', 'elevated', 'nominal', 'eco', 'stale', 'unavailable', 'offline'];
-    const ranked = hosts.slice().sort((a, b) => Number(b.reachable) - Number(a.reachable) ||
-      priority.indexOf(a.load_level ?? 'unavailable') - priority.indexOf(b.load_level ?? 'unavailable') ||
-      a.host_id.localeCompare(b.host_id));
+    const priority = ['offline', 'stale', 'overloaded', 'elevated', 'nominal', 'eco', 'unavailable'];
+    const rank = (host) => priority.indexOf(!host.reachable ? (snapshot.bootstrapping ? 'unavailable' : 'offline') :
+      !live || host.stale === true ? 'stale' : host.load_level ?? 'unavailable');
+    const ranked = hosts.slice().sort((a, b) => rank(a) - rank(b) ||
+      priority.indexOf(a.load_level ?? 'unavailable') - priority.indexOf(b.load_level ?? 'unavailable') || a.host_id.localeCompare(b.host_id));
+    const inlineHosts = new Set(ranked.slice(0, cap));
+    const explicit = ranked.find(({ host_id }) => filtered === `host:${host_id}`);
+    if (explicit && !inlineHosts.has(explicit)) {
+      inlineHosts.delete(ranked[cap - 1]);
+      inlineHosts.add(explicit);
+    }
     const legend = element('span');
     legend.append(element('span', 'CPU', 'cpu'), element('span', ' / '), element('span', 'RAM', 'ram'));
     const head = element('div', undefined, 'section-head');
     head.append(element('h2', 'Host Telemetry · 15m'), legend);
     const hadFocus = hostStrip.contains(document.activeElement);
     if (hosts.length > cap) {
-      const text = `+${hosts.length - cap} hosts`;
+      const hiddenUnfresh = ranked.filter((host) => !inlineHosts.has(host) && rank(host) <= 1).length;
+      const text = `+${hosts.length - cap} hosts${hiddenUnfresh ? ` · ${hiddenUnfresh} offline/stale` : ''}`;
       const more = tv ? element('span', text, 'host-overflow') : element('button', `${text} →`);
       if (!tv) {
         more.type = 'button';
@@ -261,7 +271,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     charts = new Map();
     const list = element('div', undefined, 'host-list');
     const inlineRows = [];
-    ranked.forEach((host, i) => {
+    ranked.forEach((host) => {
       const series = Array.isArray(host.history) ? host.history : [];
       const sys = host.sys ?? {};
       const loadValue = sys.load1 ?? sys.load_avg?.[0];
@@ -273,7 +283,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       if (level === 'unavailable' && series.some(Boolean)) level = 'stale';
       const state = hostLevels.get(level);
       const counts = byHost.get(host.host_id);
-      const known = live && host.reachable && host.complete_inventory === true;
+      const known = !shed && live && host.reachable && host.complete_inventory === true;
       const stat = (field) => known ? counts?.[field] ?? 0 : '—';
       const makeCanvas = (inline) => {
         const key = JSON.stringify([host.host_id, inline]);
@@ -294,7 +304,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       const memory = Number.isFinite(sys.mem_used_bytes) && Number.isFinite(sys.mem_total_bytes) ?
         [sys.mem_used_bytes / 2 ** 30, sys.mem_total_bytes / 2 ** 30] : null;
       const load1 = numeric(loadValue, 1);
-      if (i < cap) {
+      if (inlineHosts.has(host)) {
         const row = element('div', undefined, 'host-row');
         const name = element('span', undefined, 'host-name');
         const health = load(loadMarks[level] ?? '');
@@ -349,7 +359,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   }
 
   function activityFrame(tick, dim) {
-    return motion.matches || dim || root.classList.contains('quiet-gallery') || toolClockPausedAt !== undefined ?
+    return animationPaused() || dim || root.classList.contains('quiet-gallery') ?
       0 : Math.floor(tick / 1000) % 2;
   }
 
@@ -401,8 +411,9 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     }
     const at = toolNow(tick);
     bench.drawActivity({ snapshot, frame, dim, dark, toolElapsed: (panelKey, tool) => {
-      const sample = toolObservations.get(panelKey)?.get(toolKey(tool));
-      return sample ? duration(sample.base + at - sample.sampledAt) : '—';
+      const observation = toolObservations.get(panelKey);
+      const sample = observation?.samples.get(toolKey(tool));
+      return sample ? duration(sample.base + (observation.staleAt ?? at) - sample.sampledAt) : '—';
     } });
   }
 
@@ -434,8 +445,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     onSelect: (panelKey) => {
       if (tv) refresh({ type: 'select', panelKey });
       else {
-        selected = panelKey;
-        changeView('inspect');
+        changeView('inspect', panelKey);
         if (!wide.matches) viewButton('inspect').focus({ preventScroll: true });
       }
     } });
@@ -478,20 +488,20 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     const collapsed = wide.matches && window.innerHeight < 620 && !expanded;
     cito.classList.toggle('collapsed', collapsed);
     if (!cito.hidden) {
-      const degraded = !(pausedStreamLive ?? streamLive()) || snapshot?.stale === true;
+      const degraded = feedPaused() || citoUncertain;
       const dim = root.classList.contains('gallery-dim');
       const quiet = root.classList.contains('quiet-gallery');
       const dockWidth = collapsed ? undefined : Math.floor(cito.getBoundingClientRect().width);
       const dockHeight = expanded ? (!tv && !wide.matches ? window.innerHeight : workbench.clientHeight) : cito.clientHeight;
-      const staticGraph = motion.matches || toolClockPausedAt !== undefined;
-      const joined = panels.map((panel) => ({ panel_key: panel.panel_key, display_state: displayState(panel),
+      const staticGraph = animationPaused();
+      const joined = panels.map((panel) => ({ panel_key: panel.panel_key, display_state: displayState(panel), stale: Boolean(panel.stale),
         callsign: panel.callsign, repo_name: panel.repo_name, meta: { persona: panel.meta?.persona }, mission_key: roster.missionKey(panel) }));
-      const key = JSON.stringify([showCito ? model : null, joined, shed, degraded, staticGraph, dim, quiet, selectedPanelKey,
+      const key = JSON.stringify([showCito ? model : null, joined, shed, degraded, feedPaused(), staticGraph, dim, quiet, selectedPanelKey,
         compact, expanded, collapsed, dockWidth, dockHeight, Boolean(spriteCache)]);
       if (citoKey !== key) {
         if (showCito) {
           // Expanded signals scroll with their graph in the Workbench, not in a second viewport.
-          renderCito(cito, model, degraded, staticGraph, { tv, compact, full: expanded, nowMs: Date.now(),
+          renderCito(cito, model, degraded, staticGraph, { tv, compact, full: expanded, nowMs: feedPausedAt?.wall ?? Date.now(),
             citoUncertain, collapsed, width: dockWidth, dim, quiet, selectedPanelKey, markdown, panels: joined,
             spriteCache, spriteDataUrl, createStatusIcon, personaArchetype, personaMonogram,
             spritePose: (display_state) => spritePose({ display_state }, isUrgentState),
@@ -500,14 +510,16 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
               viewButton('cito').focus({ preventScroll: true });
             } : undefined });
         } else {
+          const hadFocus = cito.contains(document.activeElement);
           replace(cito, shed ? unavailable('Cito topology') : element('p', 'No Cito activity available', 'muted'));
+          if (hadFocus && !tv) focusAt(viewButton('cito'));
         }
         citoKey = key;
       }
     } else citoKey = undefined;
   }
 
-  function refresh(action, repaint = true) {
+  function refresh(action, repaint = true, followSelection = true) {
     const before = focus;
     const result = tv ? updateFocus(focus, { now: now(), snapshot,
       sseConnected: streamLive() && !wasOmitted(snapshot, 'cito'), action, overlayOpen }) : null;
@@ -516,13 +528,12 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       if (!document.hidden) focusTimer = setTimeout(() => refresh(undefined, false), Math.max(0, Math.ceil(result.nextAt - now())));
     }
     if (tv) focus = result.state;
-    const ticking = streamLive() && !focus.paused;
-    if (ticking && toolClockPausedAt !== undefined) {
-      toolClockOffset += now() - toolClockPausedAt;
-      toolClockPausedAt = undefined;
+    if (!feedPaused() && feedPausedAt) {
+      toolClockOffset += now() - feedPausedAt.tick;
+      feedPausedAt = undefined;
       observeTools();
-    } else if (!ticking && toolClockPausedAt === undefined) {
-      toolClockPausedAt = now();
+    } else if (feedPaused() && !feedPausedAt) {
+      feedPausedAt = { tick: now(), wall: Date.now() };
     }
     const dim = tv && result.dim;
     const quiet = tv && result.quiet;
@@ -557,8 +568,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       renderHosts(snapshot?.hosts ?? [], panels);
       // An urgent banner can change the page budget on selection. Keep the
       // selected row visible if that repacks a page around it.
-      roster.render(panels, { snapshot, panelKey: tv ? focus.panelKey : selected, pinned: isPinned(),
-        followSelection: action?.type === 'select', spriteCache });
+      roster.render(panels, { snapshot, panelKey: tv ? focus.panelKey : selected, pinned: isPinned(), followSelection, spriteCache });
       renderViews(panels);
       if (tv) {
         renderChips();
@@ -572,18 +582,28 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     }
   }
 
-  function changeView(next) {
-    const previous = activeView();
-    if (previous !== next) {
-      if (wide.matches) workbenchScroll.set(previous, workbench.scrollTop);
-      else portraitScroll.set(previous, window.scrollY);
-    }
+  const scrollKey = () => JSON.stringify([activeView(), selected]);
+
+  function saveScroll() {
+    const positions = landscape ? workbenchScroll : portraitScroll;
+    const key = scrollKey();
+    positions.delete(key);
+    positions.set(key, landscape ? workbench.scrollTop : window.scrollY);
+    if (positions.size > 128) positions.delete(positions.keys().next().value);
+  }
+
+  function restoreScroll() {
+    if (landscape) workbench.scrollTop = workbenchScroll.get(scrollKey()) ?? 0;
+    else window.scrollTo(0, portraitScroll.get(scrollKey()) ?? 0);
+  }
+
+  function changeView(next, panelKey = selected) {
+    const previous = scrollKey();
+    saveScroll();
+    selected = panelKey;
     view = next;
     refresh();
-    if (previous !== next) {
-      if (wide.matches) workbench.scrollTop = workbenchScroll.get(next) ?? 0;
-      else window.scrollTo(0, portraitScroll.get(next) ?? 0);
-    }
+    if (previous !== scrollKey()) restoreScroll();
   }
 
   function syncTvActive(target = document.activeElement) {
@@ -622,8 +642,11 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   }
 
   function changePage(delta, last = false) {
-    if (!roster.movePage(delta)) return;
-    refresh({ type: 'pin' });
+    if (!roster.movePage(delta)) {
+      refresh({ type: 'activity' }, false);
+      return;
+    }
+    refresh({ type: 'pin' }, true, false);
     const rows = roster.rows();
     selectRow(rows[last ? rows.length - 1 : 0]);
   }
@@ -744,7 +767,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
 
   groupControl.onchange = filterControl.onchange = hostControl.onchange = () => {
     roster.resetPage();
-    refresh(tv ? { type: 'pin' } : undefined);
+    refresh(tv ? { type: 'pin' } : undefined, true, false);
     rosterNode.scrollTop = 0;
   };
   for (const button of views) button.onclick = () => changeView(button.dataset.view);
@@ -808,26 +831,23 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   }
   if (!tv) {
     window.addEventListener('scroll', () => {
-      if (!landscape && !wide.matches) portraitScroll.set(view, window.scrollY);
+      if (!landscape && !wide.matches) saveScroll();
     }, { passive: true });
     workbench.addEventListener('scroll', () => {
-      if (landscape && wide.matches && !workbench.hidden) workbenchScroll.set(activeView(), workbench.scrollTop);
+      if (landscape && wide.matches && !workbench.hidden) saveScroll();
     }, { passive: true });
   }
   window.addEventListener('resize', () => {
     const switched = wide.matches !== landscape;
     landscape = wide.matches;
     refresh();
-    if (!tv && switched) {
-      if (landscape) workbench.scrollTop = workbenchScroll.get(activeView()) ?? 0;
-      else window.scrollTo(0, portraitScroll.get(view) ?? 0);
-    }
+    if (!tv && switched) restoreScroll();
   });
   motion.addEventListener('change', () => refresh());
   setInterval(() => {
     if (document.hidden) return;
     drawActivity();
-    if (toolClockPausedAt === undefined && !get('cito').hidden) updateCitoAges(get('cito'));
+    if (!feedPaused() && !get('cito').hidden) updateCitoAges(get('cito'));
   }, 1000);
 
   function disconnect() {
@@ -870,8 +890,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     }
     function restart() {
       if (feed !== run) return;
-      clearTimeout(run.watchdog);
-      run.source.close();
+      disconnect();
       offline();
       retry = setTimeout(connect, 5000);
     }
@@ -919,13 +938,11 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     // EventSource discards comment heartbeats. Only a valid observation
     // verifies liveness, independently of the fallback and recovery requests.
     watchdog();
-    getSprites();
     source.addEventListener('snapshot', (event) => {
       if (feed !== run) return;
       let next;
       try { next = JSON.parse(event.data); } catch { return; }
       if (!validSnapshot(next) || (next.snapshot_rev ?? -1) < run.revision) return;
-      const wasLive = run.streamLive;
       run.streamLive = true;
       run.fallback.abort();
       watchdog();
@@ -935,11 +952,10 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       else commit(next);
       // The shell parks in its lost phase until this mount reannounces readiness.
       readyFromObservation();
-      if (!wasLive) getSprites();
       recover();
     });
-    // Use a new attempt even for reconnectable SSE errors so the shell can
-    // recheck reachability. Let the in-flight snapshot report auth or boot data.
+    // Retire the whole attempt on SSE failure. A fallback may bootstrap the
+    // shell only while its own attempt is still current.
     source.onerror = restart;
     fetch('/api/snapshot' + query, { signal: run.fallback.signal }).then(async (response) => {
       if (feed !== run || run.streamLive) return;
@@ -960,12 +976,10 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     });
   }
 
-  function getSprites() {
-    if (spriteCache || spriteRequest || spriteAttempts >= 3) return;
-    spriteAttempts++;
+  function getSprites(attempt = 1) {
     const abort = new AbortController();
     const deadline = setTimeout(() => abort.abort(), 4000);
-    spriteRequest = fetch('/api/sprites' + query, { signal: abort.signal }).then((response) => response.ok ? response.json() : null)
+    fetch('/api/sprites' + query, { signal: abort.signal }).then((response) => response.ok ? response.json() : null)
       .then((payload) => {
         if (payload?.v !== 1 || payload.width !== 20 || payload.height !== 20 || !record(payload.palette) || !record(payload.sprites)) return;
         const baked = bakeSprites(payload);
@@ -974,7 +988,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
         refresh();
       }).catch(() => { /* A missing sprite never hides panel status. */ }).finally(() => {
         clearTimeout(deadline);
-        spriteRequest = undefined;
+        if (!spriteCache && attempt < 3) setTimeout(() => getSprites(attempt + 1), 500 * attempt);
       });
   }
 
@@ -985,4 +999,5 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
 
   document.addEventListener('visibilitychange', connect);
   connect();
+  getSprites();
 }

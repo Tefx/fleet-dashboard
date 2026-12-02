@@ -301,7 +301,8 @@ esac
       await listenWithHandover(cito, { bind: loopback, port: 0 });
       const hosts = parseHostsSpec(['workstation=buildbox', ...(rich ? ['runner=runner', 'archive-node=archive'] : [])].join(','));
       config = { bind: loopback, port: 0, hosts, rexBin, citoDb, citoPort: cito.address().port, citoHost: 'workstation',
-        pollMs: rich ? 400 : undefined, env: { ...process.env, HOME: scratch, TMPDIR: scratch, FLEET_SMOKE_INVENTORY: scratch } };
+        pollMs: rich ? 400 : undefined, env: { ...process.env, HOME: scratch, TMPDIR: scratch,
+          FLEET_CITO_HUB: '', FLEET_SMOKE_INVENTORY: scratch } };
     }
     rexCollector = createRexCollector(config);
     const citoPort = await resolveCitoPort(config);
@@ -653,7 +654,7 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
       const expected = tv ? [/\(6\/8G\)/, /L13\.1/, /sw3\.6G/, /critical/] : [/L13\.1/, /sw3\.6G/, /critical/];
       for (const pattern of expected) {
         const reading = [...readings.children].find((span) => pattern.test(span.textContent));
-        check(reading && onScreen(reading) && within(box(reading), box(readings)) &&
+        check(reading && reading.scrollWidth <= reading.clientWidth && onScreen(reading) && within(box(reading), box(readings)) &&
           (tv || box(reading).bottom <= box(one('#views')).top), `clipped or missing host reading: ${pattern}`);
       }
       const load = [...readings.children].find((span) => span.textContent === 'L13.1');
@@ -1045,6 +1046,11 @@ test('Chromium reaches the final Pulse event with native Workbench scrolling at 
 test('Chromium fits the TV roster and host strip at short landscape sizes, with touch-only paging', {
   skip: !playwrightModule, timeout: 30_000,
 }, () => withHub({ rich: true }, ({ base }) => withChromium(async (browser) => {
+  await withPage(browser, [820, 740, true, 2, true], async (page) => {
+    await openDashboard(page, base, true);
+    assert.equal(await page.locator('#views').evaluate((nav) => getComputedStyle(nav).display), 'none');
+    assert.ok(await page.locator('#tv-chips').isVisible());
+  });
   for (const [width, height, touch] of [[1133, 744, true], [1133, 660, true], [1280, 720, false]]) {
     await withPage(browser, [width, height, true, 2, touch], async (page) => {
       await page.clock.install();
@@ -1173,6 +1179,9 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
         const activePanels = snapshot.panels.filter((panel) => panel.display_state !== 'idle');
         const idlePanels = snapshot.panels.filter((panel) => panel.display_state === 'idle');
         assert.equal(activePanels.length, 6);
+        const working = page.locator('#fleet-counts [data-counter="working"]');
+        assert.notEqual(snapshot.display_summary.working, snapshot.summary.working, 'fixture distinguishes working from sub-wait');
+        assert.equal(Number(await working.getAttribute('data-count')), snapshot.display_summary.working);
         assert.equal(new Set(activePanels.map((panel) => panel.meta?.persona)).size, 6);
         assert.equal(idlePanels.length, 12);
         assert.ok(new Set(idlePanels.map((panel) => panel.meta?.persona)).size > 1);
@@ -1408,7 +1417,15 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
               await toggle.waitFor();
               const box = await toggle.boundingBox();
               assert.ok(box.width >= 44 && box.height >= 44);
-              await toggle.click();
+              await toggle.focus();
+              await page.keyboard.press('Enter');
+              const hide = page.getByRole('button', { name: 'Hide Standby Hangar · 1', exact: true });
+              await hide.and(page.locator(':focus[aria-expanded="true"]')).waitFor();
+              await page.setViewportSize({ width: 744, height });
+              await page.locator('#standby-hangar .standby-row:focus').waitFor();
+              await page.setViewportSize({ width, height });
+              await page.locator('#standby-hangar .standby-row:focus').waitFor();
+              assert.equal(await hide.getAttribute('aria-expanded'), 'true');
             }
             assert.equal(await page.locator('.standby-hangar .standby-row:visible').count(), 1, 'raw done grace is not standby time');
             assert.match(await page.locator('.standby-row').getAttribute('title'), /Idle 16m/);
@@ -1489,11 +1506,11 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           await page.locator('#roster button').nth(before - 1).focus();
           await page.keyboard.press('ArrowDown');
           assert.equal(await saved.evaluate((node) => node === document.activeElement && node.getAttribute('aria-pressed') === 'true' &&
-            !node.matches('.standby-row')), true);
+            node.parentElement.id === 'standby-hangar'), true);
           assert.equal(await page.locator('#focus-mode').textContent(), 'Pinned');
           await updateInventory(); // The same key moves to recent idle; no pin steal on publication.
           await page.waitForFunction((node) => node.isConnected && /Idle 2m/.test(node.title), saved);
-          assert.equal(await saved.evaluate((node) => node.getAttribute('aria-pressed')), 'true');
+          assert.ok(await saved.evaluate((node) => node.getAttribute('aria-pressed') === 'true' && node === document.activeElement));
         } finally {
           sprites.resolve();
           await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -1805,9 +1822,9 @@ test('Chromium distills long Intent, reveals full Nunc heads and preserves clean
       await less.waitFor();
       if (width === 1280) await assertFocusOutline(less);
       assert.ok(await lineCount(text) > 3);
-      // Unrelated telemetry must not reset the open disclosure or steal focus.
-      await updateInventory({ ...options, model: 'Registry check' });
-      await page.locator('.wb-model').getByText('Registry check').waitFor();
+      // New copy for the same panel must not reset the disclosure or steal focus.
+      await updateInventory({ ...options, intent: intent.replace('before release.', 'before release and confirm the registry receipt.') });
+      await text.getByText(/confirm the registry receipt/).waitFor();
       await page.getByRole('button', { name: 'Less', exact: true }).and(page.locator(':focus[aria-expanded="true"]')).waitFor();
       await page.keyboard.press('Enter');
       assert.equal(await lineCount(text), 2);
@@ -1820,7 +1837,7 @@ test('Chromium distills long Intent, reveals full Nunc heads and preserves clean
     if (width === 1280) {
       await updateInventory({ ...options, reason: longReason });
       await checkLongTicket(page, true, async (model) => {
-        await updateInventory({ ...options, reason: longReason, model });
+        await updateInventory({ ...options, reason: `${longReason} ${model}.`, model });
         await page.locator('.wb-model').getByText(model).waitFor();
       });
       t.diagnostic('1280×800: More/Less focus outlines fit; expanded and collapsed state and focus survive SSE');
@@ -3269,7 +3286,7 @@ INSERT INTO local_signals SELECT 'work','burst-'||i,'human','peer-1','ReleaseCoo
         await assertDash(page.locator('#cito svg.cito-constellation:not(.stale)'), 'none');
         await page.locator('#pause').click();
         assert.equal(await page.locator('#connection').textContent(), 'Paused');
-        await assertDash(mesh, 'none');
+        await assertDash(mesh.and(page.locator('.stale')), '6px, 5px');
       }
     });
   }
@@ -3379,7 +3396,7 @@ test('Chromium keeps four SQLite local handoffs readable through Expand at both 
 })));
 
 test('Chromium eases into verified idle and wakes immediately', {
-  skip: !playwrightModule, timeout: 35_000,
+  skip: !playwrightModule, timeout: 45_000,
 }, async () => {
   let publish;
   const idle = { v: 1, bootstrapping: false, stale: false, hosts: [{ host_id: 'workstation', reachable: true }], panels: [],
@@ -3408,7 +3425,7 @@ test('Chromium eases into verified idle and wakes immediately', {
           await page.locator('html.quiet-gallery').waitFor({ state: 'attached' });
           assert.equal(await page.locator('#gallery-dateline').textContent(), 'All 0 agents nominal');
           assert.equal(await page.locator('html.gallery-dim').count(), 0);
-          await page.keyboard.press('Escape');
+          await page.locator('body').dispatchEvent('keydown', { key: 'ChannelUp', bubbles: true }); // No roster page to move to.
           assert.equal(await page.locator('html.quiet-gallery, html.gallery-dim').count(), 0);
           assert.equal(await page.locator('#wall.tv-active').count(), 0, 'root Back must not pin Stage');
         }
@@ -3419,11 +3436,12 @@ test('Chromium eases into verified idle and wakes immediately', {
       assert.equal((await themeReadings(page)).transition, '0.24s, 0.24s, 0.24s');
       await page.clock.resume();
       await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(223, 218, 208)');
-      await page.locator('#pause').click();
+      await page.locator('body').dispatchEvent('keydown', { key: 'ChannelDown', bubbles: true }); // Wakes a dim gallery too.
       const awake = await themeReadings(page);
       assert.equal(await page.locator('html.quiet-gallery, html.gallery-dim').count(), 0);
       assert.equal(awake.ground, 'rgb(244, 241, 234)');
       assert.equal(awake.transition, '0s');
+      await page.locator('#pause').click();
 
       await page.setViewportSize({ width: 3840, height: 2160 });
       const first = page.locator('#roster .agent-row').first();
@@ -3459,8 +3477,8 @@ test('Chromium eases into verified idle and wakes immediately', {
       await group.waitFor();
 
       await page.setViewportSize({ width: 1440, height: 850 });
-      const hosts = ['workstation', 'runner', 'lab', 'vault'].map((host_id) => ({ host_id, reachable: true,
-        complete_inventory: true, load_level: host_id === 'workstation' ? 'elevated' : 'nominal' }));
+      const hosts = ['workstation', 'runner', 'lab', 'vault'].map((host_id) => ({ host_id, reachable: host_id !== 'vault',
+        complete_inventory: host_id !== 'vault', load_level: host_id === 'workstation' ? 'elevated' : 'nominal' }));
       const aged = Array.from({ length: 12 }, (_, i) => ({ panel_key: `aged-${i}`, host_id: 'workstation',
         repo_name: `agent-${i}`, age_sec: 1200, effective_state: 'idle',
         ...(i === 0 ? { stale: true, session_label: 'Long local session '.repeat(8) } : i === 1 ? { meta: { rem: 2 } } : {}) }));
@@ -3468,16 +3486,44 @@ test('Chromium eases into verified idle and wakes immediately', {
       const strip = page.locator('#host-strip');
       await strip.locator('.host-overflow').getByText('+1 hosts', { exact: true }).waitFor();
       assert.equal(await strip.locator('button').count(), 0);
+      const names = () => strip.locator('.host-name').evaluateAll((nodes) => nodes.map((node) => node.title));
+      assert.deepEqual(await names(), ['vault', 'workstation', 'lab']);
+      await page.locator('#chip-host').click(); // lab
+      await page.locator('#chip-host').click(); // runner (outside the initial three)
+      assert.deepEqual(await names(), ['vault', 'workstation', 'runner']);
+      for (const _ of ['vault', 'workstation', 'all']) await page.locator('#chip-host').click();
       const host = strip.locator('.host-row').filter({ has: page.locator('.host-name[title="workstation"]') });
       const counts = host.locator('.host-counts');
       assert.equal(await counts.textContent(), '0/0/12');
-      assert.ok(await counts.evaluate((node) => node.scrollWidth <= node.clientWidth &&
-        node.getBoundingClientRect().right <= node.nextElementSibling.getBoundingClientRect().left));
+      assert.ok(await counts.evaluate((node) => {
+        const count = node.getBoundingClientRect();
+        const readings = node.nextElementSibling.getBoundingClientRect();
+        return node.scrollWidth <= node.clientWidth && (count.right <= readings.left || count.bottom <= readings.top + 0.5);
+      }));
       for (const filter of ['Urgent', 'Working', 'All']) {
         await page.locator('#chip-filter').click();
         assert.equal(await page.locator('#chip-filter').textContent(), `Show: ${filter}`);
       }
       await page.locator('.idle-exception[aria-label="Reminders: 2"]').waitFor();
+      const pills = page.locator('#standby-hangar .standby-row');
+      const pillCount = await pills.count();
+      assert.ok(pillCount > 2);
+      await pills.first().focus();
+      for (const [key, order] of [['ArrowDown', Array.from({ length: pillCount - 1 }, (_, i) => i + 1)],
+        ['ArrowUp', Array.from({ length: pillCount - 1 }, (_, i) => pillCount - i - 2)]]) {
+        for (const i of order) {
+          await page.keyboard.press(key);
+          await pills.nth(i).and(page.locator(':focus[aria-pressed="true"]')).waitFor();
+        }
+      }
+      const pinnedPill = await pills.first().elementHandle();
+      const inserted = Array.from({ length: 14 }, (_, i) => ({ panel_key: `work-${i}`, host_id: 'workstation',
+        repo_name: `work-${i}`, effective_state: 'working' }));
+      publish({ ...idle, hosts, panels: [...inserted, ...aged], summary: { ...idle.summary, working: inserted.length, idle: aged.length } });
+      await page.locator('#page').filter({ hasText: /^Page [2-9]/ }).waitFor();
+      assert.ok(await pinnedPill.evaluate((node) => node === document.activeElement && node.parentElement.id === 'standby-hangar'));
+      publish({ ...idle, hosts, panels: aged, summary: { ...idle.summary, idle: aged.length, reminders: 2 } });
+      await page.locator('#page').filter({ hasText: /^Page 1\// }).waitFor();
       const stale = page.locator('.agent-row').filter({ has: page.locator('.idle-exception[aria-label="Stale"]') });
       await stale.click();
       assert.equal(await page.locator('.wb-stale').textContent(), 'STALE');
@@ -3522,8 +3568,11 @@ test('Chromium shows an unbroken STALE badge for empty SQLite Cito, but stays qu
       await withPage(browser, viewports[1], (page) => checkCito(page, true));
       await withPage(browser, viewports[3], (page) => checkCito(page, false));
       if (emptySqlite) await withPage(browser, viewports[8], async (page) => {
-        await page.route('**/api/stream', (route) => route.fulfill({ contentType: 'text/event-stream', body: ': offline\n\n' }));
+        await page.clock.install();
+        await page.route('**/api/stream', () => {}); // Snapshot boot succeeds before the SSE watchdog expires.
         await page.goto(base);
+        await page.locator('#fleet-counts [data-counter="working"][data-count="0"]').waitFor();
+        await page.clock.fastForward(36_000);
         await page.locator('#connection').getByText('Offline · reconnecting…', { exact: true }).waitFor();
         await tab(page, 'Cito').click();
         const stale = page.locator('#cito .cito-status').getByText('STALE', { exact: true });
@@ -3557,7 +3606,7 @@ test('Chromium revokes gallery dim on Cito daemon loss and requires a fresh idle
     let publish;
     let idle = { v: 1, bootstrapping: false, stale: false, hosts: [{ host_id: 'workstation', reachable: true }], panels: [],
       summary: { working: 0, blocked: 0, idle: 0, complete_inventory: true, reminders: 0 } };
-    const citoCollector = createCitoCollector({ citoPort: daemon.address().port, citoDb });
+    const citoCollector = createCitoCollector({ citoPort: daemon.address().port, citoDb, citoHub: '' });
     hub = createHttpServer({ version: packageVersion, citoCollector, citoPollMs: 500, rexCollector: {
       getSnapshot: () => idle, subscribe: (send) => { publish = send; return () => {}; },
       setConnectedClients: () => {}, wake: async () => {},
@@ -4334,9 +4383,68 @@ test('Chromium advances tool elapsed across Cito-only SSE and resets for a new t
       await page.locator('#pause').click();
       await page.clock.runFor(2500);
       assert.equal(await read(), 1.5, 'paused tool elapsed advanced');
+      await page.locator('#pause').click();
+      await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
+      const resumed = withTool('first', 10_000);
+      const stale = { ...resumed, stale: true, panels: resumed.panels.map((panel) => panel.panel_key === panelKey ?
+        { ...panel, stale: true } : panel) };
+      dbStatus = 'disabled';
+      publish(stale);
+      await page.locator('.wb-stale').waitFor();
+      const staleElapsed = await read();
+      await page.clock.runFor(2000);
+      assert.equal(await read(), staleElapsed, 'cached Rex panel cannot extrapolate tool elapsed');
+      assert.equal(await page.locator('#connection').textContent(), 'Stale inventory');
+      publish(resumed);
+      await page.locator('.wb-stale').waitFor({ state: 'detached' });
+      assert.equal(await read(), staleElapsed, 'repeated sample does not charge the stale interval');
+      await page.clock.runFor(2000);
+      assert.ok(await read() >= staleElapsed + 1, 'fresh panel resumes extrapolation');
     }));
   } finally { await hub.close(); }
 }));
+
+test('Chromium TV Pause suppresses packet pulses without freezing telemetry clocks', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withHub({ rich: true, releaseChecks: true }, ({ base, citoDb }) => withChromium((browser) =>
+  withPage(browser, viewports[1], async (page) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const time = Date.now();
+    await page.clock.install({ time });
+    await page.clock.pauseAt(time + 1000);
+    await openDashboard(page, base, true);
+    await page.locator('.agent-row[data-state="blocked"]').first().click();
+    const graph = page.locator('#cito .cito-constellation');
+    await graph.waitFor();
+    const packet = graph.locator('.packet');
+    const pause = page.locator('#pause');
+    const elapsed = async () => parseFloat(await page.locator('.tool-time').first().textContent());
+    const signal = async (name) => {
+      execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
+        INSERT INTO local_signals VALUES ('work','${name}','alice','vector','Vector','${name}',
+          strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,NULL,'RECEIVED',NULL);
+      `], { timeout: 2000 });
+      const row = page.locator('#cito .cito-signal').filter({ hasText: name });
+      await row.waitFor();
+      return row.locator('.cito-age');
+    };
+    await signal('Before Pause');
+    await packet.waitFor();
+    await pause.click();
+    assert.equal(await packet.count(), 0, 'Pause removes the packet already in flight');
+    const age = await signal('During Pause');
+    assert.equal(await packet.count(), 0, 'Pause suppresses new pulses on a live route');
+    await page.clock.setSystemTime(Number(await age.getAttribute('data-ts')));
+    const priorAge = await age.textContent();
+    const priorTool = await elapsed();
+    await page.clock.runFor(2500);
+    assert.ok(await elapsed() > priorTool, 'TV Pause does not freeze elapsed tools');
+    assert.notEqual(await age.textContent(), priorAge, 'TV Pause does not freeze Cito ages');
+    await pause.click();
+    assert.equal(await packet.count(), 0, 'Resume does not replay suppressed pulses');
+    await signal('After Resume');
+    await packet.waitFor();
+  }))));
 
 test('Chromium keeps clipped Cito signal ages advancing across a Rex-only SSE update', {
   skip: !playwrightModule, timeout: 20_000,
@@ -4479,9 +4587,11 @@ test('Chromium recovers SSE omissions without applying an older full snapshot', 
         assert.equal(old, 1);
         assert.equal(reads, 1);
 
+        await page.locator('#cito .cito-expand').focus();
         publish(observation('Recovered full result', { fat: true, focused: true }));
         await page.getByText('Panel inventory omitted from this update').last().waitFor();
         await page.getByText('Cito topology omitted from this update').waitFor();
+        await tab(page, 'Cito').and(page.locator(':focus')).waitFor();
         releaseFull.resolve();
         await page.locator('.intent-text').getByText('Recovered full result').waitFor();
         assert.equal(await pick.getAttribute('aria-pressed'), 'true');
@@ -4517,21 +4627,37 @@ test('Chromium retries a fatal SSE close independently of the snapshot and sprit
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const pageErrors = [];
   const release = deferred();
+  const snapshotStarted = deferred();
   let streams = 0;
   let sprites = 0;
+  let page;
   try {
-    const page = await context.newPage();
+    page = await context.newPage();
     page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.clock.install();
-    await page.route('**/api/stream', (route) => ++streams === 1 ? route.fulfill({ status: 503 }) : route.continue());
-    await page.route('**/api/sprites', (route) => ++sprites === 1 ? route.fulfill({ json: { v: 1 } }) : route.continue());
-    await page.route('**/api/snapshot', async (route) => { await release.promise; await route.continue(); });
+    await page.route('**/api/stream', async (route) => {
+      if (++streams !== 1) return route.continue();
+      await snapshotStarted.promise;
+      await route.fulfill({ status: 503 });
+    });
+    await page.route('**/api/sprites', (route) => ++sprites <= 2 ? route.fulfill({ json: { v: 1 } }) : route.continue());
+    await page.route('**/api/snapshot', async (route) => {
+      if (streams > 1) return route.continue();
+      const response = await route.fetch();
+      snapshotStarted.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+    });
+    const aborted = page.waitForEvent('requestfailed', { predicate: (req) => req.url() === `${base}/api/snapshot` });
+    const spritesReady = page.waitForResponse((res) => res.url() === `${base}/api/sprites` && sprites === 3);
     await page.goto(base);
     const offline = page.locator('#connection').filter({ hasText: 'Offline · reconnecting…' });
     await offline.waitFor();
+    await aborted;
     release.resolve();
-    await page.locator('.agent-row').filter({ hasText: '2 service:main' }).waitFor();
-    await page.locator('#fleet-counts [data-counter="working"]').filter({ hasText: /^[1-9]\d*$/ }).waitFor();
+    await spritesReady;
+    assert.equal(streams, 1, 'the independent sprite retries finished during SSE backoff');
+    assert.equal(await page.locator('.agent-row').count(), 0, 'retired fallback must not bootstrap the dashboard');
     for (const [width, height] of [[390, 844], [744, 1133], [820, 1180]]) {
       await page.setViewportSize({ width, height });
       const geometry = await offline.evaluate((node) => {
@@ -4556,7 +4682,7 @@ test('Chromium retries a fatal SSE close independently of the snapshot and sprit
         `${width}×${height} offline masthead`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.equal(streams, 1, 'fallback completed before retry');
+    assert.equal(streams, 1, 'still in SSE backoff');
     await page.clock.fastForward(5000);
     await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
     assert.equal(streams, 2);
@@ -4564,11 +4690,13 @@ test('Chromium retries a fatal SSE close independently of the snapshot and sprit
       const canvas = document.querySelector('.agent-row canvas');
       return canvas && canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(Boolean);
     });
-    assert.equal(sprites, 2);
+    assert.equal(sprites, 3);
     assert.deepEqual(pageErrors, []);
   } finally {
+    snapshotStarted.resolve();
     release.resolve();
-    await context.close();
+    try { await page?.unrouteAll({ behavior: 'ignoreErrors' }); }
+    finally { await context.close(); }
   }
 })));
 

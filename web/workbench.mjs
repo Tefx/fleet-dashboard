@@ -258,7 +258,8 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
     const { memory: memoryLimit = 8, children: childLimit = Infinity,
       trail: trailLimit = Infinity, steps: stepLimit = Infinity, horizon: horizonLimit = Infinity, intent: intentLimit = 1 } = limits ?? {};
     const meta = panel?.meta ?? {};
-    const { model, think, ctx, win, cache, cost: panelCost, blocked_kind, mesh, sub } = meta;
+    const { model, think, ctx, win, cache, cost: panelCost, mesh, sub } = meta;
+    const blockedKind = meta.blocked_kind ?? panel?.kind;
     const links = normalizePanelBindings(snapshot?.cito, panel?.panel_key);
     const { usage, git, intent } = panel?.detail ?? {};
     const children = subagents(panel);
@@ -268,7 +269,7 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
     const citoOmitted = wasOmitted(snapshot, 'cito');
     const detailOmitted = panel?.detail_omitted || (!record(panel?.detail) && wasOmitted(snapshot, 'detail'));
     const key = JSON.stringify(panel ? [panel.panel_key, titleLabel(panel), roleLabel(panel), panel.host_id, session(panel), panel.companions,
-      panel.stale, panel.cwd, displayState(panel), panel.message, model, think, ctx, win, cache, panelCost, blocked_kind, mesh, sub,
+      panel.stale, panel.cwd, displayState(panel), panel.message, model, think, ctx, win, cache, panelCost, blockedKind, mesh, sub,
       usage, git, intent, children, activeTools.map(({ name, summary }) => [name, summary]), completed, panel.nunc,
       tv ? panel.plan : null, panel.meta?.persona, spriteCache !== undefined, detailOmitted, nuncOmitted, citoOmitted, links,
       clipped, childLimit, memoryLimit, trailLimit, stepLimit, horizonLimit, intentLimit, compactTV()] :
@@ -280,28 +281,31 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
     detailKey = key;
     timedTools = [];
     const keepIntent = samePanel && intent === intentBlock?.prompt;
-    const intentFocused = keepIntent && document.activeElement === intentBlock?.toggle;
+    const intentFocused = document.activeElement === intentBlock?.toggle;
     if (!keepIntent) {
+      const expanded = samePanel && isExpanded(intentBlock?.toggle);
       intentSize?.disconnect();
-      intentBlock = typeof intent === 'string' && intent ? buildIntent(intent) : undefined;
+      intentBlock = typeof intent === 'string' && intent ? buildIntent(intent, expanded) : undefined;
     }
     const scroll = samePanel ? workbench.scrollTop : 0;
     const state = panel && displayState(panel);
     const fallback = blockers[state];
     const reasons = fallback ? [...new Set([panel.message !== fallback && panel.message,
-      !blockerTags.has(blocked_kind) && blocked_kind, fallback].filter(Boolean))] : [];
+      !blockerTags.has(blockedKind) && blockedKind, fallback].filter(Boolean))] : [];
     const ticket = state === 'unattended' ? 'Unattended claim' : state === 'error' ? 'Error' :
-      blockerTags.get(blocked_kind) ?? 'Question';
+      blockerTags.get(blockedKind) ?? 'Question';
     const ticketKey = !tv && fallback ? JSON.stringify([state, ticket, reasons]) : undefined;
     const keepTicket = samePanel && ticketKey === ticketBlock?.key;
-    const ticketFocused = keepTicket && document.activeElement === ticketBlock?.toggle;
+    const ticketFocused = document.activeElement === ticketBlock?.toggle;
     if (!keepTicket) {
+      const expanded = samePanel && isExpanded(ticketBlock?.toggle);
       ticketSize?.disconnect();
-      ticketBlock = ticketKey ? buildTicket(state, ticket, reasons, false, ticketKey) : undefined;
+      ticketBlock = ticketKey ? buildTicket(state, ticket, reasons, false, ticketKey, expanded) : undefined;
     }
     if (!panel) {
       replace(detail, element('p', selectionNote || (!snapshot || snapshot.bootstrapping ? 'Waiting for fleet data…' :
         tv ? 'No active panels' : 'Select a panel to inspect'), 'muted'));
+      if (intentFocused || ticketFocused) focusAt(viewButton('inspect'));
       return;
     }
     const heading = element('div', undefined, 'wb-head');
@@ -483,12 +487,37 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
     replace(detail, ...content);
     intentBlock?.update();
     ticketBlock?.update();
-    if (intentFocused && intentBlock?.toggle && !intentBlock.toggle.hidden) focusAt(intentBlock.toggle);
-    if (ticketFocused && !ticketBlock.toggle.hidden) focusAt(ticketBlock.toggle);
+    if (intentFocused) restoreToggleFocus(intentBlock?.toggle);
+    if (ticketFocused) restoreToggleFocus(ticketBlock?.toggle);
     if (workbench.scrollTop !== scroll) workbench.scrollTop = scroll;
   }
 
-  function buildTicket(state, label, reasons, clipped, key) {
+  const isExpanded = (toggle) => toggle?.getAttribute('aria-expanded') === 'true';
+
+  function restoreToggleFocus(toggle) {
+    focusAt(toggle && !toggle.hidden ? toggle : viewButton('inspect'));
+  }
+
+  function setToggleHidden(toggle, hidden) {
+    const focused = hidden && document.activeElement === toggle;
+    toggle.hidden = hidden;
+    if (focused) restoreToggleFocus(toggle);
+  }
+
+  function configureToggle(toggle, copy, expandedClass, initial, update) {
+    toggle.type = 'button';
+    toggle.setAttribute('aria-controls', copy.id);
+    const setExpanded = (expanded) => {
+      toggle.setAttribute('aria-expanded', String(expanded));
+      copy.classList.toggle(expandedClass, expanded);
+      setText(toggle, expanded ? 'Less' : 'More');
+      if (expanded) toggle.hidden = false;
+    };
+    setExpanded(initial);
+    toggle.onclick = () => { setExpanded(!isExpanded(toggle)); update(); };
+  }
+
+  function buildTicket(state, label, reasons, clipped, key, expanded = false) {
     const callout = element('p', undefined, 'callout action-ticket');
     callout.dataset.state = state;
     const copy = tv ? callout : element('span', undefined, 'action-ticket-copy');
@@ -501,33 +530,24 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
     callout.title = reasons.map(stripMarkdown).join(' · ');
     if (tv) return { callout };
     copy.id = 'action-ticket-copy';
-    const toggle = element('button', 'More', 'action-ticket-toggle');
-    toggle.type = 'button';
+    const toggle = element('button', undefined, 'action-ticket-toggle');
     toggle.hidden = true;
-    toggle.setAttribute('aria-controls', copy.id);
-    toggle.setAttribute('aria-expanded', 'false');
     const update = () => {
-      if (toggle.getAttribute('aria-expanded') === 'true' || !copy.clientHeight) return;
+      if (isExpanded(toggle) || !copy.clientHeight) return;
       // Measure without reserving toggle space, even after a resize or collapse.
       // Taking it out of flow (rather than hiding it) keeps keyboard focus.
       if (!toggle.hidden) toggle.style.position = 'absolute';
       const overflow = copy.scrollHeight > copy.clientHeight + 1;
       toggle.style.position = '';
-      toggle.hidden = !overflow;
+      setToggleHidden(toggle, !overflow);
     };
-    toggle.onclick = () => {
-      const expanded = toggle.getAttribute('aria-expanded') === 'false';
-      toggle.setAttribute('aria-expanded', String(expanded));
-      copy.classList.toggle('action-ticket-expanded', expanded);
-      setText(toggle, expanded ? 'Less' : 'More');
-      update();
-    };
+    configureToggle(toggle, copy, 'action-ticket-expanded', expanded, update);
     callout.append(copy, toggle);
     ticketSize.observe(copy);
     return { key, callout, toggle, update };
   }
 
-  function buildIntent(prompt) {
+  function buildIntent(prompt, expanded) {
     const { tag, text } = curateIntent(prompt);
     const section = element('section', undefined, 'task-intent');
     const copy = element('p', undefined, 'intent-text');
@@ -535,23 +555,13 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
     if (tag) copy.append(element('span', tag, 'intent-tag mono'), ' ');
     copy.append(renderMarkdownInline(text));
     section.append(element('h4', tag ? 'Task intent' : 'Prompt preview'), copy);
-    const toggle = tv ? null : element('button', 'More', 'intent-toggle');
+    const toggle = tv ? null : element('button', undefined, 'intent-toggle');
     const update = () => {
-      if (toggle && copy.clientHeight) toggle.hidden = toggle.getAttribute('aria-expanded') !== 'true' &&
-        copy.scrollHeight <= copy.clientHeight + 1;
+      if (toggle && copy.clientHeight) setToggleHidden(toggle, !isExpanded(toggle) && copy.scrollHeight <= copy.clientHeight + 1);
     };
     if (toggle) {
-      toggle.type = 'button';
       toggle.hidden = true;
-      toggle.setAttribute('aria-controls', copy.id);
-      toggle.setAttribute('aria-expanded', 'false');
-      toggle.onclick = () => {
-        const expanded = toggle.getAttribute('aria-expanded') === 'false';
-        toggle.setAttribute('aria-expanded', String(expanded));
-        copy.classList.toggle('intent-expanded', expanded);
-        setText(toggle, expanded ? 'Less' : 'More');
-        update();
-      };
+      configureToggle(toggle, copy, 'intent-expanded', expanded, update);
       section.append(toggle);
       intentSize.observe(copy);
     }
@@ -587,7 +597,7 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
   function renderPlan(panel, snapshot, selectionNote) {
     const plan = record(panel?.plan) ? panel.plan : undefined;
     const nuncOmitted = wasOmitted(snapshot, 'nunc') && !record(panel?.nunc);
-    const key = JSON.stringify([plan, panel?.nunc, nuncOmitted, showLocked, snapshot?.bootstrapping, selectionNote]);
+    const key = JSON.stringify([Boolean(panel), plan, panel?.nunc, nuncOmitted, showLocked, snapshot?.bootstrapping, selectionNote]);
     if (key === planKey) return;
     planKey = key;
     replace(project, plan ? planContent(plan) : element('p', !snapshot || snapshot.bootstrapping ?

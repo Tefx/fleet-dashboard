@@ -54,7 +54,7 @@ export function createRoster({ tv, phone, stage, roster, hostStrip, pagination, 
     return scope ? JSON.stringify([panel.host_id, panel.repo_name ?? null, ...scope]) : undefined;
   }
 
-  function grouped(panels, snapshot, pinned, panelKey) {
+  function grouped(panels, snapshot) {
     const by = groupControl.value;
     const groups = new Map();
     const idleGroup = { id: null, title: 'Idle', rows: [] };
@@ -62,7 +62,7 @@ export function createRoster({ tv, phone, stage, roster, hostStrip, pagination, 
     for (const panel of panels) {
       const idle = displayState(panel) === 'idle';
       const unread = panelUnread(snapshot?.cito, panel);
-      const standby = canStandBy(panel, snapshot, unread) && !(pinned && panelKey === panel.panel_key);
+      const standby = canStandBy(panel, snapshot, unread);
       const row = { panel, idle, standby, unread };
       if (by !== 'mission' && (standby || (tv && idle))) {
         (standby ? shelf : idleGroup).rows.push(row);
@@ -129,7 +129,7 @@ export function createRoster({ tv, phone, stage, roster, hostStrip, pagination, 
     const scoped = panels.filter(matchesFilter);
     const style = getComputedStyle(stage);
     const spriteSize = pixels(style, '--sprite');
-    let rowsToRender = grouped(scoped, snapshot, pinned, panelKey);
+    let rowsToRender = grouped(scoped, snapshot);
     pagination.hidden = !tv || !rowsToRender.length;
     if (pagination.hidden) { page = 0; pageCount = 1; }
     if (tv && rowsToRender.length) {
@@ -163,7 +163,7 @@ export function createRoster({ tv, phone, stage, roster, hostStrip, pagination, 
         previous = row;
       }
       pageCount = pages.length;
-      if (!pinned || followSelection) {
+      if (followSelection) {
         const selectedPage = pages.findIndex((rows) => rows.some(({ panel }) => panel.panel_key === panelKey));
         if (selectedPage >= 0 || !pinned) page = Math.max(0, selectedPage);
       }
@@ -176,6 +176,7 @@ export function createRoster({ tv, phone, stage, roster, hostStrip, pagination, 
     }
     const activeElement = document.activeElement;
     const hadFocus = roster.contains(activeElement);
+    const formerStandby = activeElement === hangarToggle ? hangar.firstElementChild : null;
     const wantedRows = new Set();
     const wantedGroups = new Set();
     let index = 0;
@@ -239,10 +240,9 @@ export function createRoster({ tv, phone, stage, roster, hostStrip, pagination, 
     for (const [map, wanted, node] of [[cardNodes, wantedRows, (entry) => entry.button], [groupNodes, wantedGroups, (heading) => heading]]) {
       for (const [key, entry] of map) if (!wanted.has(key)) { node(entry).remove(); map.delete(key); }
     }
-    if (hadFocus && !roster.contains(document.activeElement)) {
-      if (tv) focusAt(destination(panelKey));
-      else (roster.contains(activeElement) ? activeElement : cardNodes.get(rowsToRender[0]?.panel.panel_key)?.button ?? filterControl)
-        .focus({ preventScroll: true });
+    if (hadFocus && (!roster.contains(activeElement) || !visible(activeElement) || document.activeElement !== activeElement)) {
+      const target = [activeElement, formerStandby, hangarToggle].find((node) => roster.contains(node) && visible(node));
+      focusAt(target ?? (tv ? destination(panelKey) : rows()[0] ?? filterControl));
     }
     const empty = get('empty-roster');
     empty.hidden = rowsToRender.length > 0;
@@ -253,7 +253,7 @@ export function createRoster({ tv, phone, stage, roster, hostStrip, pagination, 
 
   function curateHeadline(panel) {
     const state = displayState(panel);
-    if (blockers[state]) return panel.message || panel.meta?.blocked_kind || blockers[state];
+    if (blockers[state]) return panel.message || (panel.meta?.blocked_kind ?? panel.kind) || blockers[state];
     if (state === 'sub_wait') {
       const child = subagents(panel)[0];
       return child ? `${child.persona} · ${child.active_tool || (child.thinking ? 'Thinking' : cleanStatus(child.status))}` : 'Waiting for subagents';

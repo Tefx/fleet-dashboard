@@ -477,9 +477,7 @@ canvas, svg { max-width: 100%; }
 .host-row .host-readings > :only-child { grid-column: 1 / -1; }
 .host-row .host-readings > :not(:only-child).load-level { grid-column: 5; grid-row: 1; }
 .host-row .host-readings > .load-level + .load-level { grid-column: 6; }
-@media (min-width: 1024px) {
-  .tv .host-row { --host-ram-track: 16ch; }
-}
+:root.tv .host-row { --host-ram-track: 18ch; }
 .sparkline { display: block; width: var(--spark-width); height: var(--spark-height); }
 .host-list { display: grid; gap: 8px; }
 .host { min-width: 0; padding: 6px 0; border-bottom: 1px solid var(--line); }
@@ -492,6 +490,7 @@ canvas, svg { max-width: 100%; }
 .host canvas:not(.sparkline) { display: block; width: 100%; height: 66px; }
 
 #views { display: flex; flex: none; border-bottom: 1px solid var(--line); }
+:root.tv #views { display: none; }
 #views button {
   flex: 1 1 0;
   min-height: var(--tabs);
@@ -554,7 +553,7 @@ canvas, svg { max-width: 100%; }
     grid-template-columns: fit-content(62%) minmax(0, 1fr);
     grid-template-areas: 'repo host' 'role model';
   }
-  .wb-head > *, .wb-anchor > .host-col { white-space: normal; }
+  .wb-head > *, .wb-anchor > .host-col, .wb-head h3 { white-space: normal; }
 }
 @media (min-width: 1280px) and (max-width: 1360px) {
   :root:not(.tv) .wb-head {
@@ -735,7 +734,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   .host-strip { margin-right: calc(-1 * var(--stage-gutter)); padding-right: var(--stage-gutter); }
   .roster { overflow-y: auto; }
   .right { gap: var(--dock-gap); }
-  #views [data-view="stage"], .tv #views { display: none; }
+  #views [data-view="stage"] { display: none; }
   #workbench { flex: var(--workbench-share) 1 0; overflow-y: auto; }
   #inspect .task-intent { padding: 0 6px; }
   #plan { padding: 6px; }
@@ -868,7 +867,7 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   .tv .wall:not(.pinned) .detail-stack > section + section { margin-top: 2px; }
   .tv .wall:not(.pinned) .spotlight-plan > * + * { margin-top: 2px; }
   .tv .wall:not(.pinned) .spotlight-plan .dag li { padding: 1px 0; }
-  .tv .host-row { --host-ram-track: 12ch; column-gap: 2px; font-size: var(--label-font); }
+  .tv .host-row { column-gap: 2px; font-size: var(--label-font); }
   .tv .vitals-strip {
     font-size: 13px;
     column-gap: 5px;
@@ -958,8 +957,8 @@ svg.topology .edge-unread-badge text { fill: var(--violet); }
   :root:not(.tv) #workbench > section, :root:not(.tv) .pulse li { scroll-snap-align: start; }
 }
 
-/* Stack identity above readings without increasing the docked row height. */
-@media (min-width: 1024px) and (max-width: 1360px) {
+/* Stack identity above readings where the longer TV RAM readout competes for room. */
+@media (min-width: 1024px) and (max-width: 1560px) {
   .host-row {
     grid-template-columns: var(--rack) minmax(0, 1fr) var(--host-count-track) var(--spark-width);
     grid-template-rows: repeat(2, minmax(0, 1fr));
