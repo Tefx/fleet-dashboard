@@ -14798,12 +14798,12 @@ phases:
     name: Phase v10 Terminal FULL Gate & c01c807..HEAD Delta Closure
     status: pending
     description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
-      - Verify v10.verify-delta-2 (superseding the failed v10.verify-delta Node 20.11.0\
-      \ run) and v10.uiux-delta receipts are PASS and bound cleanly (v10.verify-delta-2\
-      \ to current main HEAD SHA; v10.uiux-delta valid with zero production-file changes\
-      \ since b223488) alongside prior v10.uiux and v10.verify baseline receipts.\n\
+      - Verify v10.uiux-delta-2 and v10.verify-delta-3 receipts (superseding earlier\
+      \ pre-v10.18 delta receipts) are PASS and bound cleanly to current post-v10.18\
+      \ main HEAD SHA alongside prior v10.uiux and v10.verify baseline receipts.\n\
       - Audit git diff c01c807..HEAD across every S-01..S-07, B1-01..B1-16, and V10-GATE-01..V10-GATE-06\
-      \ obligation, confirming:\n  - zero De Casteljau cubic-hull solver remnants\
+      \ obligation (including V10-GATE-03-DELTA and V10-GATE-03-CROSS-PANEL closure\
+      \ in v10.18), confirming:\n  - zero De Casteljau cubic-hull solver remnants\
       \ in web/,\n  - zero renderAmbient synchronous DOM-reflow loops,\n  - zero private\
       \ host monkey-patching in extensions/,\n  - zero external npm runtime dependencies\
       \ (dependencies: {}),\n  - zero innerHTML usage in web/ or deploy/tizen/,\n\
@@ -14818,16 +14818,15 @@ phases:
       \ main HEAD SHA.\n\nBoundary:\n- Owner: gate-reviewer (strictly read-only terminal\
       \ FULL/DELTA gate).\n- scope.allowed_paths: []\n- scope.blocked_paths: [\"plan.yaml\"\
       , \".env\", \".env.*\"]\n- Rollback: none (read-only gate).\n\nAdmit:\n- Witnessed\
-      \ inputs: PASS receipts from v10.uiux, v10.verify, v10.uiux-delta, and v10.verify-delta-2\
-      \ (superseding v10.verify-delta), git diff c01c807..HEAD, and repository authority\
-      \ docs.\n- Checks: ~/.pi/agent/scripts/review_report_validator.py --kind gate\
-      \ exits 0 on the emitted gate.report.v2 receipt with zero blocking findings.\n\
-      - Dependencies: [\"v10.uiux\", \"v10.verify\", \"v10.uiux-delta\", \"v10.verify-delta-2\"\
-      ].\n\nRecovery:\n- If any obligation or receipt is incomplete or failing, emit\
-      \ FAIL in gate.report.v2 with exact file/symbol evidence without modifying repository\
-      \ files."
-    verification: Audit git diff c01c807..HEAD + v10.uiux/v10.verify/v10.uiux-delta/v10.verify-delta-2
-      (superseding v10.verify-delta) receipts and validate gate.report.v2 via ~/.pi/agent/scripts/review_report_validator.py
+      \ inputs: PASS receipts from v10.uiux, v10.verify, v10.uiux-delta-2, and v10.verify-delta-3,\
+      \ git diff c01c807..HEAD, and repository authority docs.\n- Checks: ~/.pi/agent/scripts/review_report_validator.py\
+      \ --kind gate exits 0 on the emitted gate.report.v2 receipt with zero blocking\
+      \ findings.\n- Dependencies: [\"v10.uiux\", \"v10.verify\", \"v10.uiux-delta-2\"\
+      , \"v10.verify-delta-3\"].\n\nRecovery:\n- If any obligation or receipt is incomplete\
+      \ or failing, emit FAIL in gate.report.v2 with exact file/symbol evidence without\
+      \ modifying repository files."
+    verification: Audit git diff c01c807..HEAD + v10.uiux/v10.verify/v10.uiux-delta-2/v10.verify-delta-3
+      receipts and validate gate.report.v2 via ~/.pi/agent/scripts/review_report_validator.py
       --kind gate
     evidence_template: '## Terminal FULL Gate Receipt
 
@@ -14835,8 +14834,8 @@ phases:
 
       - Audited range: c01c807..HEAD
 
-      - Upstream receipts verified: v10.uiux (PASS), v10.verify (PASS), v10.uiux-delta
-      (PASS), v10.verify-delta-2 (PASS)
+      - Upstream receipts verified: v10.uiux (PASS), v10.verify (PASS), v10.uiux-delta-2
+      (PASS), v10.verify-delta-3 (PASS)
 
       - Invariant checks (hull solver, reflow loop, monkey-patching, zero deps, zero
       innerHTML, zero personal paths, GET/HEAD read-only): <PASS/FAIL>
@@ -14853,8 +14852,8 @@ phases:
     depends_on:
     - v10.uiux
     - v10.verify
-    - v10.uiux-delta
-    - v10.verify-delta-2
+    - v10.uiux-delta-2
+    - v10.verify-delta-3
     agent: gate-reviewer
   - id: v10.10
     name: Default Omitted collector_mode to active in HTTP Cito Refresh
@@ -15923,3 +15922,266 @@ phases:
       Spec link:
 
       - Phase v10 (v10.verify-delta-2)'
+  - id: v10.18
+    name: Close V10-GATE-03-DELTA Alias History & V10-GATE-03-CROSS-PANEL Receipt
+      Correlation
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+
+      Deliver:
+
+      - [V10-GATE-03-DELTA] web/cito-graph.mjs:observeSignals — Record only signal.id
+      in scene.seen (never speculative signal.receipt_aliases) while still checking
+      [signal.id, ...receipt_aliases] against scene.seen to suppress replay across
+      authority transitions, so a genuinely new delivery claiming a previously aliased
+      canonical key still animates once.
+
+      - [V10-GATE-03-CROSS-PANEL] src/collectors/cito-collector.mjs:projectTopology
+      — Enforce destination and scoped sender/panel compatibility when matching OSC
+      hints against SQLite evidence (inbound and sent), so an unrelated panel (bound
+      to a non-participating listener, or unbound/hubless with a conflicting destination
+      or owned/local sender) remains independent even if it arrives before the true
+      corroborating sender, while corroborated receipts still deduplicate across both
+      arrival orders and fallbacks.
+
+      - Add discriminating regressions in test/collectors-cito.test.mjs, test/web-widgets.test.mjs
+      (executing real createCitoProjection() outputs), and test/live-smoke.test.mjs
+      (Chromium SQLite-first -> OSC corroboration -> late literal SQLite canonical
+      key collision animating packet 2, plus unrelated hubless panel before true sender).
+
+
+      Implementation Notes (Non-Binding):
+
+      - [REQUIRES_SKILL: contract-and-simplicity]
+
+      - In web/cito-graph.mjs:observeSignals, preserve alias lookup in the scene.seen.has(...)
+      guard over [signal.id, ...(signal.receipt_aliases ?? []).filter(identifier)]
+      while inserting only signal.id into scene.seen.
+
+      - In src/collectors/cito-collector.mjs:projectTopology, validate destination
+      (hint.to vs canonical row destination) and sender/panel compatibility (matched
+      listeners, owners, localKeys) when matching OSC hints against both inbound and
+      sent evidence rows so unrelated panels stay uncorroborated regardless of arrival
+      order, while valid SQLite <-> OSC bidirectional corroboration and OSC-only fallback
+      deduplication remain intact.
+
+      - Preserve strict ES2020/Tizen compatibility in web/cito-graph.mjs, zero external
+      runtime dependencies, and generic English copy with zero workstation-specific
+      paths (use <playwright-module-path> placeholders if needed).
+
+
+      Boundary:
+
+      - Owner: software-engineer (isolated worktree; scoped to allowed_paths).
+
+      - scope.allowed_paths: ["src/collectors/cito-collector.mjs", "web/cito-graph.mjs",
+      "test/collectors-cito.test.mjs", "test/web-widgets.test.mjs", "test/live-smoke.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json", "deploy/**",
+      "extensions/**", "docs/**"]
+
+      - Rollback: standard git revert on branch.
+
+
+      Admit:
+
+      - Witnessed inputs: src/collectors/cito-collector.mjs, web/cito-graph.mjs, test/collectors-cito.test.mjs,
+      test/web-widgets.test.mjs, test/live-smoke.test.mjs.
+
+      - Checks: node --test test/collectors-cito.test.mjs test/web-widgets.test.mjs
+      test/web-es2020-lint.test.mjs, targeted test/live-smoke.test.mjs receipt regressions,
+      and git diff --check exit 0 with 0 failures.
+
+      - Dependencies: [].
+
+
+      Recovery:
+
+      - Tear down ephemeral Chromium and local HTTP server processes on exit; if any
+      contract contradiction appears outside allowed_paths, pause and report without
+      modifying blocked files.'
+    verification: node --test test/collectors-cito.test.mjs test/web-widgets.test.mjs
+      test/web-es2020-lint.test.mjs && targeted test/live-smoke.test.mjs receipt regressions
+      && git diff --check
+    evidence_template: '## Implementation Receipt
+
+      - Commit: <git rev-parse HEAD>
+
+      - Unit/Widget/Lint checks: `node --test test/collectors-cito.test.mjs test/web-widgets.test.mjs
+      test/web-es2020-lint.test.mjs` (<pass/fail>)
+
+      - Targeted live-smoke receipt regressions: (<pass/fail>)
+
+      - Diff hygiene: `git diff --check` exit 0'
+    refs:
+    - src/collectors/cito-collector.mjs
+    - web/cito-graph.mjs
+    - test/collectors-cito.test.mjs
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    agent: software-engineer
+  - id: v10.uiux-delta-2
+    name: Post-v10.18 DELTA Chromium Receipt-Identity & Short Landscape TV Audit
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Run a strictly read-only Chromium DELTA audit on ephemeral local test servers
+      (never touching port 4790 or live Rex sessions) over post-v10.18 web/cito-graph.mjs,
+      reusing unchanged prior v10.uiux 9-viewport evidence.
+
+      - Verify: (1) SQLite -> SQLite+OSC (alias) -> late literal SQLite canonical
+      key collision animates packet 2 cleanly (V10-GATE-03-DELTA); (2) SQLite -> SQLite+OSC
+      -> OSC-only fallback emits zero duplicate replay across authority transitions;
+      (3) 1133x600 ?mode=tv keeps #cito .cito-route-list visible (never .collapsed)
+      across 3+ equivalent SSE updates with zero browser console/page errors.
+
+      - Emit a schema-valid verifier.report.v2 receipt bound to exact post-v10.18
+      main HEAD SHA validated via ~/.pi/agent/scripts/review_report_validator.py --kind
+      verifier, using <playwright-module-path> placeholders and zero workstation-specific
+      paths.
+
+
+      Boundary:
+
+      - Owner: uiux-auditor (strictly read-only; no repository edits, no port 4790
+      or live Rex interaction).
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - Rollback: none (read-only verification).
+
+
+      Admit:
+
+      - Witnessed inputs: merged post-v10.18 main HEAD, web/cito-graph.mjs, docs/DESIGN.md,
+      prior v10.uiux PASS receipt, rendered headless Chromium screenshots and DOM
+      probes.
+
+      - Checks: zero blocking UI/UX, semantic, or visual regressions across all DELTA
+      checks; ~/.pi/agent/scripts/review_report_validator.py --kind verifier exits
+      0 on verifier.report.v2.
+
+      - Dependencies: ["v10.18"] (parallel with v10.verify-delta-3).
+
+
+      Recovery:
+
+      - Stop ephemeral servers and Chromium processes and clean up temporary screenshots
+      on exit; report structured findings in verifier.report.v2 without editing repo
+      files.'
+    verification: Read-only Chromium DELTA audit over web/cito-graph.mjs (SQLite->SQLite+OSC->late
+      canonical collision packet 2, SQLite->OSC-only non-replay, 1133x600 ?mode=tv
+      route-list persistence) emitting verifier.report.v2 validated via ~/.pi/agent/scripts/review_report_validator.py
+      --kind verifier
+    evidence_template: '## UI/UX DELTA Verifier Receipt
+
+      - Validated report: <report-path> (bound to git:<HEAD SHA>)
+
+      - Validator: `~/.pi/agent/scripts/review_report_validator.py --kind verifier`
+      exit 0
+
+      - Chromium checks (SQLite->SQLite+OSC->late canonical collision packet 2, SQLite->OSC-only
+      non-replay, 1133x600 ?mode=tv route-list persistence): <PASS/FAIL>'
+    refs:
+    - web/cito-graph.mjs
+    - src/collectors/cito-collector.mjs
+    - docs/DESIGN.md
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v10.18
+    agent: uiux-auditor
+  - id: v10.verify-delta-3
+    name: Post-v10.18 Dual-Node Full-Suite Verification & Unchanged Packaging Surface
+      Check
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Run full unfiltered node --test --test-concurrency=1 test/*.test.mjs on both
+      Node 26.x and Node 20.11.0 against merged post-v10.18 main HEAD, confirming
+      0 failures and only the 1/2 documented boundary skips (opt-in live Rex on both
+      runtimes and Node >=22.6 TS loader check on Node 20.11.0; all sqlite3, xmllint,
+      zip, unzip, and Playwright tests running and passing).
+
+      - Confirm via git diff --name-only against prior v10.verify baseline that package.json,
+      Dockerfile, and deploy/tizen/** remain unchanged, preserving prior packaging
+      and container smoke validity.
+
+      - Emit a schema-valid verifier.report.v2 receipt bound to exact post-v10.18
+      main HEAD SHA validated via ~/.pi/agent/scripts/review_report_validator.py --kind
+      verifier, using <playwright-module-path> placeholders and zero workstation-specific
+      paths.
+
+
+      Boundary:
+
+      - Owner: integration-verifier (strictly read-only on repo; ephemeral high ports
+      only; never touch port 4790 or live Rex sessions).
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - Rollback: remove any temporary test artifacts on exit.
+
+
+      Admit:
+
+      - Witnessed inputs: merged post-v10.18 main HEAD, dual Node runtimes (26.x and
+      20.11.0), prior v10.verify PASS receipt.
+
+      - Checks: 0 failures and only the 1/2 documented boundary skips on both Node
+      versions, unchanged package.json/Dockerfile/deploy/tizen/**, and ~/.pi/agent/scripts/review_report_validator.py
+      --kind verifier exits 0 on verifier.report.v2.
+
+      - Dependencies: ["v10.18"] (parallel with v10.uiux-delta-2).
+
+
+      Recovery:
+
+      - Always stop ephemeral servers and browsers and delete temporary outputs on
+      exit; report failures in verifier.report.v2 without editing repository files.'
+    verification: Dual-Node (26.x & 20.11.0) unfiltered node --test --test-concurrency=1
+      test/*.test.mjs (0 failures; 1/2 documented boundary skips) + unchanged package.json/Dockerfile/deploy/tizen/**
+      check + verifier.report.v2 validated via ~/.pi/agent/scripts/review_report_validator.py
+      --kind verifier
+    evidence_template: '## Dual-Node Integration DELTA Verifier Receipt
+
+      - Validated report: <report-path> (bound to git:<HEAD SHA>)
+
+      - Validator: `~/.pi/agent/scripts/review_report_validator.py --kind verifier`
+      exit 0
+
+      - Node 26.x full suite: `node --test --test-concurrency=1 test/*.test.mjs` (<N>
+      pass, 0 fail, 1 documented live-Rex skip)
+
+      - Node 20.11.0 full suite: `node --test --test-concurrency=1 test/*.test.mjs`
+      (<N> pass, 0 fail, 2 documented boundary skips)
+
+      - Unchanged packaging surfaces (`package.json`, `Dockerfile`, `deploy/tizen/**`):
+      <CONFIRMED>'
+    refs:
+    - src/collectors/cito-collector.mjs
+    - web/cito-graph.mjs
+    - test/collectors-cito.test.mjs
+    - test/web-widgets.test.mjs
+    - test/live-smoke.test.mjs
+    - package.json
+    - Dockerfile
+    depends_on:
+    - v10.18
+    agent: integration-verifier
