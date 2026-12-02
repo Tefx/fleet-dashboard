@@ -15724,7 +15724,7 @@ phases:
   - id: v10.17
     name: Harden live-smoke Cito Health Probe Timeout & OSC-Only Fallback Poll Interval
       for Node 20
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15797,6 +15797,8 @@ phases:
     - src/collectors/cito-collector.mjs
     - src/server/http-server.mjs
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T10:54:32.788111Z'
   - id: v10.verify-delta-2
     name: Post-v10.17 Dual-Node Full-Suite Verification & Unchanged Production Surface
       Check
