@@ -15314,7 +15314,7 @@ phases:
       test/core-normalize.test.mjs (92/92 pass, 0 fail).
   - id: v10.15
     name: Close V10-GATE-03 Bidirectional SQLite <-> OSC Cito Arrival Identity Correlation
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15392,6 +15392,17 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T10:07:35.857617Z'
+    done_at: '2026-12-02T10:13:49.797570+00:00'
+    evidence: 'Rebased onto main and merged commit ae90d3271e43b520f7d70c7d3f6569a943503890
+      (original worktree commit 4574863b8999462477e8bbbc019344fb2acf2041; .vectl/worktrees/v10.15
+      removed). Closed V10-GATE-03: src/collectors/cito-collector.mjs implements bidirectional
+      SQLite <-> OSC correlation via reconcileReceipts/receiptIdentity retaining bounded
+      prior correlations across createCitoProjection() calls (RECEIPT_HISTORY_LIMIT=4096)
+      so both SQLite+OSC and SQLite->OSC-only fallback emit correlated receipt_aliases
+      without colliding across unrelated panels; src/core/cito-model.mjs:signalEnvelopes()
+      preserves up to 8 unique identifier receipt_aliases excluding primary id. Verified
+      node --test test/collectors-cito.test.mjs test/core-cito-model.test.mjs test/web-widgets.test.mjs
+      (80/80 pass, 0 fail).'
   - id: v10.16
     name: Close V10-GATE-01 Canonical-Only Cito Graph, V10-GATE-05 Short Landscape
       TV Route List & E2E Arrival Smoke
