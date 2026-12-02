@@ -1202,6 +1202,43 @@ test('Chromium clips the stacked TV orbiter and reaches the Fleet Pulse tail wit
     for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowUp');
     await page.locator('html[data-overflow-top="false"][data-overflow-bottom="true"]').waitFor({ state: 'attached' });
     assert.equal(await page.evaluate(() => window.scrollY), 0);
+    for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowDown');
+
+    const stageSelector = '#roster .agent-row[aria-pressed="true"]';
+    const stageRow = page.locator(stageSelector);
+    assert.ok(await stageRow.evaluate((row) => row.getBoundingClientRect().bottom <= 0),
+      'the selected Stage row is above the viewport at the Pulse tail');
+    // Sample in the same key event, after the dashboard's document handler.
+    // Do not let an eventual smooth scroll satisfy the focus reveal assertion.
+    const pressAndCheck = async (key, selector) => {
+      await page.evaluate((target) => {
+        delete document.documentElement.dataset.focusReveal;
+        window.addEventListener('keydown', () => {
+          const active = document.activeElement;
+          const { top, bottom } = active.getBoundingClientRect();
+          const { scrollTop, clientHeight, scrollHeight } = document.scrollingElement;
+          const { overflowTop, overflowBottom } = document.documentElement.dataset;
+          document.documentElement.dataset.focusReveal = JSON.stringify([
+            active.matches(target), top >= 0 && bottom <= innerHeight,
+            overflowTop === String(scrollTop > 2), overflowBottom === String(scrollTop + clientHeight < scrollHeight - 2),
+          ]);
+        }, { once: true });
+      }, selector);
+      await page.keyboard.press(key);
+      assert.equal(await root.getAttribute('data-focus-reveal'), '[true,true,true,true]',
+        `${key} must focus and reveal the target immediately and update both overflow cues`);
+    };
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const selectedTitle = await stageRow.getAttribute('title');
+    await pressAndCheck('ArrowLeft', stageSelector);
+    assert.equal(await stageRow.getAttribute('title'), selectedTitle);
+    // The urgent spotlight is alone on its page in this fixture, so Up pages back.
+    const caption = page.locator('#page');
+    const pageNumber = Number((await caption.textContent()).match(/^Page (\d+)\//)[1]);
+    assert.ok(pageNumber > 1);
+    await pressAndCheck('ArrowUp', stageSelector);
+    assert.match(await caption.textContent(), new RegExp(`^Page ${pageNumber - 1}/`));
+    assert.notEqual(await stageRow.getAttribute('title'), selectedTitle);
   }))));
 
 test('Chromium exposes standalone app metadata and resolves public and token-authenticated icons', {

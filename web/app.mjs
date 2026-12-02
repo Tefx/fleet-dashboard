@@ -627,15 +627,26 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     node.focus({ preventScroll: true });
   }
 
+  function focusTvStageControl(node, action) {
+    focusAt(node);
+    // Selection can repack the roster. Measure the focused control after repaint.
+    if (action) refresh(action);
+    if (landscape) return;
+    const { top, bottom } = document.activeElement.getBoundingClientRect();
+    const lowerEdge = window.innerHeight - 12;
+    const offset = top < 12 ? top - 12 : bottom > lowerEdge ? bottom - lowerEdge : 0;
+    if (offset) window.scrollBy({ top: offset, behavior: 'auto' });
+    syncOverflow();
+  }
+
   function stageDestination() {
     return roster.destination(focus.panelKey);
   }
 
   function selectRow(row) {
     const panelKey = roster.keyForRow(row);
-    if (!panelKey) { focusAt(stageDestination()); return; }
-    focusAt(row);
-    refresh({ type: 'select', panelKey });
+    if (panelKey) focusTvStageControl(row, { type: 'select', panelKey });
+    else focusTvStageControl(stageDestination());
   }
 
   function wakeToStage() {
@@ -643,7 +654,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     if (rosterNode.contains(target)) selectRow(target);
     else {
       refresh({ type: 'pin' });
-      focusAt(target);
+      focusTvStageControl(target);
     }
   }
 
@@ -745,7 +756,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
           if (command === 'ArrowDown') wakeToStage();
           else {
             refresh({ type: 'pin' });
-            if (!vertical && masthead[chip + delta]) focusAt(masthead[chip + delta]);
+            if (!vertical && masthead[chip + delta]) focusTvStageControl(masthead[chip + delta]);
           }
         } else if (row >= 0) {
           if (command === 'ArrowRight') {
@@ -755,7 +766,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
             if (rows[row + delta]) selectRow(rows[row + delta]);
             else if (up && roster.onFirstPage()) {
               refresh({ type: 'pin' });
-              focusAt(masthead[0]);
+              focusTvStageControl(masthead[0]);
             } else changePage(delta, up);
           }
         } else wakeToStage();
