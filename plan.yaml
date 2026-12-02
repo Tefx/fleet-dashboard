@@ -20009,7 +20009,7 @@ phases:
       \ passed (0 failed); timings 0.07..27.82 ms."
   - id: v11.18
     name: Fix V11-D09 Bare Bracket-Class Globs vs Citations in markerCloseBoundary
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -20082,6 +20082,8 @@ phases:
     depends_on:
     - v11.5
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T22:43:59.820038Z'
   - id: v11.verify-delta-9
     name: 'Post-v11.18 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
       & Packaging'
