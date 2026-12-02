@@ -13890,7 +13890,7 @@ phases:
       removed v10.3 worktree and synced CodeGraph.'
   - id: v10.4
     name: Bundled Pi Status Bridge Footer Restoration & Producer Telemetry Closure
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -13982,6 +13982,17 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T08:00:23.788901Z'
+    done_at: '2026-12-02T08:09:45.092415+00:00'
+    evidence: 'Implemented and integrated v10.4 at commit 2b8828d67daa7a8eaca550abcae968600c2fabe5:
+      extensions/rex-status-bridge.mjs now reuses src/core/c7-redact.mjs (preview,
+      clipUtf8, previewIdentity, stripLegacyToolEmoji), restores native Pi footer
+      via ctx.ui.setFooter(undefined) after read-only reference capture, sums all
+      numeric active/awaiting/stalled larva-subagents segments including ''?'' markers,
+      walks ancestor directories with Vectl worktree-to-main-root plan.yaml precedence,
+      matches exact step.id values in doneIds, and refreshes sampleGit on >=30s non-eco
+      idle pulses or .git/HEAD|.git/index mtime changes. Verified node --test test/rex-status-bridge.test.mjs
+      (30/30 passed, 0 skipped, including .ts loader wrapper verification) and test/core-normalize.test.mjs
+      (28/28 passed); removed v10.4 worktree.'
   - id: v10.5
     name: Rex Collector Native Root C7 Scrubbing, Fixed Ingress Projection, Wake Freshness
       & Closed-Loop Tests
