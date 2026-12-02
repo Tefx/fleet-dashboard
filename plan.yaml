@@ -19379,7 +19379,7 @@ phases:
   - id: v11.verify-delta-6
     name: Delta 6 Dual-Node Verification, Chromium Quote/Prime Math Probe & Packaging
       Check
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -19470,3 +19470,5 @@ phases:
     depends_on:
     - v11.14
     agent: integration-verifier
+    claimed_by: integration-verifier
+    claimed_at: '2026-12-02T21:43:37.648797Z'
