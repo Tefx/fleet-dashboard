@@ -203,6 +203,23 @@ test('dollar formulas stay literal inside strong and emphasis delimiters', (t) =
   }
 });
 
+test('periods before citations close formulas and emphasis without consuming the citation', (t) => {
+  setupDom(t);
+  for (const source of ['Use $x - y$.[1]', 'Use $$x - y$$.[1]', 'Use $x - y$.[^1]']) {
+    assertLiteral(source);
+  }
+  for (const [source, children, plain] of [
+    ['Use **$x - y$**.[1]', ['Use ', ['strong', '', ['$x - y$']], '.[1]'], 'Use $x - y$.[1]'],
+    ['*Use $x - y$.*', [['em', '', ['Use $x - y$.']]], 'Use $x - y$.'],
+    ['Use **note**.[1]', ['Use ', ['strong', '', ['note']], '.[1]'], 'Use note.[1]'],
+  ]) {
+    const fragment = renderMarkdownInline(source);
+    assert.deepEqual(shape(fragment), ['#fragment', '', children], source);
+    assert.equal(fragment.textContent, plain, source);
+    assert.equal(stripMarkdown(source), plain, source);
+  }
+});
+
 test('large dollar runs preserve projection within the runtime budget', (t) => {
   setupDom(t);
   const formulas = '**$x - y$** '.repeat(4167); // At least 50 KB.

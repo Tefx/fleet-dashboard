@@ -2,6 +2,8 @@
 // Each variable-length branch consumes a run or stops at its next delimiter.
 // In particular, an invalid link cannot retry its destination from a nested '['.
 const closeBoundary = /[\s.,!?;:)\]>}"'”’…—：，。、；！？）】」》]/;
+const wordOrDigit = /[\p{L}\p{N}]/u;
+const dotContinue = /[\p{L}\p{N}*_]/u;
 const token = new RegExp([
   /(?<prefix>^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+)/.source,
   /(?<!`)`(?<code>[^`\r\n]+)`(?!`)/.source,
@@ -34,7 +36,7 @@ function inlineParts(input) {
   const markerCloseBoundary = (at) => {
     const after = text[at];
     return !after || (closeBoundary.test(after) &&
-      (after !== '.' || !text[at + 1] || closeBoundary.test(text[at + 1])));
+      (after !== '.' || !text[at + 1] || !dotContinue.test(text[at + 1])));
   };
   const findMathEnd = (at, width) => {
     if (width > 2 || text[at - 1] === '\\') return -1;
@@ -59,8 +61,8 @@ function inlineParts(input) {
     // A sole punctuation operand (e.g. $[$) is not an opening context.
     if (close > start + 1 && mathClosePrefix.test(before)) return -1;
 
-    if (markerCloseBoundary(end)) return end;
     const after = text[end];
+    if (!after || (closeBoundary.test(after) && (after !== '.' || !text[end + 1] || !wordOrDigit.test(text[end + 1])))) return end;
     if (after !== '*' || pathWord) return -1;
     const stars = text[end + 1] === '*' ? 2 : 1;
     return markerCloseBoundary(end + stars) && openers.some((opener) => opener.width === stars) ? end : -1;
