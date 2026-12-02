@@ -14796,7 +14796,7 @@ phases:
       version 0.8.0 and /, /app.mjs HTTP 200 byte-matched.'
   - id: v10.gate
     name: Phase v10 Terminal FULL Gate & c01c807..HEAD Delta Closure
-    status: pending
+    status: claimed
     description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
       - Verify v10.verify-delta-2 (superseding the failed v10.verify-delta Node 20.11.0\
       \ run) and v10.uiux-delta receipts are PASS and bound cleanly (v10.verify-delta-2\
@@ -14856,6 +14856,8 @@ phases:
     - v10.uiux-delta
     - v10.verify-delta-2
     agent: gate-reviewer
+    claimed_by: gate-reviewer
+    claimed_at: '2026-12-02T11:25:09.709954Z'
   - id: v10.10
     name: Default Omitted collector_mode to active in HTTP Cito Refresh
     status: done
