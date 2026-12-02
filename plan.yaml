@@ -14477,7 +14477,7 @@ phases:
       synced CodeGraph.'
   - id: v10.9
     name: Release v0.8.0 Manifest & Architecture/Design Documentation Sync
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14555,6 +14555,8 @@ phases:
     - v10.7
     - v10.8
     agent: executor
+    claimed_by: executor
+    claimed_at: '2026-12-02T08:30:35.838406Z'
   - id: v10.uiux
     name: 9-Viewport Live Multimodal UI/UX, Co-Frame Semantic Consistency & TV D-Pad
       Audit
