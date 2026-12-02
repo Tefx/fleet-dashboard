@@ -17921,17 +17921,17 @@ phases:
 
       - Audit v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2, v11.verify-delta-3,
       v11.verify-delta-4, v11.verify-delta-5, v11.verify-delta-6, v11.verify-delta-7,
-      v11.verify-delta-8, and v11.verify-delta-9 verifier.report.v2 receipts and inspect
-      git diff ead1391..HEAD across all v11 changes (including v11.12, v11.13, v11.14,
-      v11.15, v11.16, v11.17, and v11.18).
+      v11.verify-delta-8, v11.verify-delta-9, and v11.verify-delta-10 verifier.report.v2
+      receipts and inspect git diff ead1391..HEAD across all v11 changes (including
+      v11.12, v11.13, v11.14, v11.15, v11.16, v11.17, v11.18, and v11.19).
 
       - Verify complete removal by name of all five higher-order sub-engines (relax,
       fitText, getComputedTextLength, getBBox, dockBadge, overlaps, reconcileReceipts,
       previousReceipts, receiptIdentity, receipt_aliases, provisional_id, createCitoProjection,
       summaryLines, top-level rails/edges/summary_lines, hasUnpairedCloser, filenameGlobEnd,
       globTailEnd, plainStem, mathSymbols, scriptLetters, mathCommand, projectMath,
-      inlineMath, darwinArgv, /usr/bin/ruby) with net production simplification across
-      the phase.
+      inlineMath, darwinArgv, /usr/bin/ruby) plus v11.19''s deletion of `citation`
+      in web/markdown-inline.mjs, with net production simplification across the phase.
 
       - Verify zero external runtime dependencies (dependencies: {}), zero innerHTML,
       zero personal paths or hostnames, strict ES2020/M85 web compatibility, read-only
@@ -17951,6 +17951,13 @@ phases:
       inside $...$ where all text renders safely and legibly via TextNodes are authoritatively
       classified SCOPE_BOUNDARY_CLOSE (Bucket 3 [DEFER_LOW_ROI] Non-Blocking) and
       MUST NOT fail v11.gate.
+
+      - Because *x*.[1] / **x**.[1] is syntactically indistinguishable from a dot-separated
+      bracket-class glob, preserving literal * / ** before . + [...] is the authoritative
+      contract; unstyled emphasis immediately before .[... ] (without a space, e.g.
+      **note**.[1] or **$x - y$**.[1], where all characters and math operators remain
+      100% readable) is authoritatively SCOPE_BOUNDARY_CLOSE (Bucket 3 Non-Blocking)
+      and MUST NOT fail v11.gate.
 
       - Emit schema-valid gate.report.v2 validated by /Users/tefx/.pi/agent/scripts/review_report_validator.py
       --kind gate bound to main HEAD.
@@ -18016,6 +18023,8 @@ phases:
     - v11.verify-delta-8
     - v11.18
     - v11.verify-delta-9
+    - v11.19
+    - v11.verify-delta-10
     agent: gate-reviewer
   - id: v11.6
     name: web/cito-graph.mjs Single-Check Dock Header Height Re-Measure After Admission
@@ -20216,3 +20225,172 @@ phases:
 
       - DELTA9-NPM-PACK-AND-TIZEN-CHECK (PROVEN): npm pack --dry-run (fleet-dashboard-0.9.0.tgz,
       28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
+  - id: v11.19
+    name: Pi_down Delete citation Regex from markerCloseBoundary and Close V11-D09
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+
+      Deliver:
+
+      - [V11-D09 / Pi_down] web/markdown-inline.mjs:citation,markerCloseBoundary,findMathEnd
+      — Delete `citation` (`/\[\^?\d{1,4}\]/y`) completely and ensure `markerCloseBoundary`
+      only closes after `.` when followed by EOF or `closeBoundary`, so ALL bare bracket-class
+      globs and dot-suffixes (`Match *file*.[ch] now.`, `*test*.[a-z]`, `*test*.[0-9]`,
+      `Match *test*.[12].log now.`, `*test*.[123]`, `**test**.[12]`, `*file*.{c,h}`,
+      `*file*.*`, `备注：*测试*.脚本…`) remain 100% literal. Ensure `findMathEnd` accepts
+      non-`wordOrDigit` post-period boundaries both immediately after the closing
+      `$`/`$$` and immediately after a closing emphasis marker (`*`/`**`), so `Use
+      $x - y$.[1]`, `Use $$x - y$$.[1]`, `Use $x - y$.[^1]`, `*Use $x - y$.*`, and
+      `Use **$x - y$**.[1]` all preserve the math minus `-` while `''$.5` remains
+      blocked. Preserve ES2020/M85 compatibility, `textContent`-only DOM rendering,
+      `V11-D02..V11-D07` witnesses, linear Theta(n) scanning, and zero reintroduced
+      deleted symbols.
+
+      - [V11-D09] test/web-markdown.test.mjs — Prune the `v11.16`/`v11.18` `citation`-coupled
+      emphasis assertions (`Use **note**.[1]`, `Use **note**.[^12]`, `Use **note**.[1234]`),
+      assert `Use **$x - y$**.[1]` preserves literal `-` as `''Use **$x - y$**.[1]''`,
+      and add `Match *test*.[12].log now.`, `*test*.[123]`, and `**test**.[12]` alongside
+      `Match *file*.[ch] now.`, `*test*.[a-z]`, `*test*.[0-9]`, `Use $x - y$.[1]`,
+      `Use $$x - y$$.[1]`, `Use $x - y$.[^1]`, `*Use $x - y$.*`, and all calibrated
+      40-85 KB linear timing guards.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Restore `markerCloseBoundary(at)` to `!after || (closeBoundary.test(after)
+      && (after !== ''.'' || !text[at + 1] || closeBoundary.test(text[at + 1])))`
+      and use `mathCloseBoundary(at)` (`!after || (closeBoundary.test(after) && (after
+      !== ''.'' || !text[at + 1] || !wordOrDigit.test(text[at + 1])))`) inside `findMathEnd`
+      (both on `end` and `end + stars`).
+
+      - Preserve `v11.17` JIT warm-up/min-of-runs timing calibration in `test/web-markdown.test.mjs`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: repository implementation inside allowed_paths;
+      material effects: inline markdown helper and markdown unit tests; rollback:
+      git revert.
+
+      - scope.allowed_paths: ["web/markdown-inline.mjs", "test/web-markdown.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: live port 4790 hub, live Rex sessions, and all files outside
+      allowed_paths untouched.
+
+
+      Admit:
+
+      - `node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      passes with 0 failed/cancelled on both Node `v26.13.1` and Node `v20.11.0`.
+
+      - Consumers: v11.verify-delta-10, v11.gate.
+
+
+      Recovery:
+
+      - If any markdown, ES2020 lint, timing-guard, or widget test fails, diagnose
+      within `web/markdown-inline.mjs` / `test/web-markdown.test.mjs` without reintroducing
+      `citation` or deleted sub-engines or touching files outside `allowed_paths`.'
+    verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs on both Node v26.13.1 and Node v20.11.0
+    refs:
+    - AGENTS.md
+    - web/markdown-inline.mjs
+    - test/web-markdown.test.mjs
+    depends_on:
+    - v11.5
+    agent: frontend-engineer
+  - id: v11.verify-delta-10
+    name: 'Post-v11.19 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
+      & Packaging'
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Run `node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs` (`0` failed/cancelled) + calibrated 40-85 KB Theta(n)
+      timing guards (`<= 50 ms` / `<= 250 ms`) on both Node `v26.13.1` and cached
+      Node `v20.11.0`.
+
+      - Run targeted Chromium `test/live-smoke.test.mjs` (`FLEET_SMOKE_LIVE_HOST=0`,
+      `--test-name-pattern="live"`) and real SQLite-to-Chromium `.cito-signals` DOM
+      + hovered native `title` probes covering `Match *test*.[12].log now.`, `*test*.[123]`,
+      `**test**.[12]`, `Match *file*.[ch] now.`, `*test*.[a-z]`, `src/*file*.[ch]`,
+      `Use $x - y$.[1]`, `Use $$x - y$$.[1]`, `Use $x - y$.[^1]`, `Use **$x - y$**.[1]`,
+      `*Use $x - y$.*`, `Budget $5k - don''t **compare** ''$.5 - x$''.`, `$f'' - g''''$`,
+      `$f'''' - g''$`, `**$f'' - g''''$**`, `Compare ($f'''' - g''''$).`, `$s = "A
+      - B "$`, `$2² - y$`, `$2₁ - y$`, and `Budget $5k - **estimate**; compare ($*
+      - b$).` with `0` console/page/transport/HTTP errors.
+
+      - Run `npm pack --dry-run` (`0.9.0`, `dependencies: {}`) and `deploy/tizen/build-wgt.sh
+      --check` (`exit 0`).
+
+      - Emit schema-valid `verifier.report.v2` bound to post-v11.19 main HEAD validated
+      by `/Users/tefx/.pi/agent/scripts/review_report_validator.py --kind verifier`.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Reuse `v11.verify` and `v11.verify-delta-1..9` evidence for untouched suites,
+      untouched viewports/SSE, and CLI/Docker checks; run only the targeted `web/markdown-inline.mjs`
+      delta cone, Chromium probes, linear-time checks, and packaging/Tizen checks.
+
+      - Use ephemeral high ports only and clean up temporary processes/files in `finally`;
+      never touch live port 4790 or live Rex sessions.
+
+
+      Boundary:
+
+      - owner: integration-verifier; authority: read-only test/browser/packaging execution
+      and report emission; no repository edits.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: repository working tree, live port 4790 hub, and live Rex
+      sessions untouched.
+
+
+      Admit:
+
+      - Valid `verifier.report.v2` passing `review_report_validator.py --kind verifier`
+      bound to post-v11.19 main HEAD with 0 failed/cancelled tests on Node `v26.13.1`
+      and `v20.11.0`, passing calibrated 40-85 KB Theta(n) timing guards (`<= 50 ms`
+      / `<= 250 ms`), passing targeted Chromium smoke (`--test-name-pattern="live"`,
+      `FLEET_SMOKE_LIVE_HOST=0`) and SQLite-to-Chromium `.cito-signals` DOM/title
+      probes (`0` console/page/transport/HTTP errors), and exit 0 for `npm pack --dry-run`
+      (`0.9.0`, `dependencies: {}`) and `deploy/tizen/build-wgt.sh --check`.
+
+      - Consumers: v11.gate.
+
+
+      Recovery:
+
+      - If Playwright/Chromium or cached Node v20.11.0 binary is absent, or if any
+      check fails, report exact blocker/failure witnesses without silently skipping
+      checks or editing repository files.'
+    verification: Dual-Node (v26.13.1 + v20.11.0) node --test test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs test/web-widgets.test.mjs + calibrated 40-85 KB
+      Theta(n) timing guards (<= 50 ms / <= 250 ms), targeted Chromium test/live-smoke.test.mjs
+      (FLEET_SMOKE_LIVE_HOST=0, --test-name-pattern="live") + SQLite-to-Chromium .cito-signals
+      DOM/title probes, npm pack --dry-run, and deploy/tizen/build-wgt.sh --check
+      emitting verifier.report.v2 validated via review_report_validator.py --kind
+      verifier.
+    refs:
+    - AGENTS.md
+    - web/markdown-inline.mjs
+    - test/web-markdown.test.mjs
+    - test/live-smoke.test.mjs
+    depends_on:
+    - v11.19
+    agent: integration-verifier
