@@ -14670,7 +14670,7 @@ phases:
   - id: v10.verify
     name: Dual-Node Full Suite, Real Producer-to-Browser Closed Loop & Packaging/Container
       Verification
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -14774,6 +14774,17 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T09:42:06.777931Z'
+    done_at: '2026-12-02T09:47:25.290714+00:00'
+    evidence: 'Verifier report /tmp/fleet-v10-verify/v10.verify.report.v3.json (validator
+      exit 0, valid:true, binding_checked:true, evidence_disposition:POSITIVE_EVIDENCE)
+      bound to git:daabec9fa41ac017add67dca4ad1792d21fe5627: (1) Node v26.13.1 full
+      suite 387 pass / 0 fail / 1 expected skip (live Rex); (2) Node v20.11.0 full
+      suite 386 pass / 0 fail / 2 expected skips (live Rex + Node>=22.6 TS loader);
+      (3) real rex-status-bridge -> rex-collector -> http-server -> Chromium closed
+      loop pass with 0 browser errors; (4) npm pack --dry-run fleet-dashboard-0.8.0.tgz
+      28 files with dependencies:{}; (5) deploy/tizen/build-wgt.sh --check and unsigned
+      .zip with empty seed.js pass; (6) Docker non-root PID 1 UID 1000 /health ok:true
+      version 0.8.0 and /, /app.mjs HTTP 200 byte-matched.'
   - id: v10.gate
     name: Phase v10 Terminal FULL Gate & c01c807..HEAD Delta Closure
     status: pending
