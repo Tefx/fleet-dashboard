@@ -635,15 +635,22 @@ function observeSignals(scene, signals) {
   const arrivals = [];
   for (const signal of signals) {
     if (!identifier(signal.id)) continue;
-    const matchedAliases = (signal.receipt_aliases ?? []).filter((alias) => identifier(alias) && scene.seen.has(alias));
-    if (matchedAliases.length === 0) {
-      if (scene.observed && !scene.seen.has(signal.id)) arrivals.push(signal);
-      scene.seen.add(signal.id);
+    const aliases = (signal.receipt_aliases ?? []).filter(identifier);
+    const known = scene.seen.has(signal.id) || aliases.some((alias) => scene.seen.has(alias));
+    if (!known && scene.observed) arrivals.push(signal);
+
+    // Even a first observation during OSC fallback uses the SQLite identity.
+    // Free the provisional key so a distinct SQLite delivery can use it later.
+    let canonicalIds = [signal.id];
+    let provisionalIds = [];
+    if (signal.source === 'osc' && aliases.length > 0) {
+      canonicalIds = aliases;
+      provisionalIds = [signal.id];
     } else if (signal.source === 'sqlite') {
-      // Promote to SQLite identity, freeing provisional keys for distinct deliveries.
-      for (const alias of matchedAliases) scene.seen.delete(alias);
-      scene.seen.add(signal.id);
+      provisionalIds = aliases;
     }
+    for (const id of provisionalIds) if (!canonicalIds.includes(id)) scene.seen.delete(id);
+    for (const id of canonicalIds) scene.seen.add(id);
   }
   while (scene.seen.size > SIGNAL_HISTORY_LIMIT) scene.seen.delete(scene.seen.values().next().value);
   scene.observed = true;

@@ -1371,7 +1371,8 @@ test('Cito pulse history follows exact receipt aliases and accepts late and unda
   }
 });
 
-for (const firstSource of ['sqlite', 'osc']) test(`Cito frees a provisional receipt ID after ${firstSource}-first correlation and fallback`, (t) => {
+for (const entry of ['SQLite-first', 'OSC-first', 'cold fallback join', 'OSC-first with a missed SQLite frame']) test(
+  `Cito frees a provisional receipt ID after ${entry}`, (t) => {
   const target = setupDom(t);
   const clock = animationClock(t);
   const project = createCitoProjection();
@@ -1382,11 +1383,12 @@ for (const firstSource of ['sqlite', 'osc']) test(`Cito frees a provisional rece
   const panels = [{ ...panel, detail: { cito_tx: { hub: 'work', sig: literal, to: 'bob' } } }];
   const key = '["work","packet-fallback"]', collision = '["work","work:packet-fallback"]';
   let insertions = 0;
-  const draw = (signals, currentPanels, expected, total) => {
+  const draw = (signals, currentPanels, expected, total, { observe = true } = {}) => {
     const model = project({ daemon: true, hostId: panel.host_id, nowMs: 59000, ...signals && { db_status: 'ok', db: {
       listeners: [{ hub: 'work', listener_id: 'alice', session_id: 'alice-session', title: 'Alice' }], signals,
     } } }, currentPanels);
     assert.deepEqual(model.signals.map(({ source, id, receipt_aliases }) => [source, id, receipt_aliases]), expected);
+    if (!observe) return;
     renderCito(target, model, false, false, { panels: currentPanels });
     if (target.querySelector('.packet')) insertions++;
     assert.equal(insertions, total);
@@ -1394,15 +1396,28 @@ for (const firstSource of ['sqlite', 'osc']) test(`Cito frees a provisional rece
     clock.step(650);
     assert.equal(target.querySelector('.packet'), undefined);
   };
-  draw([], [panel], [], 0);
-  if (firstSource === 'sqlite') draw([original], [panel], [['sqlite', key, undefined]], 1);
-  else draw(undefined, panels, [['osc', collision, undefined]], 1);
-  draw([original], panels, [['sqlite', key, [collision]]], 1);
-  draw(undefined, panels, [['osc', collision, [key]]], 1);
-  const both = [original, { ...original, signal_id: literal, ts: 58000, preview: 'Distinct delivery' }];
-  const recovered = [['sqlite', key, undefined], ['sqlite', collision, undefined]];
-  draw(both, panels, recovered, 2);
-  draw(both, panels, recovered, 2);
+  const cold = entry === 'cold fallback join';
+  const missed = entry === 'OSC-first with a missed SQLite frame';
+  if (!cold) {
+    draw([], [panel], [], 0);
+    if (entry === 'SQLite-first') draw([original], [panel], [['sqlite', key, undefined]], 1);
+    else draw(undefined, panels, [['osc', collision, undefined]], 1);
+  }
+  const preFallback = cold ? 0 : 1;
+  draw([original], panels, [['sqlite', key, [collision]]], preFallback, { observe: !cold && !missed });
+  const fallback = [['osc', collision, [key]]];
+  draw(undefined, panels, fallback, preFallback);
+  draw(undefined, panels, fallback, preFallback);
+
+  const distinct = { ...original, signal_id: literal, ts: 58000, preview: 'Distinct delivery' };
+  const retained = cold || missed ? [distinct] : [original, distinct];
+  const recovered = retained.map(({ signal_id }) => ['sqlite', JSON.stringify(['work', signal_id]), undefined]);
+  draw(retained, panels, recovered, preFallback + 1);
+  draw(retained, panels, recovered, preFallback + 1);
+  if (cold || missed) {
+    // Without an alias, the original can only be suppressed by its canonical history key.
+    draw([original], [panel], [['sqlite', key, undefined]], preFallback + 1);
+  }
 });
 
 test('Cito Telegraph rows have exactly three columns, namespace arrows and safe Markdown previews', (t) => {

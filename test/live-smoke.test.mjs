@@ -4559,33 +4559,38 @@ test('Chromium short landscape TV keeps routes visible across equivalent SSE fra
     }));
 });
 
-for (const scoped of [false, true]) test(scoped ?
-  'Chromium receipt fallback frees a hub-scoped ID for literal SQLite recovery' :
-  'Chromium hubless receipt aliases prevent packet replay on OSC-only fallback', {
-  skip: !playwrightModule, timeout: 35_000,
-}, () => withHub({ rich: true, releaseChecks: true, citoPollMs: 500, initialInventory: { citoTx: [] } },
+for (const [scenario, name] of [
+  ['hubless', 'Chromium hubless receipt aliases prevent packet replay on OSC-only fallback'],
+  ['scoped', 'Chromium receipt fallback frees a hub-scoped ID for literal SQLite recovery'],
+  ['cold', 'Chromium cold receipt fallback join animates a literal SQLite delivery after old-row eviction'],
+]) test(name, { skip: !playwrightModule, timeout: 35_000 }, () =>
+  withHub({ rich: true, releaseChecks: true, citoPollMs: 500, initialInventory: { citoTx: [] } },
   ({ base, citoDb, request, updateInventory }) => withChromium((browser) => withPage(browser, viewports[1], async (page) => {
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await openDashboard(page, base, true);
+    const scoped = scenario !== 'hubless';
+    const openWithTally = async (browserPage) => {
+      await browserPage.emulateMedia({ reducedMotion: 'no-preference' });
+      // Observe from navigation so even a packet in the first render is counted.
+      await browserPage.addInitScript(() => {
+        const tally = window.citoPacketTally = { count: 0 };
+        new MutationObserver((records) => {
+          for (const record of records) for (const node of record.addedNodes) {
+            if (node.matches?.('.packet')) tally.count++;
+          }
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await openDashboard(browserPage, base, true);
+      await browserPage.locator('#cito .cito-constellation').waitFor();
+      return browserPage.evaluateHandle(() => window.citoPacketTally);
+    };
+    const packetCount = await openWithTally(page);
     const graph = page.locator('#cito .cito-constellation');
-    await graph.waitFor();
-    // Count every insertion, even a packet removed before Playwright's next observation.
-    const packetCount = await page.locator('#cito').evaluateHandle((dock) => {
-      const tally = { count: 0 };
-      new MutationObserver((records) => {
-        for (const record of records) for (const node of record.addedNodes) {
-          if (node.matches?.('.packet')) tally.count++;
-        }
-      }).observe(dock, { childList: true, subtree: true });
-      return tally;
-    });
     const packet = graph.locator('.packet');
     const now = Date.now();
     const ts = new Date(now).toISOString();
     const original = `INSERT INTO local_signals VALUES ('work','packet-fallback','alice','vector','Vector','SQLite delivery',
       '${ts}',0,NULL,'RECEIVED',NULL);`;
     execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, original], { timeout: 2000 });
-    const signal = (preview) => page.locator('#cito .cito-signal').filter({ hasText: preview });
+    const signal = (preview, browserPage = page) => browserPage.locator('#cito .cito-signal').filter({ hasText: preview });
     const read = async () => {
       const { cito, snapshot_rev } = await (await request('/api/snapshot')).json();
       assert.equal(cito.lifecycle, 'running',
@@ -4629,17 +4634,47 @@ for (const scoped of [false, true]) test(scoped ?
       return;
     }
 
-    const recovery = `${citoDb}.next`;
-    seedCito(recovery, { empty: true });
-    execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', recovery, `
-      INSERT INTO local_listeners VALUES ('work','alice','alice-public','alice-session',74,'Alice','ACTIVE',NULL);
-      ${original}
-      INSERT INTO local_signals VALUES ('work','work:packet-fallback','alice','vector','Vector','Distinct SQLite delivery',
-        '${new Date(now + 1).toISOString()}',0,NULL,'RECEIVED',NULL);
-    `], { timeout: 2000 });
-    await rename(recovery, citoDb);
-    await signal('Distinct SQLite delivery').waitFor();
+    const restore = async (retainOriginal) => {
+      const recovery = `${citoDb}.next`;
+      seedCito(recovery, { empty: true });
+      execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', recovery, `
+        INSERT INTO local_listeners VALUES ('work','alice','alice-public','alice-session',74,'Alice','ACTIVE',NULL);
+        ${retainOriginal ? original : ''}
+        INSERT INTO local_signals VALUES ('work','work:packet-fallback','alice','vector','Vector','Distinct SQLite delivery',
+          '${new Date(now + 1).toISOString()}',0,NULL,'RECEIVED',NULL);
+      `], { timeout: 2000 });
+      await rename(recovery, citoDb);
+    };
     const deliveries = async () => (await read()).signals.map(({ id, source, receipt_aliases }) => [id, source, receipt_aliases]);
+    if (scenario === 'cold') return withPage(browser, viewports[1], async (fresh) => {
+      const tally = await openWithTally(fresh);
+      const count = () => tally.evaluate(({ count }) => count);
+      await signal('OSC delivery', fresh).waitFor();
+      assert.equal(await count(), 0, 'cold join seeds history without animating');
+
+      // Keep the receipt ID fixed but change the preview so SSE actually redraws Cito.
+      await updateInventory({ citoTx: [{ ...tx, preview: 'Repeated OSC delivery' }] });
+      await signal('Repeated OSC delivery', fresh).waitFor();
+      await checkReceipt('osc', oscId, [sqliteId]);
+      assert.equal(await count(), 0, 'repeat fallback must not replay');
+
+      await restore(false);
+      await signal('Distinct SQLite delivery', fresh).waitFor();
+      const expected = [[literalId, 'sqlite', undefined]];
+      assert.deepEqual(await deliveries(), expected, 'the original SQLite receipt is no longer retained');
+      await fresh.waitForFunction(({ count }) => count >= 1, tally);
+      await fresh.locator('#cito .packet').waitFor({ state: 'detached' });
+      assert.equal(await count(), 1, 'the distinct literal SQLite ID must animate');
+
+      execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb,
+        "UPDATE local_signals SET message='Repeated SQLite delivery';"], { timeout: 2000 });
+      await signal('Repeated SQLite delivery', fresh).waitFor();
+      assert.deepEqual(await deliveries(), expected);
+      assert.equal(await count(), 1, 'repeat recovery must not replay');
+    });
+
+    await restore(true);
+    await signal('Distinct SQLite delivery').waitFor();
     const expected = [[literalId, 'sqlite', undefined], [sqliteId, 'sqlite', undefined]];
     assert.deepEqual(await deliveries(), expected);
     await page.waitForFunction((tally) => tally.count >= 2, packetCount);
