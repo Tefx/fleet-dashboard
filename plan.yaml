@@ -14572,7 +14572,7 @@ phases:
   - id: v10.uiux
     name: 9-Viewport Live Multimodal UI/UX, Co-Frame Semantic Consistency & TV D-Pad
       Audit
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -14654,10 +14654,12 @@ phases:
     depends_on:
     - v10.9
     agent: uiux-auditor
+    claimed_by: uiux-auditor
+    claimed_at: '2026-12-02T08:34:50.925695Z'
   - id: v10.verify
     name: Dual-Node Full Suite, Real Producer-to-Browser Closed Loop & Packaging/Container
       Verification
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -14743,6 +14745,8 @@ phases:
     depends_on:
     - v10.9
     agent: integration-verifier
+    claimed_by: integration-verifier
+    claimed_at: '2026-12-02T08:34:50.925823Z'
   - id: v10.gate
     name: Phase v10 Terminal FULL Gate & c01c807..HEAD Delta Closure
     status: pending
