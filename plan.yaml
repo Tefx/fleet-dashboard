@@ -15925,7 +15925,7 @@ phases:
   - id: v10.18
     name: Close V10-GATE-03-DELTA Alias History & V10-GATE-03-CROSS-PANEL Receipt
       Correlation
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -16025,6 +16025,22 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T11:40:21.203017Z'
+    done_at: '2026-12-02T11:45:46.448861+00:00'
+    evidence: '## Implementation Receipt
+
+      - Commit: d46c3fd281a0e9407eb1f5f48ae39420855ed404 (fast-forward merged onto
+      main; worktree removed)
+
+      - Unit/Widget/Lint checks: `node --test test/collectors-cito.test.mjs test/web-widgets.test.mjs
+      test/web-es2020-lint.test.mjs` (79 pass, 0 fail, 0 skip)
+
+      - Targeted live-smoke receipt regressions: `FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=<playwright-module-path>
+      node --test --test-name-pattern "receipt|alias|fallback|cross-panel" test/live-smoke.test.mjs`
+      (5 pass, 0 fail, 0 skip; Chromium SQLite->OSC->late literal canonical collision
+      1->1->2)
+
+      - Diff hygiene: `git diff --check` exit 0; zero workstation-specific paths or
+      personal hostnames'
   - id: v10.uiux-delta-2
     name: Post-v10.18 DELTA Chromium Receipt-Identity & Short Landscape TV Audit
     status: pending
