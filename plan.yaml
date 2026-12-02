@@ -19162,7 +19162,7 @@ phases:
   - id: v11.verify-delta-5
     name: Delta 5 Dual-Node Verification, Chromium Superscript/Quote Math Probe &
       Packaging Check
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -19241,3 +19241,25 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T21:28:43.797976Z'
+    done_at: '2026-12-02T21:37:12.851942+00:00'
+    evidence: '## Verification Receipt (v11.verify-delta-5)
+
+      - Validator: review_report_validator.py --kind verifier --binding /tmp/fleet-v11-verify/v11.verify-delta-5.binding.json
+      /tmp/fleet-v11-verify/v11.verify-delta-5.report.json (exit 0, valid: true, binding_checked:
+      true, evidence_disposition: POSITIVE_EVIDENCE, bound git:9b94f9f0c69a6d734116c879ea0c17b58c24e56c)
+
+      - DELTA5-DUAL-NODE-MARKDOWN-ES2020-WIDGETS-AND-THETA-N (PROVEN): node --test
+      test/web-markdown.test.mjs test/web-es2020-lint.test.mjs test/web-widgets.test.mjs
+      passed 72/0/0 on both Node v26.13.1 and Node v20.11.0; all 5 50-85 KB Theta(n)
+      timing guards passed (1.02..2.02 ms on 50K digit runs < 5 ms; 20.79..29.28 ms
+      on 51-85 KB repeated tokens < 50 ms) on both runtimes.
+
+      - DELTA5-CHROMIUM-CITO-SIGNALS-LEDGER-PROBES (PROVEN): targeted Chromium test/live-smoke.test.mjs
+      passed 37/0/0; SQLite-to-Chromium .cito-signals ledger DOM & hovered native
+      title tooltips verified all 9 cases ($2² - y$, $2₁ - y$, $s = "A - B"$, $s =
+      ''A - B''$, Budget $5k **estimate**; compare "$x - y$"., Budget $5k **estimate**;
+      compare ($* - b$)., *Budget $5k compare ($* - b$)*, **$x - y$**, *$2θ - y$*)
+      with 0 console/page errors.
+
+      - DELTA5-NPM-PACK-AND-TIZEN-CHECK (PROVEN): npm pack --dry-run (fleet-dashboard-0.9.0.tgz,
+      28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
