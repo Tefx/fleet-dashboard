@@ -16247,7 +16247,7 @@ phases:
   - id: v10.19
     name: Pi_down Canonical Cito Receipt Contraction, Source-Partitioned Alias Tracking
       & Cross-Panel Scope Closure
-    status: claimed
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- [V10-GATE-03-DELTA-COLLECTOR] src/collectors/cito-collector.mjs:\n\
       \  - In `indexEvidence`, index `${row.hub}:${row.signal_id}` as a qualified\
@@ -16326,6 +16326,23 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T12:33:29.062904Z'
+    done_at: '2026-12-02T12:41:37.004185+00:00'
+    evidence: '## Implementation Receipt
+
+      - Commit: bf656e8cb81da97e3a2b271b15c80a4de43b8112 (fast-forward merged onto
+      main; worktree removed)
+
+      - Unit/Widget/Lint checks: `node --test test/collectors-cito.test.mjs test/web-widgets.test.mjs
+      test/web-es2020-lint.test.mjs` (80 pass, 0 fail, 0 skip)
+
+      - Targeted live-smoke receipt & cross-panel regressions: `FLEET_SMOKE_LIVE_HOST=0
+      FLEET_PLAYWRIGHT_MODULE=<playwright-module-path> node --test --test-name-pattern
+      "receipt|alias|fallback|cross-panel" test/live-smoke.test.mjs` (6 pass, 0 fail,
+      0 skip; 4-stage recovery collision 1->1->1->2->2 + both cross-panel arrival
+      orders)
+
+      - Diff hygiene: `git diff --check` exit 0; zero workstation-specific paths or
+      personal hostnames'
   - id: v10.uiux-delta-3
     name: Post-v10.19 DELTA Chromium 4-Stage Collision, Cross-Panel & Short Landscape
       TV Audit
