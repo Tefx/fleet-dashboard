@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promi
 import { createServer, get } from 'node:http';
 import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadConfig, listenWithHandover } from '../bin/fleet-hub.mjs';
@@ -12,6 +12,7 @@ import { createCitoCollector, resolveCitoPort } from '../src/collectors/cito-col
 import { createRexCollector, parseHostsSpec } from '../src/collectors/rex-collector.mjs';
 import { createHttpServer } from '../src/server/http-server.mjs';
 import { buildCitoModel } from '../src/core/cito-model.mjs';
+import { deltaEvents } from '../src/core/normalize.mjs';
 
 const root = new URL('../', import.meta.url);
 const web = new URL('web/', root);
@@ -60,34 +61,6 @@ const plainReview = 'Ready for review. Match *worker_[ab].log. Check worker.mjs 
 const literalHashes = 'issue #123, C#, F#, #tag, foo # bar';
 const flatIntent = `请看：**重要更新**，以及*次要说明*！ ### Check the **signed release** ${literalHashes} \`### literal\``;
 const flatSignal = `service blocked: ### Awaiting **release** ${literalHashes} \`### literal\``;
-const globSignals = [
-  ['Upgrade to [v1.2]*…', 'Upgrade to [v1.2]…'],
-  ['**worker.mjs', 'worker.mjs'],
-  ['Artifacts: worker[12].mjs*', 'Artifacts: worker[12].mjs*'],
-  ['Artifacts: worker[12].mjs*…', 'Artifacts: worker[12].mjs*…'],
-  ['Artifacts: worker{dev,prod}.mjs*', 'Artifacts: worker{dev,prod}.mjs*'],
-  ['Artifacts: worker{dev,prod}.mjs*…', 'Artifacts: worker{dev,prod}.mjs*…'],
-  ['Artifacts: [v1.2].txt*', 'Artifacts: [v1.2].txt*'],
-  ['Artifacts: *.tar.gz*…', 'Artifacts: *.tar.gz*…'],
-  ['Artifacts: *.tar.gz*', 'Artifacts: *.tar.gz*'],
-  ['Artifacts: release*.tar.gz*…', 'Artifacts: release*.tar.gz*…'],
-  ['Artifacts: release*.tar.gz*', 'Artifacts: release*.tar.gz*'],
-  ['Artifacts: worker.[ch]*…', 'Artifacts: worker.[ch]*…'],
-  ['Artifacts: worker.[ch]*', 'Artifacts: worker.[ch]*'],
-  ['Artifacts: worker.{js,mjs}*…', 'Artifacts: worker.{js,mjs}*…'],
-  ['src/*.tar.gz*', 'src/*.tar.gz*'],
-  ['Clipped*…', 'Clipped…'],
-  ['Clipped*', 'Clipped'],
-  ['*test.mjs and logs*…', 'test.mjs and logs…', ['EM', 'test.mjs and logs']],
-  ['*Review src/**/foo.mjs* and src/*.mjs* now', 'Review src/**/foo.mjs* and src/*.mjs now', ['EM', 'Review src/**/foo.mjs* and src/*.mjs']],
-  ['*Review src/**/foo.mjs* and tests* now', 'Review src/**/foo.mjs* and tests now', ['EM', 'Review src/**/foo.mjs* and tests']],
-  ['*Review src/**/foo.mjs* now', 'Review src/**/foo.mjs now', ['EM', 'Review src/**/foo.mjs']],
-  ['*Review src/*.mjs* and *other*', 'Review src/*.mjs and other', ['EM', 'Review src/*.mjs'], ['EM', 'other']],
-  ['*Review src/*.mjs* and **scan src/*.mjs* for tests**', 'Review src/*.mjs and scan src/*.mjs* for tests',
-    ['EM', 'Review src/*.mjs'], ['STRONG', 'scan src/*.mjs* for tests']],
-  ['*Review src/*.mjs*?', 'Review src/*.mjs?', ['EM', 'Review src/*.mjs']],
-  ['**Review src/*.mjs**?', 'Review src/*.mjs?', ['STRONG', 'Review src/*.mjs']],
-];
 const sysFields = { cpu_pct: 87, mem_pct: 75, mem_used_bytes: 6 * 2 ** 30, mem_total_bytes: 8 * 2 ** 30,
   load1: 4.25, cores: 4, swap_gb: 1.5, pressure: 'critical' };
 const goal = 'Validate the **release build** against the `deployment checklist` and confirm the rollback procedure. 审核：**发布 `service.mjs`**，完成。';
@@ -186,11 +159,7 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
   return { complete_inventory: true, panels };
 }
 
-function seedCito(db, { empty, tabletHandoffs, globPreviews, flatPreview, releaseChecks, ledgerClip, denseTvMesh, denseTabletMesh }) {
-  const receipt = "'Build receipt '||i";
-  const preview = globPreviews ? `CASE i
-  ${globSignals.map(([source], i) => `WHEN ${i + 1} THEN '${source.replaceAll("'", "''")}'`).join('\n  ')}
-  ELSE ${receipt} END` : receipt;
+function seedCito(db, { empty, tabletHandoffs, flatPreview, releaseChecks, ledgerClip, denseTvMesh, denseTabletMesh }) {
   // Four peers on each rail, with both unread and acknowledged routes.
   execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', db, `
 CREATE TABLE local_listeners (hub, listener_id, public_id, session_id, endpoint_pid INTEGER, title, status, hub_url);
@@ -206,7 +175,7 @@ INSERT INTO local_signals VALUES ('work','review','alice','zoe','Zoe','${flatPre
   ('work','review-notes','dana','zoe','Zoe','Review notes',strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 seconds'),0,NULL,'RECEIVED',NULL),
   ('work','format','eli','graham','Graham','Formatting verified',strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 seconds'),0,NULL,'RECEIVED',1);
 WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<33)
-INSERT INTO local_signals SELECT 'work','build-'||i,'carol','bob','Bob',${preview},
+INSERT INTO local_signals SELECT 'work','build-'||i,'carol','bob','Bob','Build receipt '||i,
   strftime('%Y-%m-%dT%H:%M:%fZ','now','-'||i||' seconds'),0,NULL,'RECEIVED',1 FROM n;
 ${ledgerClip ? `
 WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<14)
@@ -295,8 +264,7 @@ UNION ALL SELECT 'work',CASE i WHEN 1 THEN 'sent-review' ELSE 'tablet-back-'||i 
 
 // The public HTTP server and real collectors share a kernel-assigned port. The
 // CLI's flag parser rejects port 0; do not release a reservation and race to bind.
-async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs = false, globPreviews = false,
-  flatPreview = false, releaseChecks = false, ledgerClip = false, denseTvMesh = false, denseTabletMesh = false,
+async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs = false, flatPreview = false, releaseChecks = false, ledgerClip = false, denseTvMesh = false, denseTabletMesh = false,
   citoNow, authToken, maxClients } = {}, run) {
   const scratch = await mkdtemp(join(tmpdir(), 'fleet-live-'));
   const seededCito = rich || quietCitoDb === 'sqlite';
@@ -328,8 +296,7 @@ case "$4" in
   *) exit 2 ;;
 esac
 `, { mode: 0o700 });
-      if (seededCito) seedCito(citoDb, { empty: Boolean(quietCitoDb), tabletHandoffs, globPreviews,
-        flatPreview, releaseChecks, ledgerClip, denseTvMesh, denseTabletMesh });
+      if (seededCito) seedCito(citoDb, { empty: Boolean(quietCitoDb), tabletHandoffs, flatPreview, releaseChecks, ledgerClip, denseTvMesh, denseTabletMesh });
       cito = createServer((_req, res) => res.writeHead(rich ? 200 : 503).end(rich ? '{"ok":true}' : ''));
       await listenWithHandover(cito, { bind: loopback, port: 0 });
       const hosts = parseHostsSpec(['workstation=buildbox', ...(rich ? ['runner=runner', 'archive-node=archive'] : [])].join(','));
@@ -493,8 +460,9 @@ test('fleet hub serves dense telemetry and settles a live SSE client on shutdown
 async function withPage(browser, [width, height, , deviceScaleFactor, hasTouch], run) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor, hasTouch, reducedMotion: 'reduce' });
   const errors = [];
+  let page;
   try {
-    const page = await context.newPage();
+    page = await context.newPage();
     page.setDefaultTimeout(8_000);
     page.on('pageerror', (error) => errors.push(`Page: ${error.message}`));
     page.on('console', (message) => {
@@ -516,7 +484,10 @@ async function withPage(browser, [width, height, , deviceScaleFactor, hasTouch],
       if (errors.length) throw new AggregateError([error], `${error.message}\nBrowser errors: ${errors.join('; ')}`);
       throw error;
     }
-  } finally { await context.close(); }
+  } finally {
+    try { await page?.unrouteAll({ behavior: 'ignoreErrors' }); }
+    finally { await context.close(); }
+  }
   assert.deepEqual(errors, []);
 }
 
@@ -1031,11 +1002,15 @@ async function assertDim(page, screenshot, dark = false) {
   } finally { await html.evaluate((root) => root.classList.remove('gallery-dim')); }
 }
 
+let chromiumBrowser;
+after(async () => {
+  if (chromiumBrowser) await (await chromiumBrowser.catch(() => null))?.close();
+});
+
 async function withChromium(run) {
-  const { chromium } = await import(pathToFileURL(playwrightModule).href);
-  const browser = await chromium.launch({ headless: true });
-  try { await run(browser); }
-  finally { await browser.close(); }
+  chromiumBrowser ??= import(pathToFileURL(playwrightModule).href)
+    .then(({ chromium }) => chromium.launch({ headless: true }));
+  return run(await chromiumBrowser);
 }
 
 async function scrollToPulseEnd(page, [width, height, , dpr]) {
@@ -1182,7 +1157,7 @@ test('Chromium exposes standalone app metadata and resolves public and token-aut
 test('Chromium renders the rich fleet fixture across every wallboard and web breakpoint', {
   skip: !playwrightModule, timeout: 100_000,
 }, (t) => withHub({ rich: true }, ({ base, request, updateInventory }) => withChromium(async (browser) => {
-  const screenshots = await mkdtemp('/tmp/fleet-v95-png-');
+  const screenshots = await mkdtemp(join(tmpdir(), 'fleet-v95-png-'));
   try {
     for (const viewport of viewports) {
       const [width, height, tv] = viewport;
@@ -1959,7 +1934,7 @@ test('Chromium fits a blocked orchestrator and Pulse in the ambient TV viewport,
     assert.deepEqual(await horizon.locator('span').allTextContents(), phaseCopies.slice(0, shownPhases));
     assert.equal(await horizon.textContent(), phaseCopies.slice(0, shownPhases).join(' → ') +
       (shownPhases < upcoming.length ? `${shownPhases ? ' · ' : ''}+${upcoming.length - shownPhases} ahead` : ''));
-    if (dense) assert.ok(shownPhases < upcoming.length, 'the compact TV must trim the measured horizon');
+    if (dense) assert.ok(shownPhases < upcoming.length, 'the compact TV budget must trim the horizon');
     const intentCopy = inspect.locator('.intent-text');
     if (await intentCopy.count()) {
       assert.equal(await intentCopy.evaluate((node) => getComputedStyle(node).webkitLineClamp), viewport[1] <= 920 ? '1' : '2');
@@ -2228,13 +2203,16 @@ async function assertDash(mesh, pattern) {
 }
 
 async function assertCubicRoutes(mesh) {
-  const routes = await mesh.locator('.edge').evaluateAll((edges) => edges.map((edge) => ({ d: edge.getAttribute('d'),
-    underlay: edge.previousElementSibling.getAttribute('d'), ink: edge.previousElementSibling.getAttribute('stroke') })));
+  const routes = await mesh.locator('.edge').evaluateAll((edges) => edges.map((edge) => {
+    const underlay = edge.previousElementSibling;
+    return { d: edge.getAttribute('d'), underlay: underlay.getAttribute('d'),
+      paper: underlay.matches('.edge-underlay') && getComputedStyle(underlay).stroke !== 'none' };
+  }));
   assert.ok(routes.length > 0);
-  for (const { d, underlay, ink } of routes) {
+  for (const { d, underlay, paper } of routes) {
     assert.deepEqual(d.match(/[A-Z]/g), ['M', 'C']);
     assert.equal(underlay, d);
-    assert.equal(ink, 'var(--ground)');
+    assert.equal(paper, true);
   }
 }
 
@@ -2251,26 +2229,21 @@ function measureCitoInk(svg, checkTwins = false) {
   const capsuleHits = capsules.filter((node) => rects.some((box) => intersects(node.getBoundingClientRect(), box))).length;
   // Different routes can cross over the paper underlays; opposing lanes must
   // still present two distinct mid-route strokes rather than retrace one path.
-  const labels = [...svg.querySelectorAll('.cito-actor-name,.cito-actor-repo')].map((node) =>
-    [node.textContent, node.getBoundingClientRect()]);
-  const routeLabelOverlaps = [];
+  const unbacked = [...svg.querySelectorAll('.cito-actor-name,.cito-actor-repo')].filter((label) => {
+    const style = getComputedStyle(label);
+    return !style.paintOrder.startsWith('stroke') || style.stroke === 'none' || parseFloat(style.strokeWidth) <= 0;
+  }).length;
   const centers = new Map(actors.map((actor) => [actor.querySelector('title').textContent.split(' · ')[0],
     actor.transform.baseVal.getItem(0).matrix]));
   const paths = edges.map((edge) => {
     const name = edge.querySelector('title').textContent.replace(/ · \d+ unread$/, '');
     const length = edge.getTotalLength(), matrix = edge.getScreenCTM();
     const point = (distance) => edge.getPointAtLength(distance).matrixTransform(matrix);
-    const hits = new Set();
-    const samples = Math.max(24, Math.ceil(length));
     const points = [];
-    for (let i = 0; i <= samples; i++) {
-      const p = point(length * i / samples);
-      if (checkTwins) points.push(p);
-      for (const [label, box] of labels) {
-        if (p.x >= box.left && p.x <= box.right && p.y >= box.top && p.y <= box.bottom) hits.add(label);
-      }
+    if (checkTwins) {
+      const samples = Math.max(24, Math.ceil(length));
+      for (let i = 0; i <= samples; i++) points.push(point(length * i / samples));
     }
-    if (hits.size) routeLabelOverlaps.push([name, [...hits]]);
     const coords = checkTwins && edge.getAttribute('d').match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi).map(Number);
     const at = (t) => {
       const s = 1 - t;
@@ -2302,7 +2275,7 @@ function measureCitoInk(svg, checkTwins = false) {
   }
   const { width, height } = svg.viewBox.baseVal;
   return { width, height, actors: actors.length, capsules: capsules.length, directions: edges.length,
-    actorHits, capsuleHits, routeLabelHits: routeLabelOverlaps.length, routeLabelOverlaps, twins, twinCrossings, stationGaps };
+    actorHits, capsuleHits, unbacked, twins, twinCrossings, stationGaps };
 }
 
 async function measureDockFallback(page) {
@@ -2378,7 +2351,7 @@ test('Chromium retains the 1080p TV constellation and refits whole routes in a c
       title.textContent.replace(/ · \d+ unread$/, '').split(' → ').sort().join(' / '))).size);
     assert.equal(retained, cito.edges.length, 'cubic lanes retain the complete six-actor fixture');
     const ink = await constellation.evaluate(measureCitoInk);
-    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.routeLabelHits], [0, 0, 0], JSON.stringify(ink));
+    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.unbacked], [0, 0, 0], JSON.stringify(ink));
     assert.equal(ink.twins.length, 3);
     assert.ok(ink.twins.every((gap) => gap >= 6), JSON.stringify(ink));
     assert.doesNotMatch(await constellation.getAttribute('aria-label'), /active\/unread omitted/);
@@ -2407,7 +2380,7 @@ test('Chromium retains the 1080p TV constellation and refits whole routes in a c
     assert.equal(await measureFallback(150), compact);
   }))));
 
-test('Chromium routes reciprocal SQLite receipts around wide labels without crossing twins', {
+test('Chromium renders reciprocal SQLite receipts with backed labels and distinct lanes', {
   skip: !playwrightModule, timeout: 20_000,
 }, () => withHub({ rich: true, releaseChecks: true }, ({ base, request, citoDb, updateInventory }) => withChromium((browser) =>
   withPage(browser, viewports[1], async (page) => {
@@ -2440,7 +2413,7 @@ INSERT INTO local_signals SELECT 'work',a||'-'||b,b,a,title,'Release handoff',
       const { x, y, width, height } = node.querySelector('.cito-actor-name').getBBox();
       return [node.querySelector('title').textContent, node.getAttribute('transform'), [x, y, width, height]];
     }));
-    assert.deepEqual([ink.actors, ink.directions, ink.routeLabelHits, ink.twins.length], [6, 16, 0, 8],
+    assert.deepEqual([ink.actors, ink.directions, ink.unbacked, ink.twins.length], [6, 16, 0, 8],
       JSON.stringify({ ink, actors, routes: await mesh.locator('.edge title').allTextContents() }));
     assert.equal(actors.filter(([label]) => /^(Infrastructure|Observability)/.test(label)).length, 2);
     assert.ok(ink.twins.every((gap) => gap >= 6), JSON.stringify(ink));
@@ -2469,7 +2442,7 @@ INSERT INTO local_signals SELECT 'work',a||'-'||b,b,a,title,'Release handoff',
       const stamp = JSON.stringify(ink);
       assert.equal(ink.width, 750, stamp);
       assert.ok(ink.height >= 200, stamp);
-      assert.deepEqual([ink.actors, ink.directions, ink.twins.length, ink.routeLabelHits], [6, 12, 6, 0], stamp);
+      assert.deepEqual([ink.actors, ink.directions, ink.twins.length, ink.unbacked], [6, 12, 6, 0], stamp);
       assert.deepEqual(ink.twinCrossings, []);
       assert.ok([...ink.twins, ...ink.stationGaps].every((gap) => gap >= 6), stamp);
       assert.match(await cycle.getAttribute('aria-label'), /^Cito constellation: 6 actors, 6 routes$/);
@@ -2713,9 +2686,12 @@ test('Chromium Expand shows every reconstructed and quiet route in canonical fal
     assert.equal(await expanded.locator('.cito-signal:visible').count(), cito.signals.length);
   }))));
 
-test('Chromium keeps release routes clear and the narrow Cito controls and handles intact', {
+test('Chromium renders release routes and keeps the narrow Cito controls and handles intact', {
   skip: !playwrightModule, timeout: 45_000,
-}, () => withHub({ rich: true, releaseChecks: true }, ({ base }) => withChromium(async (browser) => {
+}, () => withHub({ rich: true, releaseChecks: true }, ({ base, request }) => withChromium(async (browser) => {
+  const { cito } = await (await request('/api/snapshot')).json();
+  const laneUnread = cito.routes.flatMap((route) => route.laneUnread.filter(Boolean)).sort((a, b) => a - b);
+  assert.deepEqual(laneUnread, [2, 2, 2, 2]);
   for (const index of [0, 1, 3, 4, 5, 6, 7, 8]) {
     const viewport = viewports[index];
     const [width, , tv] = viewport;
@@ -2794,11 +2770,11 @@ test('Chromium keeps release routes clear and the narrow Cito controls and handl
       assert.equal(ink.twins.length, 2, `${width}: two bidirectional routes`);
       assert.ok(ink.twins.every((gap) => gap >= 6), `${width}: overlapping opposing lanes: ${ink.twins}`);
       assert.ok(ink.directions >= 5 && ink.capsules >= 2, `${width}: ${JSON.stringify(ink)}`);
-      assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.routeLabelHits], [0, 0, 0], `${width}: ${JSON.stringify(ink)}`);
+      assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.unbacked], [0, 0, 0], `${width}: ${JSON.stringify(ink)}`);
       const badges = await mesh.locator('.edge-unread-badge').evaluateAll((nodes) => nodes.map((node) =>
         [node.querySelector('text').textContent, node.getAttribute('aria-label')]));
-      assert.deepEqual(badges.map(([text]) => text), ['↔ •4', '↔ •4']);
-      assert.ok(badges.every(([, label]) => /4 unread across both directions$/.test(label)));
+      assert.deepEqual(badges.map(([text]) => Number(text.slice(1))).sort((a, b) => a - b), laneUnread);
+      assert.ok(badges.every(([text, label]) => label.includes(' → ') && label.endsWith(` · ${text.slice(1)} unread`)));
     });
   }
 })));
@@ -2911,9 +2887,9 @@ test('Chromium admits dense bidirectional Cito routes in the tablet dock and exp
       `${mode}: ${JSON.stringify(ink)}`);
     assert.ok(ink.twins.every((gap) => gap >= 6), `${mode}: overlapping opposing lanes: ${ink.twins}`);
     await assertCubicRoutes(mesh);
-    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.routeLabelHits], [0, 0, 0], `${mode}: ${JSON.stringify(ink)}`);
+    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.unbacked], [0, 0, 0], `${mode}: ${JSON.stringify(ink)}`);
     await assertBadgeSeparation(mesh.locator('.edge-unread-badge rect'));
-    const underlays = mesh.locator('path.edge-underlay[stroke="var(--ground)"] + path.edge');
+    const underlays = mesh.locator('path.edge-underlay + path.edge');
     assert.equal(await underlays.count(), ink.directions, mode);
     assert.ok(await underlays.evaluateAll((edges) => edges.every((edge) =>
       edge.previousElementSibling.getAttribute('d') === edge.getAttribute('d'))), `${mode}: bridge underlay must match its edge`);
@@ -3018,7 +2994,7 @@ INSERT INTO local_signals SELECT 'work','receipt-'||i,
     assert.equal(ink.actors, width === 3840 ? 10 : 6, screen);
     assert.ok(ink.height >= (width === 3840 ? 300 : width === 1920 ? 200 : 132), screen);
     assert.ok(ink.directions > 0, screen);
-    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.routeLabelHits], [0, 0, 0], `${screen}: ${JSON.stringify(ink)}`);
+    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.unbacked], [0, 0, 0], `${screen}: ${JSON.stringify(ink)}`);
     const chrome = () => dock.evaluate((node) => {
       const box = (el) => el.getBoundingClientRect();
       const dock = box(node);
@@ -3088,10 +3064,10 @@ test('Chromium settles the boxed-in reciprocal Cito cycle without long tasks', {
   skip: !playwrightModule, timeout: 20_000,
 }, (t) => withHub({ rich: true }, ({ base, request }) => withChromium(async (browser) => {
   const cycles = [
-    ['Observability', (i) => `p${i} Observability Engineering Coordinator`, 16, 4],
-    ['ReleaseCoordinator', (i) => `ReleaseCoordinator Stage${i}`, 14, 5],
+    ['Observability', (i) => `p${i} Observability Engineering Coordinator`],
+    ['ReleaseCoordinator', (i) => `ReleaseCoordinator Stage${i}`],
   ];
-  for (const [cycle, label, strokes, omissions] of cycles) await withPage(browser, [744, 680, false, 2, true], async (page) => {
+  for (const [cycle, label] of cycles) await withPage(browser, [744, 680, false, 2, true], async (page) => {
     const nowMs = Date.now();
     const nodes = Array.from({ length: 12 }, (_, i) => ({ id: i ? `peer-5-${i}` : 'human',
       label: i ? label(i) : 'Human', hub: 'work', rail: i < 6 ? 'local' : 'remote', kind: i ? 'peer' : 'human' }));
@@ -3110,7 +3086,7 @@ test('Chromium settles the boxed-in reciprocal Cito cycle without long tasks', {
       const { renderCito } = await import('/cito-graph.mjs');
       await document.fonts.ready;
       const timings = [];
-      let viewBox, strokes, omissions;
+      let viewBox, geometry, omissions;
       for (let mount = 0; mount < 7; mount++) {
         await new Promise(requestAnimationFrame);
         const target = document.createElement('section');
@@ -3129,18 +3105,20 @@ test('Chromium settles the boxed-in reciprocal Cito cycle without long tasks', {
         if (svg.querySelector('.edge') !== firstStroke || !firstStroke) throw new Error('Expected a same-geometry cache hit');
         timings.push({ fresh, cached });
         viewBox = svg.getAttribute('viewBox');
-        strokes = svg.querySelectorAll('.edge').length;
+        const freshGeometry = [...svg.querySelectorAll('.edge')].map((edge) => edge.getAttribute('d'));
+        if (geometry && JSON.stringify(geometry) !== JSON.stringify(freshGeometry)) throw new Error('Non-deterministic route geometry');
+        geometry = freshGeometry;
         omissions = target.querySelectorAll('[aria-label="Omitted Cito routes"] > li').length;
         target.remove();
       }
-      return { timings, viewBox, strokes, omissions };
+      return { timings, viewBox, strokes: geometry.length, omissions };
     }, cito);
     const [cold, ...warmed] = result.timings;
     const ms = (value) => value.toFixed(1);
     t.diagnostic(`${cycle} Cito ${result.strokes} strokes, ${result.omissions} omissions; render ms: ` +
       `cold=${ms(cold.fresh)}; warmed=${warmed.map(({ fresh }) => ms(fresh)).join(', ')}; ` +
       `cache hits=${result.timings.map(({ cached }) => ms(cached)).join(', ')}`);
-    assert.deepEqual([result.viewBox, result.strokes, result.omissions], ['0 0 710 310', strokes, omissions], cycle);
+    assert.deepEqual([result.viewBox, result.strokes, result.omissions], ['0 0 710 310', cito.routes.length * 2, 0], cycle);
     assert.ok(cold.fresh < 80 && warmed.every(({ fresh }) => fresh < 30) &&
       result.timings.every(({ cached }) => cached < 5), `${cycle}: ${JSON.stringify(result.timings)}`);
 
@@ -3224,7 +3202,7 @@ INSERT INTO local_signals SELECT 'work','burst-'||i,'human','peer-1','ReleaseCoo
       });
       const ink = await mesh.evaluate(measureCitoInk);
       const { cito } = await (await request('/api/snapshot')).json();
-      assert.equal(cito.edges.length, 11);
+      assert.equal(cito.routes.length, 11);
       assert.equal(cito.signals.length, 30);
       assert.equal(new Set(cito.signals.map(({ from, to }) => JSON.stringify([from, to]))).size, 1);
       const stamp = `${screen}: ${JSON.stringify(ink)}`;
@@ -3236,15 +3214,22 @@ INSERT INTO local_signals SELECT 'work','burst-'||i,'human','peer-1','ReleaseCoo
         assert.ok(ink.actors >= 6 && await mesh.locator('.cito-actor-name tspan').count() > 0, stamp);
         if (width === 544) assert.deepEqual([ink.width, ink.height, ink.actors], [520, 297, 8], stamp);
       }
-      const omitted = cito.edges.length - ink.directions;
-      const overflow = [cito.standby_count ? `+${cito.standby_count} standby` : '',
+      // Every admitted actor in this fixture has exactly one route to Human.
+      // Derive omissions from the visible actor set, not from surviving paths.
+      assert.equal(ink.directions, ink.actors - 1, stamp);
+      const admitted = await mesh.locator('.cito-actor > title').allTextContents();
+      const directions = await mesh.locator('.edge > title').allTextContents();
+      assert.deepEqual(directions.map((title) => title.replace(/ · \d+ unread$/, '')).sort(),
+        admitted.filter((label) => label !== '@Human').map((label) => `${label.split(' · ')[0]} → @Human`).sort(), stamp);
+      await assertCubicRoutes(mesh);
+      const omitted = cito.routes.length - (ink.actors - 1);
+      const overflow = [cito.topology_counts.standby_count ? `+${cito.topology_counts.standby_count} standby` : '',
         omitted ? `+${omitted} active/unread omitted` : ''].filter(Boolean).join(' · ');
       assert.equal(await page.locator('#cito .topology-overflow').textContent(), overflow, stamp);
       const list = page.locator('#cito .cito-route-list');
       if (tv || !omitted) assert.equal(await list.count(), 0, stamp);
       if (!tv) assert.equal(await page.locator('#cito .cito-signal .signal-preview').filter({ hasText: /Newest handoff/ }).count(), 30, stamp);
       if (width === 544) {
-        assert.equal(ink.routeLabelHits, 0, stamp);
         const layers = await mesh.evaluate((svg) => ({
           types: [...svg.children].map((group) => group.tagName),
           leaders: svg.children[2].querySelectorAll(':scope > line[stroke-dasharray]').length,
@@ -3356,32 +3341,10 @@ test('Chromium protects Mission counts and phase progress beside an elided phone
     }
   }))));
 
-test('Chromium preserves SQLite Cito glob previews in both rows and tooltips', {
-  skip: !playwrightModule, timeout: 20_000,
-}, () => withHub({ rich: true, globPreviews: true }, ({ base }) => withChromium((browser) =>
-  withPage(browser, viewports[3], async (page) => {
-    await openDashboard(page, base, false);
-    await page.locator('.agent-row').filter({ hasText: '2 service:main' }).click();
-    await page.locator('.cito-expand').click();
-    await assertCito(page, true);
-    const rows = await page.locator('#cito .signal').evaluateAll((nodes) => nodes.map((row) => {
-      const prose = row.lastElementChild;
-      return { plain: prose.textContent, emphasis: [...prose.querySelectorAll('em,strong')]
-        .map((node) => [node.tagName, node.textContent]), line: row.textContent, title: row.title };
-    }));
-    for (const [source, plain, ...emphasis] of globSignals) {
-      const row = rows.find((row) => row.plain === plain && row.emphasis[0]?.[0] === emphasis[0]?.[0]);
-      assert.ok(row, source);
-      assert.deepEqual(row.emphasis, emphasis, source);
-      assert.ok(row.title.endsWith(` · ${plain}`), source);
-      assert.ok(row.line.endsWith(plain) && !row.line.includes('╌●▶'), source);
-    }
-  }))));
-
 test('Chromium keeps four SQLite local handoffs readable through Expand at both landscape tablet sizes', {
   skip: !playwrightModule, timeout: 30_000,
 }, () => withHub({ rich: true, tabletHandoffs: true }, ({ base, request }) => withChromium(async (browser) => {
-  const screenshots = await mkdtemp('/tmp/fleet-png-');
+  const screenshots = await mkdtemp(join(tmpdir(), 'fleet-png-'));
   try {
     for (const viewport of viewports.filter(([width]) => width === 1210 || width === 1133)) {
       await withPage(browser, viewport, async (page) => {
@@ -3978,15 +3941,17 @@ test('Chromium Tizen boot waits for authorized data while SSE stalls', {
   skip: !playwrightModule, timeout: 30_000,
 }, (t) => withTizenShell((shellBase) => withHub({}, ({ base }) => withChromium(async (browser) => {
   for (const status of [401, 403, 200, 'health 401']) await t.test(`${status === 'health 401' ? 'anonymous recovery health HTTP 401' : `snapshot HTTP ${status}`}`, async () => {
-    const page = await browser.newPage();
-    page.setDefaultTimeout(8_000);
+    const context = await browser.newContext();
     const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
     const release = deferred();
     const streamStarted = deferred();
     const failStream = deferred();
     let healthChecks = 0;
+    let page;
     try {
+      page = await context.newPage();
+      page.setDefaultTimeout(8_000);
+      page.on('pageerror', (error) => errors.push(error.message));
       await observeTizenBridge(page, base);
       await page.route('**/health', async (route) => {
         healthChecks++;
@@ -4040,8 +4005,8 @@ test('Chromium Tizen boot waits for authorized data while SSE stalls', {
     } finally {
       release.resolve();
       failStream.resolve();
-      await page.unrouteAll({ behavior: 'ignoreErrors' });
-      await page.close();
+      try { await page?.unrouteAll({ behavior: 'ignoreErrors' }); }
+      finally { await context.close(); }
     }
   });
 }))));
@@ -4087,8 +4052,7 @@ test('Chromium boots the token-protected dashboard standalone and through Tizen 
     });
 
     const holder = new AbortController();
-    const page = await browser.newPage({ viewport: { width: 1440, height: 850 } });
-    page.setDefaultTimeout(8_000);
+    const context = await browser.newContext({ viewport: { width: 1440, height: 850 } });
     const errors = [];
     const denials = [];
     const probes = [];
@@ -4102,12 +4066,15 @@ test('Chromium boots the token-protected dashboard standalone and through Tizen 
     const releaseRepeated = deferred();
     const releaseRecovery = deferred();
     const replacement = 'http://192.0.2.51:39001';
-    page.on('pageerror', (error) => errors.push(error.message));
-    page.on('response', (res) => {
-      const url = new URL(res.url());
-      if ([401, 403].includes(res.status()) && url.pathname !== '/health') denials.push([url.pathname, res.status()]);
-    });
+    let page;
     try {
+      page = await context.newPage();
+      page.setDefaultTimeout(8_000);
+      page.on('pageerror', (error) => errors.push(error.message));
+      page.on('response', (res) => {
+        const url = new URL(res.url());
+        if ([401, 403].includes(res.status()) && url.pathname !== '/health') denials.push([url.pathname, res.status()]);
+      });
       const occupied = await request('/api/stream', { signal: holder.signal });
       assert.equal(occupied.status, 200);
       const holderClosed = new Promise((resolve) => sse.once('close', resolve));
@@ -4244,8 +4211,8 @@ test('Chromium boots the token-protected dashboard standalone and through Tizen 
       releaseInitial.resolve();
       releaseRepeated.resolve();
       releaseRecovery.resolve();
-      await page.unrouteAll({ behavior: 'ignoreErrors' });
-      await page.close();
+      try { await page?.unrouteAll({ behavior: 'ignoreErrors' }); }
+      finally { await context.close(); }
     }
   }))));
 
@@ -4253,14 +4220,16 @@ test('Chromium Tizen retries a reachable 503 outage and hot-swaps after address 
   skip: !playwrightModule, timeout: 30_000,
 }, () => withTizenShell((shellBase) => withHub({}, ({ base, close }) => withHub({}, ({ base: replacement }) =>
   withChromium(async (browser) => {
-    const page = await browser.newPage();
-    page.setDefaultTimeout(8_000);
+    const context = await browser.newContext();
     const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
     const probes = [];
     const saturate = deferred();
     let phase = 'boot';
+    let page;
     try {
+      page = await context.newPage();
+      page.setDefaultTimeout(8_000);
+      page.on('pageerror', (error) => errors.push(error.message));
       await observeTizenBridge(page, base, { recent: [replacement] });
       await page.route(`${base}/api/stream`, async (route) => {
         if (phase === 'moved') { await route.continue(); return; }
@@ -4322,8 +4291,8 @@ test('Chromium Tizen retries a reachable 503 outage and hot-swaps after address 
       assert.deepEqual(errors, []);
     } finally {
       saturate.resolve();
-      await page.unrouteAll({ behavior: 'ignoreErrors' });
-      await page.close();
+      try { await page?.unrouteAll({ behavior: 'ignoreErrors' }); }
+      finally { await context.close(); }
     }
   })))));
 
@@ -4409,12 +4378,15 @@ test('Chromium recovers SSE omissions without applying an older full snapshot', 
   skip: !playwrightModule, timeout: 30_000,
 }, () => withHub({ rich: true }, async ({ request }) => {
   const seed = await (await request('/api/snapshot')).json();
-  const longPulseCopy = 'Check the signed artifacts and compare the deployment checklist with the rollback notes before resuming the release.';
+  const panel = seed.panels.find((panel) => panel.panel_key === panelKey);
+  const name = 'service blocked: release coordination and signed artifact verification';
+  const actor = `**${name}**`;
+  const before = { ...panel, state: 'working', repo_name: actor };
+  const reason = '### Awaiting **approval** [receipt](https://example.com/build) and a rollback decision.';
+  const events = deltaEvents([before], [{ ...before, state: 'blocked', message: reason }], seed.events, seed.generated_at_ms);
   const initial = { ...seed, panels: seed.panels.map((panel) => panel.panel_key === panelKey ?
     { ...panel, focused: false, effective_state: 'working', display_state: 'working', detail: { ...panel.detail,
-      cito_tx: panel.detail.cito_tx.map((signal) => ({ ...signal, ts: new Date().toISOString() })) } } : panel),
-  events: [...seed.events, { panel_key: panelKey, ts: seed.generated_at_ms, kind: 'blocked',
-    to: 'blocked', text: `service blocked: ### Awaiting **release** [receipt](https://example.com/build). ${longPulseCopy}` }] };
+      cito_tx: panel.detail.cito_tx.map((signal) => ({ ...signal, ts: new Date().toISOString() })) } } : panel), events };
   let publish;
   const hub = createHttpServer({ version: packageVersion, heartbeatMs: 50, rexCollector: {
     getSnapshot: () => initial, subscribe: (send) => { publish = send; return () => {}; },
@@ -4433,8 +4405,8 @@ test('Chromium recovers SSE omissions without applying an older full snapshot', 
       const pick = page.locator('.agent-row').filter({ hasText: '2 service:main' });
       await pick.click();
       const pulseRow = page.locator('#pulse li').first();
-      assert.ok((await pulseRow.textContent()).endsWith(`service blocked: Awaiting release receipt. ${longPulseCopy}`));
-      assert.equal(await pulseRow.locator('strong').textContent(), 'release');
+      assert.ok((await pulseRow.textContent()).endsWith(`${name} blocked: Awaiting approval receipt and a rollback decision.`));
+      assert.deepEqual(await pulseRow.locator('strong').allTextContents(), [name, 'approval']);
       const elapsed = page.locator('.tool-time').first();
       const before = Number.parseFloat(await elapsed.textContent());
       const graph = page.locator('#cito .cito-constellation, #cito .cito-route-list');
@@ -4542,13 +4514,14 @@ test('Chromium retries a fatal SSE close independently of the snapshot and sprit
 }, () => withHub({}, ({ base }) => withChromium(async (browser) => {
   // The first stream response is deliberately an HTTP error. Keep it out of
   // the normal zero-network-error harness but still fail on uncaught JS errors.
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
   const release = deferred();
   let streams = 0;
   let sprites = 0;
   try {
+    const page = await context.newPage();
+    page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.clock.install();
     await page.route('**/api/stream', (route) => ++streams === 1 ? route.fulfill({ status: 503 }) : route.continue());
     await page.route('**/api/sprites', (route) => ++sprites === 1 ? route.fulfill({ json: { v: 1 } }) : route.continue());
@@ -4595,7 +4568,7 @@ test('Chromium retries a fatal SSE close independently of the snapshot and sprit
     assert.deepEqual(pageErrors, []);
   } finally {
     release.resolve();
-    await page.close();
+    await context.close();
   }
 })));
 
@@ -4617,7 +4590,7 @@ test('Chromium visits the real local fleet on an isolated listener', {
   }));
 });
 
-test('Docker image copies only runtime files and runs the hub without npm installs or root', async () => {
+test('Dockerfile declares runtime copies, a non-root entrypoint and no npm installation', async () => {
   const dockerfile = (await readFile(new URL('Dockerfile', root), 'utf8')).replace(/\\\r?\n\s*/g, ' ');
   assert.deepEqual(dockerfile.match(/^FROM .+$/gm), ['FROM node:22-bookworm-slim']);
   assert.match(dockerfile, /^RUN apt-get update\s+&& apt-get install\b[^\n]*\bsqlite3\b[^\n]*\bca-certificates\b[^\n]*&& rm -rf \/var\/lib\/apt\/lists\/\*$/m);

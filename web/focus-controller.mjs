@@ -71,11 +71,10 @@ export function updateFocus(state, { now, snapshot, sseConnected, action, overla
   }
   const carousel = active.length ? active : staleUrgent;
   const pinned = state.mode === 'user_pinned';
-  const handled = action?.type === 'back' && pinned && !overlayOpen;
   let selection;
   switch (action?.type) {
     case 'back':
-      if (handled) selection = auto(state, carousel, urgent, now);
+      if (pinned && !overlayOpen) selection = auto(state, carousel, urgent, now);
       break;
     case 'activity':
       if (!pinned) selection = { mode: state.mode, panelKey: state.panelKey, advanceAt: state.advanceAt };
@@ -106,7 +105,7 @@ export function updateFocus(state, { now, snapshot, sseConnected, action, overla
   const nextAt = Math.min(selection.releaseAt ?? selection.advanceAt,
     now < quietAt ? quietAt : Infinity, now < dimAt ? dimAt : Infinity, state.origin + (shiftIndex + 1) * SHIFT_MS);
   return { state: { ...selection, origin: state.origin, idleSince },
-    handled, quiet, dim, nextAt,
+    quiet, dim, nextAt,
     shift: shifts[shiftIndex % shifts.length],
     backgroundUrgent: selection.mode === 'user_pinned' ? urgent.filter((key) => key !== selection.panelKey).length : 0 };
 }

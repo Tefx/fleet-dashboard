@@ -189,7 +189,6 @@ test('Back yields to an open overlay without changing the pin or Pause', () => {
     const pinned = step(1, { action, overlayOpen: true });
     assert.equal(pinned.state.releaseAt, Infinity);
     const modalBack = step(120_000, { action: back, overlayOpen: true });
-    assert.equal(modalBack.handled, false);
     assert.deepEqual(modalBack.state, pinned.state);
     assert.equal(modalBack.state.panelKey, first);
     assert.equal(modalBack.state.paused, action === pause);
@@ -203,7 +202,6 @@ test('Back yields to an open overlay without changing the pin or Pause', () => {
       assert.equal(held.state.releaseAt, Infinity);
     }
     const returned = step(300_001, { action: back });
-    assert.equal(returned.handled, true);
     assert.equal(returned.state.mode, 'auto_carousel');
     assert.equal(returned.state.paused, undefined);
   }
@@ -220,7 +218,7 @@ test('resuming Pause under an overlay keeps the pin frozen until the overlay clo
   assert.equal(step(100_001).state.releaseAt, 190_001);
 });
 
-test('Escape, Backspace and Tizen Back consume once while pinned, then yield at root', () => {
+test('Escape, Backspace and Tizen Back leave a pin without restarting auto at root', () => {
   for (const key of [{ key: 'Escape' }, { key: 'Backspace' }, { key: 'Unidentified', keyCode: 10009 }]) {
     const step = drive(snapshot(['blocked']));
     assert.equal(isBackKey(key), true);
@@ -228,8 +226,7 @@ test('Escape, Backspace and Tizen Back consume once while pinned, then yield at 
     step(1, { action: pause });
     const returned = step(2, { action: back });
     assert.equal(returned.state.mode, 'auto_preempt');
-    assert.equal(returned.handled, true);
-    assert.equal(step(3, { action: back }).handled, false);
+    assert.deepEqual(step(3, { action: back }).state, returned.state);
   }
   assert.equal(isBackKey({ key: 'Enter', keyCode: 13 }), false);
 });

@@ -15,7 +15,8 @@ const WEB_DIR = fileURLToPath(new URL('../../web/', import.meta.url));
 const PERSONA_DIR = fileURLToPath(new URL('../core/', import.meta.url));
 const ASSETS = new Map([
   ['/', 'index.html'], ['/index.html', 'index.html'], ['/styles.css', 'styles.css'],
-  ['/app.mjs', 'app.mjs'], ['/focus-controller.mjs', 'focus-controller.mjs'],
+  ['/app.mjs', 'app.mjs'], ['/roster.mjs', 'roster.mjs'], ['/workbench.mjs', 'workbench.mjs'],
+  ['/focus-controller.mjs', 'focus-controller.mjs'],
   ['/canvas-widgets.mjs', 'canvas-widgets.mjs'], ['/cito-graph.mjs', 'cito-graph.mjs'],
   ['/markdown-inline.mjs', 'markdown-inline.mjs'], ['/icons.mjs', 'icons.mjs'],
   ['/apple-touch-icon.png', 'apple-touch-icon.png'], ['/favicon.png', 'favicon.png'],
@@ -160,9 +161,9 @@ function snapshotFrame(snapshot) {
         if (panel.nunc != null) omitted.add('nunc');
       }
       if (frame.hosts.length || frame.panels.length) omitted.add('inventory');
-      const { lifecycle, db_status, source, unread_count, citoAvailable, rails, edges, summary_lines,
+      const { lifecycle, db_status, source, unread_count, citoAvailable, actors, routes, topology_counts,
         panel_bindings, signals, now_ms } = frame.cito;
-      if (rails.local.length || rails.remote.length || edges.length || summary_lines.length || signals.length ||
+      if (actors.length || routes.length || signals.length || Object.values(topology_counts).some(Boolean) ||
           Object.keys(panel_bindings).length) omitted.add('cito');
       json = encode({ ...frame, hosts: [], panels: [], events: [],
         summary: omitted.has('inventory') ? { ...frame.summary, complete_inventory: false } : frame.summary,
