@@ -20227,7 +20227,7 @@ phases:
       28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
   - id: v11.19
     name: Pi_down Delete citation Regex from markerCloseBoundary and Close V11-D09
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -20307,6 +20307,24 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T23:03:30.674841Z'
+    done_at: '2026-12-02T23:05:06.252034+00:00'
+    evidence: "## Implementation Receipt (v11.19)\n- Commit: 3e60dc210daecdaad09fe4eece5e95cd8537006c\
+      \ (main ff-merged, worktree .vectl/worktrees/v11.19 removed)\n- Changes (web/markdown-inline.mjs\
+      \ 10+/10-, test/web-markdown.test.mjs 10+/15-, -5 LOC net):\n  - Deleted citation\
+      \ regex completely from web/markdown-inline.mjs, restored markerCloseBoundary(at)\
+      \ to standard closeBoundary after '.' (keeping ALL bare bracket-class globs\
+      \ Match *file*.[ch] now., *test*.[a-z], *test*.[0-9], Match *test*.[12].log\
+      \ now., *test*.[123], **test**.[12], *file*.{c,h}, *file*.*, 备注：*测试*.脚本… 100%\
+      \ literal), and used mathCloseBoundary(at) in findMathEnd (preserving Use $x\
+      \ - y$.[1], Use $$x - y$$.[1], Use $x - y$.[^1], *Use $x - y$.*, and Use **$x\
+      \ - y$**.[1] while rejecting $.5).\n  - Pruned citation-coupled emphasis assertions\
+      \ (Use **note**.[1], .[^12], .[1234]) in test/web-markdown.test.mjs, asserted\
+      \ Use **$x - y$**.[1] stays literal preserving '-', and added Match *test*.[12].log\
+      \ now., *test*.[123], **test**.[12].\n- Verification (dual-Node):\n  - Node\
+      \ v26.13.1: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs\
+      \ test/web-widgets.test.mjs -> 73/73 passed (0 failed, 500 ms); timings 0.08..26.74\
+      \ ms.\n  - Node v20.11.0: 73/73 passed (0 failed, 440 ms); timings 0.08..23.75\
+      \ ms."
   - id: v11.verify-delta-10
     name: 'Post-v11.19 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
       & Packaging'
