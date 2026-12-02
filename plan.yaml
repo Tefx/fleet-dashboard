@@ -19056,7 +19056,7 @@ phases:
   - id: v11.13
     name: web/markdown-inline.mjs Superscript/Subscript Coefficients & Bidirectional
       ASCII Quote Close Check
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -19139,6 +19139,26 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T21:26:47.394675Z'
+    done_at: '2026-12-02T21:28:42.873916+00:00'
+    evidence: '## Implementation Receipt (v11.13)
+
+      - Artifact: commit 69e85154cfb6ff64b4ff3c3765cef1a7c17db49e (fast-forwarded
+      onto main; worktree removed)
+
+      - Change: web/markdown-inline.mjs:numMathHead admitted \p{No} superscripts/subscripts
+      disjoint from ASCII \d (closing V11-D06 $2² - y$ and $2₁ - y$ while keeping
+      50K digit run at 1.03 ms); findMathEnd narrowed mathClosePrefix to directional
+      opening brackets/quotes and guarded bidirectional ASCII quotes ("/'') only when
+      preceded by start/openBoundary/mathClosePrefix (closing V11-D07 $s = "A - B"$
+      and $s = ''A - B''$ while preserving Budget $5k - "$x - y$").
+
+      - Tests: test/web-markdown.test.mjs extended with $2² - y$, $2₁ - y$, **$2²
+      - y$**, *$2₁ - y$*, $s = "A - B"$, $s = ''A - B''$, **$s = "A - B"$**, $f''
+      - g''$, Budget $5k - **estimate**; compare "$x - y$"., and 50K ASCII digit run
+      (< 5 ms).
+
+      - Verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs -> 72 passed, 0 failed, 0 skipped on Node v26.13.1.'
   - id: v11.verify-delta-5
     name: Delta 5 Dual-Node Verification, Chromium Superscript/Quote Math Probe &
       Packaging Check
