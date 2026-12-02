@@ -17600,7 +17600,7 @@ phases:
   - id: v11.5
     name: test/live-smoke.test.mjs Canonical Contraction Alignment, v0.9.0 Bump &
       Architecture/Design Docs Sync
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -17682,6 +17682,31 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T18:27:46.961952Z'
+    done_at: '2026-12-02T18:55:49.823630+00:00'
+    evidence: '## Implementation Receipt (`v11.5`)
+
+      - Commit: 2fc0e1f8080147d6e3d42050041935934a3ffc5a (fast-forward merged onto
+      main; worktree removed)
+
+      - `test/live-smoke.test.mjs`: aligned with canonical `cito.actors`/`cito.routes`,
+      real closed-loop `<hub>:sig_<hex>` OSC-to-SQLite single-pulse and distinct-signal
+      test (passed), `O(1)` deterministic slot geometry, fixed-parameter unread pills,
+      and `.cito-route-list` fallback.
+
+      - `package.json` & docs (`README.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`):
+      bumped to `0.9.0` (`dependencies: {}`) and synced with stateless canonical Cito,
+      `O(1)` slot geometry, single-pass `O(n)` inline Markdown, and Ruby-free POSIX
+      daemon handover.
+
+      - Checks: `npm pack --dry-run` (`fleet-dashboard-0.9.0.tgz`, 28 files), `deploy/tizen/build-wgt.sh
+      --check` (pass), `node --test test/web-es2020-lint.test.mjs` (11/0/0), `git
+      diff --check` (pass).
+
+      - Unowned blocker surfaced during `test/live-smoke.test.mjs` (`67/71` pass):
+      at `1133x744` (`web/cito-graph.mjs:624-629`, outside `v11.5` `allowed_paths`),
+      `setOverflow(omitted, quietOmitted)` runs after `fitConstellation()`, adding
+      a header wrap that shrinks the SVG `219` viewBox into `196.84px` (`10.79px`
+      text vs `12px` floor); tracked in `v11.6`.'
   - id: v11.uiux
     name: 9-Viewport Live Multimodal UI/UX Audit on O(1) Native-Substrate Surfaces
     status: pending
