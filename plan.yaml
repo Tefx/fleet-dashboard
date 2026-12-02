@@ -16718,7 +16718,7 @@ phases:
   - id: v10.uiux-delta-4
     name: Post-v10.21 DELTA Chromium Cold-Start Fallback Recovery, 4-Stage Collision
       & TV Audit
-    status: claimed
+    status: done
     description: "step_type: verification\nrepo_change_policy: no_repo_change\n\n\
       Deliver:\n- Run a strictly read-only Chromium DELTA audit on ephemeral local\
       \ test servers (never touching port 4790 or live Rex sessions) over post-`v10.21`\
@@ -16757,6 +16757,22 @@ phases:
     agent: uiux-auditor
     claimed_by: uiux-auditor
     claimed_at: '2026-12-02T14:04:22.810845Z'
+    done_at: '2026-12-02T14:07:58.763606+00:00'
+    evidence: '## UI/UX DELTA Verifier Receipt
+
+      - Validated report: `/tmp/fleet-v10-verify/v10.uiux-delta-4.report.json` (bound
+      to `git:7d1068fd24a4ace107aabfc7054fbea4eb1d6b6c`)
+
+      - Validator: `~/.pi/agent/scripts/review_report_validator.py --kind verifier`
+      exit 0 (`valid: true`, `binding_checked: true`, `evidence_disposition: POSITIVE_EVIDENCE`)
+
+      - Chromium checks (`<playwright-module-path>`): PASS (cold-start correlated
+      OSC-only fallback join -> repeat fallback -> SQLite recovery with old row absent
+      animated `0 -> 0 -> 1 -> 1` packets; 4-stage recovery collision animated `1
+      -> 1 -> 1 -> 2 -> 2`; `1133x600 ?mode=tv` kept `.cito-route-list` visible without
+      `.collapsed` across 3+ equivalent SSE updates while interactive `/` collapsed
+      to Expand; 0 console/page errors; prior `v10.uiux` and `v10.uiux-delta-3` receipts
+      reused for unchanged surfaces)'
   - id: v10.verify-delta-5
     name: Post-v10.21 Dual-Node Full-Suite Verification & Unchanged Surface Check
     status: claimed
