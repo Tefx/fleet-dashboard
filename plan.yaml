@@ -15724,7 +15724,7 @@ phases:
   - id: v10.17
     name: Harden live-smoke Cito Health Probe Timeout & OSC-Only Fallback Poll Interval
       for Node 20
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -15799,6 +15799,28 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T10:54:32.788111Z'
+    done_at: '2026-12-02T11:02:33.775292+00:00'
+    evidence: 'Artifact:
+
+      - Commit: 0b816f37cbf25804f32d78b113d691b8bc83126d (merged fast-forward onto
+      main)
+
+
+      Verification:
+
+      - Run: git diff --check -> exit 0, no issues; test/live-smoke.test.mjs | 18
+      ++++++++++++------ (withHub healthTimeoutMs: 2_000 default + optional citoPollMs;
+      OSC-only fallback test uses citoPollMs: 500 and asserts lifecycle === ''running''
+      alongside source === ''osc_only'').
+
+      - Run: FLEET_SMOKE_LIVE_HOST=0 node --test --test-concurrency=1 test/live-smoke.test.mjs
+      (Node v26.13.1) -> exit 0 (71 tests: 70 pass, 0 fail, 1 documented live-host
+      skip). Cross-version Node 20.11.0 full-suite verification scheduled in v10.verify-delta-2.
+
+
+      Spec link:
+
+      - Phase v10 (v10.17)'
   - id: v10.verify-delta-2
     name: Post-v10.17 Dual-Node Full-Suite Verification & Unchanged Production Surface
       Check
