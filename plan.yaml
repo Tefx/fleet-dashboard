@@ -19269,7 +19269,7 @@ phases:
       28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
   - id: v11.14
     name: web/markdown-inline.mjs Odd Unescaped Quote Parity in findMathEnd
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -19354,6 +19354,8 @@ phases:
     depends_on:
     - v11.13
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T21:42:02.694602Z'
   - id: v11.verify-delta-6
     name: Delta 6 Dual-Node Verification, Chromium Quote/Prime Math Probe & Packaging
       Check
