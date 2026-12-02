@@ -14349,7 +14349,7 @@ phases:
   - id: v10.8
     name: Web Async Boot/SSE Races, Clock/Freshness Anti-Conflation, TV D-Pad Reachability
       & Co-Frame UI Closure
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -14458,6 +14458,23 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T08:00:23.789220Z'
+    done_at: '2026-12-02T08:30:27.244002+00:00'
+    evidence: 'Implemented and integrated v10.8 at commit 30fd918d84484adf3e4d1507091cb20619c85f20:
+      added bounded getSprites() retry and aborted run.fallback/closed failed SSE
+      on restart() in web/app.mjs; separated feedPaused from animationPaused and Cito
+      degraded from Rex snapshot.stale while forwarding panel.stale and freezing stale
+      in_flight tool clocks; fixed TV Standby Hangar ArrowDown/ArrowUp traversal,
+      pinned panelKey tracking across SSE repagination, gallery wake on boundary ChannelUp/ChannelDown,
+      keyboard focus & More/Less preservation across Hangar/cito-omission/text updates,
+      (view, panel_key) scroll scoping, Boolean(panel) planKey, error/unattended #filter
+      options, and top-level :root.tv #views { display: none; } below 1024px; ranked
+      offline hosts first with filtered host visibility guarantee, consistent display_summary
+      counts across Masthead/Filter/Host-strip, wider 1440x850 TV --host-ram-track,
+      touch .wb-head h3 wrapping, and meta.blocked_kind ?? panel.kind fallback; isolated
+      FLEET_CITO_HUB: '''' and added discriminating smoke tests in test/live-smoke.test.mjs.
+      Verified ES2020 lint + live-smoke (66/66 passed, 1 optional live-host skip)
+      and rebased 118/118 unit/server/widget/lint tests; removed v10.8 worktree and
+      synced CodeGraph.'
   - id: v10.9
     name: Release v0.8.0 Manifest & Architecture/Design Documentation Sync
     status: pending
