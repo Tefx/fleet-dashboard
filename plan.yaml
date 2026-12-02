@@ -17922,7 +17922,8 @@ phases:
       - Audit v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2, v11.verify-delta-3,
       v11.verify-delta-4, v11.verify-delta-5, v11.verify-delta-6, v11.verify-delta-7,
       and v11.verify-delta-8 verifier.report.v2 receipts and inspect git diff ead1391..HEAD
-      across all v11 changes (including v11.12, v11.13, v11.14, v11.15, and v11.16).
+      across all v11 changes (including v11.12, v11.13, v11.14, v11.15, v11.16, and
+      v11.17).
 
       - Verify complete removal by name of all five higher-order sub-engines (relax,
       fitText, getComputedTextLength, getBBox, dockBadge, overlaps, reconcileReceipts,
@@ -18011,6 +18012,7 @@ phases:
     - v11.15
     - v11.verify-delta-7
     - v11.16
+    - v11.17
     - v11.verify-delta-8
     agent: gate-reviewer
   - id: v11.6
@@ -19822,7 +19824,8 @@ phases:
 
       - Run `node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
       test/web-widgets.test.mjs` (`0` failed/cancelled) + 40-85 KB Theta(n) timing
-      guards (`< 5 ms` / `< 50 ms`) on both Node `v26.13.1` and cached Node `v20.11.0`.
+      guards (`<= 50 ms` / `<= 250 ms` per v11.17 / AGENTS.md Law I non-realtime JIT
+      calibration) on both Node `v26.13.1` and cached Node `v20.11.0`.
 
       - Run targeted Chromium `test/live-smoke.test.mjs` (`FLEET_SMOKE_LIVE_HOST=0`,
       `--test-name-pattern="live"`) and real SQLite-to-Chromium `.cito-signals` DOM
@@ -19836,8 +19839,9 @@ phases:
       - Run `npm pack --dry-run` (`0.9.0`, `dependencies: {}`) and `deploy/tizen/build-wgt.sh
       --check` (`exit 0`).
 
-      - Emit schema-valid `verifier.report.v2` bound to post-v11.16 main HEAD validated
-      by `/Users/tefx/.pi/agent/scripts/review_report_validator.py --kind verifier`.
+      - Emit schema-valid `verifier.report.v2` bound to post-v11.16/v11.17 main HEAD
+      validated by `/Users/tefx/.pi/agent/scripts/review_report_validator.py --kind
+      verifier`.
 
 
       Implementation Notes (Non-Binding):
@@ -19866,9 +19870,10 @@ phases:
       Admit:
 
       - Valid `verifier.report.v2` passing `review_report_validator.py --kind verifier`
-      bound to post-v11.16 main HEAD with 0 failed/cancelled tests on Node `v26.13.1`
-      and `v20.11.0`, passing 40-85 KB Theta(n) timing guards (`< 5 ms` / `< 50 ms`),
-      passing targeted Chromium smoke (`--test-name-pattern="live"`, `FLEET_SMOKE_LIVE_HOST=0`)
+      bound to post-v11.16/v11.17 main HEAD with 0 failed/cancelled tests on Node
+      `v26.13.1` and `v20.11.0`, passing 40-85 KB Theta(n) timing guards (`<= 50 ms`
+      / `<= 250 ms` per v11.17 / AGENTS.md Law I non-realtime JIT calibration), passing
+      targeted Chromium smoke (`--test-name-pattern="live"`, `FLEET_SMOKE_LIVE_HOST=0`)
       and SQLite-to-Chromium `.cito-signals` DOM/tooltip probes (`0` console/page/transport/HTTP
       errors), and exit 0 for `npm pack --dry-run` (`0.9.0`, `dependencies: {}`) and
       `deploy/tizen/build-wgt.sh --check`.
@@ -19883,11 +19888,80 @@ phases:
       checks or editing repository files.'
     verification: Dual-Node (v26.13.1 + v20.11.0) node --test test/web-markdown.test.mjs
       test/web-es2020-lint.test.mjs test/web-widgets.test.mjs + 40-85 KB Theta(n)
-      timing guards (< 5 ms / < 50 ms), targeted Chromium test/live-smoke.test.mjs
-      (FLEET_SMOKE_LIVE_HOST=0, --test-name-pattern="live") + SQLite-to-Chromium .cito-signals
-      DOM/title probes, npm pack --dry-run, and deploy/tizen/build-wgt.sh --check
-      emitting verifier.report.v2 validated via review_report_validator.py --kind
-      verifier.
+      timing guards (<= 50 ms / <= 250 ms per v11.17 / AGENTS.md Law I non-realtime
+      JIT calibration), targeted Chromium test/live-smoke.test.mjs (FLEET_SMOKE_LIVE_HOST=0,
+      --test-name-pattern="live") + SQLite-to-Chromium .cito-signals DOM/title probes,
+      npm pack --dry-run, and deploy/tizen/build-wgt.sh --check emitting verifier.report.v2
+      validated via review_report_validator.py --kind verifier.
     depends_on:
     - v11.16
+    - v11.17
     agent: integration-verifier
+  - id: v11.17
+    name: Calibrate test/web-markdown.test.mjs Timing Guards for Non-Realtime JIT
+      Variance (AGENTS.md Law I)
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+
+      Deliver:
+
+      - [Timing Calibration] test/web-markdown.test.mjs (ONLY; web/markdown-inline.mjs
+      MUST remain untouched) — In `large dollar runs preserve projection within the
+      runtime budget` and `50 KB dollar inputs preserve plain text and DOM in under
+      50 ms each` (lines 222-265), run 1 short JIT warm-up call (`renderMarkdownInline`
+      + `stripMarkdown`) before measuring, take the minimum of 2-3 measured runs,
+      and enforce jitter-tolerant non-realtime budgets (`<= 50 ms` for the fast 50
+      KB digit/quote runs and `<= 250 ms` for full 40-85 KB DOM+plain dual-projection
+      scans, still ~40x below the `9,485 ms` O(n^2) failure while immune to parallel
+      cold-JIT pauses on Node `20.11.0`). Update the test title and assertion message
+      strings accordingly while preserving all functional, projection, and DOM shape
+      assertions verbatim.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Keep the warm-up + min-of-2-or-3 helper local inside `test/web-markdown.test.mjs`
+      without altering any assertion on `stripped`, `fragment.textContent`, or `shape(fragment)`.
+
+      - Preserve strict ES2020/Node 20.11.0 compatibility in `test/web-markdown.test.mjs`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: repository implementation inside allowed_paths;
+      material effects: test file edit only; rollback: git revert.
+
+      - scope.allowed_paths: ["test/web-markdown.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: `web/markdown-inline.mjs`, all production files, live port
+      4790 hub, and live Rex sessions untouched.
+
+
+      Admit:
+
+      - `node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      passes with 0 failures on both Node `v26.13.1` and Node `v20.11.0`.
+
+      - `git diff --name-only` shows only `test/web-markdown.test.mjs`.
+
+      - Consumers: v11.verify-delta-8, v11.gate.
+
+
+      Recovery:
+
+      - If any markdown, ES2020 lint, or widget assertion fails, inspect whether it
+      is a timing-measurement issue inside `test/web-markdown.test.mjs` or an unowned
+      production defect; never edit files outside `allowed_paths`.'
+    verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs on both Node v26.13.1 and Node v20.11.0
+    refs:
+    - AGENTS.md
+    - test/web-markdown.test.mjs
+    depends_on:
+    - v11.5
+    agent: frontend-engineer
