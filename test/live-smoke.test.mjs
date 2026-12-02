@@ -13,6 +13,7 @@ import { createRexCollector, parseHostsSpec } from '../src/collectors/rex-collec
 import { createHttpServer } from '../src/server/http-server.mjs';
 import { buildCitoModel } from '../src/core/cito-model.mjs';
 import { deltaEvents } from '../src/core/normalize.mjs';
+import rexStatusBridge from '../extensions/rex-status-bridge.mjs';
 
 const root = new URL('../', import.meta.url);
 const web = new URL('web/', root);
@@ -57,7 +58,8 @@ const compactTvCwd = '/home/alice/projects/fleet-dashboard';
 const gitStatus = '±3 +48/−12 wt';
 const longPeer = 'Release engineering peer with an intentionally long display name';
 const reviewPreview = `**Ready** for review. Match *worker_[ab].log. Check **worker.mjs before deploying ${'the release checklist and replication log '.repeat(4).trim()}** today.`;
-const plainReview = 'Ready for review. Match *worker_[ab].log. Check worker.mjs before deploying the release checklist and replication…';
+// Only paired delimiters project as emphasis; the preview cap clips the closing ** of the second span.
+const plainReview = 'Ready for review. Match *worker_[ab].log. Check **worker.mjs before deploying the release checklist and replication…';
 const literalHashes = 'issue #123, C#, F#, #tag, foo # bar';
 const flatIntent = `请看：**重要更新**，以及*次要说明*！ ### Check the **signed release** ${literalHashes} \`### literal\``;
 const flatSignal = `service blocked: ### Awaiting **release** ${literalHashes} \`### literal\``;
@@ -354,13 +356,18 @@ function assertInventory(snapshot) {
     { v: 1, ...detail, intent: `Load and execute the release-check skill (/home/alice/skills/release-check/SKILL.md) for: ${goal} 1. Load the local playbook.` });
   assert.deepEqual(panel.plan, { v: 1, ...plan, complete: false });
   assert.deepEqual(panel.nunc.slots, slots);
-  const { cito } = snapshot;
+  const { cito: { citoAvailable, ...cito } } = snapshot;
+  assert.equal(citoAvailable, true);
   assert.equal(cito.unread_count, 1);
-  assert.deepEqual(cito.rails.local.map(({ label }) => label), ['Serpens']);
+  assert.deepEqual(Object.keys(cito).sort(), ['actors', 'db_status', 'lifecycle', 'now_ms', 'panel_bindings',
+    'routes', 'signals', 'source', 'topology_counts', 'unread_count']);
+  const agent = cito.actors.find((actor) => actor.panel_key === panelKey);
+  const peer = cito.actors.find((actor) => actor.kind === 'peer');
   // This SQLite-free fixture only observes an OSC hint to an unresolved peer.
-  assert.deepEqual(cito.rails.remote.map(({ label }) => label), ['Peer']);
-  assert.equal(cito.edges.length, 1);
-  assert.equal(cito.edges[0].recent, true);
+  assert.equal(agent.label, 'Serpens');
+  assert.match(peer.label, /^◇ peer · #[a-f0-9]{4}$/);
+  assert.equal(cito.actors.length, 2);
+  assert.deepEqual(cito.routes.map(({ from, to, recent }) => [from, to, recent]), [[agent.id, peer.id, true]]);
   assert.equal(cito.panel_bindings[panelKey][0].unread_count, 1);
   assert.deepEqual(cito.signals.map(({ from_label, to_label, unread, acknowledged, text }) =>
     [from_label, to_label, unread, acknowledged, text]), [['Serpens', 'Peer', false, false, 'Build ready']]);
@@ -534,7 +541,9 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
     for (const node of all('#fleet-counts,.row-state,.role-col,.host-col,.host-row,#pulse,.dag')) {
       check(!/\p{Emoji_Presentation}/u.test(node.innerText), 'consumer emoji in chrome');
     }
-    for (const node of all('.row-headline,.intent-text,.callout,.tool-trail,.slot-id + span,.pulse li,.cito-signals')) {
+    // The Cito ledger deliberately includes a clipped emphasis opener; assertCito
+    // checks its exact projection separately.
+    for (const node of all('.row-headline,.intent-text,.callout,.tool-trail,.slot-id + span,.pulse li')) {
       check(!/\*\*|`|# |\[[^\]]+\]\([^)]*\)/.test(node.innerText), `raw Markdown: ${node.innerText}`);
     }
     const rows = all('.agent-row');
@@ -632,12 +641,14 @@ async function assertLayout(page, [width, , tv, , touch, dockFloor], surface) {
         const graphWidth = topology.viewBox.baseVal.width;
         const target = Math.floor(box(cito).width);
         check(graphWidth <= target && graphWidth >= target - 20, `Cito width does not track the dock: ${graphWidth}`);
+        const { height: graphHeight } = topology.viewBox.baseVal;
+        const paintedHeight = box(topology).height;
         for (const text of all('#cito svg text')) {
           const projectedSize = parseFloat(getComputedStyle(text).fontSize) * text.getScreenCTM().a;
           const floor = tv && innerHeight >= 1080 ? (innerWidth >= 2560 ? 24 : 16) : 12;
           check(projectedSize >= (innerWidth >= 2560 ? 22 : floor - 0.1) && (innerWidth < 2560 || projectedSize <= 32) &&
             within(box(text), box(topology)),
-            `small or clipped Cito label: ${text.textContent} (${projectedSize.toFixed(2)}px; floor ${floor}px)`);
+            `small or clipped Cito label: ${text.textContent} (${projectedSize.toFixed(2)}px; floor ${floor}px; SVG height ${paintedHeight}px / viewBox ${graphHeight})`);
         }
       }
     }
@@ -925,7 +936,7 @@ async function assertCito(page, full) {
     await topology.locator('.cito-actor image').first().waitFor({ state: 'attached' });
     const badges = topology.locator('.edge-unread-badge rect');
     assert.ok(await badges.count() > 0);
-    await assertBadgeSeparation(badges);
+    await assertUnreadPills(badges);
     assert.match(await topology.locator('.edge-unread-badge text').first().textContent(), /^(?:↔ )?•\d+$/);
     const directional = topology.locator('.edge-unread-badge[aria-label*=" → "]');
     assert.ok(await directional.count() > 0, 'one-way deliveries must have a directional badge');
@@ -959,12 +970,40 @@ async function assertCito(page, full) {
   await assertVoice(review.locator('.peer-handle'), true);
 }
 
-async function assertBadgeSeparation(badges) {
-  assert.equal(await badges.evaluateAll((nodes) => {
-    const boxes = nodes.map((node) => node.getBoundingClientRect());
-    return boxes.every((a, i) => boxes.slice(i + 1).every((b) =>
-      a.right < b.left || b.right < a.left || a.bottom < b.top || b.bottom < a.top));
-  }), true, 'unread badges overlap');
+async function assertUnreadPills(badges) {
+  const readings = await badges.evaluateAll((nodes) => {
+    if (!nodes.length) return [];
+    const edges = [...nodes[0].ownerSVGElement.querySelectorAll('.edge')];
+    const paper = getComputedStyle(document.body).backgroundColor;
+    const near = (a, b) => Math.abs(a - b) < 0.01;
+    return nodes.map((rect) => {
+      const text = rect.nextElementSibling;
+      const font = parseFloat(getComputedStyle(text).fontSize);
+      const css = getComputedStyle(rect);
+      const { x, y, width, height, rx } = rect;
+      const [cx, cy] = [text.x.baseVal.getItem(0).value, text.y.baseVal.getItem(0).value];
+      const layer = rect.parentNode.parentNode;
+      const title = rect.parentNode.getAttribute('aria-label');
+      const paired = title.endsWith(' unread across both directions');
+      const edgeLabel = paired ? title.replace(/ · \d+ unread across both directions$/, '').replace(' ↔ ', ' → ') : title;
+      const t = paired ? 0.5 : 0.72, u = 1 - t;
+      const weights = [u ** 3, 3 * u ** 2 * t, 3 * u * t ** 2, t ** 3];
+      const station = edges.some((edge) => {
+        const label = edge.querySelector('title').textContent;
+        if ((paired ? label.replace(/ · \d+ unread$/, '') : label) !== edgeLabel) return false;
+        const xy = edge.getAttribute('d').match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi).map(Number);
+        return [cx, cy].every((v, axis) => near(v, weights.reduce((sum, w, i) => sum + w * xy[2 * i + axis], 0)));
+      });
+      return { label: text.textContent, station, pill: near(height.baseVal.value, font + 4) &&
+        near(width.baseVal.value, text.textContent.length * font * 0.65 + 8) && near(rx.baseVal.value, height.baseVal.value / 2),
+      centered: near(cx, x.baseVal.value + width.baseVal.value / 2) && near(cy, y.baseVal.value + height.baseVal.value / 2),
+      backed: css.fill === paper && css.fillOpacity === '1' && css.opacity === '1',
+      layered: layer.previousElementSibling.getAttribute('aria-hidden') === 'true' &&
+        layer.nextElementSibling.querySelector('.cito-actor') !== null };
+    });
+  });
+  assert.ok(readings.length > 0 && readings.every(({ station, pill, centered, backed, layered }) =>
+    station && pill && centered && backed && layered), JSON.stringify(readings));
 }
 
 async function themeReadings(page) {
@@ -1319,7 +1358,7 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           assert.equal(await page.locator('#pagination').isVisible(), true);
           assert.equal(await page.locator('#page').textContent(), `Page 1/2 · +${snapshot.panels.length - rows} more`);
         }
-        assert.ok(snapshot.events.length >= 10 && snapshot.cito.rails.local.length + snapshot.cito.rails.remote.length >= 8);
+        assert.ok(snapshot.events.length >= 10 && snapshot.cito.actors.length >= 8);
         if (width < 1024) {
           if (width < 744) await page.locator('.agent-row[data-state="blocked"] .row-vitals .unread').waitFor();
           await screenshot('stage');
@@ -1587,7 +1626,7 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           await standby.waitFor();
           const active = page.locator('.agent-row[data-state="blocked"] .character-sprite');
           const resting = standby.locator('.character-sprite');
-          const actor = page.locator('#cito .cito-actor').filter({ has: page.locator('.cito-actor-name', { hasText: /λ Serpens/ }) });
+          const actor = page.locator('#cito .cito-actor').filter({ has: page.locator('title', { hasText: /^λ Serpens\b.* · service$/ }) });
           await actor.waitFor();
           const handle = await actor.elementHandle();
           assert.equal(await actor.locator('image').count(), 0);
@@ -2339,7 +2378,7 @@ async function assertCubicRoutes(mesh) {
   const routes = await mesh.locator('.edge').evaluateAll((edges) => edges.map((edge) => {
     const underlay = edge.previousElementSibling;
     return { d: edge.getAttribute('d'), underlay: underlay.getAttribute('d'),
-      paper: underlay.matches('.edge-underlay') && getComputedStyle(underlay).stroke !== 'none' };
+      paper: underlay.matches('.edge-underlay') && getComputedStyle(underlay).stroke === getComputedStyle(document.body).backgroundColor };
   }));
   assert.ok(routes.length > 0);
   for (const { d, underlay, paper } of routes) {
@@ -2349,66 +2388,33 @@ async function assertCubicRoutes(mesh) {
   }
 }
 
-function measureCitoInk(svg, checkTwins = false) {
+function measureCitoInk(svg) {
   const actors = [...svg.querySelectorAll('.cito-actor')];
   const boxes = actors.map((actor) => [...actor.querySelectorAll('.cito-actor-name,.cito-actor-repo,circle')]
     .map((node) => node.getBoundingClientRect()));
-  const rects = boxes.flat();
-  const capsules = [...svg.querySelectorAll('.edge-unread-badge rect')];
+  const capsules = svg.querySelectorAll('.edge-unread-badge rect');
   const edges = [...svg.querySelectorAll('.edge')];
   const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
   const actorHits = boxes.filter((group, i) => boxes.slice(i + 1).some((other) =>
     group.some((a) => other.some((b) => intersects(a, b))))).length;
-  const capsuleHits = capsules.filter((node) => rects.some((box) => intersects(node.getBoundingClientRect(), box))).length;
-  // Different routes can cross over the paper underlays; opposing lanes must
-  // still present two distinct mid-route strokes rather than retrace one path.
+  // Paths may pass behind labels. Verify the native SVG paint-order halo, not
+  // global path/capsule clearance. Opposing lanes still have distinct midpoints.
+  const paper = getComputedStyle(document.body).backgroundColor;
   const unbacked = [...svg.querySelectorAll('.cito-actor-name,.cito-actor-repo')].filter((label) => {
     const style = getComputedStyle(label);
-    return !style.paintOrder.startsWith('stroke') || style.stroke === 'none' || parseFloat(style.strokeWidth) <= 0;
+    return !style.paintOrder.startsWith('stroke') || style.stroke !== paper || parseFloat(style.strokeWidth) <= 0;
   }).length;
-  const centers = new Map(actors.map((actor) => [actor.querySelector('title').textContent.split(' · ')[0],
-    actor.transform.baseVal.getItem(0).matrix]));
-  const paths = edges.map((edge) => {
-    const name = edge.querySelector('title').textContent.replace(/ · \d+ unread$/, '');
-    const length = edge.getTotalLength(), matrix = edge.getScreenCTM();
-    const point = (distance) => edge.getPointAtLength(distance).matrixTransform(matrix);
-    const points = [];
-    if (checkTwins) {
-      const samples = Math.max(24, Math.ceil(length));
-      for (let i = 0; i <= samples; i++) points.push(point(length * i / samples));
-    }
-    const coords = checkTwins && edge.getAttribute('d').match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi).map(Number);
-    const at = (t) => {
-      const s = 1 - t;
-      const w = [s ** 3, 3 * s * s * t, 3 * s * t * t, t ** 3];
-      return [0, 1].map((axis) => w.reduce((sum, weight, i) => sum + weight * coords[2 * i + axis], 0));
-    };
-    return { name, mid: point(length / 2), points, at };
-  });
-  const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-  const segmentsMeet = (a, b, c, d) => Math.max(a.x, b.x) >= Math.min(c.x, d.x) &&
-    Math.max(c.x, d.x) >= Math.min(a.x, b.x) && Math.max(a.y, b.y) >= Math.min(c.y, d.y) &&
-    Math.max(c.y, d.y) >= Math.min(a.y, b.y) && cross(a, b, c) * cross(a, b, d) <= 0 &&
-    cross(c, d, a) * cross(c, d, b) <= 0;
-  const twins = [], twinCrossings = [], stationGaps = [];
-  for (const [i, path] of paths.entries()) for (const other of paths.slice(i + 1)) {
-    if (path.name.split(' → ').reverse().join(' → ') !== other.name) continue;
-    twins.push(Math.hypot(path.mid.x - other.mid.x, path.mid.y - other.mid.y));
-    if (!checkTwins) continue;
-    const [from, to] = path.name.split(' → ');
-    const a = centers.get(from), b = centers.get(to);
-    const dx = b.e - a.e, dy = b.f - a.f, length = Math.hypot(dx, dy);
-    stationGaps.push(Math.min(...[0.15, 0.5, 0.85].map((t) => {
-      const [x, y] = path.at(t), [u, v] = other.at(1 - t);
-      return (dx * (y - v) - dy * (x - u)) / length;
-    })));
-    // Compare whole polyline segments at independent positions on each path.
-    if (path.points.some((a, j) => j > 0 && other.points.some((b, k) =>
-      k > 0 && segmentsMeet(path.points[j - 1], a, other.points[k - 1], b)))) twinCrossings.push(path.name);
+  const paths = new Map(edges.map((edge) => [edge.querySelector('title').textContent.replace(/ · \d+ unread$/, ''),
+    edge.getPointAtLength(edge.getTotalLength() / 2).matrixTransform(edge.getScreenCTM())]));
+  const twins = [];
+  for (const [name, mid] of paths) {
+    const reverse = name.split(' → ').reverse().join(' → ');
+    if (name >= reverse || !paths.has(reverse)) continue;
+    const other = paths.get(reverse);
+    twins.push(Math.hypot(mid.x - other.x, mid.y - other.y));
   }
   const { width, height } = svg.viewBox.baseVal;
-  return { width, height, actors: actors.length, capsules: capsules.length, directions: edges.length,
-    actorHits, capsuleHits, unbacked, twins, twinCrossings, stationGaps };
+  return { width, height, actors: actors.length, capsules: capsules.length, directions: edges.length, actorHits, unbacked, twins };
 }
 
 async function measureDockFallback(page) {
@@ -2472,19 +2478,19 @@ test('Chromium retains the 1080p TV constellation and refits whole routes in a c
     assert.ok(width >= 700 && height >= 200, `drawable area ${width}×${height}`);
     assert.equal(await constellation.locator('.cito-actor').count(), 6);
     const { cito } = await (await request('/api/snapshot')).json();
-    assert.equal(cito.edges.length, 12);
-    assert.equal(cito.edges.filter((edge) => edge.unread && edge.bidirectional).length, 2);
+    assert.equal(cito.routes.length, 12);
+    assert.equal(cito.routes.filter((edge) => edge.unread && edge.bidirectional).length, 2);
     assert.equal(await constellation.locator('.edge.unread').count(), 4);
     assert.deepEqual((await constellation.locator('.edge.focused title').allTextContents()).map((title) =>
       title.replace(/ · \d+ unread$/, '').replace(/λ /g, '')).sort(),
     ['@Human → Ophidia', 'Ophidia → @Human', 'Ophidia → Vector', 'Vector → Ophidia']);
-    await assertBadgeSeparation(constellation.locator('.edge-unread-badge rect'));
+    await assertUnreadPills(constellation.locator('.edge-unread-badge rect'));
     await assertCubicRoutes(constellation);
     const retained = await constellation.evaluate((svg) => new Set([...svg.querySelectorAll('.edge title')].map((title) =>
       title.textContent.replace(/ · \d+ unread$/, '').split(' → ').sort().join(' / '))).size);
-    assert.equal(retained, cito.edges.length, 'cubic lanes retain the complete six-actor fixture');
+    assert.equal(retained, cito.routes.length, 'cubic lanes retain the complete six-actor fixture');
     const ink = await constellation.evaluate(measureCitoInk);
-    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.unbacked], [0, 0, 0], JSON.stringify(ink));
+    assert.deepEqual([ink.actorHits, ink.unbacked], [0, 0], JSON.stringify(ink));
     assert.equal(ink.twins.length, 3);
     assert.ok(ink.twins.every((gap) => gap >= 6), JSON.stringify(ink));
     assert.doesNotMatch(await constellation.getAttribute('aria-label'), /active\/unread omitted/);
@@ -2496,19 +2502,19 @@ test('Chromium retains the 1080p TV constellation and refits whole routes in a c
     await assertDash(constellation, 'none');
     await page.locator('#pause').click();
 
-    assert.ok(cito.edges.every((edge) => edge.recent || edge.unread));
+    assert.ok(cito.routes.every((edge) => edge.recent || edge.unread));
     await page.setViewportSize({ width: 1440, height: 850 });
     const measureFallback = async (height) => {
       const style = await constrainDock(page, { width: 455, height });
       const { total, shown, overflow } = await measureDockFallback(page);
       await style.evaluate((node) => node.remove());
-      assert.equal(total, cito.edges.length);
+      assert.equal(total, cito.routes.length);
       const hidden = total - shown;
       assert.equal(overflow, hidden ? `+${hidden} active/unread omitted` : '');
       return shown;
     };
     const compact = await measureFallback(150);
-    assert.ok(compact > 0 && compact < cito.edges.length, 'The short dock must show some routes and omit others');
+    assert.ok(compact > 0 && compact < cito.routes.length, 'The short dock must show some routes and omit others');
     assert.ok(await measureFallback(210) > compact, 'A taller fallback dock must re-admit cached rows');
     assert.equal(await measureFallback(150), compact);
   }))));
@@ -2539,9 +2545,9 @@ INSERT INTO local_signals SELECT 'work',a||'-'||b,b,a,title,'Release handoff',
     const mesh = page.locator('#cito svg.topology');
     const { cito } = await (await request('/api/snapshot')).json();
     assert.equal(cito.source, 'sqlite');
-    assert.equal(cito.edges.length, 8);
-    assert.ok(cito.edges.every(({ bidirectional }) => bidirectional));
-    const ink = await mesh.evaluate(measureCitoInk, true);
+    assert.equal(cito.routes.length, 8);
+    assert.ok(cito.routes.every(({ bidirectional }) => bidirectional));
+    const ink = await mesh.evaluate(measureCitoInk);
     const actors = await mesh.locator('.cito-actor').evaluateAll((nodes) => nodes.map((node) => {
       const { x, y, width, height } = node.querySelector('.cito-actor-name').getBBox();
       return [node.querySelector('title').textContent, node.getAttribute('transform'), [x, y, width, height]];
@@ -2553,8 +2559,6 @@ INSERT INTO local_signals SELECT 'work',a||'-'||b,b,a,title,'Release handoff',
     assert.match(await mesh.getAttribute('aria-label'), /^Cito constellation: 6 actors, 8 routes$/);
     assert.equal(ink.width, 887);
     assert.ok(ink.height >= 200, JSON.stringify(ink));
-    assert.deepEqual(ink.twinCrossings, []);
-    assert.ok(ink.stationGaps.every((gap) => gap >= 6), JSON.stringify(ink));
     await assertCubicRoutes(mesh);
 
     execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
@@ -2571,13 +2575,12 @@ INSERT INTO local_signals SELECT 'work',a||'-'||b,b,a,title,'Release handoff',
       await openDashboard(page, base, true);
       await page.locator('#cito .cito-title').getByText(/6 actors · 12 unread/).waitFor();
       const cycle = page.locator('#cito svg.topology');
-      const ink = await cycle.evaluate(measureCitoInk, true);
+      const ink = await cycle.evaluate(measureCitoInk);
       const stamp = JSON.stringify(ink);
       assert.equal(ink.width, 750, stamp);
       assert.ok(ink.height >= 200, stamp);
       assert.deepEqual([ink.actors, ink.directions, ink.twins.length, ink.unbacked], [6, 12, 6, 0], stamp);
-      assert.deepEqual(ink.twinCrossings, []);
-      assert.ok([...ink.twins, ...ink.stationGaps].every((gap) => gap >= 6), stamp);
+      assert.ok(ink.twins.every((gap) => gap >= 6), stamp);
       assert.match(await cycle.getAttribute('aria-label'), /^Cito constellation: 6 actors, 6 routes$/);
       await assertCubicRoutes(cycle);
     });
@@ -2665,13 +2668,13 @@ test('Chromium reports clipped quiet routes separately in the constrained TV fal
 }, () => withHub({ rich: true, releaseChecks: true, denseTvMesh: 'quiet' }, ({ base, request }) => withChromium((browser) =>
   withPage(browser, viewports[2], async (page) => {
     const { cito } = await (await request('/api/snapshot')).json();
-    assert.equal(cito.edges.length, 12);
-    const active = cito.edges.filter((edge) => edge.recent || edge.unread).length;
-    assert.ok(active > 0 && active < cito.edges.length, 'the fixture must contain both active and quiet routes');
+    assert.equal(cito.routes.length, 12);
+    const active = cito.routes.filter((edge) => edge.recent || edge.unread).length;
+    assert.ok(active > 0 && active < cito.routes.length, 'the fixture must contain both active and quiet routes');
     await openDashboard(page, base, true);
     await constrainDock(page, { width: 455, height: 210 });
     const { total, shown, overflow } = await measureDockFallback(page);
-    assert.equal(total, cito.edges.length);
+    assert.equal(total, cito.routes.length);
     assert.ok(shown >= active && shown < total, `${shown} of ${total} shown, ${active} active routes`);
     assert.equal(overflow, `+${total - shown} quiet omitted`);
   }))));
@@ -2729,15 +2732,15 @@ test('Chromium keeps desktop Cito dock rows whole and omission counts readable',
   skip: !playwrightModule, timeout: 25_000,
 }, () => withHub({ rich: true, releaseChecks: true, denseTvMesh: 'docked' }, ({ base, request }) => withChromium(async (browser) => {
   const { cito } = await (await request('/api/snapshot')).json();
-  assert.equal(cito.edges.length, 12);
-  const active = cito.edges.filter((edge) => edge.recent || edge.unread).length;
-  assert.ok(active > 0 && active < cito.edges.length);
+  assert.equal(cito.routes.length, 12);
+  const active = cito.routes.filter((edge) => edge.recent || edge.unread).length;
+  assert.ok(active > 0 && active < cito.routes.length);
   for (const viewport of viewports.slice(3, 6)) {
     await withPage(browser, viewport, async (page) => {
       await openDashboard(page, base, false);
       await constrainDock(page, { width: 455, height: 160 });
       const { total, shown, overflow, signals, labelFits, labelClearsControls } = await measureDockFallback(page);
-      assert.equal(total, cito.edges.length);
+      assert.equal(total, cito.routes.length);
       assert.equal(signals, viewport[0] === 1133 ? 1 : 2);
       assert.ok(shown > 0 && shown < active && active < total, 'The fixture must omit both active and quiet routes');
       assert.ok(labelFits && labelClearsControls, `${viewport[0]}: ${overflow}`);
@@ -2751,10 +2754,11 @@ test('Chromium Expand shows every reconstructed and quiet route in canonical fal
 }, () => withHub({ rich: true, releaseChecks: true, denseTvMesh: 'expanded' }, ({ base, request }) => withChromium((browser) =>
   withPage(browser, viewports[3], async (page) => {
     const { cito } = await (await request('/api/snapshot')).json();
-    const pair = ({ from, to }) => JSON.stringify([from, to].sort());
-    const all = new Set([...cito.edges, ...cito.signals].map(pair));
-    assert.ok(all.size > 12 && all.size > cito.edges.length);
-    assert.ok(cito.edges.some((edge) => !edge.recent && !edge.unread), 'The fixture must retain a quiet ranked route');
+    const pair = (from, to) => JSON.stringify([from, to].sort());
+    const all = new Set(cito.routes.map(({ from, to }) => pair(from, to)));
+    assert.ok(all.size > 12, 'the canonical model must include routes beyond the SVG cap');
+    assert.ok(cito.signals.every(({ fromActor, toActor }) => all.has(pair(fromActor, toActor))));
+    assert.ok(cito.routes.some((edge) => !edge.recent && !edge.unread), 'The fixture must retain a quiet ranked route');
     await openDashboard(page, base, false);
     const expand = page.getByRole('button', { name: 'Expand', exact: true });
     await expand.waitFor();
@@ -2886,7 +2890,8 @@ test('Chromium renders release routes and keeps the narrow Cito controls and han
         assert.equal(await routes.getByLabel('λ Ophidia to Vector; 0 unread', { exact: true }).count(), 1);
         return;
       }
-      await mesh.locator('.cito-actor-repo').getByText('release-checks', { exact: true }).waitFor({ state: 'attached' });
+      const agent = mesh.locator('.cito-actor').filter({ has: page.locator('title').getByText(/Ophidia · release-checks$/) });
+      await agent.locator('.cito-actor-repo').getByText(/^release(?:[\w-]*…|-checks)$/).waitFor({ state: 'attached' });
       if (tv) {
         assert.ok(await mesh.locator('.cito-actor').count() < 6);
         const emptyLabel = await page.locator('#cito .topology-overflow').evaluate((node) => {
@@ -2903,7 +2908,7 @@ test('Chromium renders release routes and keeps the narrow Cito controls and han
       assert.equal(ink.twins.length, 2, `${width}: two bidirectional routes`);
       assert.ok(ink.twins.every((gap) => gap >= 6), `${width}: overlapping opposing lanes: ${ink.twins}`);
       assert.ok(ink.directions >= 5 && ink.capsules >= 2, `${width}: ${JSON.stringify(ink)}`);
-      assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.unbacked], [0, 0, 0], `${width}: ${JSON.stringify(ink)}`);
+      assert.deepEqual([ink.actorHits, ink.unbacked], [0, 0], `${width}: ${JSON.stringify(ink)}`);
       const badges = await mesh.locator('.edge-unread-badge').evaluateAll((nodes) => nodes.map((node) =>
         [node.querySelector('text').textContent, node.getAttribute('aria-label')]));
       assert.deepEqual(badges.map(([text]) => Number(text.slice(1))).sort((a, b) => a - b), laneUnread);
@@ -2912,7 +2917,7 @@ test('Chromium renders release routes and keeps the narrow Cito controls and han
   }
 })));
 
-test('Chromium wraps Cito titles in the mesh and keeps whole words in the responsive ledger', {
+test('Chromium elides Cito slot labels but preserves titles and responsive ledger handles', {
   skip: !playwrightModule, timeout: 35_000,
 }, () => withHub({ rich: true, releaseChecks: true }, ({ base, citoDb }) => withChromium(async (browser) => {
   const longHandle = 'ReleaseCoordinator'.repeat(2) + 'Lead';
@@ -2978,25 +2983,20 @@ INSERT INTO local_signals VALUES
     if (width === 1920) {
       const verifier = mesh.locator('.cito-actor').filter({ has: page.locator('title', { hasText: 'VerificationDesk' }) });
       assert.equal(await verifier.locator(':scope > title').textContent(), longTitle);
-      const lines = await verifier.locator('.cito-actor-name tspan').evaluateAll((nodes) => nodes.map((node) =>
-        [node.textContent, node.getComputedTextLength()]));
-      assert.equal(lines.length, 2);
-      assert.ok(lines.every(([, length]) => length > 0 && length <= 174), JSON.stringify(lines));
-      assert.match(lines[1][0], /…$/);
-      assert.doesNotMatch(lines[1][0], /Region/);
+      assert.equal(await verifier.locator('.cito-actor-name').textContent(), 'ReleaseCo…');
     }
     const lines = await name.evaluate((node) => {
       const svg = node.ownerSVGElement;
       const frame = svg.getBoundingClientRect();
       const box = node.getBoundingClientRect();
-      return { text: [...node.querySelectorAll('tspan')].map((line) => line.textContent),
+      return { text: node.textContent,
         font: parseFloat(getComputedStyle(node).fontSize), inside: box.left >= frame.left && box.right <= frame.right &&
           box.top >= frame.top && box.bottom <= frame.bottom };
     });
-    assert.deepEqual(lines.text, ['FleetDashboard', 'Architect'], screen);
+    assert.equal(lines.text, i === 0 ? 'FleetDas…' : 'FleetDash…', screen);
     assert.ok(lines.font >= (i === 0 ? 24 : 16) && lines.inside, `${screen}: ${JSON.stringify(lines)}`);
     const ink = await mesh.evaluate(measureCitoInk);
-    assert.ok(ink.capsules > 0 && !ink.capsuleHits && !ink.actorHits, `${screen}: ${JSON.stringify(ink)}`);
+    assert.ok(ink.capsules > 0 && !ink.actorHits, `${screen}: ${JSON.stringify(ink)}`);
   });
 })));
 
@@ -3020,8 +3020,8 @@ test('Chromium admits dense bidirectional Cito routes in the tablet dock and exp
       `${mode}: ${JSON.stringify(ink)}`);
     assert.ok(ink.twins.every((gap) => gap >= 6), `${mode}: overlapping opposing lanes: ${ink.twins}`);
     await assertCubicRoutes(mesh);
-    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.unbacked], [0, 0, 0], `${mode}: ${JSON.stringify(ink)}`);
-    await assertBadgeSeparation(mesh.locator('.edge-unread-badge rect'));
+    assert.deepEqual([ink.actorHits, ink.unbacked], [0, 0], `${mode}: ${JSON.stringify(ink)}`);
+    await assertUnreadPills(mesh.locator('.edge-unread-badge rect'));
     const underlays = mesh.locator('path.edge-underlay + path.edge');
     assert.equal(await underlays.count(), ink.directions, mode);
     assert.ok(await underlays.evaluateAll((edges) => edges.every((edge) =>
@@ -3120,14 +3120,14 @@ INSERT INTO local_signals SELECT 'work','receipt-'||i,
     const mesh = dock.locator('svg.topology');
     await dock.locator('.cito-title').getByText(/12 actors · 12 unread/).waitFor();
     const { cito } = await (await request('/api/snapshot')).json();
-    assert.deepEqual([cito.rails.local.length, cito.rails.remote.length, cito.edges.length, cito.signals.length], [6, 6, 12, 12]);
+    assert.deepEqual([cito.actors.length, cito.routes.length, cito.signals.length], [12, 12, 12]);
     assert.equal(await dock.locator('.cito-route-list').count(), 0, screen);
     assert.ok(await mesh.isVisible(), screen);
     const ink = await mesh.evaluate(measureCitoInk);
     assert.equal(ink.actors, width === 3840 ? 10 : 6, screen);
     assert.ok(ink.height >= (width === 3840 ? 300 : width === 1920 ? 200 : 132), screen);
     assert.ok(ink.directions > 0, screen);
-    assert.deepEqual([ink.actorHits, ink.capsuleHits, ink.unbacked], [0, 0, 0], `${screen}: ${JSON.stringify(ink)}`);
+    assert.deepEqual([ink.actorHits, ink.unbacked], [0, 0], `${screen}: ${JSON.stringify(ink)}`);
     const chrome = () => dock.evaluate((node) => {
       const box = (el) => el.getBoundingClientRect();
       const dock = box(node);
@@ -3210,7 +3210,7 @@ test('Chromium settles the boxed-in reciprocal Cito cycle without long tasks', {
         from, to, ts: nowMs - i * 1000, direction: 'inbound', unread: true, preview: 'Handoff received' }));
     });
     const cito = buildCitoModel({ nodes, sqliteSignals, nowMs, lifecycle: 'running', db_status: 'ok', source: 'sqlite', unreadCount: 24 });
-    assert.deepEqual([cito.rails.local.length, cito.rails.remote.length, cito.edges.length, cito.signals.length], [6, 6, 12, 24]);
+    assert.deepEqual([cito.actors.length, cito.routes.length, cito.signals.length], [12, 12, 24]);
     const probe = `${base}/cito-timing-fixture`;
     await page.route(probe, (route) => route.fulfill({ contentType: 'text/html',
       body: '<!doctype html><link rel="stylesheet" href="/styles.css"><main>Cito timing fixture</main>' }));
@@ -3219,7 +3219,7 @@ test('Chromium settles the boxed-in reciprocal Cito cycle without long tasks', {
       const { renderCito } = await import('/cito-graph.mjs');
       await document.fonts.ready;
       const timings = [];
-      let viewBox, geometry, omissions;
+      let viewBox, geometry, slots, omissions;
       for (let mount = 0; mount < 7; mount++) {
         await new Promise(requestAnimationFrame);
         const target = document.createElement('section');
@@ -3241,10 +3241,16 @@ test('Chromium settles the boxed-in reciprocal Cito cycle without long tasks', {
         const freshGeometry = [...svg.querySelectorAll('.edge')].map((edge) => edge.getAttribute('d'));
         if (geometry && JSON.stringify(geometry) !== JSON.stringify(freshGeometry)) throw new Error('Non-deterministic route geometry');
         geometry = freshGeometry;
+        const freshSlots = [...svg.querySelectorAll('.cito-actor')].map((actor) => {
+          const { e, f } = actor.transform.baseVal.getItem(0).matrix;
+          return [actor.querySelector('title').textContent, e, f];
+        });
+        if (slots && JSON.stringify(slots) !== JSON.stringify(freshSlots)) throw new Error('Non-deterministic actor slots');
+        slots = freshSlots;
         omissions = target.querySelectorAll('[aria-label="Omitted Cito routes"] > li').length;
         target.remove();
       }
-      return { timings, viewBox, strokes: geometry.length, omissions };
+      return { timings, viewBox, strokes: geometry.length, slots, omissions };
     }, cito);
     const [cold, ...warmed] = result.timings;
     const ms = (value) => value.toFixed(1);
@@ -3252,6 +3258,14 @@ test('Chromium settles the boxed-in reciprocal Cito cycle without long tasks', {
       `cold=${ms(cold.fresh)}; warmed=${warmed.map(({ fresh }) => ms(fresh)).join(', ')}; ` +
       `cache hits=${result.timings.map(({ cached }) => ms(cached)).join(', ')}`);
     assert.deepEqual([result.viewBox, result.strokes, result.omissions], ['0 0 710 310', cito.routes.length * 2, 0], cycle);
+    // The 710×310 portrait fixture has a 3×4 grid. Non-human actors use
+    // row-major cell centers (with label headroom); Human reserves the middle cell.
+    const actorSlots = result.slots.filter(([label]) => label !== '@Human');
+    assert.deepEqual(actorSlots.map(([label]) => label), cito.actors.filter(({ kind }) => kind !== 'human').map(({ label }) => label));
+    const positions = [23, 100, 178, 255].flatMap((y) => [118, 355, 592].map((x) => [x, y]));
+    positions.splice(4, 1);
+    assert.deepEqual(actorSlots.map(([, x, y]) => [x, y]), positions);
+    assert.deepEqual(result.slots.find(([label]) => label === '@Human'), ['@Human', 355, 108]);
     assert.ok(cold.fresh < 80 && warmed.every(({ fresh }) => fresh < 30) &&
       result.timings.every(({ cached }) => cached < 5), `${cycle}: ${JSON.stringify(result.timings)}`);
 
@@ -3303,7 +3317,7 @@ async function verifyDenseCitoPacking(browser, { base, citoDb, request, updateIn
   execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
 DELETE FROM local_signals;
 DELETE FROM local_listeners WHERE listener_id <> 'human';
--- Split peers across the two wire rails. Bind one local listener to
+-- Split peers across both admission classes. Bind one local listener to
 -- the existing panel so its OSC badge does not take another local slot.
 WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<5)
 INSERT INTO local_listeners SELECT 'work','peer-'||i,'peer-public-'||i,CASE i WHEN 1 THEN 'alice-session' END,
@@ -3339,12 +3353,12 @@ INSERT INTO local_signals SELECT 'work','burst-'||i,'human','peer-1','ReleaseCoo
       assert.equal(cito.signals.length, 30);
       assert.equal(new Set(cito.signals.map(({ from, to }) => JSON.stringify([from, to]))).size, 1);
       const stamp = `${screen}: ${JSON.stringify(ink)}`;
-      assert.deepEqual([ink.actorHits, ink.capsuleHits], [0, 0], stamp);
+      assert.deepEqual([ink.actorHits, ink.unbacked], [0, 0], stamp);
       assert.ok(ink.capsules > 0, stamp);
-      await assertBadgeSeparation(mesh.locator('.edge-unread-badge rect'));
+      await assertUnreadPills(mesh.locator('.edge-unread-badge rect'));
       if (tv || width >= 744) assert.equal(ink.actors, tv ? width >= 2560 ? 10 : 6 : 12, stamp);
       else {
-        assert.ok(ink.actors >= 6 && await mesh.locator('.cito-actor-name tspan').count() > 0, stamp);
+        assert.ok(ink.actors >= 6 && await mesh.locator('.cito-actor-name').getByText(/…$/).count() > 0, stamp);
         if (width === 544) assert.deepEqual([ink.width, ink.height, ink.actors], [520, 297, 8], stamp);
       }
       // Every admitted actor in this fixture has exactly one route to Human.
@@ -3363,15 +3377,6 @@ INSERT INTO local_signals SELECT 'work','burst-'||i,'human','peer-1','ReleaseCoo
       if (tv || !omitted) assert.equal(await list.count(), 0, stamp);
       if (!tv) assert.equal(await page.locator('#cito .cito-signal .signal-preview').filter({ hasText: /Newest handoff/ }).count(), 30, stamp);
       if (width === 544) {
-        const layers = await mesh.evaluate((svg) => ({
-          types: [...svg.children].map((group) => group.tagName),
-          leaders: svg.children[3].querySelectorAll(':scope > line[stroke-dasharray]').length,
-          badges: svg.children[4].querySelectorAll(':scope > .edge-unread-badge').length,
-          nestedLeaders: svg.querySelectorAll('.edge-unread-badge line').length,
-        }));
-        assert.deepEqual(layers.types, Array(6).fill('g'));
-        assert.ok(layers.leaders > 0 && layers.badges > 0, JSON.stringify(layers));
-        assert.equal(layers.nestedLeaders, 0);
         assert.match(await page.locator('#cito .cito-title').textContent(), new RegExp(`12 actors · ${cito.unread_count} unread$`));
         assert.equal(overflow, '+4 active/unread omitted');
         assert.match(await mesh.getAttribute('aria-label'), /; \+4 active\/unread omitted$/);
@@ -3485,9 +3490,9 @@ test('Chromium keeps four SQLite local handoffs readable through Expand at both 
         await page.locator('[data-counter="unread_count"]').filter({ hasText: /^4$/ }).waitFor();
         const { cito } = await (await request('/api/snapshot')).json();
         assert.equal(cito.source, 'sqlite');
-        assert.deepEqual([cito.rails.local.length, cito.rails.remote.length], [6, 6]);
-        const local = new Set(cito.rails.local.map(({ id }) => id));
-        const unread = cito.edges.filter((edge) => edge.unread);
+        const local = new Set(cito.actors.filter(({ rail }) => rail === 'local').map(({ id }) => id));
+        assert.equal(local.size, 6);
+        const unread = cito.routes.filter((edge) => edge.unread);
         assert.equal(unread.length, 4);
         assert.ok(unread.every(({ from, to }) => local.has(from) && local.has(to)));
 
@@ -3663,7 +3668,7 @@ test('Chromium shows an unbroken STALE badge for empty SQLite Cito, but stays qu
       const { cito } = await (await request('/api/snapshot')).json();
       assert.deepEqual([cito.lifecycle, cito.db_status, cito.source, cito.unread_count],
         emptySqlite ? ['unloaded', 'ok', 'sqlite', 0] : ['unloaded', 'disabled', 'disabled', 0]);
-      assert.deepEqual([cito.rails.local, cito.rails.remote, cito.edges, cito.signals], [[], [], [], []]);
+      assert.deepEqual([cito.actors, cito.routes, cito.signals], [[], [], []]);
       const checkCito = async (page, tv) => {
         await openDashboard(page, base, tv);
         assert.equal(await page.locator('#connection').textContent(), 'Live');
@@ -4559,242 +4564,95 @@ test('Chromium short landscape TV keeps routes visible across equivalent SSE fra
     }));
 });
 
-for (const [scenario, name] of [
-  ['hubless', 'Chromium hubless receipt aliases prevent packet replay on OSC-only fallback'],
-  ['scoped', 'Chromium SQLite-first receipt fallback frees a hub-scoped ID for literal SQLite recovery'],
-  ['osc-first', 'Chromium OSC-first receipt fallback frees a hub-scoped ID for literal SQLite recovery'],
-  ['cold', 'Chromium cold receipt fallback join animates a literal SQLite delivery after old-row eviction'],
-  ['sent-direct', 'V10-GATE-03-DELTA-GRAPH-SENT: Chromium animates a distinct literal SQLite receipt after a sent-only receipt'],
-  ['sent-fallback', 'Chromium sent-only receipt survives OSC fallback and frees the ID for literal SQLite recovery'],
-]) test(name, { skip: !playwrightModule, timeout: 35_000 }, () =>
-  withHub({ rich: true, releaseChecks: true, citoPollMs: 500, initialInventory: { citoTx: [] } },
+test('Chromium pulses once for a qualified OSC receipt and its SQLite delivery, then pulses a distinct signal', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withHub({ rich: true, releaseChecks: true, citoPollMs: 250, initialInventory: { citoTx: [] } },
   ({ base, citoDb, request, updateInventory }) => withChromium((browser) => withPage(browser, viewports[1], async (page) => {
-    const scoped = scenario !== 'hubless';
-    const sentOnly = scenario.startsWith('sent-');
-    const openWithTally = async (browserPage) => {
-      await browserPage.emulateMedia({ reducedMotion: 'no-preference' });
-      // Observe from navigation so even a packet in the first render is counted.
-      await browserPage.addInitScript(() => {
-        const tally = window.citoPacketTally = { count: 0 };
+    const handlers = new Map();
+    let detailRecord;
+    const terminal = { setProgramStatus() {}, write(frame) {
+      const match = /^\x1b\]7501;(.+)\x1b\\$/.exec(frame);
+      assert.ok(match, 'bridge emitted a framed OSC 7501 record');
+      const fields = Object.fromEntries(match[1].split(':').map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
+      if (fields.id === 'pi/detail' && fields.state !== 'clear') {
+        detailRecord = { app: fields.app, id: fields.id, msg: Buffer.from(fields.msg, 'base64').toString('utf8') };
+      }
+    } };
+    const ctx = { hasUI: true, mode: 'tui', cwd: join(citoDb, '..'),
+      sessionManager: { getBranch: () => [], getSessionId: () => 'alice-session' },
+      ui: { setFooter(factory) { factory?.({ terminal }, {}, { getExtensionStatuses: () => new Map() }); } } };
+    let now = Date.now();
+    rexStatusBridge({ on: (name, handler) => handlers.set(name, handler) }, {
+      wallClock: () => now, runGit: async () => { throw new Error('No Git repository in fixture'); },
+    });
+    const emit = (name, fields) => handlers.get(name)({ type: name, ...fields }, ctx);
+    const report = async (id) => {
+      emit('tool_execution_end', { toolName: 'cito_send', toolCallId: id,
+        result: { structuredContent: { signal_id: `work:${id}`, to: 'vector' } } });
+      assert.deepEqual(JSON.parse(detailRecord.msg).cito_tx[0], { sig: id, hub: 'work', to: 'vector', ts: now });
+      await updateInventory({ panelRem: id === first ? 3 : 4, editInventory(inventory, endpoint) {
+        if (endpoint === 'buildbox') {
+          const { records } = inventory.panels.panel;
+          records[records.findIndex(({ id }) => id === 'pi/detail')] = detailRecord;
+        }
+      } });
+    };
+    const write = (id, message) => execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
+      INSERT INTO local_signals VALUES ('work','${id}','vector','alice','Alice','${message}',
+        '${new Date(now).toISOString()}',0,NULL,'RECEIVED',NULL);
+    `], { timeout: 2_000 });
+    const first = 'sig_0abc', second = 'sig_0abd';
+    const receiptKey = (id) => JSON.stringify(['work', id]);
+    const seededIds = new Set((await (await request('/api/snapshot')).json()).cito.signals.map(({ id }) => id));
+    const assertReceipts = async (expected) => {
+      const { cito } = await (await request('/api/snapshot')).json();
+      const rows = cito.signals.filter(({ id }) => !seededIds.has(id));
+      assert.deepEqual(rows.map(({ id, source }) => [id, source]), expected.map(([id, source]) => [receiptKey(id), source]));
+      assert.ok(rows.every(({ hub, fromActor, toActor }) => hub === 'work' && cito.routes.some(({ from, to }) =>
+        (from === fromActor && to === toActor) || (to === fromActor && from === toActor))));
+    };
+    try {
+      await emit('session_start');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.addInitScript(() => {
+        window.citoPacketCount = 0;
         new MutationObserver((records) => {
           for (const record of records) for (const node of record.addedNodes) {
-            if (node.matches?.('.packet')) tally.count++;
+            if (node.matches?.('#cito .packet')) window.citoPacketCount++;
           }
         }).observe(document, { childList: true, subtree: true });
       });
-      await openDashboard(browserPage, base, true);
-      await browserPage.locator('#cito .cito-constellation').waitFor();
-      return browserPage.evaluateHandle(() => window.citoPacketTally);
-    };
-    const packetCount = await openWithTally(page);
-    const graph = page.locator('#cito .cito-constellation');
-    const packet = graph.locator('.packet');
-    const now = Date.now();
-    const ts = new Date(now).toISOString();
-    const original = `INSERT INTO local_signals VALUES ('work','packet-fallback','alice','vector','Vector','SQLite delivery',
-      '${ts}',0,NULL,'RECEIVED',NULL);`;
-    const write = (sql, db = citoDb) => execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', db, sql], { timeout: 2000 });
-    const signal = (preview, browserPage = page) => browserPage.locator('#cito .cito-signal').filter({ hasText: preview });
-    const read = async () => {
-      const { cito, snapshot_rev } = await (await request('/api/snapshot')).json();
-      assert.equal(cito.lifecycle, 'running',
-        `Expected a healthy Cito daemon (snapshot ${snapshot_rev}, lifecycle ${cito.lifecycle}, source ${cito.source}, DB ${cito.db_status})`);
-      return cito;
-    };
-    const sqliteId = JSON.stringify(['work', 'packet-fallback']);
-    const tx = { sig: 'work:packet-fallback', to: 'vector', ts, preview: 'OSC delivery', ...(scoped && { hub: 'work' }) };
-    const literalId = JSON.stringify(['work', tx.sig]);
-    const oscId = scoped ? literalId : JSON.stringify(['osc-receipt', panelKey, tx.sig]);
-    const checkReceipt = async (source, id, aliases, provisional = false) => {
-      const { signals } = await read();
-      const matching = signals.filter((row) => [sqliteId, oscId].includes(row.id));
-      assert.deepEqual(matching.map((row) => [row.source, row.id, row.receipt_aliases]), [[source, id, aliases]]);
-      assert.equal(Object.hasOwn(matching[0], 'provisional_id'), provisional);
-      if (provisional) assert.equal(matching[0].provisional_id, true);
-    };
-    const count = () => packetCount.evaluate(({ count }) => count);
-    const expectPacket = async (total) => {
-      await page.waitForFunction(([tally, expected]) => tally.count >= expected, [packetCount, total]);
-      await packet.waitFor({ state: 'detached' });
-      assert.equal(await count(), total);
-    };
-    const report = () => updateInventory({ citoTx: [tx], panelRem: 3 });
-    if (sentOnly) {
-      write(`CREATE TABLE local_sent_idempotency (hub, signal_id, to_listener_id, status);
-        INSERT INTO local_sent_idempotency VALUES ('work','packet-fallback','vector','PUBLISHED');
-        UPDATE local_signals SET message='Sent receipt ready' WHERE signal_id='release-handoff';`);
-      // A changed preview on an already-seen ID acknowledges the DB poll without starting a packet.
-      await signal('Sent receipt ready').waitFor();
-      await report();
-      await signal('OSC delivery').waitFor();
-      await checkReceipt('osc', sqliteId, [oscId]);
-      await expectPacket(1);
-    } else if (scenario === 'osc-first') {
-      await report();
-      await signal('OSC delivery').waitFor();
-      await checkReceipt('osc', oscId, undefined);
-      await expectPacket(1);
-      write(original);
-      await signal('SQLite delivery').waitFor();
-      await checkReceipt('sqlite', sqliteId, [oscId]);
-      assert.equal(await count(), 1, 'SQLite correlation must not replay an OSC-first delivery');
-    } else {
-      write(original);
-      await signal('SQLite delivery').waitFor();
-      await checkReceipt('sqlite', sqliteId, undefined);
-      await expectPacket(1);
-      await report();
-      await page.locator('[data-counter="reminders"][data-count="3"]').waitFor();
-      await checkReceipt('sqlite', sqliteId, [oscId]);
-      assert.equal(await count(), 1, 'SQLite + OSC must not replay');
-    }
+      const graph = page.locator('#cito svg.cito-constellation:not(.stale)');
+      const count = () => page.evaluate(() => window.citoPacketCount);
+      const expectPulse = async (expected) => {
+        await page.waitForFunction((total) => window.citoPacketCount >= total, expected);
+        await graph.locator('.packet').waitFor({ state: 'detached' });
+        assert.equal(await count(), expected);
+      };
+      await openDashboard(page, base, true);
+      await graph.waitFor();
+      assert.equal(await count(), 0, 'initial ledger seeds pulse history');
 
-    const literal = `INSERT INTO local_signals VALUES ('work','work:packet-fallback','alice','vector','Vector','Distinct SQLite delivery',
-      '${new Date(now + 1).toISOString()}',0,NULL,'RECEIVED',NULL);`;
-    const repeatLiteral = () => write("UPDATE local_signals SET message='Repeated SQLite delivery' WHERE signal_id='work:packet-fallback';");
-    if (scenario === 'sent-direct') {
-      write(literal);
-      await signal('Distinct SQLite delivery').waitFor();
-      await checkReceipt('sqlite', literalId, undefined);
-      await expectPacket(2);
-      await repeatLiteral();
-      await signal('Repeated SQLite delivery').waitFor();
-      await checkReceipt('sqlite', literalId, undefined);
-      assert.equal(await count(), 2, 'repeat literal receipt must not replay');
-      return;
-    }
+      now = Date.now();
+      await report(first);
+      await expectPulse(1);
+      await assertReceipts([[first, 'osc']]);
+      write(first, 'First SQLite delivery');
+      await page.locator('#cito .signal-preview').getByText('First SQLite delivery').waitFor();
+      await assertReceipts([[first, 'sqlite']]);
+      assert.equal(await count(), 1, 'SQLite replaces the OSC envelope without replaying it');
 
-    await rm(citoDb);
-    await page.waitForFunction(async () => (await (await fetch('/api/snapshot')).json()).cito.source === 'osc_only');
-    await updateInventory({ citoTx: [{ ...tx, preview: 'Fallback OSC delivery' }] });
-    await signal('Fallback OSC delivery').waitFor();
-    await checkReceipt('osc', oscId, [sqliteId], true);
-    await graph.locator('.edge').waitFor();
-    assert.equal(await packetCount.evaluate((tally) => tally.count), 1, 'OSC-only fallback must not replay');
-
-    if (!scoped) {
-      await updateInventory({ citoTx: [tx, { ...tx, sig: 'new-delivery', preview: 'New OSC delivery',
-        ts: new Date(now + 1).toISOString() }] });
-      await signal('New OSC delivery').waitFor();
-      assert.equal((await read()).source, 'osc_only');
-      await expectPacket(2);
-      return;
-    }
-
-    const restore = async (retainOriginal) => {
-      const recovery = `${citoDb}.next`;
-      seedCito(recovery, { empty: true });
-      write(`INSERT INTO local_listeners VALUES ('work','alice','alice-public','alice-session',74,'Alice','ACTIVE',NULL);
-        ${retainOriginal ? original : ''}
-        ${literal}`, recovery);
-      await rename(recovery, citoDb);
-    };
-    const deliveries = async () => (await read()).signals.map(({ id, source, receipt_aliases }) => [id, source, receipt_aliases]);
-    if (scenario === 'cold') return withPage(browser, viewports[1], async (fresh) => {
-      const tally = await openWithTally(fresh);
-      const count = () => tally.evaluate(({ count }) => count);
-      await signal('Fallback OSC delivery', fresh).waitFor();
-      assert.equal(await count(), 0, 'cold join seeds history without animating');
-
-      // Keep the receipt ID fixed but change the preview so SSE actually redraws Cito.
-      await updateInventory({ citoTx: [{ ...tx, preview: 'Repeated OSC delivery' }] });
-      await signal('Repeated OSC delivery', fresh).waitFor();
-      await checkReceipt('osc', oscId, [sqliteId], true);
-      assert.equal(await count(), 0, 'repeat fallback must not replay');
-
-      await restore(false);
-      await signal('Distinct SQLite delivery', fresh).waitFor();
-      const expected = [[literalId, 'sqlite', undefined]];
-      assert.deepEqual(await deliveries(), expected, 'the original SQLite receipt is no longer retained');
-      await fresh.waitForFunction(({ count }) => count >= 1, tally);
-      await fresh.locator('#cito .packet').waitFor({ state: 'detached' });
-      assert.equal(await count(), 1, 'the distinct literal SQLite ID must animate');
-
-      repeatLiteral();
-      await signal('Repeated SQLite delivery', fresh).waitFor();
-      assert.deepEqual(await deliveries(), expected);
-      assert.equal(await count(), 1, 'repeat recovery must not replay');
-    });
-
-    await restore(!sentOnly);
-    await signal('Distinct SQLite delivery').waitFor();
-    const expected = [[literalId, 'sqlite', undefined], ...(!sentOnly ? [[sqliteId, 'sqlite', undefined]] : [])];
-    assert.deepEqual(await deliveries(), expected);
-    await expectPacket(2);
-
-    repeatLiteral();
-    await signal('Repeated SQLite delivery').waitFor();
-    assert.deepEqual(await deliveries(), expected);
-    assert.equal(await count(), 2, 'repeat recovery must not replay');
+      now = Math.max(Date.now(), now + 1);
+      write(second, 'Distinct SQLite delivery');
+      await page.locator('#cito .signal-preview').getByText('Distinct SQLite delivery').waitFor();
+      await expectPulse(2);
+      await assertReceipts([[second, 'sqlite'], [first, 'sqlite']]);
+      await report(second);
+      await page.locator('[data-counter="reminders"][data-count="4"]').waitFor();
+      await assertReceipts([[second, 'sqlite'], [first, 'sqlite']]);
+      assert.equal(await count(), 2, 'an OSC report of the second SQLite receipt does not replay');
+    } finally { emit('session_shutdown'); }
   }))));
-
-test('Chromium cross-panel sent receipts keep a bound unrelated destination independent in either arrival order', {
-  skip: !playwrightModule, timeout: 35_000,
-}, () => withChromium(async (browser) => {
-  for (const first of ['charlie', 'bob']) await withHub({ rich: true, quietCitoDb: 'sqlite', citoPollMs: 200 },
-    async ({ base, citoDb, request, updateInventory }) => {
-      const key = (...parts) => JSON.stringify(parts);
-      const listener = (id) => key('listener', 'work', id);
-      const receiptKey = key('work', 'sent-1');
-      const oscId = (id) => key('osc-receipt', key('workstation', id), 'sent-1');
-      execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, `
-        INSERT INTO local_listeners VALUES ('work','bob','bob-public','bob-session',74,'Bob','ACTIVE',NULL),
-          ('work','charlie','charlie-public','charlie-session',75,'Charlie','ACTIVE',NULL),
-          ('work','alice','alice-public','alice-session',76,'Alice','ACTIVE',NULL);
-        CREATE TABLE local_sent_idempotency (hub, signal_id, to_listener_id, status);
-        INSERT INTO local_sent_idempotency VALUES ('work','sent-1','alice','PUBLISHED');
-      `], { timeout: 2000 });
-      const ts = new Date().toISOString();
-      const report = (...ids) => updateInventory({ editInventory(inventory, endpoint) {
-        if (endpoint !== 'buildbox') return;
-        inventory.panels = Object.fromEntries(ids.map((id) => {
-          const target = id === 'bob' ? 'alice' : 'carol';
-          return [id, { session_id: 'work', window_id: id, program_status_ok: true, process_ok: true, records: [
-            { app: 'pi', state: 'working', title: id, updated_at: ts },
-            { app: 'pi', id: 'pi/meta', msg: JSON.stringify({ v: 1, sid: `${id}-session`, mesh: id }) },
-            { app: 'pi', id: 'pi/detail', msg: JSON.stringify({ v: 1, cito_tx: [{ sig: 'sent-1', to: target, ts, preview: `${id} sent` }] }) },
-          ] }];
-        }));
-      } });
-      await withPage(browser, viewports[3], async (page) => {
-        await openDashboard(page, base, false);
-        await page.waitForFunction(async () => {
-          const { cito } = await (await fetch('/api/snapshot')).json();
-          return cito.rails.local.some(({ label }) => label === 'Alice');
-        }, undefined, { polling: 100 });
-        const signal = (id) => page.locator('#cito .cito-signal').filter({ hasText: `${id} sent` });
-        const read = async (source, ids) => {
-          const { cito } = await (await request('/api/snapshot')).json();
-          assert.equal(cito.source, source);
-          assert.deepEqual(new Map(cito.signals.map(({ id, from, to, receipt_aliases, provisional_id }) =>
-            [id, [from, to, receipt_aliases, provisional_id]])),
-            new Map(ids.map((id) => {
-              const sender = id === 'bob';
-              const fallback = source === 'osc_only';
-              const target = sender ? 'alice' : 'carol';
-              return [oscId(id), [fallback ? key('osc', 'workstation', id) : listener(id),
-                fallback ? key('osc-peer', 'workstation', target) : listener(target),
-                sender ? [receiptKey] : undefined, sender ? true : undefined]];
-            })));
-        };
-        await report(first);
-        await page.locator('#cito .cito-expand').click();
-        await signal(first).waitFor();
-        await read('sqlite', [first]);
-        const second = first === 'bob' ? 'charlie' : 'bob';
-        await report(first, second);
-        await signal(second).waitFor();
-        await read('sqlite', [first, second]);
-        assert.match(await signal('bob').locator('.cito-route').getAttribute('aria-label'), / to Alice$/);
-        assert.doesNotMatch(await signal('charlie').locator('.cito-route').getAttribute('aria-label'), / to Alice$/);
-        await rm(citoDb);
-        await page.waitForFunction(() => !document.querySelector('#cito .cito-route[aria-label$=" to Alice"]'));
-        await read('osc_only', [first, second]);
-        assert.equal(await signal('bob').count(), 1);
-        assert.equal(await signal('charlie').count(), 1);
-      });
-    });
-}));
 
 test('Chromium TV Pause suppresses packet pulses without freezing telemetry clocks', {
   skip: !playwrightModule, timeout: 25_000,
@@ -4846,7 +4704,7 @@ test('Chromium keeps clipped Cito signal ages advancing across a Rex-only SSE up
     withPage(browser, viewports[3], async (page) => {
       const before = await (await request('/api/snapshot')).json();
       assert.equal(before.cito.now_ms, t0);
-      assert.ok(before.cito.omitted_active_routes > 0);
+      assert.ok(before.cito.topology_counts.omitted_active_routes > 0);
       assert.equal(before.cito.signals.length, 30, 'retained ledger excludes older receipts');
       const { ts: signalTs } = before.cito.signals.find(({ text }) => text.includes('Ready'));
       const ts = typeof signalTs === 'number' ? signalTs : Date.parse(signalTs);

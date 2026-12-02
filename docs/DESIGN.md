@@ -1,6 +1,6 @@
 ---
 version: alpha
-name: "Fleet Dashboard — v0.8.0 Swiss Precision Lithography × Living Pixel Diorama"
+name: "Fleet Dashboard — v0.9.0 Swiss Precision Lithography × Living Pixel Diorama"
 description: "Matte gallery cotton-paper telemetry design system pairing Swiss typographic precision with a unified 28-color living pixel diorama (role-scoped active phase runway, integer-scaled companion entourages, smooth Bézier cross-host Kinetic Constellation Cito mesh, distilled prose & graphical vitals, frameless 4-rung LED host meters, Standby Hangar, Mission grouping, two-stage quiet gallery composure, and Samsung The Frame Tizen 10-foot remote shell) for zero-build ES2020 web, tablet, mobile, and 4K/1080p TV wallboard surfaces."
 colors:
   ground: "#F4F1EA"
@@ -400,9 +400,9 @@ components:
   cito-unread-badge:
     backgroundColor: "{colors.ground}"
     textColor: "{colors.violet}"
-    height: 20px
-    padding: 4px
-    rounded: "{rounded.full}"
+    height: "fontSize + 4px"
+    width: "label.length * fontSize * 0.65 + 8px"
+    rounded: "half the badge height"
   sprite-web:
     size: 40px
     rounded: "{rounded.none}"
@@ -414,13 +414,13 @@ components:
     rounded: "{rounded.none}"
 ---
 
-# Fleet Dashboard — v0.8.0 "The Frame Passe-Partout" Design System Specification
+# Fleet Dashboard — v0.9.0 "The Frame Passe-Partout" Design System Specification
 
 ## Overview
 
 ### Aesthetic Direction: "The Frame Passe-Partout" (Architectural Gallery Wallboard)
 
-`fleet-dashboard` v0.8.0 is a read-only multi-host agent observability wallboard and interactive inspector spanning living-room Samsung The Frame 4K TVs (`?mode=tv`), desktop monitors, MacBooks, iPad Pro 11", iPad mini 8.3", and mobile phones (`/`). Its visual language is **"The Frame Passe-Partout"**—combining the warm matte cotton-paper calmness of an architectural print mounted on a living-room gallery wall with the precision tabular instrumentation of a native macOS / hardware telemetry surface.
+`fleet-dashboard` v0.9.0 is a read-only multi-host agent observability wallboard and interactive inspector spanning living-room Samsung The Frame 4K TVs (`?mode=tv`), desktop monitors, MacBooks, iPad Pro 11", iPad mini 8.3", and mobile phones (`/`). Its visual language is **"The Frame Passe-Partout"**—combining the warm matte cotton-paper calmness of an architectural print mounted on a living-room gallery wall with the precision tabular instrumentation of a native macOS / hardware telemetry surface.
 
 - **`[SHARP]` Daylight Matte Cotton Paper by Default (`#F4F1EA`)**: Unlike cold glowing neon-on-black SaaS dashboards that announce "server rack" in a living room, `:root` defaults to warm matte gallery cotton paper (`#F4F1EA`) with archival mineral inks (`#1A1917` charcoal, `#1C537A` Prussian blue, `#1D6040` mineral forest, `#8A4A08` raw ochre, `#A12E22` Venetian vermilion, `#5E3E75` aubergine). An optional warm-graphite dark theme (`?theme=dark`, `:root.theme-dark` — "Gallery Obsidian & Apple Pro Graphite") is available on explicit query selection, never forced by default.
 - **`[SHARP]` Typography, Ink, and Instrument SVG Over Box & Emoji Clutter**: Visual hierarchy is carried by a strict two-voice MacBook + The Frame system font pairing (`--font-sans` editorial structure + `--font-mono` `tabular-nums` telemetry), semantic mineral ink colors, monochrome `16×16` vector instrument SVGs (`web/icons.mjs`), Unicode geometric persona monograms (`Emoji_Presentation = false`), `3px` left state rules, and `1px` warm-linen hairlines (`#D8D2C6`). Consumer emoji chrome and rounded pill borders around inline telemetry words ("pill-soup") are strictly prohibited (`avoidFor`: consumer emojis in status/role/host chrome, or wrapping `Blocked`, `Work`, `$cost`, `sub`, `rem`, `Nunc`, `Cito`, or `host` strings in `border-radius: 999px` pills).
@@ -437,6 +437,7 @@ components:
    - **CSS & SVG**: Declare `<meta name="color-scheme" content="light dark">` in `web/index.html` with `:root` defaulting to Daylight Cotton Paper and `:root.theme-dark` applied only when `?theme=dark` is present. Use progressive viewport sizing (`height: 100vh; height: 100dvh;`). Forbid `:has()`, `color-mix()`, native CSS nesting, logical `inset` shorthand (use explicit `top` / `right` / `bottom` / `left`), `backdrop-filter: blur()`, `box-shadow` glow blurs, and SVG `<feGaussianBlur>`.
 3. **`[SHARP]` Optional Ecosystem Silent Degradation**: `pi-larva`, `vectl`, `pi-nunc`, and `cito` degrade silently when absent (`persona` falls back to `λ eng`, `subagents` to `[]`, `plan` section omitted when `panel.plan == null`, `nunc` section omitted when `panel.nunc == null`, right-bottom `#cito` hidden in `?mode=tv` when `hasCito(snapshot.cito) === false` so Right Workbench expands cleanly to `100%` height). Never display installation banners or setup prompts; show a single muted sentence only when a user explicitly opens an empty `Plan` or `Cito` tab in `/`.
 4. **`[SHARP]` Public Repository Hygiene**: All UI copy, fallback labels, examples, and documentation must remain strictly in English using generic identifiers (`alice`, `workstation`, `buildbox`, `gpu-node`, `project-alpha`, `https://rex.example.com`).
+5. **Native Handover**: Version replacement is Ruby-free and requires a verified `/health` response, process and socket evidence (`ps` and macOS `lsof` or Linux `/proc`), and matching `package.json` entrypoint. See [the architecture contract](ARCHITECTURE.md#22-cli-configuration--native-handover).
 
 ---
 
@@ -521,7 +522,7 @@ Zero external webfonts are loaded; typography relies on native Apple (`SF Pro` /
 1. **`--font-sans` (`-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue', 'SamsungOne', Roboto, 'Noto Sans', sans-serif`) — Editorial Structure & Human Prose `[SHARP]`**:
    - **Masthead Title**: weight `600`, tracking `-0.02em`.
    - **Interactive Controls**: `<select>` dropdowns, `<button>` controls, and segmented Workbench / bottom-bar tabs.
-   - **Uppercase Section & Table Hairline Headers**: weight `600`, tracking `+0.065em` (`0.065em`), `text-transform: uppercase` (including group dividers, Workbench section headers, Host Telemetry header, and Cito rail headers `LOCAL` and `REMOTE / HUMAN`).
+   - **Uppercase Section & Table Hairline Headers**: weight `600`, tracking `+0.065em` (`0.065em`), `text-transform: uppercase` (including group dividers, Workbench section headers, Host Telemetry header, and the Cito Mesh heading).
    - **Identity & Role Names**: repository names (`weight: 600`, tracking `-0.015em`) and persona monogram + abbreviated role + callsign (`weight: 450`, e.g., `◈ orch · Cyrus`).
    - **Human-Readable Prose**: Stage activity headlines (`▎ Waiting on subagents`), task intent, Plan DAG step titles, Nunc memory slot prose, Blocker/Tool summaries, and Fleet Pulse event descriptions.
 
@@ -652,7 +653,7 @@ Every flex/grid parent along the vertical chain MUST declare `min-height: 0` and
 5. **`1133×744` (`/` iPad mini 8.3" Landscape — `@media (min-width: 1024px) and (max-height: 780px)`)**:
    - Fullscreen `744px` (`668px` with Safari bar) − `16px` (`8px×2`) padding − `48px` (`44px` touch Masthead + `4px` gap) = **`680px`** (`604px` with Safari bar).
    - Left Column: Scrollable Stage (`600px` fullscreen / `524px` Safari, `62px` compact active rows + `44px` touch idle rows) + Compact Sticky Host Strip (`18px` header + max `2 × 28px = 74px` + `[+K →]`).
-   - Right Column (`gap: 6px`): Single-scroll-owner `#workbench` (`flex: 1 1 0; min-height: 280px` -> **`494px`** fullscreen / **`442px`** Safari, 2-line Workbench header, zero nested `.pulse` `max-height` scroll trap) + Compact `CITO MESH` (`height: 180px` fullscreen / **`156px`** Safari, selecting focused/unread peers first, capping SVG at `<= 4` peers/rail with bounded badge height so labels stay `>= 12px`, + `1` pinned signal line + `[Expand]`; if `100dvh < 620px` in split-screen/keyboard mode, `#cito` collapses to a **`44px` (`>= 44px` touch target)** interactive summary bar).
+   - Right Column (`gap: 6px`): Single-scroll-owner `#workbench` (`flex: 1 1 0; min-height: 280px` -> **`494px`** fullscreen / **`442px`** Safari, 2-line Workbench header, zero nested `.pulse` `max-height` scroll trap) + Compact `CITO MESH` (`height: 180px` fullscreen / **`156px`** Safari, admitting unread and recent routes before quiet routes, up to `6` actors as space allows, with `12px` SVG labels, + `1` pinned signal line + `[Expand]`; if `100dvh < 620px` in split-screen/keyboard mode, `#cito` collapses to a **`44px` (`>= 44px` touch target)** interactive summary bar).
 
 6. **`820×1180` / `834×1194` / `744×1133` (`/` Tablet Portrait) & `390×844` (`/` Mobile Portrait)**:
    - On `< 744px` phone portrait (`390×844`), the Masthead forms a clean **2-row header**: Row 1 houses title + primary state counters + wrappable `#connection` recovery copy (`Offline · reconnecting…` wraps cleanly inside `366px` without clipping); Row 2 houses the full-touch `>= 44px` controls (`Group`, `Filter`, `Host`, and `Pause` / `Resume`). From `744px`, these controls and all counters share one masthead row.
@@ -677,7 +678,7 @@ Every flex/grid parent along the vertical chain MUST declare `min-height: 0` and
   - Structural panes (Masthead, Left Stage, Host Telemetry Strip, Right Workbench, Cito Mesh) use **`0px` corner radius** separated by `1px` edge-to-edge hairlines (`border-right`, `border-top`, `border-bottom`).
   - Selected/urgent agent rows and inline `<code class="md-code">` spans use `2px` (`rounded.xs`) corners; agent rows carry a sharp `3px` solid left state rule (`border-left: 3px solid var(--state)`).
   - Flat matte `<button>` and `<select>` controls (`-webkit-appearance: none; appearance: none;` + inline monochrome SVG chevron) use `4px` (`rounded.sm`) corners.
-  - `9999px` (`rounded.full`) is restricted exclusively to Cito SVG unread count badges inside `<svg>` connectors (`avoidFor`: HTML text badges, state labels, role names, host IDs, or counters).
+  - Pill rounding is reserved for Cito SVG unread counts; the rectangle radius is half its height. HTML text badges, state labels, role names, host IDs, and counters do not use pill rounding.
 
 ---
 
@@ -728,7 +729,7 @@ All **6 human-prose surfaces**—(1) Nunc memory slots, (2) Cito signal previews
 
 - **DOM-Only Construction**: Emits `DocumentFragment` / DOM nodes via `document.createElement` and `document.createTextNode` (`<strong>`, `<code class="md-code">`, `<em>`)—never `innerHTML`.
 - **Block-Marker & List Normalization**: Strips leading/flattened Markdown block markers (`### `, `## `, `# `, `> `, list bullets `- `, `* `, `1. `, and flattened single-line ` - ` joins) and normalizes `[label](url)` → plain `label`.
-- **Nested Code, Inline Math, CJK Punctuation, & Truncation Hygiene**: Supports nested `` `code` `` inside `**bold**` runs (`<code class="md-code">` styled in `--font-mono` on `var(--code-bg)`), projects common inline LaTeX math symbols (`$\le$`, `$\ge$`, `$\times$`, `$\dots$`, `$\to$`, `$\neq$`, `\text{...}`, `\mathcal{...}`) to clean Unicode without breaking literal `$` currency figures or inline code, admits full-width CJK punctuation (`：，。、；！？（）【】「」《》`) at emphasis open/close boundaries, preserves literal interior multi-hash tokens (`build ## 2`) instead of stripping arbitrary interior `##`, strips producer-injected decorative emoji from tool summaries/headlines, and cleans unmatched leading/trailing truncated delimiters (`*`, `**`, `` ` ``) caused by upstream snippet clipping **without** mutating interior characters of opaque IDs, snake_case identifiers, globs, or file paths.
+- **Single-pass `O(n)` Scanner**: Plain-text and DOM projections share one token scan. It supports inline code within emphasis, admits full-width CJK punctuation at emphasis boundaries, and preserves literal interior hashes, unmatched delimiters, identifiers, paths, and globs. Prices and dollar-delimited math remain literal; code spans retain their content and use `--font-mono` on `var(--code-bg)`.
 - **Task Intent Distillation (`curateIntent`) & Nunc Separator**: Recognizes expanded skill/persona prompt preambles (e.g., `Load and execute the <skill> skill (<path>) for: <goal>. 1. ...` or `Execute bounded ... following the <persona> contract for: <goal>`) to display a lightweight monospace skill tag paired with the distilled user goal (stripping local absolute paths and numbered boilerplate; labeling unparsed prompts honestly as `Prompt preview`). Nunc flattening preserves an explicit heading-to-body separator (` · `) before truncation.
 - **Nunc Slot Prefix Track**: Nunc slot IDs (`s1`, `s10`) render in a dedicated fixed-width `--font-mono` (`tabular-nums`) prefix column aligned vertically beside the projected `--font-sans` prose body.
 
@@ -788,7 +789,7 @@ Docked to the bottom of the Left Column (`border-top: 1px solid var(--line)`):
 
 ### 6. Right Workbench (`48%` Width, Top `54%` Height) — Full-Width Editorial Stack, Graphical Vitals & OP-1 Seismograph (`[SHARP]`)
 
-- **Single Vertical Scroll Owner (`#workbench`) & Zero Layout/Scroll Shims (`Pi_down`)**: In interactive `/` (`1280×800`, `1210×834`, `1133×744`) and `>= 1024px` landscape `user_pinned` TV mode, `#workbench` is the **sole vertical scroll container** using native browser scrolling (no `.spotlight-columns` 50/50 squeeze, no `fitAmbientTrail()` per-row reflow loop, and no `pulseSettleTimer` JS scroll-top nudging); on `< 1024px` portrait TV, the document serves as the scrollport with viewport-edge `↑`/`↓` cues (per §8 Zone B).
+- **Single Vertical Scroll Owner (`#workbench`) & Zero Layout/Scroll Shims (`Pi_down`)**: In interactive `/` (`1280×800`, `1210×834`, `1133×744`) and `>= 1024px` landscape `user_pinned` TV mode, `#workbench` is the **sole vertical scroll container** using native browser scrolling and full-width sections; on `< 1024px` portrait TV, the document serves as the scrollport with viewport-edge `↑`/`↓` cues (per §8 Zone B).
 - **Responsive Focused Agent Anchor Header (`1-Line >= 1280px` · `2-Line < 1280px`)**:
   - At `>= 1280px` (including `1920×1080` and `3840×2160` TV, with a `16px` heading gap on 4K), the single-line `.wb-head` prioritizes keycap index + `repo:branch`, role (`${monogram} ${role} · ${callsign}`), `host_id · session_label`, and an unelided `STALE` freshness indicator outside the ellipsized session text; the right-aligned `wb-model` (`model • think`) ellipsizes when it exceeds the remaining line budget.
   - Below `1280px`, the two-row grid (`'repo host' 'role model'`) uses `white-space: normal` so multi-word session and model values soft-wrap without clipping on phones below `744px`.
@@ -806,21 +807,16 @@ Docked to the bottom of the Left Column (`border-top: 1px solid var(--line)`):
   - **Tool Trail & Full-Width `NUNC MEMORY` Archival Index Slips**: Tool rows keep status and elapsed time outside ellipsized summaries. Nunc renders **full-width** beneath Intent/Plan/Tools (`2–3` concise lines in ambient TV; full unwrapped received `head` for up to `8` slots in `/` and pinned TV—decoupling row cap from 1-line clamping) with aligned flat `--code-bg` archival index tabs (`1px solid var(--line)`).
   - **Live `FLEET PULSE` + OP-1 Pixel Seismograph (`paintSeismograph`)**: A `16px`-tall `2px`-grid-aligned event barcode anchored strictly to **`snapshot.generated_at_ms`** (never `Date.now()`) with a `2×2` pixel write-head cursor synced to the `1000ms` tick and a visible `15m` scale / coverage caption (`15m · coverage unknown` when hub coverage start is uncertified, or real certified window once provided).
 
-### 7. Right-Bottom `CITO MESH` — Cross-Host Canonical Actors, Smooth Bézier Kinetic Constellation (Option A) & Compact Telegraph Ledger (`[SHARP]`)
+### 7. Right-Bottom `CITO MESH` — Deterministic Kinetic Constellation & Telegraph Ledger (`[SHARP]`)
 
-Replaces the storage-leaking `LOCAL / REMOTE / HUMAN` bipartite rail graph and eliminates angular multi-tier polyline detour bloat ($\Pi_{\downarrow}$):
-
-- **Uppercase Hairline Header (`22–24px`)**: `CITO MESH · ${actorCount} ACTORS · ${cito.unread_count} UNREAD` (never reporting `1 active` for a zero-route single-actor scene; duplex-arrows SVG when unread `> 0`, conditional `STALE`, `+N standby` quiet count, `+N active/unread omitted`, and `[Expand]` `>= 44×44px` on touch/`/`).
-- **Producer-Side Cross-Host Directory & Client-Side Canonical Actor Resolution (`cito-collector.mjs`, `cito-model.mjs`, `web/cito-graph.mjs`)**:
-  1. `cito-collector.mjs` independently handles the 2×2 legacy SQLite matrix (`local_sent_idempotency` × `harness`/`from_harness`), optionally runs a bounded passive shell-free `cito find --json` directory lookup (`15–30s` cadence, single-flight, `2s` timeout, scoped to configured hub, identity-only `session_id <-> listener_id/public_id` join—never deriving unread or departure from CLI absence/timeout) so cross-host Stage agents bind cleanly to their pixel sprites & callsigns; owns a single authoritative last-good observation with its original acquisition timestamp; resolves single panel ownership before publishing `panel_bindings` (no duplicate-SID double-crediting or stale OSC aggregation); resolves cross-hub receipt ambiguity before suppressing OSC hints; computes canonical `standby_count` before `NODE_LIMIT` capping; and emits `now_ms` unconditionally.
-  2. `resolveCitoActors(model, panels, options)` preserves human-readable remote peer titles (`Cito Architect`, `FleetDashboard Architect`)—hashing to `◇ peer · #xxxx` **only** when a peer has no label or only an opaque machine ID, printing a single diamond marker, disambiguating colliding display hashes, and retaining labels across rail caps.
-  3. `citoKey` in `web/app.mjs` incorporates joined panel `{ panel_key, display_state, callsign, repo_name }` so actor state halos repaint immediately on panel transitions while preserving urgent danger rings separately from focus ink.
-- **Smooth Bézier Kinetic Constellation (Option A — Zero Jagged Polylines, Zero-Jitter Persistent SVG)**:
-  - **Persistent Mounted Scene & Synchronous Relaxation**: Per-container `WeakMap` preserves mounted SVG elements, surviving positions, focus, and active packet animations across 1 Hz updates. Deterministic FNV-1a initial angles + 35-step damped force relaxation (`@Human` focal well at `(0.42W, 0.50H)`, confirmed-repo affinity springs with subtle `1px` dashed project arcs) runs **synchronously (`< 0.2ms`) only on topology/size change**.
-  - **Smooth Cubic Bézier Arcs & Honest Unread/Pause Semantics**: Uses `O(1)` parametric **smooth cubic Bézier curves** (no angular `M...L...` polyline brackets and no recursive De Casteljau collision/omission routing) with opposing-lane symmetric separation for bidirectional pairs, CSS `.edge-underlay` `5px`/`9px` `var(--ground)` bridge strokes, and `paint-order: stroke` label halos so crossing curves and labels read cleanly without collapsing dense graphs (`fit: false`). Bidirectional unread counts use explicit directional counts or a pair-total badge (never docking an aggregate badge onto the wrong reverse lane). Reduced-motion and live Pause freeze animation **without** reusing `stale` dashed strokes.
-  - **Pixel Sprite Nodes & Single-Flight Packet Pulses**: Actors render cached integer-scaled SVG `<image href="data:image/png;base64,...">` sprites (`image-rendering: pixelated`, graceful fallback to geometric role-monogram circles) with two-line editorial labels (`◈ Cyrus` / `cito`); a single bounded `rAF` per container animates a `4×4` pixel packet pulse **only** on genuinely new `signal.id` arrivals.
+- **Uppercase Hairline Header**: `CITO MESH · ${actorCount} ACTORS · ${cito.unread_count} UNREAD`, with a duplex-arrows icon when unread is positive, `—` for unknown unread, and `STALE` when applicable. Standby actors, omitted active/unread routes, and omitted quiet routes have separate counts. On interactive docks, `[Expand]` opens the full Cito tab.
+- **Canonical Input**: Read the stateless `{ lifecycle, db_status, source, unread_count, now_ms?, panel_bindings, actors, routes, signals, topology_counts }` model. The UI joins panel presentation data by `panel_key`; it does not infer routes from ledger rows. Human-readable titles stay with their actors, while opaque peer names use short display handles. Qualified OSC receipts such as `work:sig_0abc` and their SQLite copies carry the same canonical signal ID.
+- **Deterministic Actor Slots and Bézier Routes**:
+  - **Persistent scene**: A per-container `WeakMap` retains the SVG. Size the grid from the drawable box, sprite and label budgets; place admitted actors in stable ID order with `O(1)` arithmetic per slot, reserving a middle cell for `@Human`. Place each actor's single-line name and optional repo line below its integer-scaled sprite or monogram. Elide labels to the slot budget; full text is available in SVG titles and the ledger.
+  - **Paint order**: Each route is an `O(1)` cubic Bézier, with separate lanes for opposing traffic. Paint `5px`/`9px` `var(--ground)` bridge strokes under route ink, opaque `--ground` pills above the routes, and `paint-order: stroke` label halos in the actor layer above those pills. A directional unread pill is centered at Bézier `t = 0.72` and a pair-total pill at `t = 0.5`; use the badge dimensions specified above. The SVG uses paint order for crossings rather than requiring geometric clearance between every route and label.
+  - **Single-flight packet pulse**: One bounded `requestAnimationFrame` loop per container can animate a `4×4` pixel packet on a drawable route for a new signal ID. Cold mount seeds history; duplicate observations do not replay it. Reduced motion and Pause suppress packet animation.
 - **Measured Drawable Admission Bounds & Single-Column Fallback (`[SHARP]`)**:
-  - Measure **after** heading, Telegraph Ledger lines, and chrome (`8px` min node separation, `12px`/`18px` edge clearance). Each minimum requires both dimensions. The fallback is a **Single-Column Canonical Route & Telegraph List** using the same `resolveCitoActors` identities.
+  - Measure **after** reserving heading, Telegraph Ledger rows, and chrome. Each minimum requires both dimensions. If the SVG cannot fit, `.cito-route-list` displays the same canonical routes; the full tab also lists routes omitted from an otherwise drawable SVG. Keep dock rows whole and indicate omissions where they cannot fit.
     - **Native 4K TV (viewport at least `2560px` wide and `1400px` high)**: Dock `>= 440px`; drawable minimum `1040×300` (up to `10` actors, `60px` sprites, `24px` labels). Below either bound, use the route list directly.
     - **Portrait TV (`< 1024px` wide, e.g. `820×1180` or `600×844`)**: Drawable minimum `700×200` (up to `6` actors, `40px` sprites, `16px` labels). Below either bound, use the route list directly, without a compact SVG tier.
     - **Non-4K landscape TV (`>= 1024px` wide, e.g. `1920×1080`, `1440×850`, or `1133×744`)**: Use standard SVG at drawable `700×200` or larger (up to `6` actors, `40px` sprites, `16px` labels). If either standard bound fails (e.g. `699px` drawable width at `1920×1080` or `1133×744`), use compact SVG down to `480×132` (up to `6` actors, `20px` sprites, `12px` labels). Below either compact bound, use the route list.
@@ -861,7 +857,7 @@ Preserves `web/focus-controller.mjs` invariants while unifying Samsung The Frame
 ### Don'ts
 - **Don't** default `web/` to dark mode, use cold Tailwind slate-blue (`#0B0E14`, `#1E293B`), flip Daylight Art Mode to black on idle, or dim via root `opacity`.
 - **Don't** render consumer emojis (`🛑`, `⚡`, `📡`, `🎉`, `💤`, `👑`, `📐`, `💻`, `🌐`) in dashboard UI chrome, wrap telemetry tokens in `999px` pill borders, or leave OS-native glossy `<select>` arrows unstyled.
-- **Don't** hardcode Cito SVG `viewBox` width to `760` on native 4K (causing `56.8px` giant text), drop unread/focused Cito peers before rail ordering, or compress compact Cito labels below `12px`.
+- **Don't** hardcode Cito SVG `viewBox` width to `760` on native 4K (causing `56.8px` giant text), prioritize quiet routes over unread routes when admitting Cito slots, or compress compact Cito labels below `12px`.
 - **Don't** add nested `max-height` / `overflow-y: auto` scroll traps on `.pulse` inside `#workbench`, crush idle rows to `Idl…`, clip `$122.71` cost, clip mobile `#connection` recovery copy, or shrink the `< 620px` collapsed Cito bar below `44px`.
 - **Don't** use `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`, `/v` regex, `??=` / `||=` / `&&=`, numeric separators (`1_000`), `:has()`, `color-mix()`, CSS nesting, `inset`, `padding-inline`, `padding-block`, `box-shadow`, `text-shadow`, `backdrop-filter: blur()`, SVG `<feGaussianBlur>`, `opacity:` inside `:root.gallery-dim`, or `innerHTML`.
 
@@ -869,7 +865,7 @@ Preserves `web/focus-controller.mjs` invariants while unifying Samsung The Frame
 
 ## Verification & Anti-Collapse Gates
 
-No `web/` layout or style change may pass verification unless all automated Playwright geometry assertions and visual screenshot inspections below pass against a multi-host, multi-agent fixture (`>= 2` hosts with 60-slot histories, `>= 6` active agents including `$122.71` cost / Vectl plan with dependencies / Markdown-formatted Nunc slots & prose / live subagents / tool trail, `>= 10` idle agents, `>= 8` Cito peers with unread edges, and `>= 10` Fleet Pulse events):
+No `web/` layout or style change may pass verification unless all automated Playwright geometry assertions and visual screenshot inspections below pass against a multi-host, multi-agent fixture (`>= 2` hosts with 60-slot histories, `>= 6` active agents including `$122.71` cost / Vectl plan with dependencies / Markdown-formatted Nunc slots & prose / live subagents / tool trail, `>= 10` idle agents, `>= 8` Cito peers with unread routes, and `>= 10` Fleet Pulse events):
 
 ### 1. Mandatory Automated Playwright Geometry & Theme Assertions (`[SHARP]`)
 

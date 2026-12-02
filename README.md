@@ -2,11 +2,11 @@
 
 Fleet Dashboard monitors Pi coding agents in Rex terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves the same zero-build app on phones, tablets, desktops, and TV wallboards.
 
-## What's new in v0.8.0: Canonical topology, modular web views, and clearer telemetry
+## v0.9.0: Canonical Cito, deterministic layouts, and simpler native upgrades
 
 Daylight Cotton Paper (`#F4F1EA`) is the default. Add `?theme=dark` to opt into Gallery Obsidian, or combine it with the wallboard layout using `?mode=tv&theme=dark`. The two-voice typography uses system sans-serif for controls, headings, and prose, and tabular monospace for telemetry and technical identifiers. No webfonts are downloaded.
 
-The zero-build ES2020 browser app renders monochrome SVG instrument icons and projects inline Markdown into DOM nodes, not HTML strings. It turns supported inline LaTeX commands into readable Unicode (for example, `$x \le y$` becomes `x ≤ y`) without treating prices or code spans as math. Full-width CJK punctuation can border emphasis without changing filenames, paths, or globs. See `docs/DESIGN.md` in the source checkout for the full layout and interaction specification. Dimensions below are CSS viewports; DPR is the device pixel ratio.
+The zero-build ES2020 browser app renders monochrome SVG instrument icons and uses a single-pass `O(n)` inline Markdown scanner to project prose into DOM nodes, not HTML strings. Full-width CJK punctuation can border emphasis; filenames, globs, prices, and dollar-delimited math stay literal. See `docs/DESIGN.md` in the source checkout for the full layout and interaction specification. Dimensions below are CSS viewports; DPR is the device pixel ratio.
 
 | Device | Reference viewport | Layout |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ The zero-build ES2020 browser app renders monochrome SVG instrument icons and pr
 - **Mission Grouping and Standby Hangar:** Choose Mission to group related agents within a host and see a shared phase ribbon where an orchestrator reports progress. Eligible long-idle agents move to a sleep-sprite shelf; idle rows outside it show at most one exception cue (unread Cito, then reminders, then stale status). On phones, use the disclosure button to open the Hangar.
 - **Host Telemetry:** Frameless four-rung LED meters sit beside host readings and 15-minute sparklines. The RAM trace is dashed so CPU stays visible when the two traces coincide. Missing samples stay gaps. Remote samples must pass clock bounds before they can compete for the host reading.
 - **Workbench and Fleet Pulse:** Inspect stacks full-width sections in one column. Graphical Vitals add context and cache gauges; Git shows a green `✓ clean` for a known-clean tree and an additions/deletions balance bar for nonzero line changes. Recognized skill or persona prompts show a short tag and distilled goal; other prompts are labeled **Prompt preview**. The TV Workbench adds Plan details for orchestrators. Fleet Pulse uses snapshot time, fences subagent and plan deltas by Rex session, and counts shared plan progress once across sibling panels.
-- **Kinetic Constellation Cito:** Smooth cubic Bézier curves cross over paper-colored bridge strokes between bound agents, a warm-gold and graphite `@Human` sprite, and external peers with readable titles. New signals can pulse along their route. When the dock is too small, a single-column route list uses the same actors. Open the Cito tab for the full Telegraph Ledger.
+- **Kinetic Constellation Cito:** Deterministic slots place each actor in `O(1)` after admission, and cubic Bézier curves connect them. Label halos and fixed-parameter unread pills use the theme's opaque `--ground` for backing. When the SVG does not fit, `.cito-route-list` shows the same canonical routes in one column. Open the Cito tab for the full Telegraph Ledger.
 - **Quiet Gallery:** TV mode frames the dashboard with an inset Passe-Partout mat and crop marks. After three minutes of verified idle, an unpinned wallboard shows the resting cast; after ten minutes, the palette dims without reducing the opacity of the page.
 
 ## Core requirements
@@ -46,6 +46,8 @@ These integrations are not imported or required by the hub. Features appear as t
 | `cito` | Peer topology and signal previews from OSC and, when available, local SQLite state | OSC-only if those records are present; otherwise no topology |
 
 Set `FLEET_CITO_HUB` to a configured Cito hub name to opt into a passive identity lookup after the local daemon reports healthy. The hub runs `cito find --json` for that hub without a shell, at most once every 20 seconds, with one lookup in flight, a 2-second timeout, and a 256 KiB output cap. It uses only the hub-scoped link between `session_id` and `listener_id`/`public_id` to connect Rex panels to Cito actors. The lookup does not provide unread counts or previews, and missing results do not imply peers have left. Local SQLite is authoritative for local unread counts and previews; OSC can supply fallback observations. The CLI is not required.
+
+The stateless Cito model is `{ lifecycle, db_status, source, unread_count, now_ms?, panel_bindings, actors, routes, signals, topology_counts }`. A qualified OSC receipt such as `work:sig_0abc` and its matching SQLite delivery share one signal ID. SQLite takes precedence when both are present, and a source change does not replay the same signal in the dashboard. A different ID can still pulse on the same route.
 
 In snapshots, `cito.db_status` describes SQLite availability: `disabled` (not used or unavailable), `ok` (read succeeded), `stale` (an inconsistent read, or a failed read that reused the last good SQLite result), or `degraded` (read failed without a retained result). `cito.source` describes provenance separately: `sqlite`, `osc_only`, or `disabled`. `/health` reports SQLite status as `cito_db_status`. `cito.now_ms` exposes the observation timestamp when available and survives SSE topology shedding. A retained SQLite result keeps its original read timestamp.
 
@@ -93,6 +95,8 @@ Open <http://localhost:4790/>. `--hosts` is a comma-separated `id=endpoint` stri
 | `--allowed-hosts <name,...>` | `allowedHosts` | Additional HTTP `Host` values, such as the name of a reverse proxy or Tailnet URL. |
 | `--auth-token <secret>` | `authToken` | Optional bearer token for HTTP reads, including `/health`, assets, and streams. No token is set by default. |
 | `--version`, `-v` | — | Print the package version and exit. |
+
+On macOS and Linux, a native hub can replace a verified older-version fleet hub on the requested address without Ruby. Handover checks `/health`, the same-user process and socket owner (`ps` and `lsof` on macOS; `ps` and `/proc` on Linux), and the installed entrypoint against `package.json` before sending `SIGTERM`. Containers and unverified listeners are not handed over.
 
 ## TV, kiosk, and Tailnet access
 
