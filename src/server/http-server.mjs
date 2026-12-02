@@ -7,7 +7,7 @@ import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
-import { projectCitoForPanels } from '../collectors/cito-collector.mjs';
+import { createCitoProjection } from '../collectors/cito-collector.mjs';
 import { buildCitoModel } from '../core/cito-model.mjs';
 import { getSpritePayload } from '../core/sprites.mjs';
 
@@ -186,10 +186,12 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   let snapshot = rexCollector.getSnapshot();
   let integrations = observedIntegrations(snapshot.panels);
   let observation;
-  let cito = projectCitoForPanels(observation, snapshot.panels);
+  const projectCito = createCitoProjection();
+  let cito = projectCito(observation, snapshot.panels);
   let snapshotRev = 0;
   let frame;
   let citoWork;
+  let citoMode;
   let citoTimer;
   let heartbeatTimer;
   let unsubscribe;
@@ -219,7 +221,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   }
 
   function publish() {
-    cito = projectCitoForPanels(observation, snapshot.panels);
+    cito = projectCito(observation, snapshot.panels);
     snapshotRev++;
     frame = undefined;
     for (const client of clients) {
@@ -228,8 +230,12 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
     }
   }
 
-  function refreshCito() {
-    if (!citoCollector || citoWork || closeWork) return;
+  function refreshCito(periodic = false) {
+    if (!citoCollector || closeWork) return;
+    const mode = rexCollector.getHealthMetrics?.().collector_mode ?? snapshot.collector_mode;
+    const activated = citoMode !== 'active' && mode === 'active';
+    citoMode = mode;
+    if (mode !== 'active' || (!periodic && !activated) || citoWork) return;
     citoWork = Promise.resolve().then(() => citoCollector.observe())
       .catch(() => ({ hostId: observation?.hostId, db_status: 'degraded' }))
       .then((next) => {
@@ -237,6 +243,13 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
         observation = next;
         publish();
       }).finally(() => { citoWork = undefined; });
+  }
+
+  function wakeRex() {
+    const waking = rexCollector.wake();
+    // Rex changes mode before its first new snapshot is ready.
+    refreshCito();
+    return waking;
   }
 
   function release(client) {
@@ -257,7 +270,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
       if (clients.has(client)) flush(client);
     });
     rexCollector.setConnectedClients(clients.size);
-    await rexCollector.wake();
+    await wakeRex();
     if (res.destroyed || closeWork) return;
     res.writeHead(200, SSE_HEADERS);
     client.ready = true;
@@ -294,7 +307,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
       case '/api/sprites':
         return cached(req, res, spriteBody, `"${sprites.etag}"`, 'public, max-age=86400, must-revalidate', JSON_TYPE);
       case '/api/snapshot': {
-        if (req.method === 'GET') await rexCollector.wake();
+        if (req.method === 'GET') await wakeRex();
         if (!res.destroyed) send(req, res, 200, { ...NO_STORE, 'Content-Type': JSON_TYPE }, JSON.stringify(current()));
         return;
       }
@@ -325,9 +338,10 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
       snapshot = next;
       integrations = observedIntegrations(next.panels);
       publish();
+      refreshCito();
     });
     refreshCito();
-    if (citoCollector) citoTimer = setInterval(refreshCito, citoPollMs);
+    if (citoCollector) citoTimer = setInterval(() => refreshCito(true), citoPollMs);
     heartbeatTimer = setInterval(() => {
       const comment = `: heartbeat ${Math.floor(performance.now())}\n\n`;
       for (const client of clients) {

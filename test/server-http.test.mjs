@@ -23,21 +23,23 @@ const roster = (count, prefix, fields) => Array.from({ length: count }, (_, i) =
 
 function source(initial = {}, activate = async () => {}) {
   let snapshot = normalizeFleetSnapshot({ hosts: [host], ...initial });
+  let mode = snapshot.collector_mode;
   let count = 0;
   const listeners = new Set();
   const changes = [];
   const wakes = [];
   function publish(fields) {
-    snapshot = normalizeFleetSnapshot({ ...snapshot, seq: snapshot.seq + 1, ...fields });
+    snapshot = normalizeFleetSnapshot({ ...snapshot, collector_mode: mode, seq: snapshot.seq + 1, ...fields });
+    mode = snapshot.collector_mode;
     for (const listener of listeners) listener(snapshot);
   }
   return { publish, changes, wakes, collector: {
     getSnapshot: () => snapshot,
-    getHealthMetrics: () => ({ collector_mode: snapshot.collector_mode, bootstrapping: snapshot.bootstrapping,
+    getHealthMetrics: () => ({ collector_mode: mode, bootstrapping: snapshot.bootstrapping,
       connected_clients: count, hosts_total: 1, hosts_reachable: snapshot.summary.hosts_reachable, rex_available: true }),
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     setConnectedClients(clients) { count = clients; changes.push(clients); },
-    wake() { wakes.push(snapshot.seq); return activate(publish); },
+    wake() { wakes.push(snapshot.seq); return activate(publish, (nextMode) => { mode = nextMode; }); },
   } };
 }
 
@@ -381,9 +383,10 @@ test('health reads cached observations without waking idle; snapshots delegate w
       subagents: [{ id: 'child-1', persona: 'executor', status: 'running', thinking: true, age_s: 15 }],
       tools: [{ name: 'read', summary: 'Read release notes', ms: 85, err: false }],
       usage: { turns: 7, ctx_tok: 1_200, win_tok: 16_000, in_tok: 1100, out_tok: 100, cache_tok: 600 } } });
-  const telemetry = source({ collector_mode: 'idle_sleep', bootstrapping: true }, async (publish) => {
+  const telemetry = source({ collector_mode: 'active', bootstrapping: true }, async (publish, setMode) => {
+    setMode('active');
     await gate.promise;
-    publish({ collector_mode: 'active', bootstrapping: false, stale: true, generated_at_ms: now,
+    publish({ bootstrapping: false, stale: true, generated_at_ms: now,
       hosts: [{ ...host, sys, history }],
       panels: [alice, panel('peer', { state: 'idle', repo_name: 'alice', meta: { v: 1, persona: 'engineer' } })] });
   });
@@ -396,6 +399,7 @@ test('health reads cached observations without waking idle; snapshots delegate w
   const { call } = await fixture(t, telemetry, { citoCollector });
   const health = async () => JSON.parse((await call('/health')).body);
   await until(async () => (await health()).cito_lifecycle === 'running');
+  telemetry.publish({ collector_mode: 'idle_sleep' });
   assert.deepEqual(await health(), { ok: true, app: 'fleet-hub', pid: process.pid, version,
     collector_mode: 'idle_sleep', bootstrapping: true, connected_clients: 0, max_clients: 16, hosts_reachable: 1,
     hosts_total: 1, rex_available: true, cito_lifecycle: 'running', cito_db_status: 'disabled',
@@ -406,11 +410,13 @@ test('health reads cached observations without waking idle; snapshots delegate w
   const two = call('/api/snapshot?fresh');
   // Both HTTP requests must reach the collector before its activation completes.
   await until(() => telemetry.wakes.length === 2);
-  assert.equal((await health()).bootstrapping, true);
-  gate.resolve();
+  try {
+    assert.equal((await health()).bootstrapping, true);
+    assert.equal(collectCount, 2, 'wake refreshes Cito before Rex finishes publishing');
+  } finally { gate.resolve(); }
   const replies = await Promise.all([one, two]);
-  assert.deepEqual(telemetry.wakes, [0, 0]);
-  assert.equal(collectCount, 1);
+  assert.deepEqual(telemetry.wakes, [1, 1]);
+  assert.equal(collectCount, 2, 'Rex publication does not start a second wake refresh');
   for (const reply of replies) {
     const snapshot = JSON.parse(reply.body);
     assert.equal(reply.status, 200);
@@ -428,6 +434,7 @@ test('health reads cached observations without waking idle; snapshots delegate w
   assert.deepEqual((await health()).integrations, { larva: true, vectl: true, nunc: true, cito: true });
 
   const { cito } = JSON.parse(replies[0].body);
+  const aliceKey = '["workstation","alice"]';
   const from = '["osc","workstation","alice"]';
   const to = '["osc-peer","workstation","buildbox"]';
   // Opaque actor IDs need not share the raw address encoding. Check exact wire
@@ -441,7 +448,7 @@ test('health reads cached observations without waking idle; snapshots delegate w
     lifecycle: 'running', db_status: 'disabled', source: 'osc_only', citoAvailable: true, unread_count: 2,
     rails: {
       local: [{ id: from, label: 'Altair I', rail: 'local', kind: 'agent', panel_key: '["workstation","alice"]', hub: null }],
-      remote: [{ id: to, label: '@Human', rail: 'remote', kind: 'peer', panel_key: null, hub: null }],
+      remote: [{ id: to, label: 'Peer', rail: 'remote', kind: 'peer', panel_key: null, hub: null }],
     },
     edges: [{ from, to, unread: false, unread_count: 0, bidirectional: false, recent: true }],
     standby_count: 0, now_ms: now,
@@ -450,11 +457,38 @@ test('health reads cached observations without waking idle; snapshots delegate w
     routes: [{ key: JSON.stringify([peer.id, agent.id].sort()), from: agent.id, to: peer.id, unread: 0,
       bidirectional: false, recent: true, laneUnread: [0, 0], pairUnread: 0, activity: 1 }],
     topology_counts: { standby_count: 0, omitted_active_routes: 0 },
-    summary_lines: [{ id: 'signal-1', from, to, direction: 'outbound', source: 'osc', text: '' }],
+    summary_lines: [{ id: JSON.stringify(['osc-receipt', aliceKey, 'signal-1']), from, to, direction: 'outbound', source: 'osc', text: '' }],
     panel_bindings: { '["workstation","alice"]': [{ hub: null, listener_id: from, public_id: null, unread_count: 2 }] },
-    signals: [{ id: 'signal-1', hub: null, from, to, fromActor, toActor, from_label: 'Altair I', to_label: '@Human', from_kind: 'agent', to_kind: 'peer',
+    signals: [{ id: JSON.stringify(['osc-receipt', aliceKey, 'signal-1']), hub: null, from, to, fromActor, toActor, from_label: 'Altair I', to_label: 'Peer', from_kind: 'agent', to_kind: 'peer',
       direction: 'outbound', ts: now, unread: false, acknowledged: false, source: 'osc', text: '' }],
   });
+});
+
+test('Cito polling stops in idle sleep, refreshes on wake, then resumes periodic updates', async (t) => {
+  const telemetry = source({ collector_mode: 'idle_sleep' });
+  const interval = 80;
+  let reads = 0;
+  const citoCollector = createCitoCollector({ citoPort: 4290, citoDb: 'off', fetchHealth: async () => {
+    reads++;
+    return Response.json({ ok: true });
+  } });
+  const { call } = await fixture(t, telemetry, { citoCollector, citoPollMs: interval });
+  const health = async () => JSON.parse((await call('/health')).body);
+  await delay(interval * 2);
+  assert.equal((await health()).cito_lifecycle, 'unloaded');
+  assert.equal(reads, 0);
+  telemetry.publish({ collector_mode: 'active' });
+  await new Promise(setImmediate);
+  assert.equal(reads, 1, 'wake must not wait for the next interval');
+  await until(() => reads >= 2);
+  telemetry.publish({ collector_mode: 'idle_sleep' });
+  const before = reads;
+  await delay(interval * 2);
+  assert.equal((await health()).cito_lifecycle, 'running');
+  assert.equal(reads, before);
+  telemetry.publish({ collector_mode: 'active' });
+  await new Promise(setImmediate);
+  assert.equal(reads, before + 1);
 });
 
 test('Cito refresh publishes collector-owned stale topology and rebinds it to each Rex generation', async (t) => {

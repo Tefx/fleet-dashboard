@@ -16,8 +16,8 @@ const hub = fileURLToPath(new URL('../bin/fleet-hub.mjs', import.meta.url));
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const loopback = '127.0.0.1';
 
-async function dir(t) {
-  const path = await mkdtemp(join(tmpdir(), 'fleet-cli-'));
+async function dir(t, prefix = 'fleet-cli-') {
+  const path = await mkdtemp(join(tmpdir(), prefix));
   t.after(() => rm(path, { recursive: true, force: true }));
   return path;
 }
@@ -67,7 +67,7 @@ async function freePort() {
 async function peer(t, { app = 'fleet-hub', oldVersion = '0.0.1', pid = null, authToken, healthDelay = 0,
   entrypoint = 'fleet-hub.mjs', packageName = 'fleet-dashboard', bin = { 'fleet-hub': './bin/fleet-hub.mjs' },
   relative = false, nodeFlags = [] } = {}) {
-  const root = await dir(t);
+  const root = await dir(t, 'fleet CLI install-');
   const script = join('bin', entrypoint);
   await mkdir(join(root, 'bin'));
   if (packageName !== null) {
@@ -127,6 +127,19 @@ test('CLI values override JSON config, which overrides validated defaults', asyn
   for (const [flag, value] of [['--max-clients', '0'], ['--max-clients', '65'], ['--port', '0'], ['--port', '65536'],
     ['--cito-port', '1e3'], ['--hosts', 'alice=ssh://rex.example.com'], ['--allowed-hosts', 'alice,']]) {
     await assert.rejects(loadConfig([flag, value]), /Invalid/);
+  }
+});
+
+test('config admits only a single RFC 6750 bearer token and does not echo invalid values', async (t) => {
+  const valid = 'Az09-._~+/===';
+  assert.equal((await loadConfig(['--auth-token', valid])).authToken, valid);
+  const path = join(await dir(t), 'config.json');
+  for (const invalid of ['two tokens', ' trailing ', 'token\n', 'token\tvalue', '\u00a0token', 'tok=en', '=', 'token:', 123]) {
+    await writeFile(path, JSON.stringify({ authToken: invalid }));
+    await assert.rejects(loadConfig(['--config', path]), { message: 'Invalid authToken: expected a single Bearer token' });
+    if (typeof invalid === 'string') {
+      await assert.rejects(loadConfig(['--auth-token', invalid]), { message: 'Invalid authToken: expected a single Bearer token' });
+    }
   }
 });
 

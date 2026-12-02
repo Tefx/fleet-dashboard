@@ -177,21 +177,21 @@ test('targets keep saved, seed and three recent origins before the current, prio
   assert.equal(lan.origin(`${saved}/?token=example`), null);
 });
 
-test('health classification is strict and HTTP reachability is separate from verification', async () => {
+test('only verified health, 401, and 503 indicate a potentially present hub', async () => {
   const cases = [
     [health, 'ready', true], [() => status(401), 'auth', true],
-    [() => new Response(null, { status: 403, headers: { 'WWW-Authenticate': 'Bearer' } }), 'auth', true],
-    [() => status(503), 'none', true], [() => new Response('{'), 'none', true],
-    [() => Response.json({ app: 'fleet-hub', ok: 1 }), 'none', true],
-    [() => Response.json({ ok: true, app: 'other' }), 'none', true], [missing, 'none', false],
-    [() => status(302), 'none', true],
-    [() => ({ type: 'opaqueredirect', status: 0 }), 'none', true],
-    [() => ({ redirected: true, status: 200 }), 'none', true],
-    [() => ({ url: `${moved}/health`, status: 200 }), 'none', true],
+    [() => new Response(null, { status: 403, headers: { 'WWW-Authenticate': 'Bearer' } }), 'none', false],
+    [() => status(503), 'none', true], [() => new Response('{'), 'none', false],
+    [() => Response.json({ app: 'fleet-hub', ok: 1 }), 'none', false],
+    [() => Response.json({ ok: true, app: 'other' }), 'none', false], [missing, 'none', false],
+    [() => status(302), 'none', false], [() => status(404), 'none', false],
+    [() => ({ type: 'opaqueredirect', status: 0 }), 'none', false],
+    [() => ({ redirected: true, status: 200 }), 'none', false],
+    [() => ({ url: `${moved}/health`, status: 200 }), 'none', false],
   ];
-  for (const [route, state, reachable] of cases) {
+  for (const [route, state, hubPresent] of cases) {
     const { lan, calls } = harness({ route });
-    assert.deepEqual({ ...await lan.probe(local) }, { origin: local, state, reachable });
+    assert.deepEqual({ ...await lan.probe(local) }, { origin: local, state, hubPresent });
     assertAnonymous(calls);
   }
 });
@@ -325,6 +325,7 @@ test('readiness validates all three authority coordinates; timeout reclaims shel
     assert.equal(hub.document.activeElement, hub.$('shell-controls'));
     assert.equal(frame.contentWindow.messages.length, 0);
   }
+  hub.signal('fleet:hub-lost'); // A recoverable health response must not disarm boot expiry.
   await hub.tick(5999);
   assert.equal(hub.frame(), frame);
   await hub.tick(1);
@@ -391,7 +392,7 @@ test('valid bridge messages drive focus, exact-origin forwarding, overlays, exit
 test('a reachable 503 does not consume the DHCP sweep in the same outage', async () => {
   let state = 'ready';
   const hub = harness({ shell: true, seed: { hub: local, port: 39001 }, ip: '192.168.1.2', route: url => {
-    if (url.startsWith(local) && state !== 'moved') return state === 'ready' ? health() : status(503);
+    if (url.startsWith(local)) return state === 'ready' ? health() : status(state === 'moved' ? 404 : 503);
     if (url.startsWith(moved) && state === 'moved') return health();
     return missing();
   } });
@@ -431,9 +432,11 @@ test('a reachable 503 does not consume the DHCP sweep in the same outage', async
   assert.deepEqual(hub.saver, [0, 1, 0]);
 });
 
-test('loss recovery retries a cancelled debounce, but only sweeps again after same-mount readiness', async () => {
+test('loss recovery retries a cancelled sweep, but only spends one completed sweep per outage', async () => {
   let state = 'ready';
-  const hub = harness({ shell: true, seed: { hub: local, port: 39001 }, ip: '192.168.1.2', route: url => {
+  let holdSweep = false;
+  const hub = harness({ shell: true, seed: { hub: local, port: 39001 }, ip: '192.168.1.2', route: (url, { signal }) => {
+    if (holdSweep && url.includes('.254:')) return waitForAbort(signal);
     if (state === 'ready' && url.startsWith(local)) return health();
     if (state !== 'ready' && url.startsWith(moved)) return health();
     if (state === 'lost' && url.includes('.52:')) return status(401);
@@ -450,16 +453,25 @@ test('loss recovery retries a cancelled debounce, but only sweeps again after sa
   await hub.tick(200);
   assert.deepEqual(hub.calls.map(call => call.url), [`${local}/health`]);
   hub.key(10009);
+  holdSweep = true;
   hub.signal('fleet:hub-lost');
   await hub.tick(300);
   assert.equal(hub.calls.length, 256);
+  const last = hub.calls[hub.calls.length - 1];
+  assert.equal(last.options.signal.aborted, false);
+  hub.hide(true);
+  assert.equal(last.options.signal.aborted, true);
+  holdSweep = false;
+  hub.hide(false);
+  await hub.tick(300);
+  assert.equal(hub.calls.length, 511);
   assert.equal(hub.frame(), frame);
   assert.equal(hub.$('setup').hidden, false);
   assert.equal(hub.$('results').children.length, 2);
   hub.key(10009);
   hub.signal('fleet:hub-lost');
   await hub.tick(1000);
-  assert.equal(hub.calls.length, 257); // A health recheck, not a second sweep.
+  assert.equal(hub.calls.length, 512); // A health recheck, not a second completed sweep.
   assert.equal(hub.frame(), frame);
 
   state = 'ready';
@@ -491,9 +503,9 @@ for (const authRequired of [true, undefined]) {
       assert.equal(hub.$('manual').hidden, false); // No asynchronous probe needed.
     } else {
       hub.signal('fleet:hub-lost');
-      assert.equal(hub.document.activeElement?.id, 'shell-setup');
+      assert.equal(hub.document.activeElement?.id, 'shell-controls');
     }
-    assert.equal(hub.pendingTimers(), authRequired ? 0 : 1); // Only the /health probe may still be timed.
+    assert.equal(hub.pendingTimers(), authRequired ? 0 : 2); // Boot deadline and /health probe.
     await settle();
     assert.equal(hub.pendingTimers(), 0);
     assert.equal(hub.frame(), undefined);
@@ -592,6 +604,34 @@ test('a token mount survives anonymous auth, scans anonymously after DHCP loss, 
   assert.ok([...hub.settings.values()].every(value => !value.includes(token)));
 });
 
+test('an old iframe auth callback does not edit a manual draft or preempt a Setup scan', async () => {
+  const scan = hold();
+  let scanning = false;
+  const hub = harness({ shell: true, seed: local, route: () => scanning ? scan.promise : health() });
+  await settle();
+  const frame = hub.frame();
+  const mountId = new URL(frame.src).searchParams.get('mount');
+  hub.signal('fleet:ready');
+  hub.signal('fleet:open-hub-setup');
+  hub.$('manual-toggle').emit('click');
+  hub.$('hub-url').value = moved;
+  hub.$('hub-token').value = 'draft-token';
+  const authLost = () => hub.signal('fleet:hub-lost', { data: { mountId, type: 'fleet:hub-lost', authRequired: true } }, frame);
+  authLost();
+  assert.equal(hub.$('hub-url').value, moved);
+  assert.equal(hub.$('hub-token').value, 'draft-token');
+  assert.equal(hub.document.activeElement, hub.$('hub-url'));
+  scanning = true;
+  hub.$('scan').emit('click');
+  const pending = hub.calls[hub.calls.length - 1];
+  authLost();
+  assert.equal(pending.options.signal.aborted, false);
+  assert.equal(hub.$('status').textContent, 'Scanning LAN for Fleet Hub…');
+  scan.release(status(404));
+  await settle();
+  assert.match(hub.$('status').textContent, /No Verified Hub/);
+});
+
 test('401 on current health returns to manual setup without scanning; missing Samsung APIs degrade gracefully', async () => {
   let denied = false;
   const hub = harness({ shell: true, seed: local, apis: false, route: () => denied ? status(401) : health() });
@@ -631,7 +671,11 @@ test('asset generation preserves the approved icon and reproduces the opaque pap
   for (let y = 0; y < height; y++) assert.ok(rows.subarray(y * stride, (y + 1) * stride).equals(expected));
 });
 
-test('package check validates staged manifest, privileges, classic scripts and isolated seed', t => {
+const archiveTools = [['xmllint', '--version'], ['zip', '-v'], ['unzip', '-v']];
+const missingArchiveTool = archiveTools.find(([tool, arg]) => spawnSync(tool, [arg], { stdio: 'ignore' }).status !== 0);
+
+test('package check validates staged manifest, privileges, classic scripts and isolated seed',
+  { skip: Boolean(missingArchiveTool) && `${missingArchiveTool[0]} unavailable` }, t => {
   const temp = mkdtempSync(join(tmpdir(), 'fleet-wgt-test-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const build = (...args) => execFileSync('bash', [join(root, 'build-wgt.sh'), ...args], { encoding: 'utf8' });

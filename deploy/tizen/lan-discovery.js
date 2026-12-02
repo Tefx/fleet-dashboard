@@ -61,8 +61,7 @@
   // Token is only accepted by the single-origin, user-initiated manual probe.
   async function probe(value, { signal, token } = {}) {
     const hub = origin(value);
-    let reachable = false;
-    const result = state => ({ origin: hub, state, reachable });
+    const result = (state, hubPresent = state !== 'none') => ({ origin: hub, state, hubPresent });
     if (!hub || signal?.aborted) return result('none');
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -75,10 +74,10 @@
         ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
       });
       if (controller.signal.aborted) return result('none');
-      reachable = true;
       if (response.redirected || response.type === 'opaqueredirect' ||
           (response.url && new URL(response.url).origin !== hub)) return result('none');
-      if (response.status === 401 || response.headers.get('www-authenticate') !== null) return result('auth');
+      if (response.status === 401) return result('auth');
+      if (response.status === 503) return result('none', true);
       if (response.status !== 200) return result('none');
       const body = await boundedJSON(response);
       return result(!controller.signal.aborted && body?.ok === true && body.app === 'fleet-hub' ? 'ready' : 'none');

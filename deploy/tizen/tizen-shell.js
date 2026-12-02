@@ -132,7 +132,9 @@
     if (mount !== pending || pending.phase !== 'booting') return;
     retire();
     $('launch').hidden = true;
-    setup('The dashboard did not become ready. Check the hub address or re-enter its access token in Manual Entry.');
+    if (overlay !== 'setup') {
+      setup('The dashboard did not become ready. Check the hub address or re-enter its access token in Manual Entry.');
+    }
   }
 
   function connect(origin, token) {
@@ -256,6 +258,7 @@
 
   function requestAuth(origin) {
     retire();
+    $('launch').hidden = true;
     setup('The hub requires authentication. Re-enter its access token in Manual Entry.');
     disclose(true);
     if (lan.origin($('hub-url').value) !== origin) $('hub-token').value = '';
@@ -271,17 +274,17 @@
     operation = controller;
     const health = await lan.probe(current.origin, { signal });
     if (operation !== controller) return;
-    // A reachable hub may recover in place; only an address loss spends the sweep.
-    if (health.reachable || current.scanned) {
+    // A hub may recover in place; a foreign HTTP response does not prove it is still here.
+    if (health.hubPresent || current.scanned) {
       operation = null;
       if (health.state === 'auth' && !current.hasToken) requestAuth(current.origin);
       return;
     }
     await delay(RECOVERY_DELAY_MS, signal);
     if (operation !== controller) return;
-    current.scanned = true;
     const candidates = await lan.scan(scanTargets(), { signal });
     if (operation !== controller) return;
+    current.scanned = true;
     operation = null;
     const found = unique(candidates);
     if (found === current.origin) return;
@@ -302,7 +305,7 @@
         expireBoot(mount);
         return;
       }
-      if (mount.phase === 'lost' && !overlay) cancelOperation();
+      if (!overlay) cancelOperation();
       clearTimeout(mount.bootTimer);
       mount.phase = 'ready';
       mount.scanned = false;
@@ -319,8 +322,7 @@
       mount.dim = data.dim;
       syncSaver();
     } else if (data.type === 'fleet:hub-lost') {
-      if (mount.phase !== 'lost') {
-        clearTimeout(mount.bootTimer);
+      if (mount.phase === 'ready') {
         mount.phase = 'lost';
         mount.dim = false;
         $('launch').hidden = true;
@@ -328,6 +330,7 @@
         syncSaver();
         if (!overlay) syncFocus();
       }
+      if (overlay === 'setup') return;
       if (data.authRequired === true) requestAuth(mount.origin);
       else recover();
     } else if (mount.phase === 'ready' && !overlay && !document.hidden) {

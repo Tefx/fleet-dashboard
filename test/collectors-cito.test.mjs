@@ -13,6 +13,7 @@ const liveHealth = async () => Response.json({ ok: true });
 const oscPanel = { host_id: 'workstation', block_id: 'build', pid: 74, meta: { sid: 'alice-session', mesh: 'alice (3)' },
   detail: { cito_tx: [{ to: 'bob', sig: 'sent-1', preview: 'Build ready' }] } };
 const oscId = (host, block) => JSON.stringify(['osc', host, block]);
+const oscReceipt = (raw) => JSON.stringify(['osc-receipt', '["workstation","build"]', raw]);
 const oscBinding = (host, block, unread_count) =>
   [{ hub: null, listener_id: oscId(host, block), public_id: null, unread_count }];
 const schema = `
@@ -26,7 +27,7 @@ INSERT INTO local_signals VALUES ('work','old','alice','bob','Bob','Old hub','20
 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<205)
 INSERT INTO local_signals SELECT 'work','old-'||i,'alice','bob','Bob','Archived','2026-01-01',0,'local://','DISPATCHED',1 FROM n;
 `;
-const hasSqlite = (() => { try { execFileSync('sqlite3', ['-version']); return true; } catch { return false; } })();
+const hasSqlite = (() => { try { execFileSync('sqlite3', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'fleet-cito-test-'));
@@ -97,8 +98,8 @@ test('missing DB and missing SQLite retain OSC topology without degraded alerts'
     assert.deepEqual([model.lifecycle, model.db_status, model.source], ['running', 'disabled', 'osc_only']);
     assert.equal(model.unread_count, 3);
     assert.equal(model.rails.local[0].label, 'alice');
-    assert.equal(model.rails.remote[0].label, '@Human');
-    assert.equal(model.summary_lines[0].id, 'sent-1');
+    assert.equal(model.rails.remote[0].label, 'Peer');
+    assert.equal(model.summary_lines[0].id, oscReceipt('sent-1'));
     assert.deepEqual(model.panel_bindings, { '["workstation","build"]': oscBinding('workstation', 'build', 3) });
     assert.equal(model.summary_lines[0].from, model.panel_bindings['["workstation","build"]'][0].listener_id);
     assert.equal(model.signals[0].ts, null);
@@ -115,7 +116,7 @@ test('explicitly disabled DB still exposes live OSC without marking it stale', a
   assert.equal(model.unread_count, 3);
   assert.deepEqual(model.panel_bindings['["workstation","build"]'], oscBinding('workstation', 'build', 3));
   const txOnly = await collector.collect([{ ...oscPanel, meta: {} }]);
-  assert.deepEqual(txOnly.panel_bindings, { '["workstation","build"]': oscBinding('workstation', 'build', 0) });
+  assert.deepEqual(txOnly.panel_bindings, { '["workstation","build"]': oscBinding('workstation', 'build', null) });
   assert.equal(txOnly.unread_count, 0);
 });
 
@@ -135,11 +136,35 @@ test('OSC actor labels use human-readable panel metadata and never display opaqu
     assert.deepEqual(model.rails.local[0], { id: oscId(panel.host_id, block_id), rail: 'local', label,
       kind: 'agent', panel_key, hub: null });
     assert.deepEqual(model.rails.remote[0], { id: JSON.stringify(['osc-peer', panel.host_id, to]), rail: 'remote',
-      label: '@Human', kind: 'peer', panel_key: null, hub: null });
+      label: 'Peer', kind: 'peer', panel_key: null, hub: null });
     assert.equal(model.signals[0].from_label, label);
-    assert.equal(model.signals[0].to_label, '@Human');
+    assert.equal(model.signals[0].to_label, 'Peer');
+    assert.match(model.actors.find(({ kind }) => kind === 'peer').label, /^◇ peer · #[a-f0-9]{4}$/);
   }
 });
+
+test('hubless receipt IDs are independent per panel and survive unambiguous SQLite correlation',
+  { skip: !hasSqlite && 'sqlite3 missing' }, async (t) => {
+    const path = join(await fixture(t), 'state.sqlite');
+    const collector = createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth, citoHostId: 'workstation' });
+    const send = (panel, to, sig) => ({ ...panel, detail: { cito_tx: [{ to, sig }] } });
+    const sender = send(oscPanel, 'bob', 'work:fresh');
+    const other = send({ ...oscPanel, block_id: 'other', meta: {} }, 'carol', 'work:fresh');
+    const osc = await collector.collect([sender, sender, other]);
+    // Distinct panels can independently report the same raw spelling.
+    assert.equal(osc.signals.length, 2);
+    assert.notEqual(osc.signals[0].id, osc.signals[1].id);
+    assert.ok(osc.signals.every(({ fromActor, toActor }) => fromActor && toActor));
+    execFileSync('sqlite3', [path, schema]);
+    const sqlite = await collector.collect([sender]);
+    const matching = sqlite.signals.filter(({ id }) => id === osc.signals[0].id);
+    assert.equal(matching.length, 1);
+    assert.equal(matching[0].source, 'sqlite');
+    assert.equal(matching[0].unread, true);
+    assert.ok(!sqlite.signals.some(({ source }) => source === 'osc'));
+    const withoutHint = await collector.collect([{ ...sender, detail: {} }]);
+    assert.deepEqual(withoutHint.signals.find(({ id }) => id === matching[0].id), matching[0]);
+  });
 
 test('SQLite immutable URI or private WAL pair, excludes SHM, cleanup also on query failure', async (t) => {
   const root = await fixture(t);
@@ -166,7 +191,7 @@ test('SQLite immutable URI or private WAL pair, excludes SHM, cleanup also on qu
     assert.ok(!(await readdir(root)).some((name) => name.startsWith('fleet-hub-cito-')));
   }
   const cold = await createCitoCollector(options).collect();
-  assert.deepEqual([cold.db_status, cold.source], ['degraded', 'disabled']);
+  assert.deepEqual([cold.db_status, cold.source, cold.unread_count], ['degraded', 'disabled', null]);
   assert.ok(!(await readdir(root)).some((name) => name.startsWith('fleet-hub-cito-')));
 });
 
@@ -256,12 +281,14 @@ INSERT INTO local_sent_idempotency VALUES ('work','return','inbox-id','PUBLISHED
         assert.equal(model.db_status, 'ok');
         assert.equal(model.unread_count, 1);
         assert.deepEqual(model.panel_bindings[panel_key], [{ hub: 'work', listener_id: 'alice', public_id: 'alice-public', unread_count: 1 }]);
-        const signal = (id) => model.signals.find((row) => row.id === JSON.stringify(['work', id]));
-        assert.deepEqual([signal('fresh').from, signal('fresh').to, signal('fresh').to_label, signal('fresh').unread],
-          [key('bob'), key('alice'), 'Callsign', true]);
-        assert.deepEqual([signal('return').from, signal('return').to, signal('return').to_label],
-          [key('alice'), key(hasSent ? 'inbox-id' : 'opaque-target'), hasSent ? 'Inbox' : '@Human']);
-        assert.deepEqual([signal('direct').to, signal('direct').to_label], [key('inbox-id'), 'Inbox']);
+        const signal = (id) => model.signals.find((row) => row.id === id);
+        const fresh = signal(JSON.stringify(['work', 'fresh']));
+        assert.deepEqual([fresh.from, fresh.to, fresh.to_label, fresh.unread], [key('bob'), key('alice'), 'Callsign', true]);
+        const reply = signal(oscReceipt('return'));
+        assert.deepEqual([reply.from, reply.to, reply.to_label],
+          [key('alice'), key(hasSent ? 'inbox-id' : 'opaque-target'), hasSent ? 'Inbox' : 'Peer']);
+        const direct = signal(JSON.stringify(['work', 'direct']));
+        assert.deepEqual([direct.to, direct.to_label], [key('inbox-id'), 'Inbox']);
         const nodes = new Map([...model.rails.local, ...model.rails.remote].map((node) => [node.id, node]));
         assert.deepEqual(nodes.get(key('alice')), { id: key('alice'), rail: 'local', label: 'Callsign', kind: 'agent', panel_key, hub: 'work' });
         assert.equal(nodes.get(key('inbox-id')).kind, hasHarness ? 'human' : 'peer');
@@ -282,10 +309,14 @@ WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<201)
 INSERT INTO local_signals SELECT 'work','crowd-'||i,'extra-200','bob','Bob','Unretained','2026-02-01',
   0,'local://','RECEIVED',NULL FROM n;
 `]);
-    const model = await createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth }).collect();
+    execFileSync('sqlite3', [path, `UPDATE local_signals SET created_at='2026-02-01' WHERE acknowledged_at_ms IS NOT NULL;`]);
+    const collector = createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth });
+    const observation = await collector.observe();
+    assert.ok(observation.db.signals.some(({ signal_id }) => signal_id === 'fresh'));
+    const model = projectCitoForPanels(observation);
     assert.equal(model.db_status, 'ok');
     assert.equal(model.unread_count, 202);
-    assert.equal(model.signals[0].text, 'Ready for review');
+    assert.ok(model.routes.some(({ unread }) => unread === 1));
     assert.ok(!model.signals.some(({ text }) => text === 'Unretained'));
   });
 
@@ -336,9 +367,9 @@ UPDATE local_signals SET acknowledged_at_ms=NULL, created_at='2025-12-31' WHERE 
     const outgoing = model.signals.filter(({ direction }) => direction === 'outbound');
     assert.deepEqual(outgoing.map(({ id, hub, from, to }) => ({ id, hub, from, to })), [
       { id: id('work', 'sent:1'), hub: 'work', from: key('work', 'alice'), to: key('work', 'bob') },
-      { id: 'sent:1', hub: null, from: null, to: null },
-      { id: id('home', 'sent:1'), hub: 'home', from: key('home', 'alice'), to: key('home', 'carol') },
-      { id: 'fresh', hub: null, from: null, to: null },
+      { id: oscReceipt('sent:1'), hub: null, from: null, to: null },
+      { id: oscReceipt('home:sent:1'), hub: 'home', from: key('home', 'alice'), to: key('home', 'carol') },
+      { id: oscReceipt('fresh'), hub: null, from: null, to: null },
       { id: id('home', 'fresh'), hub: 'home', from: key('home', 'alice'), to: key('home', 'carol') },
       { id: id('work', 'pending'), hub: 'work', from: key('work', 'alice'), to: key('work', 'provisional') },
     ]);
@@ -351,11 +382,12 @@ UPDATE local_signals SET acknowledged_at_ms=NULL, created_at='2025-12-31' WHERE 
     assert.deepEqual(model.signals.filter((row) => row.id === id('work', 'fresh')).map(({ from, to, direction }) =>
       [from, to, direction]), [[key('work', 'bob'), key('work', 'alice'), 'inbound']]);
     assert.ok(model.edges.some((edge) => edge.from === key('work', 'alice') && edge.to === key('work', 'bob') &&
-      edge.bidirectional && edge.recent && edge.unread_count === 1));
+      edge.bidirectional && edge.recent && edge.unread_count === 2));
     assert.ok(!model.rails.remote.some(({ label }) => label === 'reported-peer' || label === 'unconfirmed'));
   });
 
-test('directory lookup is scoped, identity-only, single-flight and leaves SQLite intact on CLI failures', async (t) => {
+test('directory lookup is scoped, identity-only, single-flight and leaves SQLite intact on CLI failures',
+  { skip: !hasSqlite && 'sqlite3 missing' }, async (t) => {
   const root = await fixture(t);
   const path = join(root, 'state.sqlite');
   const citoBin = join(root, 'cito');
@@ -435,7 +467,7 @@ test('a Cito observation projects cleanly against each Rex generation and supple
     await rm(path);
     const second = projectCitoForPanels(observation, [localFallback, sharedSid, remoteA, remoteB]);
     assert.deepEqual(second.panel_bindings, {
-      '["workstation","build"]': oscBinding('workstation', 'build', 20),
+      '["workstation","build"]': oscBinding('workstation', 'build', null),
       '["remote-a","bound"]': first.panel_bindings['["workstation","build"]'],
       '["remote-a","build"]': oscBinding('remote-a', 'build', 5),
       '["remote-b","build"]': oscBinding('remote-b', 'build', 7),
@@ -448,7 +480,8 @@ test('a Cito observation projects cleanly against each Rex generation and supple
     assert.deepEqual(projectCitoForPanels(observation, [oscPanel]), first);
   });
 
-test('a failed immutable SQLite read retains its original acquisition time, while a removed DB disables it', async (t) => {
+test('a failed immutable SQLite read retains its original acquisition time, while a removed DB disables it',
+  { skip: !hasSqlite && 'sqlite3 missing' }, async (t) => {
   const root = await fixture(t);
   const path = join(root, 'state.sqlite');
   execFileSync('sqlite3', [path, schema]);
@@ -501,7 +534,7 @@ test('real Cito-schema SQLite retains last-good topology on a WAL race and recov
     assert.deepEqual(first.panel_bindings, {
       '["buildbox","remote-alice"]': binding,
       '["buildbox","pid-collision"]': oscBinding('buildbox', 'pid-collision', 0),
-      '["workstation","bad-sid"]': oscBinding('workstation', 'bad-sid', 0),
+      '["workstation","bad-sid"]': oscBinding('workstation', 'bad-sid', null),
     });
     assert.equal(first.rails.local[0].panel_key, '["buildbox","remote-alice"]');
     assert.ok(!first.signals.some(({ id }) => id === 'stale-hint'));

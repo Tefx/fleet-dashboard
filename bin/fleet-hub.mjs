@@ -42,11 +42,16 @@ export async function loadConfig(args) {
     if (values[flag] !== undefined) config[key] = values[flag];
     else if (Object.hasOwn(fromFile, key)) config[key] = fromFile[key];
   }
-  for (const key of ['bind', 'hosts', 'citoDb', 'citoHost', 'rexBin', 'authToken']) {
+  for (const key of ['bind', 'hosts', 'citoDb', 'citoHost', 'rexBin']) {
     const value = config[key];
     if (Object.hasOwn(config, key) && (typeof value !== 'string' || !value.trim() || /[\x00-\x1f\x7f]/.test(value))) {
       throw new TypeError(`Invalid ${key}: expected non-empty text`);
     }
+  }
+  // RFC 6750 b64token; the negative lookahead matches the true end of input.
+  if (Object.hasOwn(config, 'authToken') && (typeof config.authToken !== 'string' ||
+      !/^[A-Za-z0-9._~+/-]+=*(?![\s\S])/.test(config.authToken))) {
+    throw new TypeError('Invalid authToken: expected a single Bearer token');
   }
   config.port = integer(config.port, '--port', 65_535);
   config.maxClients = integer(config.maxClients, '--max-clients', 64);
@@ -210,25 +215,47 @@ async function peerCwd(pid, signal) {
 // operand looking for a familiar path. Eval, preload, and wrapper modes fail closed.
 const nodeFlags = new Set(['--no-warnings', '--enable-source-maps', '--trace-warnings', '--trace-uncaught']);
 
+// macOS ps flattens argv with spaces, so its display cannot verify an
+// entrypoint. Read the kernel's NUL-delimited argv via the system Ruby's FFI;
+// never emit the environment following argv. If unavailable, handover fails closed.
+const darwinArgv = String.raw`
+  sysctl = Fiddle::Function.new(Fiddle::Handle::DEFAULT['sysctl'],
+    [Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP, Fiddle::TYPE_VOIDP,
+     Fiddle::TYPE_VOIDP, Fiddle::TYPE_SIZE_T], Fiddle::TYPE_INT)
+  mib = [1, 49, Integer(ARGV.fetch(0))].pack('i!*') # CTL_KERN, KERN_PROCARGS2, pid
+  size = [0].pack('J')
+  exit 1 unless sysctl.call(mib, 3, nil, size, nil, 0) == 0
+  capacity = size.unpack1('J')
+  exit 1 unless capacity.between?(4, 2 * 1024 * 1024)
+  data = "\0" * capacity
+  exit 1 unless sysctl.call(mib, 3, data, size, nil, 0) == 0
+  data = data.byteslice(0, size.unpack1('J'))
+  argc = data.unpack1('i!')
+  exe, tail = data.byteslice(4..-1).split("\0", 2)
+  exit 1 unless argc && argc >= 2 && exe && tail
+  args = tail.sub(/\A\x00+/, '').split("\0", argc + 1)
+  exit 1 unless args.length > argc
+  STDOUT.binmode
+  STDOUT.write(([exe] + args.first(argc)).join("\0") + "\0")
+`;
+
 async function sameUidProcess(pid, signal) {
   if (!Number.isInteger(pid) || pid <= 1 || pid > 2_147_483_647 || pid === process.pid) return false;
-  const args = ['-ww', '-p', String(pid), '-o', 'uid='];
-  if (process.platform === 'darwin') args.push('-o', 'ucomm=', '-o', 'command=');
-  else if (process.platform !== 'linux') return false;
-  const { stdout } = await runFile('/bin/ps', args, { encoding: 'utf8', killSignal: 'SIGKILL', signal });
-  const [uid, comm, ...displayArgs] = stdout.trim().split(/\s+/);
-  if (!/^\d+$/.test(uid) || Number(uid) !== process.getuid()) return false;
-  let executable = comm;
-  let argsFromPeer = displayArgs;
-  if (process.platform === 'linux') {
-    const root = `/proc/${pid}`;
-    executable = await readlink(`${root}/exe`);
-    const cmdline = await readFile(`${root}/cmdline`, { encoding: 'utf8', signal });
-    if (!cmdline.endsWith('\0')) return false;
-    argsFromPeer = cmdline.slice(0, -1).split('\0');
-  }
-  const [argv0, ...argv] = argsFromPeer;
+  const darwin = process.platform === 'darwin';
+  if (!darwin && process.platform !== 'linux') return false;
   const node = (name) => ['node', 'nodejs'].includes(basename(name ?? ''));
+  const args = ['-ww', '-p', String(pid), '-o', 'uid='];
+  if (darwin) args.push('-o', 'ucomm=');
+  const options = { encoding: 'utf8', killSignal: 'SIGKILL', signal };
+  const { stdout } = await runFile('/bin/ps', args, options);
+  const [uid, comm] = stdout.trim().split(/\s+/);
+  if (!/^\d+$/.test(uid) || Number(uid) !== process.getuid() || (darwin && !node(comm))) return false;
+  const proc = `/proc/${pid}`;
+  const command = darwin
+    ? (await runFile('/usr/bin/ruby', ['-rfiddle', '-e', darwinArgv, String(pid)], { ...options, env: {} })).stdout
+    : `${await readlink(`${proc}/exe`)}\0${await readFile(`${proc}/cmdline`, { encoding: 'utf8', signal })}`;
+  if (!command.endsWith('\0')) return false;
+  const [executable, argv0, ...argv] = command.slice(0, -1).split('\0');
   if (!node(executable) || !node(argv0)) return false;
   let i = 0;
   while (nodeFlags.has(argv[i])) i++;
