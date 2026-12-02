@@ -16043,7 +16043,7 @@ phases:
       personal hostnames'
   - id: v10.uiux-delta-2
     name: Post-v10.18 DELTA Chromium Receipt-Identity & Short Landscape TV Audit
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -16118,10 +16118,12 @@ phases:
     depends_on:
     - v10.18
     agent: uiux-auditor
+    claimed_by: uiux-auditor
+    claimed_at: '2026-12-02T11:46:16.469552Z'
   - id: v10.verify-delta-3
     name: Post-v10.18 Dual-Node Full-Suite Verification & Unchanged Packaging Surface
       Check
-    status: pending
+    status: claimed
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -16203,3 +16205,5 @@ phases:
     depends_on:
     - v10.18
     agent: integration-verifier
+    claimed_by: integration-verifier
+    claimed_at: '2026-12-02T11:46:16.469672Z'
