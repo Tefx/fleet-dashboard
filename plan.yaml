@@ -16775,7 +16775,7 @@ phases:
       reused for unchanged surfaces)'
   - id: v10.verify-delta-5
     name: Post-v10.21 Dual-Node Full-Suite Verification & Unchanged Surface Check
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -16844,3 +16844,27 @@ phases:
     agent: integration-verifier
     claimed_by: integration-verifier
     claimed_at: '2026-12-02T14:04:22.811041Z'
+    done_at: '2026-12-02T14:23:48.176345+00:00'
+    evidence: '## Dual-Node Integration DELTA Verifier Receipt
+
+      - Validated report: `/tmp/fleet-v10-verify/v10.verify-delta-5.report.json` (bound
+      to `git:7d1068fd24a4ace107aabfc7054fbea4eb1d6b6c`)
+
+      - Validator: `~/.pi/agent/scripts/review_report_validator.py --kind verifier`
+      exit 0 (`valid: true`, `binding_checked: true`, `evidence_disposition: POSITIVE_EVIDENCE`)
+
+      - Node `26.x` (`26.13.1`) unfiltered full suite: `FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=<playwright-module-path>
+      node --test --test-concurrency=1 test/*.test.mjs` (420 total, 419 pass, 0 fail,
+      1 documented live-Rex skip, exit 0)
+
+      - Node `20.11.0` unfiltered full suite: `FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=<playwright-module-path>
+      <node-20.11.0> --test --test-concurrency=1 test/*.test.mjs` (420 total, 418
+      pass, 0 fail, 2 documented boundary skips: live-Rex + TS loader, exit 0)
+
+      - Unchanged surfaces (`src/**`, `extensions/**`, `bin/**`, `package.json`, `Dockerfile`,
+      `deploy/tizen/**` since `4874ffcf2d81b2eb9a1d53cec54d4c36334b4c2f`; packaging/Docker/Tizen
+      unchanged since `daabec9fa41ac017add67dca4ad1792d21fe5627`): CONFIRMED (reusing
+      `v10.verify-delta-4` and `v10.verify` receipts)
+
+      - Both widget (`0 -> 0 -> 1 -> 1`) and Chromium cold-start fallback recovery
+      regressions + 11 ES2020 lint tests passed on both Node runtimes'
