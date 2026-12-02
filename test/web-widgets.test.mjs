@@ -1356,12 +1356,19 @@ test('Cito pulse history follows exact receipt aliases and accepts late and unda
   const model = distinct;
   const [sample] = model.signals;
   const draw = (signals, reduced = false) => renderCito(target, { ...model, signals }, false, reduced, { panels: [panel] });
-  // Exceed the bounded history with real-sized signal windows while motion is paused.
-  for (let start = 0; start < 4110; start += 30) {
-    draw(Array.from({ length: 30 }, (_, i) => ({ ...sample, id: `receipt-${start + i}`, ts: 50_000 + start + i })), true);
+  // Fill the history to its exact capacity with real-sized signal windows, then overflow by one.
+  const capacity = 4096;
+  for (let start = 0; start < capacity; start += 30) {
+    draw(Array.from({ length: Math.min(30, capacity - start) }, (_, i) => ({ ...sample, id: `receipt-${start + i}` })), true);
   }
-  draw([{ ...sample, id: 'receipt-4109' }]);
-  assert.equal(clock.frames.size, 0, 'recent identity remains seen despite a timestamp change');
+  const seen = (id) => {
+    draw([{ ...sample, id, ts: 1 }]);
+    assert.equal(clock.frames.size, 0, `${id} should still be seen despite a timestamp change`);
+  };
+  seen('receipt-0');
+  draw([{ ...sample, id: `receipt-${capacity}` }], true);
+  seen('receipt-1');
+  seen(`receipt-${capacity}`);
   for (const [id, ts] of [['receipt-0', 50_000], ['late', 1], ['undated', null]]) {
     draw([{ ...sample, id, ts }]);
     assert.ok(target.querySelector('.packet'), id);
@@ -1371,8 +1378,14 @@ test('Cito pulse history follows exact receipt aliases and accepts late and unda
   }
 });
 
-for (const entry of ['SQLite-first', 'OSC-first', 'cold fallback join', 'OSC-first with a missed SQLite frame']) test(
-  `Cito frees a provisional receipt ID after ${entry}`, (t) => {
+for (const [entry, name] of [
+  ['SQLite-first', 'Cito frees a provisional receipt ID after SQLite-first arrival'],
+  ['OSC-first', 'Cito frees a provisional receipt ID after OSC-first arrival'],
+  ['cold', 'Cito frees a provisional receipt ID after a cold fallback join'],
+  ['missed', 'Cito frees a provisional receipt ID after OSC-first arrival with a missed SQLite frame'],
+  ['sent-direct', 'V10-GATE-03-DELTA-GRAPH-SENT: Cito animates a distinct literal sent receipt without fallback'],
+  ['sent-fallback', 'Cito animates a distinct literal inbound receipt after sent-only OSC fallback'],
+]) test(name, (t) => {
   const target = setupDom(t);
   const clock = animationClock(t);
   const project = createCitoProjection();
@@ -1383,11 +1396,14 @@ for (const entry of ['SQLite-first', 'OSC-first', 'cold fallback join', 'OSC-fir
   const panels = [{ ...panel, detail: { cito_tx: { hub: 'work', sig: literal, to: 'bob' } } }];
   const key = '["work","packet-fallback"]', collision = '["work","work:packet-fallback"]';
   let insertions = 0;
-  const draw = (signals, currentPanels, expected, total, { observe = true } = {}) => {
+  const draw = (signals, currentPanels, expected, total, { observe = true, sent } = {}) => {
     const model = project({ daemon: true, hostId: panel.host_id, nowMs: 59000, ...signals && { db_status: 'ok', db: {
-      listeners: [{ hub: 'work', listener_id: 'alice', session_id: 'alice-session', title: 'Alice' }], signals,
+      listeners: [{ hub: 'work', listener_id: 'alice', session_id: 'alice-session', title: 'Alice' }], signals, sent,
     } } }, currentPanels);
-    assert.deepEqual(model.signals.map(({ source, id, receipt_aliases }) => [source, id, receipt_aliases]), expected);
+    assert.deepEqual(model.signals.map(({ source, id, receipt_aliases }) => [source, id, receipt_aliases]),
+      expected.map((row) => row.slice(0, 3)));
+    assert.deepEqual(model.signals.filter((row) => Object.hasOwn(row, 'provisional_id'))
+      .map(({ id, provisional_id }) => [id, provisional_id]), expected.filter((row) => row[3]).map((row) => [row[1], true]));
     if (!observe) return;
     renderCito(target, model, false, false, { panels: currentPanels });
     if (target.querySelector('.packet')) insertions++;
@@ -1396,21 +1412,32 @@ for (const entry of ['SQLite-first', 'OSC-first', 'cold fallback join', 'OSC-fir
     clock.step(650);
     assert.equal(target.querySelector('.packet'), undefined);
   };
-  const cold = entry === 'cold fallback join';
-  const missed = entry === 'OSC-first with a missed SQLite frame';
-  if (!cold) {
-    draw([], [panel], [], 0);
-    if (entry === 'SQLite-first') draw([original], [panel], [['sqlite', key, undefined]], 1);
-    else draw(undefined, panels, [['osc', collision, undefined]], 1);
-  }
+  const cold = entry === 'cold';
+  const missed = entry === 'missed';
+  const sentOnly = entry.startsWith('sent-');
+  if (!cold) draw([], [panel], [], 0);
   const preFallback = cold ? 0 : 1;
-  draw([original], panels, [['sqlite', key, [collision]]], preFallback, { observe: !cold && !missed });
-  const fallback = [['osc', collision, [key]]];
+  if (sentOnly) {
+    const sent = { hub: 'work', signal_id: original.signal_id, to_listener_id: 'bob' };
+    draw([], panels, [['osc', key, [collision]]], 1, { sent: [sent] });
+    if (entry === 'sent-direct') {
+      const sentRows = [sent, { ...sent, signal_id: literal }];
+      for (let repeat = 0; repeat < 2; repeat++) {
+        draw([], panels, [['osc', collision, undefined]], 2, { sent: sentRows });
+      }
+      return;
+    }
+  } else {
+    if (entry === 'SQLite-first') draw([original], [panel], [['sqlite', key, undefined]], 1);
+    else if (!cold) draw(undefined, panels, [['osc', collision, undefined]], 1);
+    draw([original], panels, [['sqlite', key, [collision]]], preFallback, { observe: !cold && !missed });
+  }
+  const fallback = [['osc', collision, [key], true]];
   draw(undefined, panels, fallback, preFallback);
   draw(undefined, panels, fallback, preFallback);
 
   const distinct = { ...original, signal_id: literal, ts: 58000, preview: 'Distinct delivery' };
-  const retained = cold || missed ? [distinct] : [original, distinct];
+  const retained = cold || missed || sentOnly ? [distinct] : [original, distinct];
   const recovered = retained.map(({ signal_id }) => ['sqlite', JSON.stringify(['work', signal_id]), undefined]);
   draw(retained, panels, recovered, preFallback + 1);
   draw(retained, panels, recovered, preFallback + 1);

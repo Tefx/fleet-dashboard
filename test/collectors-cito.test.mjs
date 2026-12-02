@@ -302,11 +302,12 @@ INSERT INTO local_sent_idempotency VALUES ('work','sent-1','alice','PUBLISHED');
       const senderId = oscReceipt(raw, 'bob');
       const otherId = oscReceipt(raw, block);
       const relevant = (model) => new Map(model.signals.filter(({ id }) => [key, senderId, otherId].includes(id))
-        .map(({ id, receipt_aliases, source }) => [id, [source, receipt_aliases]]));
+        .map(({ id, receipt_aliases, source, provisional_id }) => [id, [source, receipt_aliases, provisional_id]]));
       const inbound = raw === 'fresh';
-      const sqlite = [key, ['sqlite', undefined]];
-      const independent = [otherId, ['osc', undefined]];
-      const correlated = inbound ? [key, ['sqlite', [senderId]]] : [senderId, ['osc', [key]]];
+      const sqlite = [key, ['sqlite', undefined, undefined]];
+      const independent = [otherId, ['osc', undefined, undefined]];
+      const provisional = [senderId, ['osc', [key], true]];
+      const correlated = inbound ? [key, ['sqlite', [senderId], undefined]] : provisional;
       for (const senderFirst of [false, true]) {
         const project = createCitoProjection();
         project(data);
@@ -317,7 +318,7 @@ INSERT INTO local_sent_idempotency VALUES ('work','sent-1','alice','PUBLISHED');
         const panels = senderFirst ? [sender, other] : [other, sender];
         assert.deepEqual(relevant(project(data, panels)), new Map([correlated, independent]), label);
         assert.deepEqual(relevant(project(fallback, panels)),
-          new Map([[senderId, ['osc', [key]]], independent]), `${label}: OSC-only fallback`);
+          new Map([provisional, independent]), `${label}: OSC-only fallback`);
       }
     }
 
@@ -351,9 +352,11 @@ test('a retained OSC alias cannot claim a different delivery’s canonical SQLit
       if (sqliteFirst) assert.equal((await collector.collect()).signals[0].id, key);
       const correlated = (await collector.collect(panels)).signals[0];
       assert.deepEqual([correlated.id, correlated.receipt_aliases], [key, [reusedId]]);
+      assert.ok(!Object.hasOwn(correlated, 'provisional_id'));
       await rm(path);
       const [fallback] = (await collector.collect(panels)).signals;
-      assert.deepEqual([fallback.source, fallback.id, fallback.receipt_aliases], ['osc', reusedId, [key]]);
+      assert.deepEqual([fallback.source, fallback.id, fallback.receipt_aliases, fallback.provisional_id],
+        ['osc', reusedId, [key], true]);
       execFileSync('sqlite3', [path, `${schema} INSERT INTO local_signals VALUES
         ('work','work:fresh','alice','bob','Bob','Distinct delivery','2026-01-03',0,'local://','RECEIVED',NULL);`]);
       const { signals } = await collector.collect(panels);
@@ -591,8 +594,9 @@ UPDATE local_signals SET acknowledged_at_ms=NULL, created_at='2025-12-31' WHERE 
     execFileSync('sqlite3', [path, `INSERT INTO local_sent_idempotency VALUES ('work','work:sent:1','bob','PUBLISHED');`]);
     const literal = await createCitoCollector({ citoDb: path, citoPort: 4290, fetchHealth: liveHealth,
       citoHostId: 'workstation' }).collect([{ ...oscPanel, detail: { cito_tx: [tx('work:sent:1', 'bob')] } }]);
-    assert.deepEqual(literal.signals.filter(({ source }) => source === 'osc').map(({ id, receipt_aliases, to }) =>
-      [id, receipt_aliases, to]), [[oscReceipt('work:sent:1'), [id('work', 'work:sent:1')], key('work', 'bob')]]);
+    assert.deepEqual(literal.signals.filter(({ source }) => source === 'osc').map(({ id, receipt_aliases, provisional_id, to }) =>
+      [id, receipt_aliases, provisional_id, to]),
+    [[oscReceipt('work:sent:1'), [id('work', 'work:sent:1')], true, key('work', 'bob')]]);
   });
 
 test('directory lookup is scoped, identity-only, single-flight and leaves SQLite intact on CLI failures',

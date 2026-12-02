@@ -253,8 +253,8 @@ function reconcileReceipts(dbKeys, hints, previousReceipts) {
   return { receipts, sqliteByOsc, exact };
 }
 
-function receiptIdentity(id, alias) {
-  return { id, ...(alias !== undefined && { receipt_aliases: [alias] }) };
+function receiptIdentity(id, alias, provisional = false) {
+  return { id, ...(alias !== undefined && { receipt_aliases: [alias], ...(provisional === true && { provisional_id: true }) }) };
 }
 
 function projectTopology(panels, db, hostId, directory = [], previousReceipts) {
@@ -403,8 +403,9 @@ function projectTopology(panels, db, hostId, directory = [], previousReceipts) {
     if (id === null && (from === null || to === null)) continue;
     const useCanonical = correlated && (exact.has(receiptKey) || hintedHub !== null ||
       (receipt && `${receipt.hub}:${receipt.signal_id}` === (hint.sig ?? hint.id)));
-    const identity = useCanonical ? receiptIdentity(receiptKey, receipts.get(receiptKey)) :
-      receiptIdentity(id, correlated || (priorKey !== undefined && !dbKeys.has(priorKey)) ? priorKey : undefined);
+    const canonicalAlias = correlated ? receiptKey : (priorKey !== undefined && !dbKeys.has(priorKey) ? priorKey : undefined);
+    const identity = useCanonical ? receiptIdentity(receiptKey, receipts.get(receiptKey), false) :
+      receiptIdentity(id, canonicalAlias, canonicalAlias !== undefined && canonicalAlias !== id);
     const envelope = { ...identity, hub, from, to, from_label: from === null ? null : panelLabel, ts: hint.ts, preview: hint.preview };
     const reportKey = correlated ? receiptKey : id ?? JSON.stringify([from, to]);
     const previous = reports.get(reportKey);

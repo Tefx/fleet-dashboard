@@ -4561,12 +4561,16 @@ test('Chromium short landscape TV keeps routes visible across equivalent SSE fra
 
 for (const [scenario, name] of [
   ['hubless', 'Chromium hubless receipt aliases prevent packet replay on OSC-only fallback'],
-  ['scoped', 'Chromium receipt fallback frees a hub-scoped ID for literal SQLite recovery'],
+  ['scoped', 'Chromium SQLite-first receipt fallback frees a hub-scoped ID for literal SQLite recovery'],
+  ['osc-first', 'Chromium OSC-first receipt fallback frees a hub-scoped ID for literal SQLite recovery'],
   ['cold', 'Chromium cold receipt fallback join animates a literal SQLite delivery after old-row eviction'],
+  ['sent-direct', 'V10-GATE-03-DELTA-GRAPH-SENT: Chromium animates a distinct literal SQLite receipt after a sent-only receipt'],
+  ['sent-fallback', 'Chromium sent-only receipt survives OSC fallback and frees the ID for literal SQLite recovery'],
 ]) test(name, { skip: !playwrightModule, timeout: 35_000 }, () =>
   withHub({ rich: true, releaseChecks: true, citoPollMs: 500, initialInventory: { citoTx: [] } },
   ({ base, citoDb, request, updateInventory }) => withChromium((browser) => withPage(browser, viewports[1], async (page) => {
     const scoped = scenario !== 'hubless';
+    const sentOnly = scenario.startsWith('sent-');
     const openWithTally = async (browserPage) => {
       await browserPage.emulateMedia({ reducedMotion: 'no-preference' });
       // Observe from navigation so even a packet in the first render is counted.
@@ -4589,7 +4593,7 @@ for (const [scenario, name] of [
     const ts = new Date(now).toISOString();
     const original = `INSERT INTO local_signals VALUES ('work','packet-fallback','alice','vector','Vector','SQLite delivery',
       '${ts}',0,NULL,'RECEIVED',NULL);`;
-    execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb, original], { timeout: 2000 });
+    const write = (sql, db = citoDb) => execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', db, sql], { timeout: 2000 });
     const signal = (preview, browserPage = page) => browserPage.locator('#cito .cito-signal').filter({ hasText: preview });
     const read = async () => {
       const { cito, snapshot_rev } = await (await request('/api/snapshot')).json();
@@ -4601,26 +4605,70 @@ for (const [scenario, name] of [
     const tx = { sig: 'work:packet-fallback', to: 'vector', ts, preview: 'OSC delivery', ...(scoped && { hub: 'work' }) };
     const literalId = JSON.stringify(['work', tx.sig]);
     const oscId = scoped ? literalId : JSON.stringify(['osc-receipt', panelKey, tx.sig]);
-    const checkReceipt = async (source, id, aliases) => {
+    const checkReceipt = async (source, id, aliases, provisional = false) => {
       const { signals } = await read();
-      assert.deepEqual(signals.filter((row) => [sqliteId, oscId].includes(row.id))
-        .map((row) => [row.source, row.id, row.receipt_aliases]), [[source, id, aliases]]);
+      const matching = signals.filter((row) => [sqliteId, oscId].includes(row.id));
+      assert.deepEqual(matching.map((row) => [row.source, row.id, row.receipt_aliases]), [[source, id, aliases]]);
+      assert.equal(Object.hasOwn(matching[0], 'provisional_id'), provisional);
+      if (provisional) assert.equal(matching[0].provisional_id, true);
     };
-    await signal('SQLite delivery').waitFor();
-    await checkReceipt('sqlite', sqliteId, undefined);
-    await page.waitForFunction((tally) => tally.count >= 1, packetCount);
-    await packet.waitFor({ state: 'detached' });
-    assert.equal(await packetCount.evaluate((tally) => tally.count), 1, 'first SQLite delivery');
+    const count = () => packetCount.evaluate(({ count }) => count);
+    const expectPacket = async (total) => {
+      await page.waitForFunction(([tally, expected]) => tally.count >= expected, [packetCount, total]);
+      await packet.waitFor({ state: 'detached' });
+      assert.equal(await count(), total);
+    };
+    const report = () => updateInventory({ citoTx: [tx], panelRem: 3 });
+    if (sentOnly) {
+      write(`CREATE TABLE local_sent_idempotency (hub, signal_id, to_listener_id, status);
+        INSERT INTO local_sent_idempotency VALUES ('work','packet-fallback','vector','PUBLISHED');
+        UPDATE local_signals SET message='Sent receipt ready' WHERE signal_id='release-handoff';`);
+      // A changed preview on an already-seen ID acknowledges the DB poll without starting a packet.
+      await signal('Sent receipt ready').waitFor();
+      await report();
+      await signal('OSC delivery').waitFor();
+      await checkReceipt('osc', sqliteId, [oscId]);
+      await expectPacket(1);
+    } else if (scenario === 'osc-first') {
+      await report();
+      await signal('OSC delivery').waitFor();
+      await checkReceipt('osc', oscId, undefined);
+      await expectPacket(1);
+      write(original);
+      await signal('SQLite delivery').waitFor();
+      await checkReceipt('sqlite', sqliteId, [oscId]);
+      assert.equal(await count(), 1, 'SQLite correlation must not replay an OSC-first delivery');
+    } else {
+      write(original);
+      await signal('SQLite delivery').waitFor();
+      await checkReceipt('sqlite', sqliteId, undefined);
+      await expectPacket(1);
+      await report();
+      await page.locator('[data-counter="reminders"][data-count="3"]').waitFor();
+      await checkReceipt('sqlite', sqliteId, [oscId]);
+      assert.equal(await count(), 1, 'SQLite + OSC must not replay');
+    }
 
-    await updateInventory({ citoTx: [tx], panelRem: 3 });
-    await page.locator('[data-counter="reminders"][data-count="3"]').waitFor();
-    await checkReceipt('sqlite', sqliteId, [oscId]);
-    assert.equal(await packetCount.evaluate((tally) => tally.count), 1, 'SQLite + OSC must not replay');
+    const literal = `INSERT INTO local_signals VALUES ('work','work:packet-fallback','alice','vector','Vector','Distinct SQLite delivery',
+      '${new Date(now + 1).toISOString()}',0,NULL,'RECEIVED',NULL);`;
+    const repeatLiteral = () => write("UPDATE local_signals SET message='Repeated SQLite delivery' WHERE signal_id='work:packet-fallback';");
+    if (scenario === 'sent-direct') {
+      write(literal);
+      await signal('Distinct SQLite delivery').waitFor();
+      await checkReceipt('sqlite', literalId, undefined);
+      await expectPacket(2);
+      await repeatLiteral();
+      await signal('Repeated SQLite delivery').waitFor();
+      await checkReceipt('sqlite', literalId, undefined);
+      assert.equal(await count(), 2, 'repeat literal receipt must not replay');
+      return;
+    }
 
     await rm(citoDb);
-    await signal('OSC delivery').waitFor();
-    assert.equal((await read()).source, 'osc_only');
-    await checkReceipt('osc', oscId, [sqliteId]);
+    await page.waitForFunction(async () => (await (await fetch('/api/snapshot')).json()).cito.source === 'osc_only');
+    await updateInventory({ citoTx: [{ ...tx, preview: 'Fallback OSC delivery' }] });
+    await signal('Fallback OSC delivery').waitFor();
+    await checkReceipt('osc', oscId, [sqliteId], true);
     await graph.locator('.edge').waitFor();
     assert.equal(await packetCount.evaluate((tally) => tally.count), 1, 'OSC-only fallback must not replay');
 
@@ -4629,33 +4677,29 @@ for (const [scenario, name] of [
         ts: new Date(now + 1).toISOString() }] });
       await signal('New OSC delivery').waitFor();
       assert.equal((await read()).source, 'osc_only');
-      await page.waitForFunction((tally) => tally.count >= 2, packetCount);
-      assert.equal(await packetCount.evaluate((tally) => tally.count), 2, 'a distinct delivery on the fallback route must animate');
+      await expectPacket(2);
       return;
     }
 
     const restore = async (retainOriginal) => {
       const recovery = `${citoDb}.next`;
       seedCito(recovery, { empty: true });
-      execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', recovery, `
-        INSERT INTO local_listeners VALUES ('work','alice','alice-public','alice-session',74,'Alice','ACTIVE',NULL);
+      write(`INSERT INTO local_listeners VALUES ('work','alice','alice-public','alice-session',74,'Alice','ACTIVE',NULL);
         ${retainOriginal ? original : ''}
-        INSERT INTO local_signals VALUES ('work','work:packet-fallback','alice','vector','Vector','Distinct SQLite delivery',
-          '${new Date(now + 1).toISOString()}',0,NULL,'RECEIVED',NULL);
-      `], { timeout: 2000 });
+        ${literal}`, recovery);
       await rename(recovery, citoDb);
     };
     const deliveries = async () => (await read()).signals.map(({ id, source, receipt_aliases }) => [id, source, receipt_aliases]);
     if (scenario === 'cold') return withPage(browser, viewports[1], async (fresh) => {
       const tally = await openWithTally(fresh);
       const count = () => tally.evaluate(({ count }) => count);
-      await signal('OSC delivery', fresh).waitFor();
+      await signal('Fallback OSC delivery', fresh).waitFor();
       assert.equal(await count(), 0, 'cold join seeds history without animating');
 
       // Keep the receipt ID fixed but change the preview so SSE actually redraws Cito.
       await updateInventory({ citoTx: [{ ...tx, preview: 'Repeated OSC delivery' }] });
       await signal('Repeated OSC delivery', fresh).waitFor();
-      await checkReceipt('osc', oscId, [sqliteId]);
+      await checkReceipt('osc', oscId, [sqliteId], true);
       assert.equal(await count(), 0, 'repeat fallback must not replay');
 
       await restore(false);
@@ -4666,25 +4710,22 @@ for (const [scenario, name] of [
       await fresh.locator('#cito .packet').waitFor({ state: 'detached' });
       assert.equal(await count(), 1, 'the distinct literal SQLite ID must animate');
 
-      execFileSync('sqlite3', ['-init', devNull, '-batch', '-bail', citoDb,
-        "UPDATE local_signals SET message='Repeated SQLite delivery';"], { timeout: 2000 });
+      repeatLiteral();
       await signal('Repeated SQLite delivery', fresh).waitFor();
       assert.deepEqual(await deliveries(), expected);
       assert.equal(await count(), 1, 'repeat recovery must not replay');
     });
 
-    await restore(true);
+    await restore(!sentOnly);
     await signal('Distinct SQLite delivery').waitFor();
-    const expected = [[literalId, 'sqlite', undefined], [sqliteId, 'sqlite', undefined]];
+    const expected = [[literalId, 'sqlite', undefined], ...(!sentOnly ? [[sqliteId, 'sqlite', undefined]] : [])];
     assert.deepEqual(await deliveries(), expected);
-    await page.waitForFunction((tally) => tally.count >= 2, packetCount);
-    await packet.waitFor({ state: 'detached' });
-    assert.equal(await packetCount.evaluate((tally) => tally.count), 2, 'only the distinct SQLite delivery must animate');
+    await expectPacket(2);
 
-    await updateInventory({ citoTx: [tx], panelRem: 4 });
-    await page.locator('[data-counter="reminders"][data-count="4"]').waitFor();
+    repeatLiteral();
+    await signal('Repeated SQLite delivery').waitFor();
     assert.deepEqual(await deliveries(), expected);
-    assert.equal(await packetCount.evaluate((tally) => tally.count), 2, 'repeat SSE frame must not replay');
+    assert.equal(await count(), 2, 'repeat recovery must not replay');
   }))));
 
 test('Chromium cross-panel sent receipts keep a bound unrelated destination independent in either arrival order', {
@@ -4725,14 +4766,15 @@ test('Chromium cross-panel sent receipts keep a bound unrelated destination inde
         const read = async (source, ids) => {
           const { cito } = await (await request('/api/snapshot')).json();
           assert.equal(cito.source, source);
-          assert.deepEqual(new Map(cito.signals.map(({ id, from, to, receipt_aliases }) => [id, [from, to, receipt_aliases]])),
+          assert.deepEqual(new Map(cito.signals.map(({ id, from, to, receipt_aliases, provisional_id }) =>
+            [id, [from, to, receipt_aliases, provisional_id]])),
             new Map(ids.map((id) => {
               const sender = id === 'bob';
               const fallback = source === 'osc_only';
               const target = sender ? 'alice' : 'carol';
               return [oscId(id), [fallback ? key('osc', 'workstation', id) : listener(id),
                 fallback ? key('osc-peer', 'workstation', target) : listener(target),
-                sender ? [receiptKey] : undefined]];
+                sender ? [receiptKey] : undefined, sender ? true : undefined]];
             })));
         };
         await report(first);

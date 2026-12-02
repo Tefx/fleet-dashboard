@@ -88,7 +88,8 @@ function signalEnvelopes(sqliteSignals, txHints, nodes) {
         }
       }
       // Keep evidence on the feed even when layout cannot admit either endpoint.
-      signals.push({ id, ...(aliases.size && { receipt_aliases: [...aliases] }), hub, from, to,
+      signals.push({ id, ...(aliases.size && { receipt_aliases: [...aliases] }),
+        ...(source === 'osc' && row.provisional_id === true && aliases.size > 0 && { provisional_id: true }), hub, from, to,
         from_label: origin?.label || previewLine(row.from_label ?? from) || null,
         to_label: destination?.label || (row.to_label == null ? previewLine(to) || null : previewLine(row.to_label) || '@Human'),
         ...(origin?.kind !== undefined && { from_kind: origin.kind }),

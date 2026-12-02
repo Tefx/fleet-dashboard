@@ -639,16 +639,11 @@ function observeSignals(scene, signals) {
     const known = scene.seen.has(signal.id) || aliases.some((alias) => scene.seen.has(alias));
     if (!known && scene.observed) arrivals.push(signal);
 
-    // Even a first observation during OSC fallback uses the SQLite identity.
-    // Free the provisional key so a distinct SQLite delivery can use it later.
-    let canonicalIds = [signal.id];
-    let provisionalIds = [];
-    if (signal.source === 'osc' && aliases.length > 0) {
-      canonicalIds = aliases;
-      provisionalIds = [signal.id];
-    } else if (signal.source === 'sqlite') {
-      provisionalIds = aliases;
-    }
+    // OSC can report either orientation. Free provisional keys so distinct
+    // SQLite deliveries can use them later, even after a cold fallback join.
+    const inverted = signal.provisional_id === true && aliases.length > 0;
+    const canonicalIds = inverted ? aliases : [signal.id];
+    const provisionalIds = inverted ? [signal.id] : aliases;
     for (const id of provisionalIds) if (!canonicalIds.includes(id)) scene.seen.delete(id);
     for (const id of canonicalIds) scene.seen.add(id);
   }
