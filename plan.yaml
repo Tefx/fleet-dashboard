@@ -16415,7 +16415,7 @@ phases:
       `/` collapsed to Expand; zero console/page errors; prior `v10.uiux` 9-viewport
       visual receipt reused for unchanged surfaces)'
   - id: v10.verify-delta-4
-    name: Post-v10.19 Dual-Node Full-Suite Verification & Unchanged Packaging Surface
+    name: Post-v10.20 Dual-Node Full-Suite Verification & Unchanged Packaging Surface
       Check
     status: pending
     description: 'step_type: verification
@@ -16426,7 +16426,7 @@ phases:
       Deliver:
 
       - Run full unfiltered `node --test --test-concurrency=1 test/*.test.mjs` on
-      both Node `26.x` and Node `20.11.0` against merged post-v10.19 `main` `HEAD`,
+      both Node `26.x` and Node `20.11.0` against merged post-v10.20 `main` `HEAD`,
       confirming `0` failures and only the `1/2` documented boundary skips (opt-in
       live Rex on both runtimes and Node `>=22.6` TS loader check on Node `20.11.0`;
       all `sqlite3`, `xmllint`, `zip`, `unzip`, and Playwright tests running and passing).
@@ -16435,7 +16435,7 @@ phases:
       `package.json`, `Dockerfile`, and `deploy/tizen/**` remain unchanged, preserving
       prior packaging and container smoke validity.
 
-      - Emit a schema-valid `verifier.report.v2` receipt bound to exact post-v10.19
+      - Emit a schema-valid `verifier.report.v2` receipt bound to exact post-v10.20
       `main` `HEAD` SHA validated via `~/.pi/agent/scripts/review_report_validator.py
       --kind verifier`, using `<playwright-module-path>` placeholders and zero workstation-specific
       paths or personal hostnames.
@@ -16455,7 +16455,7 @@ phases:
 
       Admit:
 
-      - Witnessed inputs: merged post-v10.19 `main` `HEAD`, dual Node runtimes (`26.x`
+      - Witnessed inputs: merged post-v10.20 `main` `HEAD`, dual Node runtimes (`26.x`
       and `20.11.0`), prior `v10.verify` PASS receipt.
 
       - Checks: `0` failures and only the `1/2` documented boundary skips on both
@@ -16463,7 +16463,8 @@ phases:
       `~/.pi/agent/scripts/review_report_validator.py --kind verifier` exits 0 on
       `verifier.report.v2`.
 
-      - Dependencies: ["v10.19"] (parallel with `v10.uiux-delta-3`).
+      - Dependencies: ["v10.20"] (`v10.uiux-delta-3` remains `done` on unchanged `web/`
+      surfaces).
 
 
       Recovery:
@@ -16498,5 +16499,87 @@ phases:
     - package.json
     - Dockerfile
     depends_on:
-    - v10.19
+    - v10.20
     agent: integration-verifier
+  - id: v10.20
+    name: Retry Transient Keep-Alive Socket Resets in Cito Daemon Health Probe
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - src/collectors/cito-collector.mjs:health(fetchHealth, port, timeoutMs) — when
+      a pooled HTTP keep-alive `/health` GET throws a transient socket-close reset
+      (`error?.cause?.code === ''ECONNRESET'' || error?.cause?.code === ''UND_ERR_SOCKET''
+      || error?.code === ''ECONNRESET''`) while the shared `AbortSignal.timeout(timeoutMs)`
+      deadline has not aborted (`!signal.aborted`), retry at most once within that
+      same shared `signal` deadline instead of immediately flapping `daemon` to `false`
+      (`lifecycle: ''unloaded''`).
+
+      - Preserve single-attempt fail-closed behavior (`false`) within the existing
+      `timeoutMs` budget (`[350, 1500)ms` in `test/collectors-cito.test.mjs`) for
+      `ECONNREFUSED`, HTTP non-2xx responses, invalid/oversized JSON bodies, and timeouts.
+
+      - test/collectors-cito.test.mjs — add deterministic unit regressions covering:
+      (a) a single transient `ECONNRESET` / `UND_ERR_SOCKET` followed by `{ ok: true
+      }` succeeds (`lifecycle: ''running''`); (b) repeated `ECONNRESET` (`> 1` failure)
+      or `ECONNREFUSED` fails closed (`lifecycle: ''unloaded''`) without exceeding
+      the shared deadline.
+
+      - Verify `node --test test/collectors-cito.test.mjs` and the targeted `Chromium
+      TV Pause` test on both active Node `26.x` and Node `20.11.0` (`FLEET_SMOKE_LIVE_HOST=0`),
+      committing cleanly inside the step worktree.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Share one `AbortSignal.timeout(timeoutMs)` across the initial attempt and
+      single transient-reset retry so total latency never exceeds `timeoutMs`.
+
+      - Preserve zero external runtime dependencies, generic English copy, and `<playwright-module-path>`
+      placeholders with zero workstation-specific paths or personal hostnames.
+
+
+      Boundary:
+
+      - Owner: software-engineer (isolated worktree; scoped to allowed_paths).
+
+      - scope.allowed_paths: ["src/collectors/cito-collector.mjs", "test/collectors-cito.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*", "package.json", "Dockerfile",
+      "deploy/tizen/**"]
+
+      - Rollback: standard git revert on branch.
+
+
+      Admit:
+
+      - Witnessed inputs: `src/collectors/cito-collector.mjs`, `test/collectors-cito.test.mjs`,
+      `test/live-smoke.test.mjs`.
+
+      - Checks: witnessed `node --test test/collectors-cito.test.mjs` and targeted
+      `Chromium TV Pause` (`FLEET_SMOKE_LIVE_HOST=0`) on Node `26.x` and Node `20.11.0`
+      (`0` failures), `git diff --check` exit 0, zero personal hostnames or workstation-specific
+      paths (`<playwright-module-path>` placeholder in evidence).
+
+      - Dependencies: ["v10.19"].
+
+
+      Recovery:
+
+      - Tear down any ephemeral local server or Chromium processes on exit; if a contract
+      contradiction appears outside `allowed_paths`, pause and report without modifying
+      blocked files.'
+    verification: node --test test/collectors-cito.test.mjs && targeted Chromium TV
+      Pause (FLEET_SMOKE_LIVE_HOST=0) on Node 26.x & 20.11.0 && git diff --check
+    refs:
+    - src/collectors/cito-collector.mjs
+    - test/collectors-cito.test.mjs
+    depends_on:
+    - v10.19
+    agent: software-engineer
