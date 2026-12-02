@@ -16503,7 +16503,7 @@ phases:
     agent: integration-verifier
   - id: v10.20
     name: Retry Transient Keep-Alive Socket Resets in Cito Daemon Health Probe
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -16583,3 +16583,5 @@ phases:
     depends_on:
     - v10.19
     agent: software-engineer
+    claimed_by: software-engineer
+    claimed_at: '2026-12-02T13:25:26.470949Z'
