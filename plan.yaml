@@ -17709,7 +17709,7 @@ phases:
       text vs `12px` floor); tracked in `v11.6`.'
   - id: v11.uiux
     name: 9-Viewport Live Multimodal UI/UX Audit on O(1) Native-Substrate Surfaces
-    status: claimed
+    status: done
     description: 'step_type: verification
 
       repo_change_policy: no_repo_change
@@ -17779,6 +17779,32 @@ phases:
     agent: uiux-auditor
     claimed_by: uiux-auditor
     claimed_at: '2026-12-02T19:00:27.508885Z'
+    done_at: '2026-12-02T19:11:21.456674+00:00'
+    evidence: '## Verification Receipt (`v11.uiux`)
+
+      - Validator: `review_report_validator.py --kind verifier --binding /tmp/fleet-v11-verify/v11.uiux.binding.json
+      /tmp/fleet-v11-verify/v11.uiux.report.json` (`exit 0`, `valid: true`, `binding_checked:
+      true`, `evidence_disposition: POSITIVE_EVIDENCE`, bound `git:ca18b5f91db8a529725dd4dee77f561453ddd552`)
+
+      - `UIUX-V11-9-VIEWPORTS-4-THEMES` (`PROVEN`): 36/36 viewport x theme/dim cells
+      passed (`1920x1080`, `1920x1080 TV`, `1280x800`, `1210x834`, `1133x744` with
+      `12.013px` min SVG text, `1133x600 TV`, `768x1024 TV`, `1024x768 TV`, `390x844`
+      across light, dark, `.quiet-gallery`, `.gallery-dim`), 0 horizontal page overflow,
+      0 console/page errors.
+
+      - `UIUX-V11-O1-CITO-CONSTELLATION-AND-FALLBACK` (`PROVEN`): deterministic `O(1)`
+      slot geometry, opaque `var(--ground)` pills at `t = 0.5 / 0.72`, `paint-order`
+      backing + full SVG `title`, `.cito-route-list` fallback below minimum drawable
+      bounds, pure `Set` packet sequence (`0 -> 1 -> 0 -> 1 -> 0`).
+
+      - `UIUX-V11-SINGLE-PASS-MARKDOWN-READABILITY` (`PROVEN`): Stage, Workbench,
+      and Cito rendered leading emoji, `code.md-code`, emphasis, plain link labels,
+      and literal paths/globs/dollar formulas with zero `innerHTML`; 22 Markdown/ES2020
+      tests passed.
+
+      - `UIUX-V11-TV-DPAD-COFRAME-ZERO-CONSOLE-ERRORS` (`PROVEN`): 16 TV matrix contexts
+      passed quiet-gallery/dim wake, Pause/Resume, Stage/Workbench/Back D-pad navigation,
+      co-frame semantic consistency, and 33 focused Playwright live-smoke tests.'
   - id: v11.verify
     name: Dual-Node Full Suite, Closed-Loop <hub>:sig_ Telemetry & Packaging/Container
       Smoke
