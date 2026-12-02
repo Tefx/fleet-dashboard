@@ -17931,7 +17931,7 @@ phases:
   - id: v11.6
     name: web/cito-graph.mjs Single-Check Dock Header Height Re-Measure After Admission
       Overflow
-    status: pending
+    status: claimed
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -18013,3 +18013,5 @@ phases:
     depends_on:
     - v11.5
     agent: frontend-engineer
+    claimed_by: frontend-engineer
+    claimed_at: '2026-12-02T18:57:30.245949Z'
