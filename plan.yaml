@@ -18666,7 +18666,7 @@ phases:
       UID 1000 /health (ok: true, pid: 1, version: 0.9.0) + / and /app.mjs byte-matched.'
   - id: v11.11
     name: web/markdown-inline.mjs Emphasis-Wrapped Dollar Formula Delimiter-Seam Alignment
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -18746,6 +18746,24 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T20:37:09.846987Z'
+    done_at: '2026-12-02T20:38:56.286135+00:00'
+    evidence: '## Implementation Receipt (v11.11)
+
+      - Artifact: commit ced0adcd7a4789b78c4c1b65a0496f9e36a9014c (fast-forwarded
+      onto main; worktree removed)
+
+      - Change: web/markdown-inline.mjs:token (+0 LOC) updated only the dollar-branch
+      trailing lookahead to (?=(?:\*{1,2})?(?:$|closeBoundary)) while keeping closeBoundary
+      unchanged and preserving ES2020 ''gmu'' compilation, textContent-only DOM, and
+      O(n) single-pass performance.
+
+      - Tests: test/web-markdown.test.mjs extended with DOM-shape and plain-text regressions
+      for **$x - y$**, *$x - y$*, **$$x - y$$**, **$2x - y$**, **$2θ - y$**, CJK-bordered
+      emphasis, *$5k* - ($*a* - b$), Budget $5k - **$estimate**, and 50 KB runtime
+      checks.
+
+      - Verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs -> 70 passed, 0 failed, 0 skipped on Node v26.13.1.'
   - id: v11.verify-delta-3
     name: Delta 3 Dual-Node Verification, Chromium Emphasis-Wrapped Formula Smoke
       & Packaging Check
