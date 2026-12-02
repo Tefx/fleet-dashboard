@@ -87,7 +87,8 @@ test('bare paths, globs and unmatched delimiters stay literal', (t) => {
     '*.mjs **/src README.* src/**/foo*',
     'Match *worker.mjs and *worker_[ab].log or *worker_{build*,test*}.log',
     '备注：*测试*.脚本…', '*file*.*', 'Artifacts: release*.tar.gz*…',
-    'Match *file*.[ch] now.', '*test*.[a-z]', '*test*.[0-9]', '*file*.{c,h}', '*file*.[12345]',
+    'Match *file*.[ch] now.', '*test*.[a-z]', '*test*.[0-9]', 'Match *test*.[12].log now.',
+    '*test*.[123]', '**test**.[12]', '*file*.{c,h}', '*file*.[12345]',
     String.raw`*Review src\*.mjs*`, '**Review src/*.mjs**', '*see [ab]*', '**see {a,b}**',
     'src/[abc](pattern)', '*Clipped', '**unfinished…', 'end*', 'Clipped`', '`src/…',
     'build_123*opaque node**id run`id foo/bar_baz',
@@ -204,23 +205,17 @@ test('dollar formulas stay literal inside strong and emphasis delimiters', (t) =
   }
 });
 
-test('periods before citations close formulas and emphasis without consuming the citation', (t) => {
+test('period suffixes preserve formula operators without forcing emphasis to close', (t) => {
   setupDom(t);
-  for (const source of ['Use $x - y$.[1]', 'Use $$x - y$$.[1]', 'Use $x - y$.[^1]']) {
+  for (const source of ['Use $x - y$.[1]', 'Use $$x - y$$.[1]', 'Use $x - y$.[^1]', 'Use **$x - y$**.[1]']) {
     assertLiteral(source);
   }
-  for (const [source, children, plain] of [
-    ['Use **$x - y$**.[1]', ['Use ', ['strong', '', ['$x - y$']], '.[1]'], 'Use $x - y$.[1]'],
-    ['*Use $x - y$.*', [['em', '', ['Use $x - y$.']]], 'Use $x - y$.'],
-    ['Use **note**.[1]', ['Use ', ['strong', '', ['note']], '.[1]'], 'Use note.[1]'],
-    ['Use **note**.[^12]', ['Use ', ['strong', '', ['note']], '.[^12]'], 'Use note.[^12]'],
-    ['Use **note**.[1234]', ['Use ', ['strong', '', ['note']], '.[1234]'], 'Use note.[1234]'],
-  ]) {
-    const fragment = renderMarkdownInline(source);
-    assert.deepEqual(shape(fragment), ['#fragment', '', children], source);
-    assert.equal(fragment.textContent, plain, source);
-    assert.equal(stripMarkdown(source), plain, source);
-  }
+  const source = '*Use $x - y$.*';
+  const plain = 'Use $x - y$.';
+  const fragment = renderMarkdownInline(source);
+  assert.deepEqual(shape(fragment), ['#fragment', '', [['em', '', [plain]]]]);
+  assert.equal(fragment.textContent, plain);
+  assert.equal(stripMarkdown(source), plain);
 });
 
 function measureProjection(source) {

@@ -3,7 +3,6 @@
 // In particular, an invalid link cannot retry its destination from a nested '['.
 const closeBoundary = /[\s.,!?;:)\]>}"'”’…—：，。、；！？）】」》]/;
 const wordOrDigit = /[\p{L}\p{N}]/u;
-const citation = /\[\^?\d{1,4}\]/y;
 const token = new RegExp([
   /(?<prefix>^(?:[\t ]*(?:#{1,6}|>|[-*]|\d+\.)[\t ]+)+)/.source,
   /(?<!`)`(?<code>[^`\r\n]+)`(?!`)/.source,
@@ -35,11 +34,13 @@ function inlineParts(input) {
 
   const markerCloseBoundary = (at) => {
     const after = text[at];
-    if (!after) return true;
-    if (!closeBoundary.test(after)) return false;
-    if (after !== '.' || !text[at + 1] || closeBoundary.test(text[at + 1])) return true;
-    citation.lastIndex = at + 1;
-    return citation.test(text);
+    return !after || (closeBoundary.test(after) &&
+      (after !== '.' || !text[at + 1] || closeBoundary.test(text[at + 1])));
+  };
+  const mathCloseBoundary = (at) => {
+    const after = text[at];
+    return !after || (closeBoundary.test(after) &&
+      (after !== '.' || !text[at + 1] || !wordOrDigit.test(text[at + 1])));
   };
   const findMathEnd = (at, width) => {
     if (width > 2 || text[at - 1] === '\\') return -1;
@@ -64,11 +65,10 @@ function inlineParts(input) {
     // A sole punctuation operand (e.g. $[$) is not an opening context.
     if (close > start + 1 && mathClosePrefix.test(before)) return -1;
 
-    const after = text[end];
-    if (!after || (closeBoundary.test(after) && (after !== '.' || !text[end + 1] || !wordOrDigit.test(text[end + 1])))) return end;
-    if (after !== '*' || pathWord) return -1;
+    if (mathCloseBoundary(end)) return end;
+    if (text[end] !== '*' || pathWord) return -1;
     const stars = text[end + 1] === '*' ? 2 : 1;
-    return markerCloseBoundary(end + stars) && openers.some((opener) => opener.width === stars) ? end : -1;
+    return mathCloseBoundary(end + stars) && openers.some((opener) => opener.width === stars) ? end : -1;
   };
 
   token.lastIndex = 0;
