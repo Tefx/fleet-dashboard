@@ -17366,7 +17366,7 @@ phases:
     claimed_at: '2026-12-02T18:17:42.321517Z'
   - id: v11.3
     name: web/markdown-inline.mjs Single-Pass O(n) Inline Token Scanner
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -17439,6 +17439,25 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T18:17:42.321611Z'
+    done_at: '2026-12-02T18:24:07.751440+00:00'
+    evidence: '## Implementation Receipt (`v11.3`)
+
+      - Commit: 7e8d1b6163f8ec0275a0e6f0552935f2e8f7a429 (rebased & fast-forward merged
+      onto main; worktree removed)
+
+      - `web/markdown-inline.mjs`: replaced two-pass glob/emphasis lookahead (`hasUnpairedCloser`,
+      `filenameGlobEnd`, `globTailEnd`, `plainStem`) and LaTeX math projection (`mathSymbols`,
+      `scriptLetters`, `mathCommand`, `projectMath`, `inlineMath`) with a single-pass
+      `O(n)` inline token scanner preserving `renderMarkdownInline(text)` and `stripMarkdown(text)`
+      (`textContent`-only DOM construction, zero `innerHTML`, strict ES2020/M85 compatibility;
+      `-289` net lines across production + test).
+
+      - `test/web-markdown.test.mjs`: pruned coupled LaTeX/nested-glob matrices and
+      verified inline code, emphasis, links, leading emoji preservation, XSS safety,
+      and literal readability of globs, paths, and math expressions.
+
+      - Checks: `node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs`
+      (22 pass, 0 fail, 0 skip); `git diff --check` exit 0.'
   - id: v11.4
     name: bin/fleet-hub.mjs Pure Node/POSIX Handover Verification Without /usr/bin/ruby
       FFI
