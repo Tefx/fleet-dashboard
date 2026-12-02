@@ -13528,7 +13528,7 @@ phases:
 - id: v10
   name: 'v0.8.0: Pi_down Surface Contraction, Canonical Cito/Persona Authority & Full-Repo
     DSE Closure'
-  status: in_progress
+  status: done
   gate: Phase v10 (v0.8.0) passes when v10.1..v10.9 land all S-01..S-07 Pi_down contractions
     and B1-01..B1-16 DSE closures, v10.uiux passes 9-viewport multimodal/D-pad/co-frame
     verification, v10.verify passes dual-Node (26.x and 20.11.0) full-suite, real
@@ -14796,7 +14796,7 @@ phases:
       version 0.8.0 and /, /app.mjs HTTP 200 byte-matched.'
   - id: v10.gate
     name: Phase v10 Terminal FULL Gate & c01c807..HEAD Delta Closure
-    status: claimed
+    status: done
     description: "step_type: gate\nrepo_change_policy: no_repo_change\n\nDeliver:\n\
       - Verify `v10.uiux-delta-5` and `v10.verify-delta-6` receipts are PASS and bound\
       \ cleanly to current post-`v10.22` `main` `HEAD` SHA, reusing `v10.uiux`, `v10.verify`,\
@@ -14870,6 +14870,26 @@ phases:
     agent: gate-reviewer
     claimed_by: gate-reviewer
     claimed_at: '2026-12-02T15:02:32.421479Z'
+    done_at: '2026-12-02T15:05:46.824575+00:00'
+    evidence: '## Gate Acceptance Receipt (`v10.gate` v6 DELTA PASS)
+
+      - Report: `/tmp/fleet-v10-verify/v10.gate.report.v6.json`
+
+      - Validator: `review_report_validator.py --kind gate --binding /tmp/fleet-v10-verify/v10.gate.binding.v6.json
+      /tmp/fleet-v10-verify/v10.gate.report.v6.json` (`exit 0`, `valid: true`, `binding_checked:
+      true`, `evidence_disposition: POSITIVE_GATE_EVIDENCE`, bound `git:8a9a3a7ecfd35ff750fb04d28a88db117964ac9e`)
+
+      - All 5 bound requirements `PROVEN` (`s-01-s-07-scope-and-pi-down-contraction`,
+      `b1-01-b1-16-dse-closure`, `v10-gate-01-through-06-verification`, `zero-es2020-and-runtime-policy-regressions`,
+      `c01c807-to-head-delta-closure`).
+
+      - `V10-GATE-03-DELTA-GRAPH-SENT` closed via bijective `provisional_id: true`
+      tagging across `src/collectors/cito-collector.mjs`, `src/core/cito-model.mjs`,
+      and `web/cito-graph.mjs` (`v10.22`, `8be1e75c043e854559ad8c8bd849d89aafb66cbf`);
+      independent gate-reviewer checks passed 125 affected tests + 8 targeted Chromium
+      tests; upstream `v10.uiux-delta-5` (`POSITIVE_EVIDENCE`, 4/4 `PROVEN`) and `v10.verify-delta-6`
+      (`POSITIVE_EVIDENCE`, 4/4 `PROVEN`; Node `v26.13.1` `424/0/1`, Node `v20.11.0`
+      `423/0/2`; unchanged packaging/Docker/Tizen since `daabec9`) validated.'
   - id: v10.10
     name: Default Omitted collector_mode to active in HTTP Cito Refresh
     status: done
