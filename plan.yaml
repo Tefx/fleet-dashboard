@@ -19711,7 +19711,7 @@ phases:
       28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
   - id: v11.16
     name: Fix V11-D08 Citation-After-Period Boundary in web/markdown-inline.mjs
-    status: claimed
+    status: done
     description: 'step_type: implementation
 
       repo_change_policy: modifies_repo
@@ -19794,6 +19794,21 @@ phases:
     agent: frontend-engineer
     claimed_by: frontend-engineer
     claimed_at: '2026-12-02T22:16:04.767939Z'
+    done_at: '2026-12-02T22:17:16.791715+00:00'
+    evidence: "## Implementation Receipt (v11.16)\n- Commit: 7a6b22f493d2421b2fee8733bf7c6491020e5f03\
+      \ (main ff-merged, worktree .vectl/worktrees/v11.16 removed)\n- Changes (web/markdown-inline.mjs\
+      \ +4/-2 LOC, test/web-markdown.test.mjs +17 LOC):\n  - Pre-compiled wordOrDigit\
+      \ = /[\\p{L}\\p{N}]/u and dotContinue = /[\\p{L}\\p{N}*_]/u.\n  - findMathEnd\
+      \ now allows closing $ / $$ followed by '.' when '.' is not followed by wordOrDigit\
+      \ (preserving Use $x - y$.[1], Use $$x - y$$.[1], Use $x - y$.[^1], *Use $x\
+      \ - y$.* while still rejecting decimal '$.5' in Budget $5k - don't **compare**\
+      \ '$.5 - x$'.).\n  - markerCloseBoundary now checks !dotContinue.test(text[at\
+      \ + 1]), allowing Use **$x - y$**.[1] and Use **note**.[1] while preserving\
+      \ *file*.* and 备注：*测试*.脚本….\n  - Added all 6 V11-D08 citation-after-period controls\
+      \ to test/web-markdown.test.mjs.\n- Verification (Node v26.13.1): node --test\
+      \ test/web-markdown.test.mjs test/web-es2020-lint.test.mjs test/web-widgets.test.mjs\
+      \ -> 73/73 passed (0 failed, 337 ms; ASCII digit 1.92 ms, ASCII quote 0.09 ms,\
+      \ all 40-85KB linear guards <= 27.66 ms)."
   - id: v11.verify-delta-8
     name: 'Post-v11.16 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
       & Packaging'
