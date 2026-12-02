@@ -1095,7 +1095,7 @@ test('pi/detail filters invalid nested fields without dropping valid records and
   const mixed = panels.find(({ block_id }) => block_id === 'mixed');
   const { signals } = projectCitoForPanels({ nowMs: wallMs }, [mixed]);
   assert.deepEqual(signals.map(({ to_label, ts, source }) => [to_label, ts, source]), [
-    ['@Human', hints[0].ts, 'osc'], ['@Human', Date.UTC(2026, 0, 1), 'osc'], ['@Human', offsetMs, 'osc'],
+    ['Peer', hints[0].ts, 'osc'], ['Peer', Date.UTC(2026, 0, 1), 'osc'], ['Peer', offsetMs, 'osc'],
   ]);
 });
 
@@ -1133,7 +1133,7 @@ test('Rex admits fractional ISO times in in-flight tools and Cito hints without 
   assert.deepEqual(panels[1].detail.cito_tx, legacy);
   const { signals } = projectCitoForPanels({ nowMs: wallMs }, panels);
   assert.deepEqual(signals.map(({ to_label, ts, source }) => [to_label, ts, source]), [
-    ...cases.map(([, , ms]) => ['@Human', baseMs + ms, 'osc']), ['@Human', baseMs, 'osc'],
+    ...cases.map(([, , ms]) => ['Peer', baseMs + ms, 'osc']), ['Peer', baseMs, 'osc'],
   ]);
 });
 
