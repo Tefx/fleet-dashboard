@@ -17165,11 +17165,11 @@ phases:
 - id: v11
   name: 'v0.9.0: Native-Substrate Sub-Engine Elimination & O(1) Envelope De-Bloat'
   status: in_progress
-  gate: 'All v11 steps (v11.1..v11.15, v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2,
+  gate: 'All v11 steps (v11.1..v11.16, v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2,
     v11.verify-delta-3, v11.verify-delta-4, v11.verify-delta-5, v11.verify-delta-6,
-    v11.verify-delta-7, v11.gate) DONE; all five diagnosed higher-order sub-engines
-    are deleted by name (relax, fitText, getComputedTextLength, getBBox, dockBadge,
-    overlaps, reconcileReceipts, previousReceipts, receiptIdentity, receipt_aliases,
+    v11.verify-delta-7, v11.verify-delta-8, v11.gate) DONE; all five diagnosed higher-order
+    sub-engines are deleted by name (relax, fitText, getComputedTextLength, getBBox,
+    dockBadge, overlaps, reconcileReceipts, previousReceipts, receiptIdentity, receipt_aliases,
     provisional_id, createCitoProjection, summaryLines, top-level rails/edges/summary_lines,
     hasUnpairedCloser, filenameGlobEnd, globTailEnd, plainStem, mathSymbols, scriptLetters,
     mathCommand, projectMath, inlineMath, darwinArgv, /usr/bin/ruby); package.json
@@ -17920,9 +17920,9 @@ phases:
       Deliver:
 
       - Audit v11.uiux, v11.verify, v11.verify-delta-1, v11.verify-delta-2, v11.verify-delta-3,
-      v11.verify-delta-4, v11.verify-delta-5, v11.verify-delta-6, and v11.verify-delta-7
-      verifier.report.v2 receipts and inspect git diff ead1391..HEAD across all v11
-      changes (including v11.12, v11.13, v11.14, and v11.15).
+      v11.verify-delta-4, v11.verify-delta-5, v11.verify-delta-6, v11.verify-delta-7,
+      and v11.verify-delta-8 verifier.report.v2 receipts and inspect git diff ead1391..HEAD
+      across all v11 changes (including v11.12, v11.13, v11.14, v11.15, and v11.16).
 
       - Verify complete removal by name of all five higher-order sub-engines (relax,
       fitText, getComputedTextLength, getBBox, dockBadge, overlaps, reconcileReceipts,
@@ -18010,6 +18010,8 @@ phases:
     - v11.verify-delta-6
     - v11.15
     - v11.verify-delta-7
+    - v11.16
+    - v11.verify-delta-8
     agent: gate-reviewer
   - id: v11.6
     name: web/cito-graph.mjs Single-Check Dock Header Height Re-Measure After Admission
@@ -19707,3 +19709,168 @@ phases:
 
       - DELTA7-NPM-PACK-AND-TIZEN-CHECK (PROVEN): npm pack --dry-run (fleet-dashboard-0.9.0.tgz,
       28 files, dependencies: {}) and deploy/tizen/build-wgt.sh --check exit 0.'
+  - id: v11.16
+    name: Fix V11-D08 Citation-After-Period Boundary in web/markdown-inline.mjs
+    status: pending
+    description: 'step_type: implementation
+
+      repo_change_policy: modifies_repo
+
+      [REQUIRES_SKILL: contract-and-simplicity]
+
+
+      Deliver:
+
+      - [V11-D08] web/markdown-inline.mjs:findMathEnd — Allow a closing `$` / `$$`
+      followed by `.` to close when `.` is not followed by a Unicode letter or digit
+      (`[\p{L}\p{N}]`), so decimal `''.5''` in `''Budget $5k - don\''t **compare**
+      \''$.5 - x$\''.''` is still rejected while sentence periods immediately followed
+      by citations or emphasis (`Use $x - y$.[1]`, `Use $$x - y$$.[1]`, `Use $x -
+      y$.[^1]`, `*Use $x - y$.*`) preserve `-`.
+
+      - [V11-D08] web/markdown-inline.mjs:markerCloseBoundary — Allow emphasis closing
+      before `.` when `.` is not followed by a word, digit, wildcard, or underscore
+      (`[\p{L}\p{N}*_]`), so emphasis before a period + citation (`Use **$x - y$**.[1]`,
+      `Use **note**.[1]`) closes cleanly while `*file*.*` and `备注：*测试*.脚本…` remain
+      literal.
+
+      - [Invariants] web/markdown-inline.mjs — Preserve ES2020/M85 `''gmu''`/`''uy''`/`''u''`
+      compatibility, `textContent`-only DOM (zero `innerHTML`), unchanged `closeBoundary`,
+      Theta(n) linear runtime (`< 5 ms` on 50 KB digit/quote runs, `< 50 ms` on all
+      50-85 KB tests), and zero reintroduced v11.3 deleted symbols.
+
+      - [Tests] test/web-markdown.test.mjs — Add direct boundary controls for `Use
+      $x - y$.[1]`, `Use $$x - y$$.[1]`, `Use $x - y$.[^1]`, `Use **$x - y$**.[1]`,
+      `*Use $x - y$.*`, and `Use **note**.[1]` while keeping all `V11-D02..V11-D07`
+      witnesses, `*file*.*`, `备注：*测试*.脚本…`, and all 50-85 KB linear timing guards
+      passing.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Pre-compile `const wordOrDigit = /[\p{L}\p{N}]/u;` and `const dotContinue
+      = /[\p{L}\p{N}*_]/u;` at module scope.
+
+      - In `findMathEnd`, replace `if (markerCloseBoundary(end)) return end;` with
+      `const after = text[end];` + `if (!after || (closeBoundary.test(after) && (after
+      !== ''.'' || !text[end + 1] || !wordOrDigit.test(text[end + 1])))) return end;`
+      (and avoid redeclaring `const after = text[end];` on the following line).
+
+      - In `markerCloseBoundary(at)`, replace `closeBoundary.test(text[at + 1])` with
+      `!dotContinue.test(text[at + 1])`.
+
+
+      Boundary:
+
+      - owner: frontend-engineer; authority: repository implementation inside allowed_paths;
+      material effects: repo files only; rollback: git revert.
+
+      - scope.allowed_paths: ["web/markdown-inline.mjs", "test/web-markdown.test.mjs"]
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: live port 4790 hub and live Rex sessions untouched.
+
+
+      Admit:
+
+      - `node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs test/web-widgets.test.mjs`
+      passes with 0 failures.
+
+      - All V11-D08 citation/emphasis-after-period controls, V11-D02..V11-D07 witnesses,
+      `*file*.*`, `备注：*测试*.脚本…`, and 50-85 KB linear timing guards pass.
+
+      - Consumers: v11.verify-delta-8, v11.gate.
+
+
+      Recovery:
+
+      - Fix failing markdown, ES2020 lint, or widget assertions within allowed_paths;
+      stop and report if any consumer outside allowed_paths requires edits.'
+    verification: node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs
+    depends_on:
+    - v11.verify-delta-7
+    agent: frontend-engineer
+  - id: v11.verify-delta-8
+    name: 'Post-v11.16 DELTA Verifier: Dual-Node Markdown, Chromium SQLite Ledger
+      & Packaging'
+    status: pending
+    description: 'step_type: verification
+
+      repo_change_policy: no_repo_change
+
+
+      Deliver:
+
+      - Run `node --test test/web-markdown.test.mjs test/web-es2020-lint.test.mjs
+      test/web-widgets.test.mjs` (`0` failed/cancelled) + 40-85 KB Theta(n) timing
+      guards (`< 5 ms` / `< 50 ms`) on both Node `v26.13.1` and cached Node `v20.11.0`.
+
+      - Run targeted Chromium `test/live-smoke.test.mjs` (`FLEET_SMOKE_LIVE_HOST=0`,
+      `--test-name-pattern="live"`) and real SQLite-to-Chromium `.cito-signals` DOM
+      + hovered native `title` probes covering `Use $x - y$.[1]`, `Use $$x - y$$.[1]`,
+      `Use $x - y$.[^1]`, `Use **$x - y$**.[1]`, `*Use $x - y$.*`, `Budget $5k - don''t
+      **compare** ''$.5 - x$''.`, `$f'' - g''''$`, `$f'''' - g''$`, `**$f'' - g''''$**`,
+      `Compare ($f'''' - g''''$).`, `$s = "A - B "$`, `$2² - y$`, `$2₁ - y$`, and
+      `Budget $5k - **estimate**; compare ($* - b$).` with `0` console/page/transport/HTTP
+      errors.
+
+      - Run `npm pack --dry-run` (`0.9.0`, `dependencies: {}`) and `deploy/tizen/build-wgt.sh
+      --check` (`exit 0`).
+
+      - Emit schema-valid `verifier.report.v2` bound to post-v11.16 main HEAD validated
+      by `/Users/tefx/.pi/agent/scripts/review_report_validator.py --kind verifier`.
+
+
+      Implementation Notes (Non-Binding):
+
+      - Reuse v11.verify and v11.verify-delta-1..7 evidence for untouched suites,
+      untouched viewports/SSE, and CLI/Docker checks; run only the targeted web/markdown-inline.mjs
+      delta cone, Chromium probe, linear-time checks, and packaging/Tizen checks.
+
+      - Use ephemeral high ports only and clean up temporary processes/files in finally;
+      never touch live port 4790 or live Rex sessions.
+
+
+      Boundary:
+
+      - owner: integration-verifier; authority: read-only test/browser/packaging execution
+      and report emission; no repository edits.
+
+      - scope.allowed_paths: []
+
+      - scope.blocked_paths: ["plan.yaml", ".env", ".env.*"]
+
+      - protected_state: repository working tree, live port 4790 hub, and live Rex
+      sessions untouched.
+
+
+      Admit:
+
+      - Valid `verifier.report.v2` passing `review_report_validator.py --kind verifier`
+      bound to post-v11.16 main HEAD with 0 failed/cancelled tests on Node `v26.13.1`
+      and `v20.11.0`, passing 40-85 KB Theta(n) timing guards (`< 5 ms` / `< 50 ms`),
+      passing targeted Chromium smoke (`--test-name-pattern="live"`, `FLEET_SMOKE_LIVE_HOST=0`)
+      and SQLite-to-Chromium `.cito-signals` DOM/tooltip probes (`0` console/page/transport/HTTP
+      errors), and exit 0 for `npm pack --dry-run` (`0.9.0`, `dependencies: {}`) and
+      `deploy/tizen/build-wgt.sh --check`.
+
+      - Consumers: v11.gate.
+
+
+      Recovery:
+
+      - If Playwright/Chromium or cached Node v20.11.0 binary is absent, or if any
+      check fails, report exact blocker/failure witnesses without silently skipping
+      checks or editing repository files.'
+    verification: Dual-Node (v26.13.1 + v20.11.0) node --test test/web-markdown.test.mjs
+      test/web-es2020-lint.test.mjs test/web-widgets.test.mjs + 40-85 KB Theta(n)
+      timing guards (< 5 ms / < 50 ms), targeted Chromium test/live-smoke.test.mjs
+      (FLEET_SMOKE_LIVE_HOST=0, --test-name-pattern="live") + SQLite-to-Chromium .cito-signals
+      DOM/title probes, npm pack --dry-run, and deploy/tizen/build-wgt.sh --check
+      emitting verifier.report.v2 validated via review_report_validator.py --kind
+      verifier.
+    depends_on:
+    - v11.16
+    agent: integration-verifier
