@@ -16875,7 +16875,7 @@ phases:
   - id: v10.22
     name: Bijective provisional_id Envelope Tagging Across Collector, Model & Cito
       Graph
-    status: claimed
+    status: done
     description: "step_type: implementation\nrepo_change_policy: modifies_repo\n[REQUIRES_SKILL:\
       \ contract-and-simplicity]\n\nDeliver:\n- `src/collectors/cito-collector.mjs`\
       \ (`receiptIdentity`, `txHints`):\n  - Extend `receiptIdentity(id, alias, provisional\
@@ -16946,6 +16946,29 @@ phases:
     agent: software-engineer
     claimed_by: software-engineer
     claimed_at: '2026-12-02T14:34:49.669161Z'
+    done_at: '2026-12-02T14:41:25.459656+00:00'
+    evidence: "## Implementation Receipt\n- Commit: 8be1e75c043e854559ad8c8bd849d89aafb66cbf\
+      \ (fast-forward merged onto main; worktree removed)\n- `src/collectors/cito-collector.mjs`\
+      \ (`receiptIdentity` & `txHints`): emits `provisional_id: true` only when `useCanonical\
+      \ === false` and `canonicalAlias !== undefined && canonicalAlias !== id`, leaving\
+      \ `useCanonical === true` sent-only envelopes and all `sqlite` rows byte-for-byte\
+      \ unchanged.\n- `src/core/cito-model.mjs` (`signalEnvelopes`): preserves `provisional_id:\
+      \ true` only when `source === 'osc' && row.provisional_id === true && aliases.size\
+      \ > 0`.\n- `web/cito-graph.mjs` (`observeSignals`): inverts bijectively using\
+      \ `signal.provisional_id === true && aliases.length > 0` (`canonicalIds` vs\
+      \ `provisionalIds`), preserving `SIGNAL_HISTORY_LIMIT = 4096` FIFO order.\n\
+      - Regressions across `test/collectors-cito.test.mjs`, `test/core-cito-model.test.mjs`,\
+      \ `test/web-widgets.test.mjs`, and `test/live-smoke.test.mjs` cover `sent`-only\
+      \ canonical primary -> literal inbound/sent `K_osc` (`1 -> 2`, `0` replay),\
+      \ `sent` -> `osc_only` fallback -> literal recovery, cold-start OSC fallback\
+      \ join (`0 -> 0 -> 1 -> 1`), warm SQLite-first & OSC-first 4-stage collision\
+      \ (`1 -> 1 -> 1 -> 2 -> 2`), hubless correlated `sent`, 4,096-item FIFO eviction,\
+      \ and `provisional_id` preservation/omission.\n- Checks:\n  - `node --test test/collectors-cito.test.mjs\
+      \ test/core-cito-model.test.mjs test/web-widgets.test.mjs test/web-es2020-lint.test.mjs`\
+      \ (112 pass, 0 fail, 0 skip)\n  - `FLEET_SMOKE_LIVE_HOST=0 FLEET_PLAYWRIGHT_MODULE=<playwright-module-path>\
+      \ node --test --test-name-pattern \"receipt|alias|fallback|cross-panel\" test/live-smoke.test.mjs`\
+      \ (10 pass, 0 fail, 0 skip)\n  - `git diff --check` exit 0; `extensions/**`,\
+      \ `bin/**`, `package.json`, `Dockerfile`, and `deploy/tizen/**` untouched"
   - id: v10.uiux-delta-5
     name: Post-v10.22 DELTA Chromium Sent-Canonical, Cold-Start Fallback & TV Audit
     status: pending
