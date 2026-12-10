@@ -373,7 +373,21 @@ function reconcile(host, result, wallMs, retainStale) {
         const cwd = identifier(foreground?.cwd) ? foreground.cwd : '';
         const vectl = foreground?.script_name === 'vectl' || (typeof title === 'string' && title.includes('vectl top'));
         const shell = clean([foreground?.name, row.block_label].find(identifier)) || 'shell';
-        window.companions.push({ block_id: id, cwd, kind: vectl ? 'vectl-top' : 'shell', label: vectl ? 'vectl top' : shell });
+        const window_label = clean(row.window_label);
+        window.companions.push({
+          block_id: id, cwd, kind: vectl ? 'vectl-top' : 'shell', label: vectl ? 'vectl top' : shell,
+          _meta: {
+            host_id: host.host_id,
+            session_id: identifier(row.session_id) ? row.session_id : undefined,
+            session_label: clean(row.session_label),
+            window_id: identifier(row.window_id) ? row.window_id : undefined,
+            window_label,
+            window_index: Number.isSafeInteger(row.window_index) && row.window_index > 0 ? row.window_index : null,
+            block_label: clean(row.block_label),
+            repo_name: repoName(cwd, window_label),
+            title: clean(title) || (vectl ? 'vectl top' : shell),
+          },
+        });
       }
     }
   }
@@ -387,21 +401,32 @@ function reconcile(host, result, wallMs, retainStale) {
       }
     }
   }
+  const shells = [];
   for (const panel of panels.values()) windowFor(windowKey(panel))?.owners.push(panel);
   for (const [key, { owners, companions }] of windows) {
     for (const companion of companions) {
+      const { _meta, ...cleanCompanion } = companion;
       // A stale owner can only keep a reconfirmed companion in the same window.
       const eligible = (panel) => {
         if (!panel.stale) return true;
         const previous = host.panels.get(panel.block_id);
-        return windowKey(previous) === key && previous.companions.some(({ block_id }) => block_id === companion.block_id);
+        return windowKey(previous) === key && previous.companions.some(({ block_id }) => block_id === cleanCompanion.block_id);
       };
       // A shell without a cwd is unambiguous only when there is a single agent.
-      const owner = companion.cwd ?
-        owners.find((panel) => !panel.stale && panel.cwd === companion.cwd) ??
-          owners.find((panel) => panel.cwd === companion.cwd && eligible(panel)) :
-        owners.length === 1 && companion.kind === 'shell' && eligible(owners[0]) ? owners[0] : null;
-      owner?.companions.push(companion);
+      const owner = cleanCompanion.cwd ?
+        owners.find((panel) => !panel.stale && panel.cwd === cleanCompanion.cwd) ??
+          owners.find((panel) => panel.cwd === cleanCompanion.cwd && eligible(panel)) :
+        owners.length === 1 && cleanCompanion.kind === 'shell' && eligible(owners[0]) ? owners[0] : null;
+      if (owner) owner.companions.push(cleanCompanion);
+      else if (_meta) {
+        shells.push({
+          ..._meta, block_id: cleanCompanion.block_id,
+          panel_key: JSON.stringify([_meta.host_id, cleanCompanion.block_id]),
+          cwd: cleanCompanion.cwd, kind: cleanCompanion.kind, label: cleanCompanion.label,
+          state: 'idle', effective_state: 'idle', display_state: 'idle', age_sec: null,
+          meta: null, detail: null, nunc: null, plan: null, companions: [], stale: false,
+        });
+      }
     }
   }
   if (!complete) {
@@ -417,7 +442,7 @@ function reconcile(host, result, wallMs, retainStale) {
       }
     }
   }
-  return { panels, complete, observedBlocks, confirmedAbsent };
+  return { panels, shells, complete, observedBlocks, confirmedAbsent };
 }
 
 function eventDelay(event, focusMs, statusMs) {
@@ -552,7 +577,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
   const childEnv = { ...env };
   for (const key of ['REX_SESSION', 'REX_WINDOW', 'REX_BLOCK', 'REX_SERVER', 'REX_CLIENT']) delete childEnv[key];
   const entries = validateHosts(hosts).map(({ host_id, endpoint }) => ({
-    host_id, endpoint, panels: new Map(), history: new HostHistoryRing(), reachable: false, complete: false,
+    host_id, endpoint, panels: new Map(), shells: [], history: new HostHistoryRing(), reachable: false, complete: false,
     sys: null, eco: false, remoteObservations: new Map(),
     sampler: endpoint === 'local' ? hostSysSampler ?? createHostSysSampler({ clock }) : null, samplingLocal: false,
     cliAvailable: null, args: ['--autostart=false', ...(endpoint === 'local' ? [] : ['-S', endpoint])],
@@ -578,6 +603,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
   let rexAvailable = false;
   let snapshot = normalizeFleetSnapshot({ bootstrapping: true, collector_mode: mode,
     hosts: entries.map(({ host_id }) => ({ host_id, reachable: false, complete_inventory: false })) });
+  snapshot.shells = [];
 
   function publish() {
     const now = clock();
@@ -589,6 +615,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
         complete_inventory: complete, sys, eco, history: history.series(now) })),
       panels: entries.flatMap(({ panels }) => [...panels.values()]),
     });
+    snapshot.shells = entries.flatMap(({ shells }) => shells ?? []);
     for (const listener of subscribers) {
       try { listener(snapshot); } catch { /* A viewer cannot break collection. */ }
     }
@@ -700,6 +727,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
         });
         events = deltaEvents([...before, ...departedCompanions.values()], current, events, now);
         host.panels = next.panels;
+        host.shells = next.shells;
         for (const id of host.remoteObservations.keys()) {
           if (!host.panels.has(id)) host.remoteObservations.delete(id);
         }

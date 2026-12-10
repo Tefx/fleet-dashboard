@@ -1219,3 +1219,15 @@ test('does not compete with native Pi root status or emit terminal output in non
   headless.emit('session_shutdown');
   assert.deepEqual(headless.records, []);
 });
+
+test('reads and caches multi-megabyte plan.yaml files (>1 MB) and refreshes on modification', async (t) => {
+  const padding = `# ${'x'.repeat(120)}\n`.repeat(12_000); // >1.4 MB
+  const makeYaml = (phaseStatus, stepStatus) => `project: BigProject\nphases:\n  - id: v1\n    name: Core\n    status: ${phaseStatus}\n    steps:\n      - id: v1.1\n        name: Ship\n        status: ${stepStatus}\n${padding}`;
+  const h = await harness(t, { plan: makeYaml('active', 'claimed') });
+  assert.equal(h.payload('vectl/plan')?.project, 'BigProject');
+  assert.equal(h.payload('vectl/plan')?.rem_claimed_steps, 1);
+  // Modify file and ensure cache invalidates via mtime/size.
+  await writeFile(h.planPath, `${makeYaml('done', 'done')}\n# updated\n`);
+  await h.pulse();
+  assert.equal(h.payload('vectl/plan')?.complete, true);
+});

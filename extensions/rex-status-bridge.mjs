@@ -10,7 +10,7 @@ import { personaIcon } from '../src/core/persona.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
 
 const MAX_RECORD_BYTES = 1_800;
-const MAX_PLAN_BYTES = 1024 * 1024;
+const MAX_PLAN_BYTES = 16 * 1024 * 1024;
 const PULSE_MS = 5_000;
 const TRAIL_LIMIT = 8;
 const GIT_COOLDOWN_MS = 10_000;
@@ -241,19 +241,37 @@ function projectPlan(source, claims = new Map()) {
 async function readBounded(path, limit = MAX_PLAN_BYTES) {
   const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
-    const stat = await file.stat();
-    if (!stat.isFile() || stat.size > limit) return null;
-    const buffer = Buffer.alloc(stat.size + 1);
-    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
-    return bytesRead === stat.size ? buffer.toString('utf8', 0, bytesRead) : null;
+    const info = await file.stat();
+    if (!info.isFile() || info.size > limit) return null;
+    const buffer = Buffer.alloc(info.size);
+    let offset = 0;
+    while (offset < info.size) {
+      const { bytesRead } = await file.read(buffer, offset, info.size - offset, offset);
+      if (bytesRead === 0) return null;
+      offset += bytesRead;
+    }
+    return buffer.toString('utf8', 0, offset);
   } finally { await file.close(); }
 }
 
-async function readPlan(cwd) {
+async function statKey(path) {
+  try {
+    const info = await stat(path);
+    return info.isFile() ? `${info.mtimeMs}:${info.size}` : '';
+  } catch { return ''; }
+}
+
+async function readPlan(cwd, cache = null) {
   const override = process.env.VECTL_PLAN_PATH;
   if (override !== undefined) {
-    const source = override && await readBounded(resolve(cwd, override)).catch(() => null);
-    return source ? projectPlan(source) : null;
+    if (!override) return null;
+    const resolved = resolve(cwd, override);
+    const key = `override:${resolved}:${await statKey(resolved)}`;
+    if (cache && cache.key === key) return cache.value;
+    const source = await readBounded(resolved).catch(() => null);
+    const value = source ? projectPlan(source) : null;
+    if (cache) { cache.key = key; cache.value = value; }
+    return value;
   }
 
   const planExists = (path) => access(path).then(() => true, (error) => error.code !== 'ENOENT');
@@ -280,15 +298,26 @@ async function readPlan(cwd) {
     }
     if ((path && gitDir) || dirname(dir) === dir) break;
   }
-  if (!path) return null;
+  if (!path) {
+    if (cache) { cache.key = ''; cache.value = null; }
+    return null;
+  }
+  const claimsPath = commonDir ? join(commonDir, 'vectl', 'claims.json') : '';
+  const headPath = gitDir ? join(gitDir, 'HEAD') : '';
+  const [pKey, cKey, hKey] = await Promise.all([statKey(path), claimsPath ? statKey(claimsPath) : '', headPath ? statKey(headPath) : '']);
+  const cacheKey = `${path}|${pKey}|${claimsPath}|${cKey}|${hKey}`;
+  if (cache && cache.key === cacheKey) return cache.value;
   const source = await readBounded(path).catch(() => null);
-  if (!source) return null;
+  if (!source) {
+    if (cache) { cache.key = cacheKey; cache.value = null; }
+    return null;
+  }
   const claims = new Map();
   if (gitDir) {
     try {
-      const head = await readBounded(join(gitDir, 'HEAD'), 4096);
+      const head = await readBounded(headPath, 4096);
       const branch = /^ref: refs\/heads\/(.+)$/.exec(head?.trimEnd())?.[1];
-      const data = object(JSON.parse(await readBounded(join(commonDir, 'vectl', 'claims.json'))));
+      const data = object(JSON.parse(await readBounded(claimsPath)));
       for (const [key, value] of Object.entries(data)) {
         if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
         const claim = value;
@@ -298,7 +327,9 @@ async function readPlan(cwd) {
       }
     } catch { /* Claims are optional; the persisted plan is still useful. */ }
   }
-  return projectPlan(source, claims);
+  const value = projectPlan(source, claims);
+  if (cache) { cache.key = cacheKey; cache.value = value; }
+  return value;
 }
 
 function memorySlots(branch) {
@@ -734,7 +765,7 @@ export default function rexStatusBridge(pi, {
     s.polling = true;
     refreshSubagents(s);
     try {
-      const [plan] = await Promise.all([readPlan(s.ctx.cwd), pollGit(s)]);
+      const [plan] = await Promise.all([readPlan(s.ctx.cwd, s.planCache), pollGit(s)]);
       if (active !== s) return;
       s.plan = plan;
       publish(s, true);
@@ -761,7 +792,7 @@ export default function rexStatusBridge(pi, {
     if (!ctx.hasUI || ctx.mode !== 'tui' || process.env.PI_PROGRAM_STATUS === '0') return;
     const s = {
       ctx, statuses: () => new Map(), gitBranch: () => null, write: (data) => { process.stdout.write(data); }, nativeRoot: false,
-      emitted: new Map(), sampler: createSampler(), sys: null, plan: null, polling: false,
+      emitted: new Map(), sampler: createSampler(), sys: null, plan: null, planCache: { key: '', value: null }, polling: false,
       run: 'idle', failed: false, last: '', tools: [], inFlight: new Map(), citoTx: [], subagents: new Map(),
       childRevision: 0, supervisorRows: null, probing: false,
       abort: new AbortController(), git: null, gitPending: true, gitInFlight: false, lastGitAt: -Infinity,

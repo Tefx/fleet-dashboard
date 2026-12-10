@@ -7,6 +7,7 @@ import { createRexCollector, discoverRexServers, parseHostsSpec } from '../src/c
 import { createCitoCollector, projectCitoForPanels } from '../src/collectors/cito-collector.mjs';
 import { assignAgentCallsigns } from '../src/core/persona.mjs';
 import { applyKeyEvent, applyMouseEvent, createInitialUiState, parseStdinEvents, selectPanel } from '../src/tui/input.mjs';
+import { buildKittyPlacePayload, buildKittyTransmitPayload, chooseAnimationIntervalMs, encodeKittySpriteRgbaZlib, KITTY_CLEAR } from '../src/tui/kitty.mjs';
 import { renderCockpit } from '../src/tui/render.mjs';
 import { emitFleetRootOsc7501, fleetControl, jumpToPanel, openOrFocusVectlTop, reconcilePendingSplits, resolveRexBin } from '../src/tui/rex-actuate.mjs';
 
@@ -31,10 +32,13 @@ Keys: j/k or arrows move; PgUp/PgDn page; Tab/[ / ] switch views;
       w opens a window; r refreshes; Esc backs out; q returns; Ctrl+C exits.
 `;
 const strings = ['hosts', 'names', 'cito-db', 'cito-port', 'cito-host', 'rex-bin'];
-const options = { ...Object.fromEntries(strings.map((flag) => [flag, { type: 'string' }])), once: { type: 'boolean' },
-  json: { type: 'boolean' }, version: { type: 'boolean', short: 'v' }, help: { type: 'boolean', short: 'h' } };
-const enterScreen = '\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h\x1b[2J';
-const leaveScreen = '\x1b[0m\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[?1049l';
+const options = {
+  ...Object.fromEntries(strings.map((flag) => [flag, { type: 'string' }])),
+  once: { type: 'boolean' }, json: { type: 'boolean' },
+  version: { type: 'boolean', short: 'v' }, help: { type: 'boolean', short: 'h' },
+};
+const enterScreen = '\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h\x1b[2J\x1b[16t';
+const leaveScreen = `${KITTY_CLEAR}\x1b[0m\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[?1049l`;
 const write = (text) => process.stdout.write(text);
 
 async function loadHosts(value, rexBin) {
@@ -44,7 +48,6 @@ async function loadHosts(value, rexBin) {
   const hosts = parseHostsSpec();
   const taken = new Set(hosts.map(({ host_id }) => host_id));
   for (const label of [...labels].sort()) {
-    // Discovery may return a valid endpoint that isn't a legal dashboard key.
     const stem = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(label) ? label : `host-${label.replace(/[^a-z0-9_.-]/gi, '-')}`;
     let id = stem;
     for (let n = 2; taken.has(id); n++) id = `${stem}-${n}`;
@@ -67,8 +70,7 @@ async function loadNames(path) {
 function printOnce(snapshot, json) {
   if (json) { write(`${JSON.stringify(snapshot)}\n`); return; }
   const frame = renderCockpit(snapshot, createInitialUiState(), { cols: process.stdout.columns || 80, rows: process.stdout.rows || 24 });
-  // One-shot text is suitable for both terminals and pipes.
-  const escape = /\x1b\[[0-9;]*m/g;
+  const escape = /\x1b\[[0-9;:]*m/g;
   write(`${frame.lines.map((line) => line.replace(escape, '').trimEnd()).join('\n')}\n`);
 }
 
@@ -87,6 +89,8 @@ async function main() {
   const rexBin = resolveRexBin(values['rex-bin']);
   const { stdin, stdout, env } = process;
   const viewer = { client_id: env.REX_CLIENT, session_id: env.REX_SESSION, block_id: env.REX_BLOCK };
+  const useKitty = env.REX_HUD_NO_KITTY !== '1' && Boolean(stdout.isTTY);
+  const reduceMotion = env.REX_HUD_REDUCE_MOTION === '1';
   const cancel = new AbortController();
   const { signal } = cancel;
   let finish;
@@ -94,46 +98,101 @@ async function main() {
   const stop = () => { cancel.abort(); finish(); };
   const interrupt = () => { process.exitCode = 130; stop(); };
   const terminate = () => { process.exitCode = 143; stop(); };
-  let rex, subscription, pollTimer, escapeTimer, resizeTimer, citoFlight, action, tty = false, rawBefore;
+  let rex, subscription, pollTimer, animTimer, escapeTimer, resizeTimer, citoFlight, action, tty = false, rawBefore;
   let citoObs, previous = [], osc = '', ui = createInitialUiState(), frame, notice = '', rest = '';
+  let cellW = 0, cellH = 0, currentAnimMs = 0, hadKitty = false, lastKittySig = '';
+  const transmittedKitty = new Map();
+  let nextKittyImageId = 100;
   const pendingByTarget = new Map();
   let names, cito, hostMap;
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', terminate);
+
   function snapshot() {
     const base = rex.getSnapshot();
     const panels = names ? assignAgentCallsigns(base.panels.map((panel) => ({ ...panel })), names) : base.panels;
     return { ...base, panels, cito: projectCitoForPanels(citoObs, panels) };
   }
+
+  function rescheduleAnim(data) {
+    if (!tty || signal.aborted) return;
+    const citoLive = data.cito?.lifecycle === 'active' || data.cito?.lifecycle === 'degraded';
+    const nextMs = chooseAnimationIntervalMs(data.panels, citoLive, reduceMotion);
+    if (nextMs === currentAnimMs) return;
+    currentAnimMs = nextMs;
+    clearInterval(animTimer);
+    animTimer = null;
+    if (nextMs > 0) {
+      animTimer = setInterval(() => {
+        ui = { ...ui, tick: (ui.tick + 1) % 10000 };
+        draw();
+      }, nextMs);
+    }
+  }
+
+  function buildKittyChunk(placements) {
+    if (!useKitty) return '';
+    const sig = placements.map((p) => `${p.key}@${p.row},${p.col}`).join('|');
+    if (sig === lastKittySig) return '';
+    lastKittySig = sig;
+    let out = hadKitty || placements.length ? KITTY_CLEAR : '';
+    const aspectKey = `${cellW}x${cellH}`;
+    for (const p of placements) {
+      const cacheKey = `${p.key}:${aspectKey}`;
+      let imageId = transmittedKitty.get(cacheKey);
+      if (!imageId) {
+        imageId = nextKittyImageId++;
+        transmittedKitty.set(cacheKey, imageId);
+        out += buildKittyTransmitPayload(imageId, encodeKittySpriteRgbaZlib(p.grid, 7, cellW, cellH));
+      }
+      out += buildKittyPlacePayload(imageId, p.row, p.col, p.cols, p.rows);
+    }
+    hadKitty = placements.length > 0;
+    return out;
+  }
+
   function draw() {
     if (!tty || signal.aborted) return;
     const view = { cols: stdout.columns || 80, rows: stdout.rows || 24 };
     const data = snapshot();
-    frame = renderCockpit(data, ui, view, notice);
+    rescheduleAnim(data);
+    frame = renderCockpit(data, ui, view, notice, { useKitty });
     const next = selectPanel(ui, frame.selected);
-    if (next !== ui) { ui = next; frame = renderCockpit(data, ui, view, notice); }
+    if (next !== ui) { ui = next; frame = renderCockpit(data, ui, view, notice, { useKitty }); }
     const root = emitFleetRootOsc7501(data.panels);
     let diff = root === osc ? '' : root;
     osc = root;
+    let textDiff = '';
     for (let i = 0; i < frame.lines.length; i++) {
-      if (frame.lines[i] !== previous[i]) diff += `\x1b[${i + 1};1H\x1b[2K${frame.lines[i]}`;
+      if (frame.lines[i] !== previous[i]) textDiff += `\x1b[${i + 1};1H\x1b[2K${frame.lines[i]}`;
     }
     previous = frame.lines;
-    if (diff) write(diff);
+    const kittyDiff = buildKittyChunk(frame.kittyPlacements ?? []);
+    if (diff || textDiff || kittyDiff) {
+      write(`\x1b[?2026h${diff}${textDiff}${kittyDiff}\x1b[?2026l`);
+    }
   }
+
   function redrawOnResize() {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       previous = [];
-      if (!signal.aborted) { write('\x1b[2J'); draw(); }
+      lastKittySig = '';
+      if (!signal.aborted) {
+        write(`${KITTY_CLEAR}\x1b[2J\x1b[16t`);
+        hadKitty = false;
+        draw();
+      }
     }, 0);
   }
+
   function pollCito() {
     return citoFlight ??= cito.observe().then((value) => { citoObs = value; draw(); }, () => {
       citoObs = { db_status: citoObs ? 'stale' : 'degraded', db: citoObs?.db, hostId: values['cito-host'] ?? 'local' };
       draw();
     }).finally(() => { citoFlight = null; });
   }
+
   async function perform({ type, panel }, actionSignal) {
     actionSignal.throwIfAborted();
     if (type === 'refresh') { await Promise.all([rex.refresh(), pollCito()]); return; }
@@ -150,6 +209,7 @@ async function main() {
       await rex.refresh();
     }
   }
+
   function dispatch(effect) {
     if (!effect) return;
     const returning = effect.type === 'return';
@@ -164,19 +224,28 @@ async function main() {
     notice = '';
     const work = perform(effect, actionSignal).catch((error) => {
       if (actionSignal.aborted) return;
-      // execFile errors include the full command and arguments in message.
       notice = error.stderr?.trim().split('\n').find(Boolean) || (error.cmd ? 'Rex command failed' : error.message);
     }).finally(() => draw());
     current.settled = Promise.allSettled([previousAction?.settled, work]).then(() => {
       if (action === current) action = null;
     });
   }
+
   function receive(chunk, flushEsc = false) {
     clearTimeout(escapeTimer);
     const parsed = parseStdinEvents(rest + chunk, { flushEsc });
     rest = parsed.rest;
     for (const event of parsed.events) {
       if (signal.aborted) break;
+      if (event.type === 'cell_size') {
+        if (event.cellW !== cellW || event.cellH !== cellH) {
+          cellW = event.cellW;
+          cellH = event.cellH;
+          lastKittySig = '';
+          draw();
+        }
+        continue;
+      }
       const changed = event.type === 'key' ? applyKeyEvent(ui, event, frame) : applyMouseEvent(ui, event, frame);
       ui = changed.state;
       dispatch(changed.effect);
@@ -184,6 +253,7 @@ async function main() {
     }
     if (rest && !signal.aborted) escapeTimer = setTimeout(() => receive('', true), 45);
   }
+
   try {
     const [hosts, callsigns] = await Promise.all([loadHosts(values.hosts ?? 'auto', rexBin), loadNames(values.names)]);
     if (signal.aborted) return;
@@ -217,6 +287,7 @@ async function main() {
   } finally {
     stop();
     clearInterval(pollTimer);
+    clearInterval(animTimer);
     clearTimeout(escapeTimer);
     clearTimeout(resizeTimer);
     subscription?.();

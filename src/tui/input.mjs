@@ -31,6 +31,15 @@ export function parseStdinEvents(buf, { flushEsc = false } = {}) {
         continue;
       }
       i += sequence.length + 1;
+      const cellSize = /^6;(\d+);(\d+)t$/.exec(sequence);
+      if (cellSize) {
+        const cellH = Number(cellSize[1]);
+        const cellW = Number(cellSize[2]);
+        if (cellW > 0 && cellW < 200 && cellH > 0 && cellH < 200) {
+          events.push({ type: 'cell_size', cellW, cellH });
+        }
+        continue;
+      }
       const mouse = /^<(\d+);(\d+);(\d+)([Mm])$/.exec(sequence);
       if (mouse) {
         const [, b, x, y, end] = mouse;
@@ -47,15 +56,19 @@ export function parseStdinEvents(buf, { flushEsc = false } = {}) {
 }
 
 export function createInitialUiState() {
-  return { focus: 'stage', tab: 'inspect', lastTab: 'inspect', zen: null, selected: null, scroll: {},
-    grouping: 'mission', host: null, shells: false, locked: false };
+  return {
+    focus: 'stage', tab: 'inspect', lastTab: 'inspect', zen: null, selected: null, scroll: {},
+    grouping: 'mission', host: null, shells: false, locked: false, tick: 0,
+  };
 }
 
 export function layoutFor({ cols, rows }, ui) {
   const wide = cols >= 112 && rows >= 24;
   const dual = wide && !ui.zen;
-  return { wide, dual, splitCol: dual ? Math.floor(cols * 0.56) + 1 : null,
-    surface: ui.zen ?? ui.focus };
+  return {
+    wide, dual, splitCol: dual ? Math.floor(cols * 0.56) + 1 : null,
+    surface: ui.zen ?? ui.focus,
+  };
 }
 
 export function selectPanel(ui, panel) {
@@ -120,14 +133,17 @@ export function applyKeyEvent(ui, { key }, view) {
   }
 }
 
-/** Coordinates and region endpoints are 1-based and inclusive (SGR). */
+/** Coordinates and region endpoints are 1-based and inclusive (SGR). Specific buttons beat card hitboxes. */
 export function resolveHit(regions, row, col, tolerance = 1) {
-  let hit = null, distance = tolerance + 1;
-  for (const region of regions) {
-    const d = Math.max(region.row - row, row - (region.bottom ?? region.row), region.col - col, col - region.end, 0);
-    if (d < distance) { distance = d; hit = region; }
-  }
-  return hit;
+  const best = (list) => {
+    let hit = null, distance = tolerance + 1;
+    for (const region of list) {
+      const d = Math.max(region.row - row, row - (region.bottom ?? region.row), region.col - col, col - region.end, 0);
+      if (d < distance) { distance = d; hit = region; }
+    }
+    return hit;
+  };
+  return best(regions.filter((r) => r.type !== 'panel')) ?? best(regions.filter((r) => r.type === 'panel'));
 }
 
 export function applyMouseEvent(ui, event, view) {
@@ -136,12 +152,28 @@ export function applyMouseEvent(ui, event, view) {
     return result(position(ui, event.delta, view, surface));
   }
   const hit = resolveHit(view.regions, event.row, event.col, 1);
-  switch (hit?.type) {
-    case 'panel': return result(selectPanel(show(ui, 'stage'), view.panels.find((panel) => panel.panel_key === hit.value)));
+  if (!hit) return result(ui);
+  const byKey = (key) => view.panels.find((panel) => panel.panel_key === key);
+  switch (hit.type) {
+    case 'panel': return result(selectPanel(show(ui, 'stage'), byKey(hit.value)));
+    case 'open_panel': {
+      const p = byKey(hit.value) ?? selectedPanel(ui, view);
+      return p ? target(selectPanel(ui, p), p, 'jump') : result(ui);
+    }
+    case 'inspect_panel': {
+      const p = byKey(hit.value) ?? selectedPanel(ui, view);
+      return result(show(p ? selectPanel(ui, p) : ui, 'inspect'));
+    }
+    case 'vectl_panel': {
+      const p = byKey(hit.value) ?? selectedPanel(ui, view);
+      return p ? target(selectPanel(ui, p), p, 'vectl') : result(ui);
+    }
+    case 'host_pick': return result({ ...ui, host: ui.host === hit.value ? null : hit.value });
+    case 'host_clear': return result({ ...ui, host: null });
     case 'tab': return result(show(ui, hit.value));
     case 'scroll': return result(position(ui, hit.value * view.pageSize, view, 'workbench'));
     default: {
-      const key = { sort: 's', host: 'h', open: 'enter', vectl: 'v', locked: 'l', back: 'esc', window: 'w', refresh: 'r' }[hit?.type];
+      const key = { sort: 's', host: 'h', open: 'enter', vectl: 'v', locked: 'l', back: 'esc', window: 'w', refresh: 'r', cito: 'c' }[hit.type];
       return key ? applyKeyEvent(ui, { key }, view) : result(ui);
     }
   }

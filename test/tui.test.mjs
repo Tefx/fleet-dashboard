@@ -317,7 +317,8 @@ test('CLI help/version and direct one-shot JSON (no TTY framing)', async (t) => 
   t.after(() => new Promise((done) => serve.close(done)));
   const names = join(dir, 'names.json');
   await writeFile(names, JSON.stringify({ 'block:fixture': 'Custom' }));
-  assert.equal((await run(process.execPath, [cli, '--version'])).stdout.trim(), '0.10.0');
+  const pkgVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
+  assert.equal((await run(process.execPath, [cli, '--version'])).stdout.trim(), pkgVersion);
   assert.match((await run(process.execPath, [cli, '-h'])).stdout, /Usage: fleet-tui.*\n[\s\S]*--once/);
   const { stdout } = await run(process.execPath, [cli, '--once', '--json', '--names', names, '--rex-bin', rexBin,
     '--cito-db', 'off', '--cito-port', String(serve.address().port)], { timeout: 10_000 });
@@ -332,4 +333,47 @@ test('CLI help/version and direct one-shot JSON (no TTY framing)', async (t) => 
   assert.ok(observed.some((argv) => argv.includes('events')));
   assert.ok(observed.some((argv) => argv.includes('-S') && argv.includes('build box')));
   assert.ok(!observed.some((argv) => argv.includes('ssh://invalid')));
+});
+
+test('Kitty sprites, 4-line intent cap, compact usage, repo disambiguation, hangar context, and CSI 16t', async () => {
+  const { buildKittyPlacePayload, buildKittyTransmitPayload, encodeKittySpriteRgbaZlib, getKittySpriteSpec } =
+    await import('../src/tui/kitty.mjs');
+  const longIntent = Array.from({ length: 40 }, (_, i) => `Directive segment ${i} with **markdown** and \`code\`.`).join(' ');
+  const rich = normalizeFleetSnapshot({
+    hosts: [
+      { host_id: 'local', reachable: true, complete_inventory: true, sys: { cpu_pct: 17, mem_pct: 70, load1: 2.4, ts: 10 } },
+      { host_id: 'remote-a', reachable: true, complete_inventory: true, sys: { cpu_pct: 42, mem_pct: 55, load1: 4.1, ts: 10 } },
+    ],
+    generated_at_ms: 10,
+    panels: [
+      panel('dup-1', { repo_name: 'agent', window_label: 'Harness', age_sec: 48, meta: { persona: 'forgemaster', ctx: 25, cache: 93, cost: 642.52 },
+        detail: { intent: longIntent, usage: { turns: 3836, in_tok: 175955101, out_tok: 4940567, cache_tok: 2300000000, ctx_tok: 250000, win_tok: 1000000 },
+          tools: [{ name: 'edit', summary: 'render.mjs', ms: 180 }] } }),
+      panel('dup-2', { repo_name: 'agent', window_label: 'RexDashboard', age_sec: 120, meta: { persona: 'forgemaster', ctx: 18 } }),
+      panel('hangar-1', { host_id: 'remote-a', repo_name: 'cito', state: 'idle', age_sec: 3600, meta: { persona: 'vectl-orchestrator', ctx: 29 } }),
+    ],
+  });
+  rich.shells = [{ host_id: 'local', block_id: 'sh-1', panel_key: '["local","sh-1"]', repo_name: 'agent', window_label: 'zsh', kind: 'shell', state: 'idle', effective_state: 'idle', display_state: 'idle', companions: [] }];
+
+  const ui = { ...selectPanel(createInitialUiState(), rich.panels[0]), shells: true, tick: 1 };
+  const frame = renderCockpit(rich, ui, { cols: 140, rows: 32 }, '', { useKitty: true });
+  const text = plain(frame);
+  assert.match(text, /agent\/Harness/);
+  assert.match(text, /agent\/RexDashboard/);
+  assert.match(text, /\$642\.52/);
+  assert.match(text, /In 176M/);
+  assert.match(text, /Out 4\.94M/);
+  assert.match(text, /RECENT TOOL TRAIL/);
+  assert.match(text, /GIT & USAGE/);
+  assert.match(text, /cito.*🌐remote-a/);
+  assert.match(text, /STANDALONE SHELLS/);
+  assert.equal(frame.kittyPlacements.length, 2);
+  const spec0 = getKittySpriteSpec(rich.panels[0], 0);
+  const spec1 = getKittySpriteSpec(rich.panels[0], 1);
+  assert.notEqual(spec0.frameIdx, spec1.frameIdx);
+  const enc = encodeKittySpriteRgbaZlib(spec0.grid, 7, 10, 20);
+  assert.match(buildKittyTransmitPayload(100, enc), /^\x1b_Gi=100,a=t,f=32,o=z/);
+  assert.match(buildKittyPlacePayload(100, 4, 1, 12, 5), /^\x1b\[4;1H\x1b_Ga=p,i=100,c=12,r=5,C=1,q=2\x1b\\$/);
+  const parsed = parseStdinEvents('\x1b[6;20;10tj');
+  assert.deepEqual(parsed.events, [{ type: 'cell_size', cellW: 10, cellH: 20 }, { type: 'key', key: 'j' }]);
 });
