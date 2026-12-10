@@ -550,6 +550,8 @@ function stage(groups, selectedKey, width, height, ui, snapshot, cito, useKitty,
     if (row + count <= start || row >= start + height) continue;
     const offset = row - start;
     const active = panel.panel_key === selectedKey;
+    // Never draw a half-sliced tall sprite card at the bottom edge; let overflow hint show instead.
+    if (tall && offset + count > height && !active) continue;
     const isUrgent = urgent(panel.display_state);
     const bg = active ? C.bgSelected : isUrgent ? C.bgUrgent : '';
     const color = STATE_COLOR[panel.display_state] ?? C.slate;
@@ -651,9 +653,10 @@ function stage(groups, selectedKey, width, height, ui, snapshot, cito, useKitty,
     for (let i = 0; i < count; i++) {
       const at = offset + i;
       if (at < 0 || at >= height) continue;
+      const padHalf = ' '.repeat(Math.max(0, spriteWidth - 10));
       const spritePrefix = kittyOk
         ? `${bg}${' '.repeat(spriteWidth + 1)}${C.reset}`
-        : `${fallbackSprite[i]}${bg} ${C.reset}`;
+        : `${bg}${padHalf}${fallbackSprite[i]}${bg} ${C.reset}`;
       lines[at] = `${spritePrefix}${padStyled(bodyRows[i], contentW, bg)}`;
     }
 
@@ -669,7 +672,7 @@ function stage(groups, selectedKey, width, height, ui, snapshot, cito, useKitty,
 
   // Overflow indicator on last row if blank
   const aboveCount = cards.filter((c) => c.row + c.count <= start).length;
-  const belowCount = cards.filter((c) => c.row >= start + height).length;
+  const belowCount = cards.filter((c) => c.row >= start + height || (c.tall && c.row - start + c.count > height && c.panel.panel_key !== selectedKey)).length;
   if ((aboveCount > 0 || belowCount > 0) && height > 1 && !lines[height - 1]) {
     const hints = [aboveCount ? `↑ ${aboveCount} above` : '', belowCount ? `↓ ${belowCount} more` : ''].filter(Boolean).join(' · ');
     lines[height - 1] = `${C.slate}${clipText(`${hints} · j/k or scroll`, width)}${C.reset}`;
