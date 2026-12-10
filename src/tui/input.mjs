@@ -1,0 +1,148 @@
+const TAB_KEYS = ['inspect', 'plan', 'cito'];
+const GROUPS = ['mission', 'attention', 'host', 'persona'];
+const directions = { A: 'up', B: 'down', C: 'right', D: 'left', '5~': 'pageup', '6~': 'pagedown', Z: '[' };
+
+/** Decode one chunk and return the unconsumed VT prefix for the next chunk. */
+export function parseStdinEvents(buf, { flushEsc = false } = {}) {
+  const text = Buffer.isBuffer(buf) ? buf.toString('latin1') : String(buf);
+  const events = [];
+  const key = (name) => events.push({ type: 'key', key: name });
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i++];
+    if (ch !== '\x1b') {
+      if (ch === '\x03') key('ctrl+c');
+      else if (ch === '\t') key('tab');
+      else if (ch === '\r' || ch === '\n') key('enter');
+      else if (/^[a-z1-9\[\]]$/.test(ch)) key(ch);
+      continue;
+    }
+    if (i === text.length) {
+      if (!flushEsc) return { events, rest: '\x1b' };
+      key('esc');
+    } else if (text[i] === '[' || text[i] === 'O') {
+      const sequence = /^[0-?]*[ -/]*[@-~]/.exec(text.slice(i + 1))?.[0];
+      if (!sequence) {
+        if (/^[0-?]*[ -/]*$/.test(text.slice(i + 1)) && text.length - i < 64) {
+          return { events, rest: flushEsc ? '' : text.slice(i - 1) };
+        }
+        i++;
+        while (/[ -?]/.test(text[i] ?? '')) i++;
+        continue;
+      }
+      i += sequence.length + 1;
+      const mouse = /^<(\d+);(\d+);(\d+)([Mm])$/.exec(sequence);
+      if (mouse) {
+        const [, b, x, y, end] = mouse;
+        const [button, col, row] = [Number(b), Number(x), Number(y)];
+        if (end !== 'M' || ![button, col, row].every(Number.isSafeInteger) || col < 1 || row < 1) continue;
+        const base = button & ~28; // Ignore shift, alt and control modifier bits.
+        if (button > 127) continue;
+        if (base === 64 || base === 65) events.push({ type: 'wheel', delta: base === 64 ? -1 : 1, col, row });
+        else if (base === 0) events.push({ type: 'click', col, row });
+      } else if (Object.hasOwn(directions, sequence)) key(directions[sequence]);
+    } else key('esc');
+  }
+  return { events, rest: '' };
+}
+
+export function createInitialUiState() {
+  return { focus: 'stage', tab: 'inspect', lastTab: 'inspect', zen: null, selected: null, scroll: {},
+    grouping: 'mission', host: null, shells: false, locked: false };
+}
+
+export function layoutFor({ cols, rows }, ui) {
+  const wide = cols >= 112 && rows >= 24;
+  const dual = wide && !ui.zen;
+  return { wide, dual, splitCol: dual ? Math.floor(cols * 0.56) + 1 : null,
+    surface: ui.zen ?? ui.focus };
+}
+
+export function selectPanel(ui, panel) {
+  const selected = panel?.panel_key ?? null;
+  return selected === ui.selected ? ui : { ...ui, selected, scroll: {} };
+}
+
+function show(ui, tab) {
+  const focus = tab === 'stage' ? 'stage' : 'workbench';
+  return { ...ui, focus, ...(focus === 'workbench' && { tab }), ...(ui.zen && { zen: focus }) };
+}
+
+function position(ui, delta, view, surface) {
+  if (surface === 'stage') {
+    const cursor = view.panels.findIndex((panel) => panel.panel_key === ui.selected);
+    return selectPanel(ui, view.panels[Math.max(0, Math.min(view.panels.length - 1, cursor + delta))]);
+  }
+  const { tab } = ui;
+  return { ...ui, scroll: { ...ui.scroll, [tab]: Math.max(0, Math.min(view.maxScroll, view.scroll + delta)) } };
+}
+
+const cycle = (values, value, step = 1) => values[(values.indexOf(value) + step + values.length) % values.length];
+const result = (state, effect = null) => ({ state, effect });
+const selectedPanel = (ui, view) => view.panels.find((panel) => panel.panel_key === ui.selected);
+const target = (ui, panel, type) => result(ui, panel ? { type, panel } : null);
+
+export function applyKeyEvent(ui, { key }, view) {
+  const surface = view.layout.dual ? ui.focus : view.layout.surface;
+  if (['up', 'down', 'k', 'j', 'pageup', 'pagedown'].includes(key)) {
+    const up = ['up', 'k', 'pageup'].includes(key);
+    const page = key.startsWith('page') ? (surface === 'stage' ? Math.max(1, view.visible.length) : view.pageSize) : 1;
+    return result(position(ui, (up ? -1 : 1) * page, view, surface));
+  }
+  if (/^[1-9]$/.test(key)) {
+    if (surface === 'workbench') return result(TAB_KEYS[key - 1] ? show(ui, TAB_KEYS[key - 1]) : ui);
+    const panel = view.visible[key - 1];
+    return panel ? target(selectPanel(ui, panel), panel, 'jump') : result(ui);
+  }
+  switch (key) {
+    case 'enter': return target(ui, selectedPanel(ui, view), 'jump');
+    case 'v': return target(ui, selectedPanel(ui, view), 'vectl');
+    case 'right': case 'd': return result(show(ui, 'inspect'));
+    case 'left': return result(show(ui, 'stage'));
+    case 'tab': case '[': case ']':
+      return result(show(ui, cycle(TAB_KEYS, ui.tab, key === '[' ? -1 : 1)));
+    case 'z': return result(ui.zen ? { ...ui, zen: null } : view.layout.wide ? { ...ui, zen: ui.focus } : ui);
+    case 's': return result({ ...ui, grouping: cycle(GROUPS, ui.grouping) });
+    case 'h': return result({ ...ui, host: cycle([null, ...view.hosts], ui.host) });
+    case 'a': return result({ ...ui, shells: !ui.shells });
+    case 'c': return result(surface === 'workbench' && ui.tab === 'cito' ? show(ui, ui.lastTab) :
+      show({ ...ui, lastTab: ui.tab === 'cito' ? ui.lastTab : ui.tab }, 'cito'));
+    case 'l': return result(ui.tab === 'plan' && (surface === 'workbench' || view.layout.dual) ? { ...ui, locked: !ui.locked } : ui);
+    case 'w': return result(ui, { type: 'window' });
+    case 'r': return result(ui, { type: 'refresh' });
+    case 'esc':
+      if (ui.zen) return result({ ...ui, zen: null });
+      if (ui.focus === 'workbench') return result(show(ui, 'stage'));
+      return result(ui, { type: 'return' });
+    case 'q': return result(ui, { type: 'return' });
+    case 'ctrl+c': return result(ui, { type: 'exit' });
+    default: return result(ui);
+  }
+}
+
+/** Coordinates and region endpoints are 1-based and inclusive (SGR). */
+export function resolveHit(regions, row, col, tolerance = 1) {
+  let hit = null, distance = tolerance + 1;
+  for (const region of regions) {
+    const d = Math.max(region.row - row, row - (region.bottom ?? region.row), region.col - col, col - region.end, 0);
+    if (d < distance) { distance = d; hit = region; }
+  }
+  return hit;
+}
+
+export function applyMouseEvent(ui, event, view) {
+  if (event.type === 'wheel') {
+    const surface = view.layout.dual ? event.col < view.layout.splitCol ? 'stage' : 'workbench' : view.layout.surface;
+    return result(position(ui, event.delta, view, surface));
+  }
+  const hit = resolveHit(view.regions, event.row, event.col, 1);
+  switch (hit?.type) {
+    case 'panel': return result(selectPanel(show(ui, 'stage'), view.panels.find((panel) => panel.panel_key === hit.value)));
+    case 'tab': return result(show(ui, hit.value));
+    case 'scroll': return result(position(ui, hit.value * view.pageSize, view, 'workbench'));
+    default: {
+      const key = { sort: 's', host: 'h', open: 'enter', vectl: 'v', locked: 'l', back: 'esc', window: 'w', refresh: 'r' }[hit?.type];
+      return key ? applyKeyEvent(ui, { key }, view) : result(ui);
+    }
+  }
+}

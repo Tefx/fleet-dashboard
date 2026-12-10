@@ -1,9 +1,9 @@
 {
   "name": "fleet-dashboard",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "type": "module",
   "engines": { "node": ">=20.11.0" },
-  "bin": { "fleet-hub": "./bin/fleet-hub.mjs" },
+  "bin": { "fleet-hub": "./bin/fleet-hub.mjs", "fleet-tui": "./bin/fleet-tui.mjs" },
   "pi": { "extensions": ["./extensions/rex-status-bridge.ts"] },
   "files": ["bin/", "extensions/", "src/", "web/", "README.md"],
   "dependencies": {},

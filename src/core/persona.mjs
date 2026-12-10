@@ -62,6 +62,7 @@ const strategies = [
   [/principal/, 'senior', 'engineer', 'forgemaster', '🔨', '❖', 'prin'],
   [/senior/, 'senior', 'engineer', 'forgemaster', '🔨', '❖', 'sr-eng'],
   [/advisor|advisory|turing|cofounder|se-expert|guide/, 'advisory', 'advisor', 'architect', '💡', '△', 'arch'],
+  [/proxy|gateway|relay/, 'auditor', 'advisor', 'detective', '📡', '⌖', 'proxy'],
   [/(?:)/, 'fallback', 'engineer', 'engineer', '🎧', 'λ', 'eng'],
 ];
 
@@ -135,8 +136,10 @@ export function personaBadge(persona, identity) {
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
 /** Assign callsigns in place without reordering the inventory. Shells are not agents. */
-export function assignAgentCallsigns(panels) {
+export function assignAgentCallsigns(panels, customNames = null) {
   const list = Array.isArray(panels) ? panels : [];
+  const prototype = customNames && typeof customNames === 'object' ? Object.getPrototypeOf(customNames) : undefined;
+  const names = prototype === Object.prototype || prototype === null ? customNames : null;
   const groups = new Map();
   for (const panel of list) {
     if (!panel || typeof panel !== 'object' || panel.kind === 'shell') continue;
@@ -167,7 +170,10 @@ export function assignAgentCallsigns(panels) {
     members.sort((a, b) => compare(string(a.block_id), string(b.block_id)) ||
       compare(string(a.host_id), string(b.host_id)) || compare(string(a.session_id), string(b.session_id)));
     for (const [index, panel] of members.entries()) {
-      panel.callsign = members.length > 1 ? `${name} ${toRoman(index + 1)}` : name;
+      const override = names && [panel.block_id, panel.window_label, panel.repo_name]
+        .filter((key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(names, key))
+        .map((key) => names[key]).find((value) => string(value).trim());
+      panel.callsign = override || (members.length > 1 ? `${name} ${toRoman(index + 1)}` : name);
     }
   }
   return list;

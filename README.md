@@ -2,6 +2,20 @@
 
 Fleet Dashboard monitors Pi coding agents in Rex terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves the same zero-build app on phones, tablets, desktops, and TV wallboards.
 
+## v0.10.0: Terminal cockpit
+
+Run `fleet-tui` inside a terminal, or `node bin/fleet-tui.mjs` from this checkout. The cockpit opens Stage and Workbench side by side at 112×24 cells or larger, and uses tabs at smaller sizes. Use `j`/`k` to move, `Tab` to cycle Workbench views, `z` for Zen, and `Esc` to go back. Point at either column to scroll it without changing keyboard focus.
+
+```sh
+fleet-tui --hosts 'workstation=local,buildbox=https://rex.example.com' --cito-host workstation
+fleet-tui --hosts workstation=local --cito-db off --once --json
+fleet-tui --help
+```
+
+The cockpit collects directly from Rex and Cito; it does not need `fleet-hub`. `--hosts auto` (the default) includes the local server and validated registered Rex hosts. `--names <path>` can override callsigns by block ID, window label, or project name; by default the cockpit quietly checks `$XDG_CONFIG_HOME/rex/fleet-names.json` (or `~/.config/rex/fleet-names.json`). Use `--cito-db`, `--cito-port`, and `--cito-host` to select Cito sources, and `--rex-bin` for a custom Rex executable.
+
+`Enter` opens the selected pane in the matching connected Rex app. `v` focuses an existing Vectl monitor or starts `uvx vectl top` in a background split on the target host. That host must have `uvx` for a new monitor. `q` and `w` use the optional Rex `fleet_control` action for Back and Window; `Ctrl+C` always exits and restores the terminal. Rex app actions require Remote Control to be enabled in that app. The hub API remains read-only.
+
 ## v0.9.0: Canonical Cito, deterministic layouts, and simpler native upgrades
 
 Daylight Cotton Paper (`#F4F1EA`) is the default. Add `?theme=dark` to opt into Gallery Obsidian, or combine it with the wallboard layout using `?mode=tv&theme=dark`. The two-voice typography uses system sans-serif for controls, headings, and prose, and tabular monospace for telemetry and technical identifiers. No webfonts are downloaded.
@@ -28,7 +42,7 @@ The zero-build ES2020 browser app renders monochrome SVG instrument icons and us
 
 ## Core requirements
 
-- **Node.js 20.11.0 or newer** for the native hub. The Docker image supplies Node.js.
+- **Node.js 20.11.0 or newer** for the native hub and the terminal cockpit. The Docker image supplies Node.js.
 - **Rex** on the machine running the hub, with an already-running Rex server for each host you want to monitor. The hub does not start missing Rex servers.
 - **Pi** on agent hosts. Install this repository as a Pi package on those hosts to load the bundled `extensions/rex-status-bridge.ts`. It emits `v: 1` OSC 7501 status records into Rex (`pi/meta`, `pi/detail`, and optional `vectl/plan` and `pi/nunc`), with C7 redaction before the 1,800-byte UTF-8 cap. Pi is not required on a machine that only runs the hub or opens the dashboard.
 

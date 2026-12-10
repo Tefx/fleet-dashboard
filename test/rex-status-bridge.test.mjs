@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,7 +43,7 @@ const flush = () => new Promise(setImmediate);
 
 async function harness(t, { nativeRoot = false, plan = '', branch = [], entries = branch, gitBranch = 'work', statuses = [], mode = 'tui',
   name = 'Build ready', sid = 'session-alice', model = { id: 'test-model', provider: 'example' }, thinkingLevel = 'medium',
-  getContextUsage = () => ({ percent: 20 }), options = {}, prepare, relativeCwd = 'src' } = {}) {
+  getContextUsage = () => ({ percent: 20 }), options = {}, prepare, relativeCwd = 'src', events } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'fleet-bridge-'));
   const cwd = join(root, relativeCwd);
   const planPath = join(root, 'plan.yaml');
@@ -84,7 +85,7 @@ async function harness(t, { nativeRoot = false, plan = '', branch = [], entries 
       footer = factory ? factory({ terminal }, {}, { getExtensionStatuses: () => statusMap, getGitBranch: () => gitBranch }) : nativeFooter;
     } },
   };
-  configure({ on(event, handler) { assert.ok(!handlers.has(event)); handlers.set(event, handler); } }, {
+  configure({ events, on(event, handler) { assert.ok(!handlers.has(event)); handlers.set(event, handler); } }, {
     wallClock: () => EPOCH + now, monotonicClock: () => now,
     scheduleInterval(callback, ms) { assert.equal(ms, 5_000); return (interval = callback); },
     cancelInterval(callback) { if (interval === callback) interval = undefined; },
@@ -313,6 +314,91 @@ test('counts numeric active, awaiting and stalled segments without counting text
   assert.equal(h.payload('pi/meta').sys.eco, true);
 });
 
+test('Larva runtime replies own readiness, lease and counts; summary pushes and pulses refresh detailed runs', async (t) => {
+  const bus = new EventEmitter();
+  const events = { emit: bus.emit.bind(bus), on(name, handler) {
+    bus.on(name, handler);
+    return () => bus.off(name, handler);
+  } };
+  const change = 'larva:runtime-state-changed:v1';
+  const signals = process.listeners('SIGCONT');
+  const run = { taskId: 'child-1', personaId: 'auditor', status: 'running', phase: 'tool_running',
+    startedAtMs: EPOCH - 2_000, updatedAtMs: EPOCH - 1_000, toolCallCount: 0,
+    model: '\x1b[32mexample/test-model\x1b[0m', thinking: 'medium', activeTool: 'read', liveThinking: false };
+  let runtime = { readiness: 'initializing' };
+  let reads = 0;
+  const query = 'larva:get-runtime-state:v1';
+  const replyToQuery = ({ includeActiveRuns, reply }) => {
+    assert.equal(includeActiveRuns, true);
+    reads++;
+    reply(runtime);
+  };
+  bus.on(query, replyToQuery);
+  const h = await harness(t, { events, statuses: [['larva-persona', 'Larva: stale'], ['larva-subagents', '🤖 9']] });
+  await flush(); // Settle the initial Git refresh before counting queries from pushes.
+  const meta = () => h.payload('pi/meta');
+  const rows = () => h.payload('pi/detail').subagents;
+  const observed = () => [meta().persona, meta().sub, rows()];
+  assert.deepEqual(observed(), ['none', 0, []]);
+  assert.equal(meta().sys.eco, true);
+  assert.equal(bus.listenerCount(change), 1);
+  assert.equal(process.listenerCount('SIGCONT'), signals.length + 1);
+
+  runtime = { readiness: 'ready', activePersona: { id: 'auditor' }, lease: { originPersonaId: 'orchestrator' },
+    subagents: { inFlightTotal: 3, activeRuns: [] } };
+  const beforePush = reads;
+  bus.emit(change, { readiness: 'ready' });
+  bus.emit(change, { readiness: 'ready' });
+  await flush();
+  assert.equal(reads, beforePush + 1, 'a burst of summary pushes requests one detailed snapshot');
+  assert.deepEqual(observed(), ['orchestrator->auditor', 3, []]);
+  assert.equal(meta().sys.eco, undefined);
+
+  runtime.readiness = 'reloading';
+  runtime.subagents.activeRuns = [run];
+  await h.pulse();
+  const projected = { id: 'child-1', persona: 'auditor', status: 'running', phase: 'tool_running',
+    started_at: EPOCH - 2_000, updated_at: EPOCH - 1_000, tool_call_count: 0, model: 'example/test-model',
+    thinking_level: 'medium', active_tool: 'read', thinking: false, age_s: 2 };
+  assert.deepEqual(observed(), ['orchestrator->auditor', 3, [projected]]);
+  run.toolCallCount++;
+  await h.pulse();
+  assert.deepEqual(rows(), [{ ...projected, tool_call_count: 1 }]);
+
+  runtime = { readiness: 'stopped' };
+  bus.emit(change);
+  await flush();
+  assert.deepEqual(observed(), ['none', 0, []]);
+  bus.off(query, replyToQuery);
+  await h.pulse();
+  assert.deepEqual(observed(), ['stale', 9, []]);
+
+  // Replacing the start context and shutting down both release the old handlers.
+  const oldSignal = process.listeners('SIGCONT').at(-1);
+  bus.emit(change);
+  await h.emit('session_start');
+  assert.equal(bus.listenerCount(change), 1);
+  assert.equal(process.listenerCount('SIGCONT'), signals.length + 1);
+  assert.ok(!process.listeners('SIGCONT').includes(oldSignal));
+  bus.emit(change);
+  h.emit('session_shutdown');
+  const end = h.records.length;
+  await flush();
+  assert.equal(h.records.length, end);
+  assert.equal(bus.listenerCount(change), 0);
+  assert.deepEqual(process.listeners('SIGCONT'), signals);
+});
+
+test('SIGCONT replays all live OSC records without a payload change', async (t) => {
+  const h = await harness(t, { plan: PLAN });
+  const live = [...h.live.values()];
+  const end = h.records.length;
+  h.emit('session_info_changed');
+  assert.equal(h.records.length, end, 'ordinary publish deduplicates unchanged payloads');
+  process.emit('SIGCONT');
+  assert.deepEqual(h.records.slice(end), live);
+});
+
 test('observes all four optional integrations, then clears stale optional projections', async (t) => {
   const branch = [{ type: 'custom', customType: 'nunc.memory', data: { nunc: { slots: [
     { id: 's1', text: '## Test evidence\r\n\r\n  Authorization: Digest synthetic-slot-secret\r\nKeep receipt' },
@@ -370,6 +456,40 @@ test('observes all four optional integrations, then clears stale optional projec
   assert.deepEqual(h.records.filter((r) => r.state === 'clear').map((r) => r.id), ['pi/nunc', 'vectl/plan']);
 });
 
+test('Nunc replays checkpoints in branch order without resurrecting older slots', async (t) => {
+  const slots = [{ id: 's1', text: 'Build evidence' }];
+  const manual = (data) => ({ type: 'custom', customType: 'nunc.memory', data });
+  const compaction = (summary, details) => ({ type: 'compaction', summary, details });
+  const prefix = 'Nunc working memory (session-local):';
+  const branch = [manual({ nunc: { slots } })];
+  const h = await harness(t, { branch, statuses: [['nunc', '🧠 1']] });
+  const visible = () => h.payload('pi/nunc')?.slots;
+  const publish = (entry) => { branch.push(entry); h.emit('session_compact'); };
+  assert.deepEqual(visible(), [{ id: 's1', head: 'Build evidence' }]);
+  publish(compaction(`${prefix}\n${JSON.stringify([{ id: 's2', text: 'Checkpoint' }])}`));
+  assert.deepEqual(visible(), [{ id: 's2', head: 'Checkpoint' }]);
+  publish(compaction('Legacy summary'));
+  assert.deepEqual(visible(), [{ id: 'legacy', head: 'Legacy summary' }]);
+  for (const reset of [compaction(`${prefix}\n[`), compaction(`${prefix}\n{}`), compaction(prefix), compaction(''),
+    compaction('Ignored legacy text', { nunc: { slots: [] } }), manual(), manual({ nunc: { slots: {} } }), manual({ nunc: { slots: [] } })]) {
+    publish(compaction(`${prefix}\ncorrupt`, { nunc: { slots } }));
+    assert.deepEqual(visible(), [{ id: 's1', head: 'Build evidence' }], 'structured details take precedence');
+    publish(reset);
+    assert.equal(visible(), undefined);
+    assert.equal(h.records.at(-1).state, 'clear');
+  }
+  publish(manual({ nunc: { slots } }));
+  for (const status of ['🧠 0', '🧠 ×', 'disabled', undefined]) {
+    h.statusMap.set('nunc', '🧠 1');
+    h.emit('session_info_changed');
+    assert.equal(visible().length, 1);
+    if (status === undefined) h.statusMap.delete('nunc');
+    else h.statusMap.set('nunc', status);
+    h.emit('session_info_changed');
+    assert.equal(visible(), undefined);
+  }
+});
+
 test('projects full meta/detail telemetry, preserving semantic tool durations and the usage envelope', async (t) => {
   const branch = [{ type: 'message', message: { role: 'user', content: [{ type: 'text', text: 'Build test fixtures' }] } }];
   const entries = [...branch,
@@ -413,6 +533,9 @@ test('projects full meta/detail telemetry, preserving semantic tool durations an
   h.emit('turn_end');
   assert.equal(meta().cache, 10);
   assert.equal(detail().usage.turns, 2);
+  entries.push({ type: 'message', message: { role: 'assistant', usage: { input: 100, cacheRead: 0, cacheWrite: 0 } } });
+  h.emit('turn_end');
+  assert.equal(meta().cache, 0, 'a cold cache with positive input is measured, not missing');
 });
 
 test('semantic summaries never expose shell strings, search inputs, or directory prefixes', () => {
@@ -538,7 +661,7 @@ test('samples git asynchronously, coalesces dirty triggers for 10s, and cancels 
   assert.equal(h.live.size, 0);
 });
 
-test('linked worktrees use only the main plan and refresh Git on metadata changes and a 30s pulse', { timeout: 5_000 }, async (t) => {
+test('linked worktrees prefer the main plan, fall back locally, and refresh Git on metadata changes and a 30s pulse', { timeout: 5_000 }, async (t) => {
   const git = (cwd, ...args) => execFileSync('git', ['--no-optional-locks', ...args],
     { cwd, timeout: 1_000, killSignal: 'SIGKILL', stdio: 'pipe' });
   const commit = (cwd, message) => git(cwd, '-c', 'user.name=Alice', '-c', 'user.email=alice@example.com',
@@ -579,7 +702,8 @@ test('linked worktrees use only the main plan and refresh Git on metadata change
     agent: 'auditor', locked: false, depends_on: ['v1.2', 'v1.1'] });
   await rm(h.planPath);
   await h.pulse();
-  assert.equal(h.payload('vectl/plan'), undefined, 'missing main plan does not fall back to a worktree copy');
+  assert.equal(h.payload('vectl/plan').project, 'Worktree copy', 'fallback is the worktree root, not the nearest subdirectory');
+  assert.equal(h.payload('vectl/plan').rem_claimed_steps, 2, 'main Git claims also apply to the fallback plan');
 
   const worktree = join(h.root, 'src');
   git(worktree, 'add', '.');
@@ -624,33 +748,65 @@ test('walks up to the nearest ancestor plan outside a linked worktree', async (t
   assert.equal(h.payload('vectl/plan').project, 'Build pipeline');
 });
 
-test('only exact completed step IDs unlock dependencies', async (t) => {
-  const plan = `phases:
-- id: build
-  status: done
+test('VECTL_PLAN_PATH resolves relative to cwd and an absent override never falls back', async (t) => {
+  const previous = process.env.VECTL_PLAN_PATH;
+  t.after(() => {
+    if (previous === undefined) delete process.env.VECTL_PLAN_PATH;
+    else process.env.VECTL_PLAN_PATH = previous;
+  });
+  process.env.VECTL_PLAN_PATH = 'selected.yaml';
+  const h = await harness(t, { plan: PLAN, async prepare(root) {
+    await writeFile(join(root, 'selected.yaml'), PLAN.replace('Build pipeline', 'Wrong ancestor'));
+    await writeFile(join(root, 'src', 'selected.yaml'), PLAN.replace('Build pipeline', 'Explicit plan'));
+  } });
+  assert.equal(h.payload('vectl/plan').project, 'Explicit plan');
+  await rm(join(h.root, 'src', 'selected.yaml'));
+  await h.pulse();
+  assert.equal(h.payload('vectl/plan'), undefined);
+});
+
+test('both phase indents preserve post-evidence fields, recorded status, and exact qualified dependencies', async (t) => {
+  const body = `- id: v1
   steps:
-  - id: prep
+  - id: build
+    evidence: |
+      status: pending
+      - id: ignored
     status: done
-- id: verify
+  evidence: |
+    status: done
+  status: in_progress
+- id: v2
   status: pending
   steps:
-  - id: build.prep
-    status: pending
   - id: exact
     status: pending
-    depends_on: [prep]
-  - id: prefixed
+    depends_on: [build]
+  - id: qualified
+    evidence: |
+      depends_on: [not-a-step]
     status: pending
-    depends_on: [build.prep]
-`;
-  const h = await harness(t, { plan });
-  const steps = () => h.payload('vectl/plan').active.steps;
-  assert.deepEqual(steps().map(({ id, locked }) => [id, locked]), [
-    ['build.prep', false], ['exact', false], ['prefixed', true],
-  ]);
-  await writeFile(h.planPath, plan.replace('id: build.prep\n    status: pending', 'id: build.prep\n    status: done'));
-  await h.pulse();
-  assert.equal(steps().find(({ id }) => id === 'prefixed').locked, false);
+    depends_on: [v1.build]
+  - id: other-phase
+    status: pending
+    depends_on: [v0.build]`;
+  const plan = (indent) => `phases:\n${body.split('\n').map((line) => indent + line).join('\n')}\n`;
+  const h = await harness(t, { plan: plan('') });
+  for (const indent of ['', '  ']) {
+    const source = plan(indent);
+    await writeFile(h.planPath, source);
+    await h.pulse();
+    const { active, done_phases, total_steps } = h.payload('vectl/plan');
+    assert.deepEqual([active.id, active.done, active.total, active.status, done_phases, total_steps],
+      ['v1', 1, 1, 'in_progress', 0, 4], 'recorded status prevails even with all steps done');
+    await writeFile(h.planPath, source.replace('status: in_progress', 'status: done'));
+    await h.pulse();
+    const verify = h.payload('vectl/plan').active;
+    assert.equal(verify.id, 'v2');
+    assert.deepEqual(verify.steps.map(({ id, locked, depends_on }) => [id, locked, depends_on]), [
+      ['exact', false, ['build']], ['qualified', false, ['v1.build']], ['other-phase', true, ['v0.build']],
+    ]);
+  }
 });
 
 test('keeps phase IDs alongside display names when two phases share the same name', async (t) => {
@@ -983,6 +1139,32 @@ test('deduplicates Cito receipts by normalized hub and signal ID', async (t) => 
   const model = projectCitoForPanels(undefined, [{ host_id: 'workstation', block_id: 'build', detail }]);
   assert.deepEqual(model.signals.filter(({ hub }) => hub === 'work' || hub === 'home').map(({ id }) => id),
     ['["home","sig_123"]', '["work","sig_123"]']);
+});
+
+test('crowded pi/detail sheds history and reduces intent before live subagents', async (t) => {
+  const child = { taskId: 'r'.repeat(96), personaId: 'p'.repeat(40), status: 'running', phase: 'working',
+    startedAtMs: EPOCH, updatedAtMs: EPOCH, toolCallCount: 12, model: 'm'.repeat(64),
+    thinking: 'medium', activeTool: 't'.repeat(64), liveThinking: true };
+  const h = await harness(t, { events: { emit(_name, { reply }) {
+    reply({ readiness: 'ready', subagents: { inFlightTotal: 1, activeRuns: [child] } });
+  } } });
+  const detail = () => h.payload('pi/detail');
+  h.emit('tool_execution_end', { toolCallId: 'sent', toolName: 'cito_send', result: { structuredContent: {
+    ok: true, signal_id: 's'.repeat(100), to: 'a'.repeat(100),
+  } } });
+  assert.equal(detail().cito_tx.length, 1);
+  assert.equal(detail().tools.length, 1);
+  const intent = 'Draft: ' + '"'.repeat(377); // JSON escaping consumes nearly twice the preview's UTF-8 bytes.
+  h.emit('before_agent_start', { prompt: intent });
+  h.emit('agent_start');
+  for (let i = 0; i < 5; i++) {
+    h.emit('tool_execution_start', { toolCallId: `call-${i}-${'a'.repeat(118)}`, toolName: 'tool'.repeat(16) });
+  }
+  assert.deepEqual(detail().tools, []);
+  assert.deepEqual(detail().cito_tx, []);
+  assert.ok(detail().intent.length < intent.length);
+  assert.deepEqual(detail().subagents.map(({ id }) => id), [child.taskId]);
+  assert.ok(detail().in_flight.length > 0);
 });
 
 test('clips sanitized UTF-8, sheds whole JSON rows, and never projects shell args or results', async (t) => {

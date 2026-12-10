@@ -1,6 +1,6 @@
-# Fleet Dashboard — Architecture Contract (v0.9.0)
+# Fleet Dashboard — Architecture Contract (v0.10.0)
 
-This document describes the v0.9.0 release contract. See `docs/DESIGN.md` for the Swiss Precision Lithography × Living Pixel Diorama visual and interaction design.
+This document describes the v0.10.0 release contract. See `docs/DESIGN.md` for the Swiss Precision Lithography × Living Pixel Diorama visual and interaction design.
 
 ---
 
@@ -9,9 +9,10 @@ This document describes the v0.9.0 release contract. See `docs/DESIGN.md` for th
 ### 1.1 Ownership Split
 - **This repository (`fleet-dashboard`)**: Self-contained Node `>=20.11.0` package (`dependencies: {}`, exposing `"pi": { "extensions": ["./extensions/rex-status-bridge.ts"] }`) that owns the full producer-to-display observability stack:
   - **Producer (`extensions/rex-status-bridge.ts`)**: Bundled Pi extension emitting OSC 7501 `program_status` records (`pi/meta`, `pi/detail`, `pi/nunc`, `vectl/plan`, `<= 1800B` UTF-8 per record, with C7 credential/shell-arg redaction), directly sharing `src/core/{host-sys,persona}.mjs` so producer and consumer schemas evolve together with zero drift.
-  - **Shared Core (`src/core/*`)**: Pure, ANSI-free and DOM-free domain substrate consumed by both the graphical web hub (`bin/fleet-hub.mjs`) and the planned Phase 2/3 terminal HUD client (`bin/fleet-tui.mjs`).
+  - **Shared Core (`src/core/*`)**: Pure, ANSI-free and DOM-free domain substrate consumed by both the graphical web hub (`bin/fleet-hub.mjs`) and the terminal cockpit (`bin/fleet-tui.mjs`).
   - **Read-Only Hub & Web UI (`src/collectors/*`, `src/server/*`, `web/`, `Dockerfile`)**: Standalone HTTP/SSE server, zero-build ES2020 graphical web frontend, single `Dockerfile`, and deterministic `node --test` suite.
-- **npm distribution**: The manifest and README ship with `bin/`, `extensions/`, `src/`, and `web/`, for 28 files total. The optional `deploy/tizen/` wrapper, tests, architecture and design documents, the work plan, and the Dockerfile remain in the source checkout.
+  - **Terminal cockpit (`bin/fleet-tui.mjs`, `src/tui/*`)**: Single-process direct collector client, pure VT input and ANSI rendering, and an opt-in Rex actuation adapter called only by terminal input. Neither the hub nor the web app imports it.
+- **npm distribution**: The manifest and README ship with `bin/`, `extensions/`, `src/`, and `web/`. The optional `deploy/tizen/` wrapper, tests, architecture and design documents, the work plan, and the Dockerfile remain in the source checkout.
 - **Existing local Rex HUDs** run independently and do not share the dashboard's cache or lock files.
 - **Optional ecosystem integrations (zero hard dependencies)**:
   - `pi-larva`, `vectl`, `pi-nunc`, and `cito` MUST NEVER be hard runtime dependencies or imported directly. Each is probed optionally and degrades cleanly when absent (`persona` -> default engineer, `subagents` -> `[]`, `vectl/plan` -> omitted, `pi/nunc` -> omitted, `cito.lifecycle` -> `"unloaded"`).
@@ -20,10 +21,10 @@ This document describes the v0.9.0 release contract. See `docs/DESIGN.md` for th
 ### 1.2 Hard Non-Goals (Permanent)
 1. **Read-only API boundary**: No focus-jump, keystroke, window-control, restart, or terminal-capture (`rex capture`) endpoints. Only `GET` and `HEAD` are accepted.
 2. **No secondary `--privacy` mode**: Rely on upstream secret redaction; do not add a duplicate redaction flag or projection state machine. Fixed minimal schema projection applies uniformly.
-3. **Zero interference with local terminal HUDs**: Existing local Rex terminal HUD sessions remain completely untouched and independent.
+3. **No shared HUD state**: The cockpit does not share files or lock state with other HUDs. Explicit terminal actions can minimize the viewer's floating HUD via Rex; observation alone does not change it.
 
 ### 1.3 Deferred Scope
-- Rex host auto-discovery (use explicit `--hosts` / `--config`). The Tizen shell's LAN scan finds dashboard hubs, not Rex hosts, and does not change collector configuration.
+- Hub-side Rex host auto-discovery (use explicit `--hosts` / `--config`). The Tizen shell's LAN scan finds dashboard hubs, not Rex hosts, and does not change collector configuration. The terminal cockpit can enumerate registered Rex labels with `--hosts auto`; it does not scan the network.
 - `docker-compose` / NAS-specific packaging (Phase 1 ships native CLI + single `Dockerfile`).
 - Frontend bundler toolchain (Phase 1 ships zero-build ES2020 modules).
 - Standalone `libghostty` wrapper (future optional `/api/stream` consumer).
@@ -45,7 +46,7 @@ fleet-dashboard/
 │   └── rex-status-bridge.ts     # TypeScript entrypoint re-exporting rex-status-bridge.mjs
 ├── bin/
 │   ├── fleet-hub.mjs            # CLI entry, config load, same-UID native version handover, graceful shutdown
-│   └── fleet-tui.mjs            # Phase 2/3 planned: terminal HUD client sharing src/core/* (direct or --hub <url>)
+│   └── fleet-tui.mjs            # Direct collector client, TTY lifecycle, one-shot snapshot
 ├── src/
 │   ├── core/
 │   │   ├── c7-redact.mjs        # C7 credential, header, option, and URL-userinfo redaction shared with the bridge
@@ -58,6 +59,7 @@ fleet-dashboard/
 │   │   ├── rex-collector.mjs    # --autostart=false single-flight collector, debounced events, 0-client idle sleep
 │   │   ├── host-sys.mjs         # Pure in-memory monotonic host CPU/RAM/Load sampler (macOS + Linux /proc)
 │   │   └── cito-collector.mjs   # Passive health, read-only SQLite, optional identity directory, OSC fallback
+│   ├── tui/                    # Client-only layout/input, TrueColor half-block renderer, and Rex actuation
 │   └── server/http-server.mjs   # GET/HEAD router, Host DNS-rebinding allowlist, static ETag table, SSE backpressure
 ├── web/
 │   ├── index.html               # Responsive interactive mode, ?mode=tv wallboard, ?theme=dark opt-in
@@ -169,7 +171,8 @@ fleet-dashboard/
   - **v0.8.0 · Canonical topology, modular web views, and architecture hardening (Phase `v10`)**: Extracted `src/core/c7-redact.mjs`, `web/roster.mjs`, and `web/workbench.mjs`; added `display_summary`, structured `deltaEvents`, canonical `cito-model` projection (`actors`, `routes`, `signals`, `topology_counts`, nullable `unread_count`), `O(1)` parametric Bézier routing with `.edge-underlay` and `paint-order: stroke`, and `54:46` default TV right-pane split.
   - **v0.9.0 · Canonical Cito and simpler runtime paths (Phase `v11`)**: Publish one Cito model with stable qualified receipt IDs, deterministic actor slots, and fixed unread-pill geometry; scan inline Markdown in one pass; use native process and socket inspection for Ruby-free handover (Sections 2.2, 2.4, and 2.5).
   - **Optional test-tool gating**: `node --test` runs all core, server, and web tests with zero external dependencies, skipping SQLite-backed Cito tests when `sqlite3` is absent and skipping Tizen archive/manifest tests when `xmllint`, `zip`, or `unzip` is absent.
-  - **Deferred**: `deploy/systemd/fleet-kiosk.service` and the standalone terminal HUD (`bin/fleet-tui.mjs`, direct collection or `--hub <url>`).
+  - **v0.10.0 · Terminal cockpit**: `fleet-tui` registers one active Rex viewer and polls Cito independently. At 112×24 cells or larger, Stage and Workbench share one pane; smaller viewports and Zen show one view at a time. Mouse wheels route by column, independently of keyboard focus. Sprites use TrueColor half-block cells; the terminal screen is updated by row diff and restored on exit or signal. `fleet-tui --once --json` prints a direct snapshot without entering terminal mode. See `fleet-tui --help` for host, callsign, and Cito options.
+  - **Deferred**: `deploy/systemd/fleet-kiosk.service`.
 
 ---
 

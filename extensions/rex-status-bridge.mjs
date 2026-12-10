@@ -17,6 +17,8 @@ const GIT_COOLDOWN_MS = 10_000;
 const GIT_PULSE_MS = 30_000;
 const gitExec = promisify(execFile);
 const SUPERVISOR_SYMBOL = Symbol.for('larva.0.9.native-subagent-supervisor');
+const LARVA_RUNTIME_GET = 'larva:get-runtime-state:v1';
+const LARVA_RUNTIME_CHANGED = 'larva:runtime-state-changed:v1';
 const BEGIN = '\x1b]7501;';
 const END = '\x1b\\';
 
@@ -39,21 +41,22 @@ function frame(id, state, app, msg, title, progress) {
 }
 
 // Fit JSON as a record, not as text. The budget includes base64 and OSC framing.
-function structured(id, app, payload, lists = [], title, progress, optionalText = []) {
+function structured(id, app, payload, reductions = [], title, progress) {
   const encode = () => frame(id, 'idle', app, JSON.stringify({ v: 1, ...payload }), title, progress);
   let out = encode();
-  for (const list of lists) {
-    const { rows = list, min = 0 } = list;
-    while (rows.length > min && bytes(out) > MAX_RECORD_BYTES) {
-      rows.pop();
-      out = encode();
-    }
-  }
-  for (const key of optionalText) {
+  for (const reduction of reductions) {
     if (bytes(out) <= MAX_RECORD_BYTES) break;
-    if (payload[key]) {
-      payload[key] = '';
+    const key = typeof reduction === 'string' ? reduction : reduction.key;
+    if (key) {
+      if (!payload[key]) continue;
+      payload[key] = typeof reduction === 'string' ? '' : clipUtf8(payload[key], reduction.limit);
       out = encode();
+    } else {
+      const { rows = reduction, min = 0 } = reduction;
+      while (rows.length > min && bytes(out) > MAX_RECORD_BYTES) {
+        rows.pop();
+        out = encode();
+      }
     }
   }
   return bytes(out) <= MAX_RECORD_BYTES ? out : undefined;
@@ -168,7 +171,11 @@ function projectPlan(source, claims = new Map()) {
   for (const p of phases) {
     p.done = p.claimed = 0;
     for (const s of p.steps) {
-      if (doneStep(s)) { p.done++; doneIds.add(s.id); }
+      if (doneStep(s)) {
+        p.done++;
+        doneIds.add(s.id);
+        doneIds.add(`${p.id}.${s.id}`);
+      }
       const claim = claims.get(s.id) ?? claims.get(`${p.id}.${s.id}`);
       if (s.status === 'pending' && claim) { s.status = 'claimed'; s.claimed_by = claim.agent; }
       if (claimedStep(s)) p.claimed++;
@@ -249,6 +256,7 @@ async function readPlan(cwd) {
     return source ? projectPlan(source) : null;
   }
 
+  const planExists = (path) => access(path).then(() => true, (error) => error.code !== 'ENOENT');
   let path;
   let gitDir;
   let commonDir;
@@ -260,15 +268,15 @@ async function readPlan(cwd) {
       const common = link && (await readBounded(join(gitDir, 'commondir'), 4096).catch(() => null))?.trimEnd();
       commonDir = common ? resolve(gitDir, common) : gitDir;
       if (gitDir !== commonDir) {
-        // Vectl resolves linked worktrees to the main root, even if its plan is absent.
         const main = basename(commonDir) === '.git' && await stat(commonDir).then((s) => s.isDirectory(), () => false);
-        path = join(main ? dirname(commonDir) : cwd, 'plan.yaml');
+        const mainPlan = main && join(dirname(commonDir), 'plan.yaml');
+        path = mainPlan && await planExists(mainPlan) ? mainPlan : join(dir, 'plan.yaml');
         break;
       }
     }
     if (!path) {
       const candidate = join(dir, 'plan.yaml');
-      if (await access(candidate).then(() => true, (error) => error.code !== 'ENOENT')) path = candidate;
+      if (await planExists(candidate)) path = candidate;
     }
     if ((path && gitDir) || dirname(dir) === dir) break;
   }
@@ -294,15 +302,28 @@ async function readPlan(cwd) {
 }
 
 function memorySlots(branch) {
-  for (let i = branch.length - 1; i >= 0; i--) {
-    const entry = branch[i];
-    const carrier = entry.type === 'compaction' ? entry.details :
-      entry.type === 'custom' && entry.customType === 'nunc.memory' ? entry.data : undefined;
-    if (entry.type !== 'compaction' && carrier === undefined) continue;
-    const slots = object(object(carrier).nunc).slots;
-    return Array.isArray(slots) ? slots : [];
+  let slots = [];
+  for (const entry of branch) {
+    if (entry.type === 'custom' && entry.customType === 'nunc.memory') {
+      const saved = entry.data?.nunc?.slots;
+      slots = Array.isArray(saved) ? saved : [];
+    } else if (entry.type === 'compaction') {
+      const saved = entry.details?.nunc?.slots;
+      const summary = text(entry.summary);
+      const newline = summary.indexOf('\n');
+      if (Array.isArray(saved)) slots = saved;
+      else if (summary.startsWith('Nunc working memory (session-local')) {
+        slots = [];
+        if (newline >= 0) {
+          try {
+            const parsed = JSON.parse(summary.slice(newline + 1));
+            if (Array.isArray(parsed)) slots = parsed;
+          } catch { /* A corrupt checkpoint clears the older projection. */ }
+        }
+      } else slots = summary.trim() ? [{ id: 'legacy', text: summary }] : [];
+    }
   }
-  return [];
+  return slots;
 }
 
 function larva(statuses, branch) {
@@ -431,6 +452,35 @@ function subagentRow(run, now, fallback) {
     thinking: typeof thinking === 'boolean' ? thinking : undefined, age_s };
 }
 
+function readLarvaRuntime(events) {
+  let runtime;
+  try {
+    events?.emit?.(LARVA_RUNTIME_GET, { includeActiveRuns: true, reply(snapshot) { runtime = object(snapshot); } });
+  } catch { /* Larva is optional. */ }
+  return runtime;
+}
+
+function runtimeLarva(runtime, now) {
+  if (runtime.readiness !== 'ready' && runtime.readiness !== 'reloading') {
+    return { persona: 'none', sub: 0, present: true, children: [] };
+  }
+  const active = previewIdentity(runtime.activePersona?.id, 80) ?? 'none';
+  const origin = previewIdentity(runtime.lease?.originPersonaId, 80) ?? 'none';
+  const { inFlightTotal, activeRuns } = object(runtime.subagents);
+  const children = (Array.isArray(activeRuns) ? activeRuns.slice(0, TRAIL_LIMIT) : []).flatMap((run) => {
+    const { taskId, personaId, status, phase, startedAtMs, updatedAtMs, toolCallCount, model, thinking, activeTool, liveThinking } = object(run);
+    const row = subagentRow({ id: taskId, persona: personaId, status, started_at: startedAtMs,
+      active_tool: activeTool, live_thinking: liveThinking }, now);
+    if (!row) return [];
+    return [{ ...row, phase: preview(phase, 32) || undefined,
+      started_at: Number.isFinite(startedAtMs) ? startedAtMs : undefined,
+      updated_at: Number.isFinite(updatedAtMs) ? updatedAtMs : undefined,
+      tool_call_count: Number.isFinite(toolCallCount) ? count(toolCallCount) : undefined,
+      model: preview(model, 64) || undefined, thinking_level: preview(thinking, 16) || undefined }];
+  });
+  return { persona: runtime.lease ? `${origin}->${active}` : active, sub: count(inFlightTotal), present: true, children };
+}
+
 async function captureSubagents(supervisor) {
   try {
     const snapshot = typeof supervisor.status === 'function' ? await supervisor.status({ scope: 'active', limit: 25 }) :
@@ -479,8 +529,8 @@ function planFrame(plan) {
   return structured('vectl/plan', 'vectl', { ...plan, phases, pipeline, active,
     get more_phases() { return plan.more_phases + plan.pipeline.length - pipeline.length; },
     get omitted() { return plan.total_phases - phases.length; },
-  }, [phases, { rows: pipeline, min: 1 }, steps, pipeline], 'Plan',
-    plan.complete ? 100 : Math.round(100 * plan.rem_done_steps / (plan.rem_total_steps || 1)), ['project']);
+  }, [phases, { rows: pipeline, min: 1 }, steps, pipeline, 'project'], 'Plan',
+    plan.complete ? 100 : Math.round(100 * plan.rem_done_steps / (plan.rem_total_steps || 1)));
 }
 
 function visibleSubagents(s, now) {
@@ -524,16 +574,24 @@ export default function rexStatusBridge(pi, {
     return stats;
   }
 
-  function publish(s) {
+  function publish(s, sampleTelemetry = false) {
     if (active !== s) return;
     const statuses = s.statuses();
     const branch = s.ctx.sessionManager.getBranch();
-    const { persona, sub, present } = larva(statuses, branch);
+    const now = wallClock();
+    const runtime = readLarvaRuntime(pi.events);
+    const projection = runtime ? runtimeLarva(runtime, now) : undefined;
+    s.runtimeSubCount = projection?.sub;
+    if (sampleTelemetry) refreshTelemetry(s);
+    const { persona, sub, present } = projection ?? larva(statuses, branch);
+    const children = projection?.children ?? visibleSubagents(s, now);
     const cito = stripVTControlCharacters(text(statuses.get('cito'))).replace(/^[ \t]+/, '');
     const mesh = preview(cito.replace(/^Cito[ \t]*·[ \t]*/i, '').replace(/^💬(?:[ \t]*(\d+\+?))?$/u, (_badge, unread) =>
       unread ? `Cito (${unread.replace('+', '')})` : 'Cito'), 112);
-    const slotRows = statuses.has('nunc') ? memorySlots(branch) : [];
-    const nuncBadge = /^(?:🧠[ \t]*)?([↻!]?\d+)(?=·|\s|$)/u.exec(plain(statuses.get('nunc')))?.[1];
+    const nuncStatus = plain(statuses.get('nunc')).replace(/^🧠[ \t]*/u, '');
+    const nuncBadge = /^([↻!]?\d+)(?=·|\s|$)/u.exec(nuncStatus)?.[1];
+    const inactiveNunc = nuncBadge?.replace(/^[↻!]/u, '') === '0' || /^(?:×|disabled|off)(?=·|\s|$)/iu.test(nuncStatus);
+    const slotRows = statuses.has('nunc') && !inactiveNunc ? memorySlots(branch) : [];
     const nuncCount = slotRows.length || count(Number(nuncBadge?.replace(/^[↻!]/u, '')));
     const sm = s.ctx.sessionManager;
     const sessionId = sm.getSessionId();
@@ -542,8 +600,6 @@ export default function rexStatusBridge(pi, {
     const context = s.ctx.getContextUsage?.();
     const winTok = count(context?.contextWindow ?? s.ctx.model?.contextWindow);
     const { cache, cost, ...usage } = sessionUsage(s, sm, branch, sessionId);
-    const now = wallClock();
-    const children = visibleSubagents(s, now);
     const state = s.blockedKind ? 'blocked' : s.run;
     if (!s.nativeRoot) {
       const headline = state === 'blocked' ? 'Waiting for input' : state === 'error' ? 'Agent run failed' :
@@ -552,14 +608,14 @@ export default function rexStatusBridge(pi, {
     }
     send(s, 'pi/meta', structured('pi/meta', 'pi', {
       sid, sid_truncated: sessionId && !sid ? true : undefined, blocked_kind: s.blockedKind,
-      persona, larva: present || children.length > 0, sub: Math.max(sub, children.length),
+      persona, larva: present || children.length > 0, sub: projection ? sub : Math.max(sub, children.length),
       rem: Number.isSafeInteger(rem) ? rem : 0, mesh, sys: s.sys,
       nunc: nuncCount ? nuncBadge || String(nuncCount) : '', nunc_count: nuncCount || undefined,
       ctx: Number.isFinite(context?.percent) ? context.percent : null, win: formatTokens(winTok), cache, cost,
       model: preview(s.ctx.model?.id, 64), provider: preview(s.ctx.model?.provider, 40),
       think: preview(s.ctx.thinkingLevel ?? pi.getThinkingLevel?.(), 16), branch: preview(s.gitBranch(), 40),
       tool: Array.from(s.inFlight.values()).at(-1)?.name ?? '', last: s.last,
-    }, [], `${personaIcon(persona)} ${persona}`, undefined, ['last', 'branch', 'model', 'provider', 'think', 'tool', 'mesh']));
+    }, ['last', 'branch', 'model', 'provider', 'think', 'tool', 'mesh'], `${personaIcon(persona)} ${persona}`));
     const tools = [...s.tools];
     const inFlight = Array.from(s.inFlight.values()).slice(-TRAIL_LIMIT).reverse()
       .map(({ id, name, summary, started_at }) => ({ id, name, summary, started_at }));
@@ -577,7 +633,7 @@ export default function rexStatusBridge(pi, {
       intent, tools, in_flight: inFlight,
       cito_tx: citoTx, subagents, git: s.git?.value ?? null,
       usage: { ...usage, ctx_tok: Number.isFinite(context?.tokens) ? count(context.tokens) : null, win_tok: winTok },
-    }, [tools, subagents, citoTx, inFlight]));
+    }, [tools, citoTx, { key: 'intent', limit: 128 }, 'intent', { rows: subagents, min: 1 }, inFlight, subagents]));
     const slots = slotRows.slice(0, TRAIL_LIMIT).map((value) => ({
       id: preview(object(value).id, 32), head: slotHead(object(value).text),
     }));
@@ -587,7 +643,8 @@ export default function rexStatusBridge(pi, {
   }
 
   function isEco(s, now) {
-    return s.run !== 'working' && !s.inFlight.size && !larva(s.statuses(), []).sub && !visibleSubagents(s, now).length;
+    return s.run !== 'working' && !s.inFlight.size &&
+      !(s.runtimeSubCount ?? (larva(s.statuses(), []).sub || visibleSubagents(s, now).length));
   }
 
   function projectSys(sample) {
@@ -662,14 +719,13 @@ export default function rexStatusBridge(pi, {
   function refreshSubagents(s) {
     const supervisor = globalThis[SUPERVISOR_SYMBOL] ?? process[SUPERVISOR_SYMBOL];
     if (!supervisor) { s.supervisorRows = null; return; }
-    if (s.probing) return;
+    if (s.probing || readLarvaRuntime(pi.events)) return;
     s.probing = true;
     const revision = s.childRevision;
     void captureSubagents(supervisor).then((rows) => {
       if (active !== s || revision !== s.childRevision) return;
       s.supervisorRows = rows;
-      refreshTelemetry(s);
-      publish(s);
+      publish(s, true);
     }).finally(() => { s.probing = false; }).catch(() => { /* Optional telemetry must not disrupt the session. */ });
   }
 
@@ -681,8 +737,7 @@ export default function rexStatusBridge(pi, {
       const [plan] = await Promise.all([readPlan(s.ctx.cwd), pollGit(s)]);
       if (active !== s) return;
       s.plan = plan;
-      refreshTelemetry(s);
-      publish(s);
+      publish(s, true);
     } finally { s.polling = false; }
   }
 
@@ -695,6 +750,8 @@ export default function rexStatusBridge(pi, {
     s.abort.abort();
     s.sysRefresh = undefined;
     s.sampler.resetBaseline();
+    s.unsubscribeLarva?.();
+    process.off('SIGCONT', s.onSigCont);
     process.off('exit', stop);
     for (const id of s.emitted.keys()) send(s, id);
   }
@@ -721,6 +778,21 @@ export default function rexStatusBridge(pi, {
       return { invalidate() {}, render: () => [] };
     });
     ctx.ui.setFooter(undefined);
+    let queued = false;
+    const onLarvaChange = () => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        publish(s, true);
+      });
+    };
+    s.unsubscribeLarva = pi.events?.on?.(LARVA_RUNTIME_CHANGED, onLarvaChange);
+    s.onSigCont = () => {
+      s.emitted.clear();
+      publish(s);
+    };
+    process.on('SIGCONT', s.onSigCont);
     process.once('exit', stop);
     s.pulse = scheduleInterval(() => poll(s).catch(() => { /* Retry on the next pulse. */ }), PULSE_MS);
     s.pulse?.unref?.();
@@ -738,8 +810,7 @@ export default function rexStatusBridge(pi, {
     if (!active) return;
     active.run = 'working';
     active.failed = false;
-    refreshTelemetry(active);
-    publish(active);
+    publish(active, true);
   });
   pi.on('message_end', ({ message }, ctx) => {
     const s = active;
@@ -759,8 +830,7 @@ export default function rexStatusBridge(pi, {
       s.supervisorRows = s.supervisorRows?.filter((run) => (run.task_id ?? run.id) !== task_id ||
         (run.run_epoch !== undefined && run.run_epoch !== run_epoch)) ?? null;
       s.childRevision++;
-      refreshTelemetry(s);
-      publish(s);
+      publish(s, true);
     }
   });
   pi.on('agent_settled', ({ aborted }) => {
@@ -770,8 +840,7 @@ export default function rexStatusBridge(pi, {
     active.gitPending = true;
     refreshGit(active);
     refreshSubagents(active);
-    refreshTelemetry(active);
-    publish(active);
+    publish(active, true);
   });
   pi.on('ui_prompt_start', ({ kind }) => {
     if (!active) return;
@@ -794,8 +863,7 @@ export default function rexStatusBridge(pi, {
     active.subagents.clear();
     active.supervisorRows = null;
     active.childRevision++;
-    refreshTelemetry(active);
-    publish(active);
+    publish(active, true);
   });
   pi.on('tool_execution_start', (event) => {
     if (!active) return;
@@ -804,8 +872,7 @@ export default function rexStatusBridge(pi, {
     const summary = summarizeToolCall(event.toolName, event.args);
     active.inFlight.set(event.toolCallId, { id: previewIdentity(event.toolCallId, 128), name, summary, started_at: wallClock(),
       began: monotonicClock(), persona, nested: event.parentToolCallId !== undefined });
-    refreshTelemetry(active);
-    publish(active);
+    publish(active, true);
   });
   pi.on('tool_execution_end', (event, ctx) => {
     const s = active;
@@ -846,7 +913,6 @@ export default function rexStatusBridge(pi, {
     }
     s.gitPending = true;
     refreshGit(s);
-    refreshTelemetry(s);
-    publish(s);
+    publish(s, true);
   });
 }

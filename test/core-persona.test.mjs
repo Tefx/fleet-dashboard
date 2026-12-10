@@ -54,6 +54,9 @@ test('geometry, role class and short labels share precedence across the web role
     ['principal-engineer', 'engineer', 'forgemaster', '❖', 'prin'],
     ['senior-engineer', 'engineer', 'forgemaster', '❖', 'sr-eng'],
     ['advisory', 'advisor', 'architect', '△', 'arch'],
+    ['proxy', 'advisor', 'detective', '⌖', 'proxy'],
+    ['event-gateway', 'advisor', 'detective', '⌖', 'proxy'],
+    ['task-relay', 'advisor', 'detective', '⌖', 'proxy'],
     ['general', 'engineer', 'engineer', 'λ', 'eng'],
   ]) {
     const input = ` ${id.toUpperCase()} `;
@@ -62,6 +65,8 @@ test('geometry, role class and short labels share precedence across the web role
     assert.equal(formatRoleLabel(input, null, false), `${glyph} ${id.toUpperCase()}`);
   }
   assert.equal(formatRoleLabel(null), 'λ eng');
+  assert.equal(personaIcon('proxy'), '📡');
+  assert.ok(CALLSIGN_POOLS.auditor.includes(personaCallsign('proxy', 'workstation')));
 });
 
 test('role badges carry compact labels without a callsign unless a project is supplied', () => {
@@ -108,4 +113,24 @@ test('fleet callsigns resolve collisions and number instances by block, host the
   assert.deepEqual(forward.slice(0, 6).map(({ callsign }) => callsign),
     ['Augustus IV', 'Augustus III', 'Augustus II', 'Augustus I', 'Cassian', undefined]);
   assert.equal(forward[6].callsign, personaCallsign(undefined, 'workspace'));
+});
+
+test('custom callsigns use exact own keys in block, window, repository order', () => {
+  const roster = [
+    { block_id: 'block', window_label: 'Work Bench', repo_name: 'service' },
+    { block_id: 'empty', window_label: 'Work Bench', repo_name: 'service' },
+    { block_id: 'Block', window_label: 'work bench', repo_name: 'service' },
+    { block_id: 'constructor', repo_name: 'Service' },
+    { block_id: ' block', window_label: ' Work Bench', repo_name: ' service' },
+    { block_id: 5, window_label: 'blank' },
+    { block_id: 'block', kind: 'shell' },
+  ];
+  const assign = (names) => assignAgentCallsigns(roster.map((p) => ({ ...p })), names).map(({ callsign }) => callsign);
+  const fallback = assign();
+  const names = { block: 'Beacon', 'Work Bench': 'Relay', service: 'Harbor', empty: '', blank: ' ', 5: 'Wrong' };
+  const expected = ['Beacon', 'Relay', 'Harbor', ...fallback.slice(3)];
+  assert.deepEqual(assign(names), expected);
+  assert.deepEqual(assign(Object.assign(Object.create(null), names)), expected);
+  assert.deepEqual(assign(Object.create(names)), fallback);
+  assert.deepEqual(assign(Object.assign([], names)), fallback);
 });

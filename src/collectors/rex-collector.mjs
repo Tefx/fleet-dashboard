@@ -12,7 +12,7 @@ import { createHostSysSampler } from './host-sys.mjs';
 const HOST_ID = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 const hudSession = (label) => label === '🐾 Fleet' || label?.startsWith?.('🐾 Fleet · Mobile ');
-const hudBlock = (label) => label?.startsWith?.('rex-pi-hud');
+const hudBlock = (label) => label?.startsWith?.('rex-pi-hud') || label === 'rex-pi-btw';
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const identifier = (value) => typeof value === 'string' && value.length > 0;
 
@@ -94,7 +94,8 @@ for _, session in ipairs(inventory.sessions) do
         for _, layer in ipairs(list(window.layers)) do
           if type(layer.blocks) ~= "table" then out.enumeration_complete = false end
           for _, block in ipairs(list(layer.blocks)) do
-            if block.creator_name == terminal and string.sub(block.label or "", 1, #"rex-pi-hud") == "rex-pi-hud" then
+            if block.creator_name == terminal and
+                (string.sub(block.label or "", 1, #"rex-pi-hud") == "rex-pi-hud" or block.label == "rex-pi-btw") then
               if type(block.block_id) == "string" and block.block_id ~= "" then
                 out.excluded_blocks[block.block_id] = true
               end
@@ -231,7 +232,9 @@ const detailFields = {
     input: number, output: number, cacheRead: number, cacheWrite: number, ctx: number, win: number, cache: number, cost: number }),
   tools: filterRows(rowOf(toolFields)),
   in_flight: filterRows(rowOf({ ...toolFields, started_at: time })),
-  subagents: filterRows(rowOf({ id: identity, persona: clean, status: clean, active_tool: activity, age_s: number, thinking: bool })),
+  subagents: filterRows(rowOf({ id: identity, persona: clean, status: clean, phase: clean,
+    started_at: number, updated_at: number, tool_call_count: number, model: clean, thinking_level: clean,
+    active_tool: activity, age_s: number, thinking: bool })),
   // Older Cito producers emitted a single hint instead of an array.
   cito_tx: (value) => Array.isArray(value) ? citoHints(value) : citoHint(value),
 };
@@ -515,6 +518,28 @@ function launch(bin, args, env, { signal, termMs, killMs, onData }) {
     signal.addEventListener('abort', stop, { once: true });
     if (signal.aborted) stop();
   });
+}
+
+/** Discover locally registered Rex hosts without starting a server or inheriting Rex scope. */
+export async function discoverRexServers({ rexBin = 'rex', timeoutMs = 4_000 } = {}) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return [];
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('REX_')));
+  const chunks = [];
+  let bytes = 0;
+  try {
+    const { code, error } = await launch(rexBin, ['--autostart=false', '--timeout', '4s', 'do', '--json', '-e',
+      'return rex.servers() or {}'], env, {
+      signal: new AbortController().signal, termMs: timeoutMs - Math.min(250, timeoutMs / 2), killMs: timeoutMs,
+      onData(chunk, stop) {
+        bytes += chunk.length;
+        if (bytes > MAX_OUTPUT_BYTES) stop();
+        else chunks.push(chunk);
+      },
+    });
+    if (code !== 0 || error) return [];
+    const labels = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return Array.isArray(labels) ? labels.filter(validateHostSpec) : [];
+  } catch { return []; }
 }
 
 /** Data-only Rex collector. Snapshots are read-only by convention; stop waits for child reaping. */
@@ -818,6 +843,12 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     else armIdle();
   }
 
+  /** Request a fresh poll without restarting streams or changing viewer count. */
+  function refresh() {
+    if (mode !== 'active') return Promise.resolve();
+    return Promise.all(entries.map((host) => poll(host, generation.signal)));
+  }
+
   function getHealthMetrics() {
     return { collector_mode: mode, bootstrapping: snapshot.bootstrapping, connected_clients: clients,
       hosts_reachable: snapshot.summary.hosts_reachable, hosts_total: entries.length,
@@ -829,5 +860,5 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     return () => subscribers.delete(listener);
   }
 
-  return { start, stop, wake, setConnectedClients, getSnapshot: () => snapshot, getHealthMetrics, subscribe };
+  return { start, stop, wake, refresh, setConnectedClients, getSnapshot: () => snapshot, getHealthMetrics, subscribe };
 }

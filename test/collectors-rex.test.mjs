@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import configureBridge from '../extensions/rex-status-bridge.mjs';
 import { projectCitoForPanels } from '../src/collectors/cito-collector.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
-import { createRexCollector, parseHostsSpec, validateHostSpec } from '../src/collectors/rex-collector.mjs';
+import { createRexCollector, discoverRexServers, parseHostsSpec, validateHostSpec } from '../src/collectors/rex-collector.mjs';
 
 const scopedEnv = ['REX_SESSION', 'REX_WINDOW', 'REX_BLOCK', 'REX_SERVER', 'REX_CLIENT'];
 const status = (state, sys) => [{ app: 'pi', state, updated_at: '2026-01-01T00:00:00Z' },
@@ -174,6 +174,39 @@ test('Rex hosts accept explicit passive endpoints and labels; reject implicit re
   assert.equal(validateHostSpec('Build Box'), true);
   assert.throws(() => parseHostsSpec('desk=local,desk=buildbox'), /duplicate/);
   assert.throws(() => createRexCollector({ hosts: [{ host_id: 'desk', endpoint: 'local,other=buildbox' }] }), /Invalid/);
+});
+
+test('Rex discovery is passive and unscoped and admits only valid host labels', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'fleet-rex-discovery-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const rexBin = join(root, 'rex');
+  const env = { REX_SERVER: 'must-not-pass', REX_FLEET_TEST_SCOPE: 'must-not-pass', FLEET_TEST_KEEP: 'keep' };
+  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  Object.assign(process.env, env);
+  const script = (source) => writeFile(rexBin, `#!${process.execPath}\n${source}`, { mode: 0o700 });
+  await script(`
+const assert = require('node:assert/strict');
+assert.deepEqual(process.argv.slice(2), ['--autostart=false', '--timeout', '4s', 'do', '--json', '-e', 'return rex.servers() or {}']);
+assert.deepEqual(Object.keys(process.env).filter((key) => key.startsWith('REX_')), []);
+assert.equal(process.env.FLEET_TEST_KEEP, 'keep');
+process.stdout.write(JSON.stringify(['Build Box', 'workstation', 'workstation:2222', '-S', null, {}, '']));
+`);
+  assert.deepEqual(await discoverRexServers({ rexBin }), ['Build Box', 'workstation']);
+  for (const response of ['{}', 'invalid-json']) {
+    await script(`process.stdout.write(${JSON.stringify(response)});`);
+    assert.deepEqual(await discoverRexServers({ rexBin }), []);
+  }
+  await script('process.stdout.write(\'["workstation"]\'); process.exitCode = 1;');
+  assert.deepEqual(await discoverRexServers({ rexBin }), []);
+  await script('process.stdout.write(\'["workstation"]\'); setInterval(() => {}, 100);');
+  assert.deepEqual(await discoverRexServers({ rexBin, timeoutMs: 150 }), []);
+  assert.deepEqual(await discoverRexServers({ rexBin: join(root, 'missing') }), []);
 });
 
 test('Rex panels derive repo and window data and claim only matching companions in their own window', async (t) => {
@@ -415,24 +448,29 @@ test('partial Rex polls emit confirmed agent exits and do not replay HUD rows', 
   const exits = row('working', layout);
   const hudOwner = row('idle', { ...layout, session_id: 'dock', foreground: { cwd: '/home/alice/hud' } });
   const hudCompanion = row('idle', { ...layout, records: [] });
-  await mock.set(frame({ owner, exits, hudOwner, dockPeer: hudOwner, moved: hudOwner, hudCompanion }));
+  const btw = row('working', { ...layout, window_id: 'side' });
+  await mock.set(frame({ owner, exits, hudOwner, dockPeer: hudOwner, moved: hudOwner, hudCompanion, btw }));
   const collector = mock.make({ statusMs: 10 });
   await collector.start();
   const first = collector.getSnapshot();
-  assert.deepEqual(first.panels.map((p) => p.block_id), ['owner', 'exits', 'hudOwner', 'dockPeer', 'moved']);
+  assert.deepEqual(first.panels.map((p) => p.block_id), ['owner', 'exits', 'hudOwner', 'dockPeer', 'moved', 'btw']);
   assert.deepEqual(first.panels[0].companions.map((c) => c.block_id), ['hudCompanion']);
   await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
 
+  const stale = await refresh(mock, collector, frame({ owner, exits, hudOwner, dockPeer: hudOwner, moved: hudOwner, hudCompanion }, false));
+  assert.equal(stale.panels.find(({ block_id }) => block_id === 'btw')?.stale, true);
   const partial = await refresh(mock, collector, frame({ owner, exits: { ...exits, records: [] },
     moved: { ...hudOwner, session_id: 'new-work', process_ok: false },
     hudOwner: { ...hudOwner, session_label: '🐾 Fleet' },
-    hudCompanion: { ...hudCompanion, block_label: 'rex-pi-hud-service' } }, false));
+    hudCompanion: { ...hudCompanion, block_label: 'rex-pi-hud-service' },
+    btw: { ...btw, block_label: 'rex-pi-btw', process_ok: false } }, false));
   assert.equal(partial.summary.complete_inventory, false);
   assert.deepEqual(partial.panels.map((p) => [p.block_id, p.session_id, p.stale]),
     [['owner', 'work', false], ['moved', 'new-work', true]]);
   assert.deepEqual(partial.panels[0].companions, [{ block_id: 'exits', cwd: layout.foreground.cwd, kind: 'shell', label: 'shell' }]);
+  const departed = first.panels.filter(({ block_id }) => !['owner', 'moved'].includes(block_id));
   assert.deepEqual(partial.events.slice(first.events.length).map(({ kind, panel_key, from, to }) => [kind, panel_key, from, to]),
-    [...first.panels.slice(1, 4).map(({ panel_key, state }) => ['left', panel_key, state, null]),
+    [...departed.map(({ panel_key, state }) => ['left', panel_key, state, null]),
       ['left', JSON.stringify(['local', 'hudCompanion']), 'idle', null]]);
 });
 
@@ -490,12 +528,17 @@ test('Lua HUD exclusions settle omitted blocks and sessions without treating unk
     assert.deepEqual(rejected.panels.map((p) => [p.block_id, p.stale]), before.panels.map((p) => [p.block_id, true]));
   }
 
+  const empty = await refresh(mock, collector, { ...frame({}), excluded_sessions: {}, excluded_blocks: {} });
+  assert.equal(empty.summary.hosts_reachable, 1);
+  assert.equal(empty.summary.complete_inventory, true);
+  assert.deepEqual(empty.panels, []);
+
   // Inspect the exact -e argument. The mock returns wire fixtures rather than executing Lua.
   const { lua } = (await mock.read()).find(({ kind, tag }) => kind === 'poll' && tag === 'start');
   assert.match(lua, /local out = \{[^\n]*excluded_sessions = \{\}[^\n]*excluded_blocks = \{\}/);
   assert.match(lua, /local mobile = "🐾 Fleet · Mobile "/);
   const sessionArm = lua.match(/if label == "🐾 Fleet" or string\.sub\(label, 1, #mobile\) == mobile then([\s\S]*?)\belse\s+local att = observe\("session\.attach"/)?.[1];
-  const blockArm = lua.match(/if block\.creator_name == terminal and string\.sub\(block\.label or "", 1, #"rex-pi-hud"\) == "rex-pi-hud" then([\s\S]*?)\belseif block\.creator_name == terminal then/)?.[1];
+  const blockArm = lua.match(/if block\.creator_name == terminal and\s+\(string\.sub\(block\.label or "", 1, #"rex-pi-hud"\) == "rex-pi-hud" or block\.label == "rex-pi-btw"\) then([\s\S]*?)\belseif block\.creator_name == terminal then/)?.[1];
   assert.match(sessionArm, /out\.excluded_sessions\[session\.session_id\] = true/);
   assert.match(blockArm, /out\.excluded_blocks\[block\.block_id\] = true/);
   assert.doesNotMatch(sessionArm + blockArm, /\b(?:observe|rex\.call)\s*\(/);
@@ -928,7 +971,11 @@ phases:
       getExtensionStatuses: () => statuses, getGitBranch: () => 'work',
     }) },
   };
-  configureBridge({ on: (name, handler) => handlers.set(name, handler) }, {
+  const runtime = { readiness: 'ready', activePersona: { id: 'orchestrator' }, subagents: { inFlightTotal: 1,
+    activeRuns: [{ taskId: 'child-1', personaId: 'auditor', status: 'running', phase: 'tool_running', startedAtMs: now - 2_000,
+      updatedAtMs: now - 1_000, toolCallCount: 2, model: 'example/test-model', thinking: 'medium', activeTool: 'read', liveThinking: false }],
+  } };
+  configureBridge({ on: (name, handler) => handlers.set(name, handler), events: { emit(_name, { reply }) { reply(runtime); } } }, {
     wallClock: () => now, monotonicClock: () => 0,
     createSampler: () => ({ sample: (ts) => ({ ts, cpu_pct: 40, mem_pct: 50 }), resetBaseline() {} }),
     runGit: async () => { throw new Error('No Git telemetry in this fixture'); },
@@ -973,6 +1020,9 @@ phases:
   assert.deepEqual([panel.meta.sid, panel.meta.mesh, panel.meta.tool, panel.meta.last],
     ['session-alice', 'workstation (3)', 'larva_subagent_wait', 'Ready']);
   assert.equal(panel.detail.intent, '📖 Read [redacted]');
+  assert.deepEqual(panel.detail.subagents, [{ id: 'child-1', persona: 'auditor', status: 'running', phase: 'tool_running',
+    started_at: now - 2_000, updated_at: now - 1_000, tool_call_count: 2, model: 'example/test-model',
+    thinking_level: 'medium', active_tool: 'read', thinking: false, age_s: 2 }]);
   assert.deepEqual(panel.detail.in_flight.map(({ id, elapsed_ms }) => [id, elapsed_ms]), [['tool-1', 750]]);
   assert.deepEqual(panel.nunc.slots, [{ id: 'slot', head: '# Note' }]);
   assert.deepEqual([panel.plan.project, panel.plan.complete, panel.plan.active.steps[0].id], ['Build', false, 'test']);
