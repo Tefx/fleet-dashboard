@@ -9,6 +9,7 @@ import { validHostSys } from '../src/core/host-sys.mjs';
 import { personaIcon } from '../src/core/persona.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
 
+export const BRIDGE_BUILD = '0.10.2';
 const MAX_RECORD_BYTES = 1_800;
 const MAX_PLAN_BYTES = 16 * 1024 * 1024;
 const PULSE_MS = 5_000;
