@@ -79,6 +79,7 @@ const PERSONA_SHORT = {
   'gate-reviewer': 'gate',
   'vectl-planner': 'plan',
   executor: 'exec',
+  general: 'gen',
 };
 
 const HOME_DIR = homedir();

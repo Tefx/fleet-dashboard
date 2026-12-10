@@ -382,19 +382,21 @@ test('dual-column layout keeps continuous divider, column-scoped docks, 1-row fo
   const frame = renderCockpit(snapshot, selectPanel(createInitialUiState(), snapshot.panels[0]), { cols: 140, rows: 34 });
   const rows = frame.lines.map(stripVTControlCharacters);
   assert.equal(rows.length, 34);
-  // Continuous vertical divider on every single row from 1..rows.
+  // Continuous vertical divider at exact display column splitCol - 1 on every single row.
   for (const row of rows) {
-    assert.equal(row[frame.layout.splitCol - 1], '│');
+    const idx = row.indexOf('│');
+    assert.ok(idx > 0);
+    assert.equal(visibleWidth(row.slice(0, idx)), frame.layout.splitCol - 1);
   }
-  const left = rows.map((r) => r.slice(0, frame.layout.splitCol - 1)).join('\n');
-  const right = rows.map((r) => r.slice(frame.layout.splitCol)).join('\n');
+  const left = rows.map((r) => r.slice(0, r.indexOf('│'))).join('\n');
+  const right = rows.map((r) => r.slice(r.indexOf('│') + 1)).join('\n');
   assert.match(left, /── Host Telemetry/);
   assert.doesNotMatch(right, /── Host Telemetry/);
   assert.match(right, /── ◈ Cito · 1 unread · 1 route.*\[c:Expand\]/);
   assert.match(right, /Local\s+Remote/);
   assert.doesNotMatch(left, /── ◈ Cito/);
   // Never leave an orphan group heading immediately above Host Telemetry.
-  const leftLines = rows.map((r) => r.slice(0, frame.layout.splitCol - 1).trimEnd());
+  const leftLines = rows.map((r) => r.slice(0, r.indexOf('│')).trimEnd());
   const hostIdx = leftLines.findIndex((line) => line.includes('── Host Telemetry'));
   assert.ok(hostIdx > 0);
   assert.doesNotMatch(leftLines[hostIdx - 1], /^── /);
