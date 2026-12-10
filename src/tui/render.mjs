@@ -340,19 +340,28 @@ function unreadCount(cito, panel) {
   return known.length ? known.reduce((sum, n) => sum + n, 0) : decodeMesh(panel.meta?.mesh)?.unread_count ?? 0;
 }
 
+function tidyHeadline(raw) {
+  return plain(raw)
+    .replace(/^#{1,6}\s+/u, '')
+    .replace(/\*\*|__/g, '')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function curateHeadline(panel) {
   const state = panel.display_state;
   if (state === 'blocked' || state === 'error') {
-    return panel.message || (state === 'blocked' ? 'Waiting for input' : 'Open pane for error details');
+    return tidyHeadline(panel.message || (state === 'blocked' ? 'Waiting for input' : 'Open pane for error details'));
   }
   if (state === 'unattended') return 'Plan has claimed steps with 0 subagents & 0 reminders';
-  if (state === 'idle') return panel.meta?.last || 'Idle';
-  if (panel.meta?.tool) return `🔧 ${panel.meta.tool}`;
+  if (state === 'idle') return tidyHeadline(panel.meta?.last || 'Idle');
+  if (panel.meta?.tool) return `🔧 ${tidyHeadline(panel.meta.tool)}`;
   if (panel.detail?.in_flight?.length) {
     const op = panel.detail.in_flight[0];
-    return `↻ ${op.name || 'Tool'}${op.summary ? ` · ${op.summary}` : ''}`;
+    return `↻ ${op.name || 'Tool'}${op.summary ? ` · ${tidyHeadline(op.summary)}` : ''}`;
   }
-  if (panel.meta?.last) return panel.meta.last;
+  if (panel.meta?.last) return tidyHeadline(panel.meta.last);
   return state === 'done' ? 'Completed turn — ready for review' : '💭 Reasoning…';
 }
 
@@ -676,7 +685,9 @@ function inspectContent(panel, cito, width, nowMs) {
   const branch = detail.git?.branch || meta.branch || '';
   const modelPart = `${meta.model || 'model?'}${meta.think ? `•${meta.think}` : ''}`;
   const locPart = `${panel.session_label || panel.window_label || 'Workspace'}${Number.isSafeInteger(panel.window_index) ? `#${panel.window_index}` : ''}`;
-  const anchor = `${C.bold}${C.white}${repoBase(panel)}${branch ? `:${branch}` : ''}${C.reset} ${C.slate}· ${formatRoleLabel(meta.persona, panel.callsign, false)} · ${modelPart} · ${locPart}${C.reset}`;
+  const archIcon = PERSONA_EMOJI[personaArchetype(meta.persona)] || '🤖';
+  const who = panel.callsign ? `${archIcon} ${panel.callsign}` : formatRoleLabel(meta.persona, '', false);
+  const anchor = `${C.bold}${C.white}${repoBase(panel)}${branch ? `:${branch}` : ''}${C.reset} ${C.slate}· ${who} · ${modelPart} · ${locPart}${C.reset}`;
   const pinned = [truncateStyled(anchor, width)];
 
   const stateColor = STATE_COLOR[panel.display_state] ?? C.slate;
@@ -1044,9 +1055,12 @@ export function renderCockpit(snapshot, ui, { cols, rows }, notice = '', opts = 
   // Cito Dock Bar
   const citoRow = hostDockStartRow + hostDockLines.length;
   const citoUnread = cito.unread_count ?? 0;
+  const citoNames = new Map((cito.actors ?? []).map(({ id, label }) => [id, label]));
   const latestSig = (cito.signals ?? [])[0];
+  const sigFrom = latestSig ? (citoNames.get(latestSig.fromActor) || latestSig.from_label || 'peer') : '';
+  const sigTo = latestSig ? (citoNames.get(latestSig.toActor) || latestSig.to_label || 'peer') : '';
   const citoPulse = latestSig
-    ? ` · ${plain(latestSig.from_label || 'peer')} → ${plain(latestSig.to_label || 'peer')}${latestSig.text ? `: ${tidyIntent(latestSig.text)}` : ''}`
+    ? ` · ${plain(sigFrom)} → ${plain(sigTo)}${latestSig.text ? `: ${tidyIntent(latestSig.text)}` : ''}`
     : '';
   const citoLabel = `${citoUnread > 0 ? C.violet : C.cyan}⇄ Cito${C.reset} ${C.slate}· ${citoUnread > 0 ? `${C.violet}${citoUnread} unread${C.slate}` : '0 unread'} · ${(cito.routes ?? []).length} routes · ${cito.lifecycle}${citoPulse}${C.reset}`;
   const citoBtn = '[c Cito]';
