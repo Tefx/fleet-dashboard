@@ -1608,8 +1608,27 @@ test('Chromium Fleet TV layers a five-person party in remote order and loads onl
         });
         assert.ok(geometry.edge >= .8 && geometry.edge <= .85, JSON.stringify(geometry));
         assert.ok(geometry.offsets.every(px => px < 1), JSON.stringify(geometry));
-        const cutout = await stage.locator('[data-artist="35"] .frame-portrait').evaluate(el => getComputedStyle(el).clipPath);
-        assert.match(cutout, /^polygon\(/);
+        // Probe the painted cutout just below the desk line. Both elbows
+        // should extend onto the table with a gap between the sleeves.
+        const sleeves = await stage.locator('[data-artist="35"] .frame-portrait').evaluate(el => {
+          const figure = el.parentElement;
+          const box = el.getBoundingClientRect();
+          const style = getComputedStyle(figure);
+          const edge = parseFloat(style.transformOrigin.split(' ')[1]) / parseFloat(style.height);
+          const y = box.top + (edge + .055) * box.height;
+          const mirrored = figure.classList.contains('turned');
+          // The mural normally lets all input through to the agent buttons.
+          el.style.pointerEvents = 'auto';
+          try {
+            return [.17, .30, .57].map(fraction => {
+              const x = box.left + box.width * (mirrored ? 1 - fraction : fraction);
+              return document.elementsFromPoint(x, y).includes(el);
+            });
+          } finally {
+            el.style.removeProperty('pointer-events');
+          }
+        });
+        assert.deepEqual(sleeves, [true, false, true]);
         assert.equal(await stage.evaluate(node => {
           const seats = [...node.querySelectorAll('.wstation')];
           return [...node.querySelectorAll('.wfigure')].every((el, i) => {

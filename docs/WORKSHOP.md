@@ -49,6 +49,8 @@ The TV uses the callsign to match a portrait across the stage, network and detai
 
 The worktable has one landscape and drafting surface per theme. Two transparent sheets supply six working poses. Each pose includes the hands and the object they touch. The table occupies the lower 18% of the painting. Each pose has a cutout at the far edge so sleeves and instruments can reach forward. Focus scales the pose around that edge. Books and tools frame the two lower corners.
 
+Sira rests both elbows on the table. The cube casts a static reflection between her sleeves, brighter at night. When adjusting poses, check both facing directions and manual focus. Keep Altair's cuff and Kagu's glove in front of the edge and leave the compass points clear of the status seal.
+
 The original Daedalus, Cyrus and Kagu composition retains its illustrated group scene in that seat order. Other professions and legacy characters share an engraved gallery overlooking the same mountains. The composition follows the roster and never removes a session to complete a picture.
 
 The idle strip shows up to eight portraits and a remainder count. Up to five portraits also have names. Choose the strip to see the full roster. A sleeping agent can return to the stage without changing its character.

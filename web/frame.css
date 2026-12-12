@@ -538,29 +538,79 @@
   --pose-height: .926;
   --hands: 100% 100%, 0% 100%;
 }
+/* The right tip of the mirrored compass needs clearance from the seal. */
+.wall .wtable.wcompact .wstation .wseal { right: -.38em; }
+.wall .wtable.wcompact .wfigure.turned[data-artist="4"] > .frame-portrait {
+  transform: translateX(-4%) scaleX(-1);
+}
+.wall .wtable[data-size="5"] .wfigure.turned[data-artist="4"] > .frame-portrait {
+  transform: translateX(-8%) scaleX(-1);
+}
+/* Sira's forearms rest in front of the trailing mantle. The light on
+   the cloth follows the portrait. Its reflection sits behind the elbows. */
+.wall .wtable .wmural .wfigure[data-artist="35"] {
+  --pose-top: .052;
+  --pose-height: .925;
+  --hands: 100% var(--reach), 77% var(--reach), 79% 87%, 79.5% 91%, 78% 94%,
+    74% 96%, 67% 97%, 60% 98%, 49% 98%, 43% 96%, 38% 94%, 34.5% 91%,
+    32.5% 88%, 31% 84%, 30% var(--reach), 29% var(--reach), 28.5% 89%,
+    27% 93%, 25% 95.5%, 21% 97.2%, 16% 96.5%, 10% 95%, 6% 93%,
+    3% 90%, 2% 87%, 2% var(--reach), 0% var(--reach);
+  --reflection: .34;
+}
+/* Keep the raised cube clear of a neighbor's hat when facing right. */
+.wall .wtable .wmural .wfigure[data-artist="35"].turned:not(.lifted) { z-index: 1; }
+.wall.dark .wtable .wmural .wfigure[data-artist="35"] { --reflection: .59; }
+.wall .wtable .wmural .wfigure[data-artist="35"]:before {
+  content: '';
+  position: absolute;
+  height: 24%;
+  bottom: -7%;
+  background:
+    radial-gradient(ellipse 16% 15% at 17% 56%, rgba(10,8,19,.86), transparent),
+    radial-gradient(ellipse 25% 14% at 60% 58%, rgba(10,8,19,.88), transparent),
+    radial-gradient(ellipse 19% 6% at 30% 66%, rgba(178,246,255,var(--reflection)), transparent),
+    radial-gradient(ellipse 32% 34% at 30% 56%, rgba(38,166,255,var(--reflection)), transparent);
+}
+.wall .wtable .wmural .wfigure[data-artist="35"].turned:before { transform: scaleX(-1); }
+.wall .wtable .wmural .wfigure[data-artist="35"] > .frame-portrait:after {
+  content: '';
+  position: absolute;
+  top: 16%; left: 0; width: 58%; height: 84%;
+  opacity: var(--reflection);
+  background:
+    radial-gradient(ellipse 39% 31% at 37% 35%, rgba(83,229,255,.62), transparent),
+    radial-gradient(ellipse 38% 27% at 50% 81%, rgba(53,209,255,.46), transparent);
+}
 .wall .wtable .wmural .wfigure[data-artist="24"] {
-  --hands: 100% var(--reach), 88% var(--reach), 92% 86%, 86% 88%, 79% 86%,
-    74% 84%, 69% 86%, 52% 99%, 42% 90%, 38% 86%, 37% var(--reach), 0% var(--reach);
+  --pose-top: .056;
+  --pose-height: .94;
+  --hands: 100% var(--reach), 89% var(--reach), 89% 85%, 87% 87%, 83% 88%,
+    79% 87%, 76% 84.5%, 69% 85%, 52% 99%, 45% 96%, 39% 89%,
+    37% 95%, 35% 98%, 31% 99%, 24% 97%, 19% 96%, 14% 93%, 11% 89%, 8% var(--reach), 0% var(--reach);
 }
 .wall .wtable .wmural .wfigure[data-artist="5"] {
-  --pose-top: .085;
+  --pose-top: .108;
   --pose-height: .971;
   z-index: 3;
-  --hands: 100% var(--reach), 67% var(--reach), 62% 81%,
-    57% 87%, 54% 99%, 0% 100%;
+  --hands: 100% var(--reach), 81% var(--reach), 79.5% 74.5%, 73% 74.8%,
+    68% 74.3%, 65% var(--reach), 62% 75%, 65% 76.7%, 64% 79.5%, 57% 87%, 54% 99%, 0% 100%;
 }
 .wall .wtable .wmural .wfigure.lifted {
   z-index: 4;
   transform: scale(1.035);
   filter: drop-shadow(.18em .26em .13em rgba(20,15,10,.57));
 }
+.wall .wtable[data-size="5"] .wmural { --pose-width: 122%; }
+.wall .wtable .wmural .wfigure[data-artist="35"]:before,
 .wall .wtable .wmural .wfigure > .frame-portrait {
-  width: 114%; max-width: calc(var(--scene) * 1.05);
+  width: var(--pose-width, 114%); max-width: calc(var(--scene) * 1.05);
   left: -50%; right: -50%; margin: auto;
+}
+.wall .wtable .wmural .wfigure > .frame-portrait {
   background: var(--artisan) var(--offset) center / var(--spread) 100% no-repeat;
   clip-path: polygon(0 0, 100% 0, var(--hands));
 }
-.wall .wtable[data-size="5"] .wmural .wfigure > .frame-portrait { width: 122%; }
 .wall .wstage:not(.wfeatured) .wstation.ring .station-pilot > .frame-portrait {
   transform: translateY(-.08em) scale(1.06);
   filter: drop-shadow(.08em .16em .12em rgba(28, 18, 12, .4));
