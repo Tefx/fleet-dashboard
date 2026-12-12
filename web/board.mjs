@@ -60,9 +60,40 @@ function editedAtHandoff(before, after) {
     revised === (after.done_steps - after.rem_done_steps) - (before.done_steps - before.rem_done_steps);
 }
 
-function samePlan(owner, observer, phaseHorizon) {
+// The last update from a sleeping checkout can predate edits to both the
+// completed lead and the remaining queue. Only fold an older, untouched
+// queue into a live owner. The caller checks checkout, branch, named tail,
+// common phase totals, pipeline order and uniqueness of the owner.
+function dormantQueue(owner, observers, phaseHorizon) {
+  const after = owner.plan, first = observers[0].plan.active?.id;
+  if (owner.stale || !Number.isFinite(owner.age_sec) || !first || !after.last_phase.total) return false;
+  if (after.active?.id === first || after.pipeline?.some(p => p.id === first) ||
+      after.parallel?.some(p => p.id === first) ||
+      after.phases?.some(p => p.id === first && p.status !== 'done' && p.status !== 'completed')) return false;
+  const coherent = p => [p.total_steps, p.done_steps, p.rem_total_steps, p.rem_done_steps, p.done_phases]
+    .every(n => Number.isSafeInteger(n) && n >= 0) &&
+    p.done_phases + (p.pipeline?.length || 0) + (p.more_phases || 0) === p.total_phases &&
+    p.rem_done_steps <= p.rem_total_steps && p.rem_total_steps <= p.total_steps &&
+    p.total_steps - p.rem_total_steps === p.done_steps - p.rem_done_steps;
+  const pending = phase => phase?.id === first && phase.status === 'pending' && !phase.claimed && !phase.done;
+  return coherent(after) && observers.every(p => {
+    const before = p.plan;
+    return isResting(p) && Number.isFinite(p.age_sec) && p.age_sec > owner.age_sec &&
+      (p.meta?.branch || p.branch) === (owner.meta?.branch || owner.branch) &&
+      before.last_phase?.id === after.last_phase.id && before.last_phase.name === after.last_phase.name &&
+      before.last_phase.total === after.last_phase.total && before.total_phases === after.total_phases && coherent(before) &&
+      !before.complete && before.more_phases > 0 && pending(before.active) && pending(before.pipeline?.[0]) &&
+      before.rem_done_steps === 0 && before.rem_claimed_steps === 0 &&
+      !before.parallel_count && !phaseHorizon(before).parallel?.length &&
+      after.done_phases > before.done_phases && after.total_steps > before.total_steps &&
+      before.active.total > 0 && after.done_steps - after.rem_done_steps >= before.done_steps + before.active.total;
+  });
+}
+
+function samePlan(owner, observers, phaseHorizon) {
+  const observer = observers[0];
   const a = owner.plan, b = observer.plan;
-  // An edit must explain the entire difference in one phase.
+  // Active reports need an edit that accounts for the entire difference.
   const deltaSteps = a.total_steps - b.total_steps;
   const total = (phase) => phase.total ?? phase.total_steps;
   let edited;
@@ -79,7 +110,7 @@ function samePlan(owner, observer, phaseHorizon) {
     } else {
       const branch = p => p.meta?.branch || p.branch;
       if (!branch(owner) || branch(owner) !== branch(observer) ||
-          !(editedAtHandoff(a, b) || editedAtHandoff(b, a))) return false;
+          !(editedAtHandoff(a, b) || editedAtHandoff(b, a) || dormantQueue(owner, observers, phaseHorizon))) return false;
     }
   }
   if (a.last_phase?.id && b.last_phase?.id && a.last_phase.id !== b.last_phase.id) return false;
@@ -185,7 +216,7 @@ export function projects(panels, planTools, recentFor) {
   for (const [key, observers] of byKey) {
     if (orchestrator(observers[0])) continue;
     const candidates = owners.get(checkout(observers[0])) || [];
-    const matches = candidates.filter((group) => samePlan(group[0], observers[0], planTools.phaseHorizon));
+    const matches = candidates.filter((group) => samePlan(group[0], observers, planTools.phaseHorizon));
     if (matches.length !== 1) continue;
     matches[0].push(...observers);
     byKey.delete(key);

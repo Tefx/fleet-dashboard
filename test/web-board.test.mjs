@@ -232,6 +232,44 @@ test('a handoff can reconcile an edit to a now completed phase across two trunca
   }
 });
 
+test('an idle untouched queue can lag edits in both completed and open work across hosts', () => {
+  const owner = report('lead', 'orchestrator', 'workshop', 30);
+  const peer = report('reader', 'software-architect', 'workshop', 12, 'runner');
+  const tail = { id: 'ship', name: 'Release', total: 7 };
+  const active = { id: 'build', status: 'in_progress', total: 8, done: 4, claimed: 1 };
+  const prior = { id: 'design', status: 'pending', total: 5, done: 0, claimed: 0 };
+  Object.assign(owner, { age_sec: 12, display_state: 'working' });
+  Object.assign(peer, { age_sec: 3600, display_state: 'idle' });
+  owner.meta.branch = peer.meta.branch = 'main';
+  // Two steps were added to design, one to the open queue.
+  Object.assign(owner.plan, { done_phases: 98, total_steps: 44, rem_total_steps: 25, rem_done_steps: 11,
+    active, pipeline: [active], more_phases: 2, last_phase: tail });
+  Object.assign(peer.plan, { done_phases: 97, total_steps: 41, rem_total_steps: 29, rem_done_steps: 0,
+    rem_claimed_steps: 0, active: prior, pipeline: [prior], more_phases: 3, last_phase: tail });
+  const rows = board([peer, owner]);
+  assert.deepEqual(rows.map(r => r.observers), [[owner, peer]]);
+  assert.equal(rows[0].plan, owner.plan);
+  assert.equal(rows[0].key, planTools.planKey(owner));
+  for (const fields of [{ display_state: 'working' }, { age_sec: 10 }, { age_sec: undefined },
+    { meta: { ...peer.meta, branch: 'other' } }, { host_id: 'runner', cwd: '/other' }]) {
+    assert.equal(board([owner, { ...peer, ...fields }]).length, 2);
+  }
+  for (const changes of [{ rem_claimed_steps: 1 }, { rem_total_steps: 30 }, { more_phases: 2 },
+    { parallel_count: 1 }, { last_phase: { ...tail, total: 6 } }, { active: { ...prior, status: 'active' } },
+    { pipeline: [{ ...prior, claimed: 1 }] }, { parallel: [active] }]) {
+    assert.equal(board([owner, { ...peer, plan: { ...peer.plan, ...changes } }]).length, 2);
+  }
+  const second = { ...owner, host_id: 'second', panel_key: 'another' };
+  assert.equal(board([owner, second, peer]).length, 3);
+  assert.equal(board([owner, peer, { ...peer, panel_key: 'busy', display_state: 'working' }]).length, 2);
+  const divergent = { ...peer, panel_key: 'divergent', plan: { ...peer.plan, total_phases: 120, more_phases: 22 } };
+  assert.equal(board([owner, peer, divergent]).length, 2);
+  for (const changes of [{ pipeline: [active, prior], more_phases: 1 },
+    { parallel: [{ ...prior, status: 'active' }] }, { phases: [prior] }]) {
+    assert.equal(board([peer, { ...owner, plan: { ...owner.plan, ...changes } }]).length, 2);
+  }
+});
+
 test('a shared fragment cannot override contradictions in a remote plan or disambiguate two suitable owners', () => {
   const owner = report('owner', 'vectl-orchestrator', 'service', 646);
   const peer = report('peer', 'software-architect', 'service', 644, 'runner');

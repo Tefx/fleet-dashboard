@@ -475,76 +475,92 @@
 }
 .wall .wfeatured[data-size="1"] .wfigure, .wall .wfeatured[data-size="2"] .wfigure { flex: 0 1 calc(var(--scene) * .86); }
 .wall .wfeatured[data-size="1"] .wmural, .wall .wfeatured[data-size="2"] .wmural { justify-content: center; }
-/* The work surface starts 64% down the painting. Hands and instruments
-   land on the paper at different depths, independently of the name row. */
+/* The far edge is at 63.54% in both paintings. Keep it aligned with the
+   silhouette cutouts and the focus pivot as the mural changes height. */
 .wall .wtable .wmural {
-  background: var(--frame-atelier-day) center / 100% 100% no-repeat;
+  --desk: .82;
+  background: var(--frame-atelier-day) center top / 100% calc(100% * var(--desk) / .6354) no-repeat;
   justify-content: center;
+  align-items: flex-start;
 }
 .wall.dark .wtable .wmural { background-image: var(--frame-atelier-night); }
 .wall .wtable.wcompact { --canvas-height: 20.2em; }
 .wall .wtable[data-size="5"] { --canvas-height: 18.6em; }
+/* Place the two ends of the tool sheet at their original aspect ratio.
+   Leave the central drafting area free for the open charts. */
+.wall .wtable .wmural:before,
 .wall .wtable .wmural:after {
   position: absolute;
   content: '';
-  bottom: 0; left: 0; width: 100%; height: 20%;
-  background: var(--frame-tools) center bottom / 100% 100% no-repeat;
-  z-index: 3;
+  bottom: -1.6%;
+  width: calc(var(--scene) * .73);
+  height: 15.5%;
+  background: var(--frame-tools) left bottom / auto 100% no-repeat;
+  z-index: 5;
 }
+.wall .wtable .wmural:before { left: 0; }
+.wall .wtable .wmural:after { right: 0; background-position: right bottom; }
 .wall .wtable .wmural .wfigure {
-  height: 82%;
-  margin-bottom: calc(var(--scene) * .09);
-  max-width: calc(var(--scene) * .84);
+  --pose-top: .07;
+  --pose-height: .98;
+  --reach: calc(100% * (var(--desk) - var(--pose-top)) / var(--pose-height));
+  --hands: 100% var(--reach), 0% var(--reach);
+  height: calc(100% * var(--pose-height));
+  top: calc(100% * var(--pose-top));
+  margin-bottom: 0;
+  max-width: calc(var(--scene) * .95);
+  transform-origin: 50% var(--reach);
+  filter: drop-shadow(.03em .09em .055em rgba(45,22,9,.57));
+  z-index: 0;
 }
-.wall .wtable .wmural .wfigure[data-artist="1"],
-.wall .wtable .wmural .wfigure[data-artist="35"] {
-  height: 81%;
-  margin-bottom: calc(var(--scene) * .135);
-}
-.wall .wtable .wmural .wfigure[data-artist="4"] {
-  height: 86%;
-  margin-bottom: calc(var(--scene) * .092);
-}
-.wall .wtable .wmural .wfigure[data-artist="5"] {
-  height: 83%;
-  margin-bottom: calc(var(--scene) * .055);
-}
-.wall .wtable .wmural .wfigure:nth-child(even) { z-index: 0; }
 /* Very tall work summaries can reduce illustration height. Each artisan
    must still sit over the corresponding hit target and callsign. */
 .wall .wtable[data-size="2"] .wmural .wfigure { min-width: 24%; }
 .wall .wtable[data-size="3"] .wmural .wfigure { min-width: 26%; }
 .wall .wtable[data-size="4"] .wmural .wfigure { min-width: 21%; }
 .wall .wtable[data-size="5"] .wmural .wfigure { min-width: 18%; }
-.wall .wtable .wmural .wfigure[data-artist="1"],
-.wall .wtable .wmural .wfigure[data-artist="5"] { z-index: 1; }
-.wall .wtable .wmural .wfigure.lifted {
-  z-index: 2;
-  transform: translateY(-1%);
-  filter: none;
+/* Only the sleeves, charts and instruments reach across the far edge.
+   These points are relative to each unmirrored pose on the two sheets. */
+.wall .wtable .wmural .wfigure[data-artist="0"] {
+  z-index: 1;
+  --hands: 100% 100%, 63% 100%, 55% 94%, 49% 87.5%, 43% 87.7%, 38% 86.5%,
+    35% 83.5%, 33% 80%, 32% 85%, 30% 90%, 26% 95%, 22% 98%, 17% 94%, 14% 87%, 16% var(--reach), 0% var(--reach);
 }
-.wall .wtable .wmural .wfigure:before {
-  content: '';
-  position: absolute;
-  left: -50%; right: -50%; margin: auto; bottom: -1%;
-  width: 118%; max-width: var(--scene); height: 13%;
-  background: radial-gradient(ellipse, rgba(61,25,8,.62), rgba(73,32,8,.24) 53%, transparent 71%);
+.wall .wtable .wmural .wfigure[data-artist="1"] {
+  --pose-top: .045;
+  --pose-height: .96;
+  z-index: 2;
+  --hands: 100% 99%, 65.7% 99%, 65.7% 85.6%, 72% 83%, 74% var(--reach), 38% var(--reach),
+    35% 84%, 30% 88%, 21% 91%, 9% 90%, 6% 86%, 7% var(--reach), 0% var(--reach);
+}
+.wall .wtable .wmural .wfigure[data-artist="4"] {
+  --pose-top: .041;
+  --pose-height: .926;
+  --hands: 100% 100%, 0% 100%;
+}
+.wall .wtable .wmural .wfigure[data-artist="24"] {
+  --hands: 100% var(--reach), 88% var(--reach), 92% 86%, 86% 88%, 79% 86%,
+    74% 84%, 69% 86%, 52% 99%, 42% 90%, 38% 86%, 37% var(--reach), 0% var(--reach);
+}
+.wall .wtable .wmural .wfigure[data-artist="5"] {
+  --pose-top: .085;
+  --pose-height: .971;
+  z-index: 3;
+  --hands: 100% var(--reach), 67% var(--reach), 62% 81%,
+    57% 87%, 54% 99%, 0% 100%;
+}
+.wall .wtable .wmural .wfigure.lifted {
+  z-index: 4;
+  transform: scale(1.035);
+  filter: drop-shadow(.18em .26em .13em rgba(20,15,10,.57));
 }
 .wall .wtable .wmural .wfigure > .frame-portrait {
-  width: 110%; max-width: calc(var(--scene) * .95);
+  width: 114%; max-width: calc(var(--scene) * 1.05);
   left: -50%; right: -50%; margin: auto;
-  filter: drop-shadow(.04em .16em .065em rgba(45,22,9,.59));
   background: var(--artisan) var(--offset) center / var(--spread) 100% no-repeat;
-  clip-path: none;
+  clip-path: polygon(0 0, 100% 0, var(--hands));
 }
-.wall .wtable[data-size="5"] .wmural .wfigure > .frame-portrait { width: 119%; }
-/* Resize the absolute ink layer from the source. Scaling an already
-   shadowed bitmap with a second filter softens faces on TV engines. */
-.wall .wtable .wmural .wfigure.lifted > .frame-portrait {
-  width: 114%; max-width: calc(var(--scene) * .985); height: 103.5%;
-  filter: drop-shadow(.19em .4em .17em rgba(20,15,10,.62));
-}
-.wall .wtable[data-size="5"] .wmural .wfigure.lifted > .frame-portrait { width: 123%; }
+.wall .wtable[data-size="5"] .wmural .wfigure > .frame-portrait { width: 122%; }
 .wall .wstage:not(.wfeatured) .wstation.ring .station-pilot > .frame-portrait {
   transform: translateY(-.08em) scale(1.06);
   filter: drop-shadow(.08em .16em .12em rgba(28, 18, 12, .4));

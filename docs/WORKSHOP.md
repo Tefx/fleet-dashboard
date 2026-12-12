@@ -47,7 +47,9 @@ The TV uses the callsign to match a portrait across the stage, network and detai
 | Forgemaster | Kagu, the smith at the anvil | |
 | General | Altair, the hooded navigator | |
 
-The worktable has one landscape and drafting surface per theme. Two transparent sheets supply six working poses. Each pose includes the hands and the object they touch. A separate strip of instruments overlaps the sleeves. The original Daedalus, Cyrus and Kagu composition retains its illustrated group scene in that seat order. Other professions and legacy characters share an engraved gallery overlooking the same mountains. The composition follows the roster and never removes a session to complete a picture.
+The worktable has one landscape and drafting surface per theme. Two transparent sheets supply six working poses. Each pose includes the hands and the object they touch. The table occupies the lower 18% of the painting. Each pose has a cutout at the far edge so sleeves and instruments can reach forward. Focus scales the pose around that edge. Books and tools frame the two lower corners.
+
+The original Daedalus, Cyrus and Kagu composition retains its illustrated group scene in that seat order. Other professions and legacy characters share an engraved gallery overlooking the same mountains. The composition follows the roster and never removes a session to complete a picture.
 
 The idle strip shows up to eight portraits and a remainder count. Up to five portraits also have names. Choose the strip to see the full roster. A sleeping agent can return to the stage without changing its character.
 

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 
-const EXPECTED_BUILD = '0.12.1';
+const EXPECTED_BUILD = '0.12.2';
 const LOADED_MTIME = Symbol.for('fleet.rexStatusBridge.loadedMtime');
 const implPath = join(dirname(fileURLToPath(import.meta.url)), 'rex-status-bridge.mjs');
 const mtimeMs = (() => { try { return statSync(implPath).mtimeMs; } catch { return 0; } })();

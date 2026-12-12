@@ -1591,6 +1591,25 @@ test('Chromium Fleet TV layers a five-person party in remote order and loads onl
         await assertStationAlignment(stage, 5);
         await page.keyboard.press('ArrowRight');
         await stage.locator('.wfigure.lifted').waitFor();
+        // The original desk starts at row 460 in each 724px landscape.
+        // Check its rendered position even for the scaled, focused seat.
+        const geometry = await stage.locator('.wmural').evaluate(mural => {
+          const style = getComputedStyle(mural);
+          const edge = parseFloat(style.backgroundSize.split(' ')[1]) / 100 * 460 / 724;
+          const box = mural.getBoundingClientRect();
+          const line = box.top + (box.height - parseFloat(style.borderBottomWidth)) * edge;
+          const offsets = [...mural.querySelectorAll('.wfigure')].map(el => {
+            const pose = getComputedStyle(el);
+            const origin = parseFloat(pose.transformOrigin.split(' ')[1]) / parseFloat(pose.height);
+            const rect = el.getBoundingClientRect();
+            return Math.abs(rect.top + rect.height * origin - line);
+          });
+          return { edge, offsets };
+        });
+        assert.ok(geometry.edge >= .8 && geometry.edge <= .85, JSON.stringify(geometry));
+        assert.ok(geometry.offsets.every(px => px < 1), JSON.stringify(geometry));
+        const cutout = await stage.locator('[data-artist="35"] .frame-portrait').evaluate(el => getComputedStyle(el).clipPath);
+        assert.match(cutout, /^polygon\(/);
         assert.equal(await stage.evaluate(node => {
           const seats = [...node.querySelectorAll('.wstation')];
           return [...node.querySelectorAll('.wfigure')].every((el, i) => {
