@@ -1556,6 +1556,63 @@ test('Chromium Fleet TV keeps role and status visible above tasks with three wor
   }));
 });
 
+test('Chromium Fleet TV keeps a wrapped plan above the handoff when text metrics change at a fixed viewport', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => {
+  const task = 'Consolidate client views and verify deletion';
+  const initialInventory = {
+    spotlightPlan: { ...plan, project: 'Client', total_phases: 3, total_steps: 8, rem_total_steps: 7,
+      rem_claimed_steps: 2, more_phases: 1,
+      active: { ...active, name: 'Native client rebuild and release verification',
+        steps: active.steps.map(s => s.status === 'claimed' ? { ...s, name: task } : s) },
+      pipeline: [{ ...active, steps: undefined }] },
+    panelState: 'sub_wait', blockedKind: null, intent: goal,
+    editInventory({ panels }, host) {
+      const worker = panels['agent-1'];
+      for (const id of Object.keys(panels)) {
+        if (host !== 'buildbox' || !['panel', 'agent-0', 'agent-2', 'agent-3', 'agent-4', 'agent-5'].includes(id))
+          delete panels[id];
+      }
+      if (host !== 'buildbox') return;
+      for (const [i, persona] of ['architect', 'forgemaster'].entries()) {
+        panels[persona] = { ...worker, window_id: persona, window_index: 12 + i,
+          records: worker.records.map(r => r.id === 'pi/meta' ?
+            { ...r, msg: JSON.stringify({ ...JSON.parse(r.msg), sid: persona, persona }) } : r) };
+      }
+    },
+  };
+  return withHub({ rich: true, initialInventory }, ({ base }) => withChromium(async browser => {
+    for (const [width, height] of [[1280, 720], [1920, 1080], [3840, 2160]]) {
+      await withPage(browser, [width, height, true, 1, false], async page => {
+        await openFleet(page, base, '?mode=tv&theme=light');
+        const stage = page.locator('.wstage.wfeatured');
+        const owner = stage.locator('.wstation').filter({ hasText: task });
+        await owner.locator('.wstatement').waitFor();
+        assert.match(await owner.locator('.wparallel').textContent(), /1 claim elsewhere/);
+        assert.equal(await owner.locator('.wcontext > .wflex:visible').count(), 4);
+        const heightOfMural = () => stage.locator('.wmural').evaluate(el => el.clientHeight);
+        const before = await heightOfMural();
+        await assertStationAlignment(stage, 4);
+        // Change the actual line boxes without a new snapshot or resize event.
+        const type = await page.addStyleTag({ content:
+          '.wfeatured .plan-owner .wstatement { line-height: 1.65 !important; letter-spacing: .1em }' });
+        await page.waitForFunction(h => document.querySelector('.wmural').clientHeight < h, before);
+        await assertStationAlignment(stage, 4);
+        assert.ok(await owner.evaluate(el => {
+          const task = el.querySelector('.wstatement');
+          const box = task.getBoundingClientRect();
+          const notes = el.querySelector('.wcontext').getBoundingClientRect();
+          return box.height > parseFloat(getComputedStyle(task).lineHeight) * 1.9 &&
+            box.bottom + 4 < notes.top && notes.bottom < el.getBoundingClientRect().bottom;
+        }));
+        await type.evaluate(el => el.remove());
+        await page.waitForFunction(h => document.querySelector('.wmural').clientHeight === h, before);
+        await assertStationAlignment(stage, 4);
+      });
+    }
+  }));
+});
+
 test('Chromium Fleet TV layers a five-person party in remote order and loads only the current edition', {
   skip: !playwrightModule, timeout: 25_000,
 }, () => {
@@ -1588,6 +1645,12 @@ test('Chromium Fleet TV layers a five-person party in remote order and loads onl
         await stage.locator('.wfigure').nth(4).waitFor();
         assert.deepEqual((await stage.locator('.wstrong').allTextContents()).sort(),
           ['Cyrus', 'Daedalus', 'Kagu', 'Nzinga', 'Sira']);
+        const seats = await stage.locator('.wfigure').evaluateAll(figures =>
+          figures.map(el => [el.dataset.artist, el.classList.contains('turned')]));
+        assert.deepEqual(seats[0], ['5', true]);
+        assert.deepEqual(seats.slice(1, 3).map(([id]) => id).sort(), ['35', '4']);
+        assert.deepEqual(seats.slice(3).map(([id]) => id).sort(), ['0', '1']);
+        assert.deepEqual(seats.map(([, turned]) => turned), [true, true, false, true, true]);
         await assertStationAlignment(stage, 5);
         await page.keyboard.press('ArrowRight');
         await stage.locator('.wfigure.lifted').waitFor();

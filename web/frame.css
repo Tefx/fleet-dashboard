@@ -300,7 +300,11 @@
 .wall .wstation .wcompanions .pilot { width: 1.5em; height: 1.5em; border: 1px solid var(--bg); margin-left: -.26em; }
 
 /* The foreground is a row of independently addressed cast members. */
-.wall .wfeatured { --scene: max(6em, calc(var(--canvas-height) - var(--trim, 0px))); --canvas-height: 21.45em; --figure-size: 20em; }
+.wall .wfeatured {
+  --canvas-height: 21.45em;
+  --figure-size: 20em;
+  --scene: max(6em, min(var(--canvas-height), var(--scene-room, 100vh)));
+}
 .wall .wfeatured.wpaged .wmural { top: 2.34em; }
 .wall .wfeatured.wpaged, .wall .wfeatured.has-idle:not(.wcompact) { --canvas-height: 20em; }
 .wall .wdocked .wfeatured.has-idle:not(.wpaged):not(.wcompact) { --canvas-height: 21.45em; }
@@ -394,7 +398,8 @@
     19.9% 86.3%, 15.4% 89.1%, 19.5% 96.1%);
 }
 .wall .wfeatured .wstation {
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  /* A wrapped task must push its notes down even before the mural is fitted. */
+  grid-template-rows: max-content minmax(max-content, 1fr) max-content;
   gap: .56em;
   padding: 0 .78em .36em;
   border: 0;
@@ -642,7 +647,7 @@
 .wall .wfeatured.wcompact .wcontext .wteam-label .wcut, .wall .wfeatured .wcontext .wintent .wcut {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
 }
-.wall .wfeatured .wlinework { grid-auto-rows: max-content; align-content: start; gap: .47em .25em; min-height: 0; }
+.wall .wfeatured .wlinework { grid-auto-rows: max-content; align-self: start; gap: .47em .25em; }
 .wall .wfeatured .wstation:not(.plan-owner) .wlinework { grid-template-columns: minmax(0,1fr); }
 .wall .wfeatured:not(.wcompact) .wstation:not(.plan-owner) .wstatement { margin-top: 1.11em; }
 .wall .wfeatured .wstation:not(.plan-owner) .wmeta { margin-top: .16em; }

@@ -609,13 +609,6 @@ export function createWall(context) {
     }
     if (group === 'persona' && rows.length <= capacity && context.board.workshopOrder) {
       rows = context.board.workshopOrder(rows, snapshot.cito, projects, layout.stageLayout(rows.length, seats(rows)).columns);
-      // Give a lone plan owner the middle of the mural. Never break a
-      // persona group, move a user-selected ordering or reorder the inventory.
-      if (rows.length === 3 && associated(rows[0])?.owner === rows[0] &&
-          !rows.slice(1).some(p => associated(p)?.owner === p) &&
-          rows.every(p => captions.get(p)?.size === 1)) {
-        [rows[0], rows[1]] = [rows[1], rows[0]];
-      }
     }
     if (rows.length !== oldCount || rows[oldIndex]?.panel_key !== selected?.panel_key) preferredX = null;
   }
@@ -1192,6 +1185,7 @@ export function createWall(context) {
     const keys = items.map(item => JSON.stringify({ ...item, elapsed: Boolean(item.elapsed) }));
     if (reframe || keys.some((key, i) => key !== stations[i].key)) {
       measuredScene = null;
+      sceneObserver?.disconnect();
       let band = 0, first = 0;
       const nodes = items.map((item, local) => {
         const i = start + local;
@@ -1308,6 +1302,12 @@ export function createWall(context) {
         }
         replace(stage, !wide || paging ? heading : null, mural, ...nodes);
       }
+      if (featured && sceneObserver) {
+        for (const { row } of stations) {
+          sceneObserver.observe(row);
+          for (const part of row.querySelectorAll('.wagent-label, .wlinework, .wcontext')) sceneObserver.observe(part);
+        }
+      }
     }
     const selectedIndex = at();
     let active;
@@ -1384,22 +1384,35 @@ export function createWall(context) {
     }
   }
 
-  // Long phases, a second row of hosts and the temporary page bar compete
-  // for the same space. Size the one shared illustration from the tightest
-  // seat, only after a content or geometry change.
-  let measuredScene, sceneTrim = 0;
+  // TV engines can underreport scroll overflow. Measure the natural text
+  // boxes and resize only the shared painting to avoid a feedback loop.
+  let measuredScene, sceneRoom;
+  const sceneObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    if (destroyed || quiet || !mural) return;
+    const previous = sceneRoom;
+    measuredScene = null;
+    fitScene();
+    if (previous !== sceneRoom) workshop();
+  }) : null;
   function fitScene() {
     if (!stage.classList.contains('wfeatured') || !stage.clientHeight) return;
     const key = [stageKey, stage.clientHeight, stage.clientWidth];
     if (measuredScene && key.every((value, i) => value === measuredScene[i])) return;
     measuredScene = key;
-    if (sceneTrim) stage.style.setProperty('--trim', '0px');
-    let excess = 0;
-    for (const work of stage.querySelectorAll('.wlinework')) {
-      excess = Math.max(excess, work.scrollHeight - work.clientHeight);
+    let room = Infinity;
+    for (const { row } of stations) {
+      const style = getComputedStyle(row);
+      const pilot = row.querySelector('.station-pilot').getBoundingClientRect();
+      const work = row.querySelector('.wlinework').getBoundingClientRect();
+      const notes = row.querySelector('.wcontext').getBoundingClientRect();
+      // The work bottom already includes the name, role and both upper gaps.
+      const fixed = work.bottom - pilot.bottom + notes.height + parseFloat(style.rowGap) + parseFloat(style.paddingBottom);
+      room = Math.min(room, row.getBoundingClientRect().height - fixed);
     }
-    sceneTrim = excess > 1 ? excess + 2 : 0;
-    if (sceneTrim) stage.style.setProperty('--trim', sceneTrim + 'px');
+    const limit = Math.floor(room) - 2;
+    if (!Number.isFinite(limit) || limit === sceneRoom) return;
+    sceneRoom = limit;
+    stage.style.setProperty('--scene-room', limit + 'px');
   }
 
   // The host strip can change the floor height. Draw only after it has been
@@ -1419,7 +1432,7 @@ export function createWall(context) {
       c.routes?.map(r => [r.from, r.to, r.bidirectional, r.recent, Boolean(r.unread)]),
       stage.classList.contains('wfeatured') && stations.map(station => station.alerts),
     ]);
-    const key = [stageKey, routes, stale, sceneTrim, mapSize, viewportKey, selected?.panel_key];
+    const key = [stageKey, routes, stale, sceneRoom, mapSize, viewportKey, selected?.panel_key];
     if (workshopKey && key.every((part, i) => part === workshopKey[i])) return;
     workshopKey = key;
     context.network.drawWorkshop?.(stage, stale ? { ...c, stale } : c, selected || null);
@@ -1714,7 +1727,7 @@ export function createWall(context) {
   on(document, 'keydown', commandEvent);
   on(window, 'resize', resize);
   on(scroll, 'scroll', cues);
-  on(document, 'visibilitychange', () => refresh());
+  on(document, 'visibilitychange', () => { measuredScene = null; refresh(); });
   if (embedded) {
     on(window, 'message', receive);
     on(window, 'blur', () => { overlay = true; refresh(); });
@@ -1727,6 +1740,7 @@ export function createWall(context) {
 
   function destroy() {
     destroyed = true;
+    sceneObserver?.disconnect();
     for (const off of listeners) off();
     clearInterval(clockTick);
     hideGuide();

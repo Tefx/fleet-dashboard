@@ -448,6 +448,13 @@ function missionScope(p, key, peers) {
   return folder(p, depth);
 }
 
+// Seat whole persona groups before arranging collaborators within them.
+function personaRank([, members, , key]) {
+  if (key === 'forgemaster') return 0;
+  if (['software-architect', 'architect', 'arch'].includes(key)) return 1;
+  return key === 'vectl-orchestrator' || members.some(orchestrator) ? 2 : 3;
+}
+
 // Tuples are [caption, panels, stable fold ID, grouping key]. All mutations
 // stay on new arrays, so filtering or arranging a grid never edits a snapshot.
 export function groupPanels(panels, group = 'persona', roleName) {
@@ -470,11 +477,10 @@ export function groupPanels(panels, group = 'persona', roleName) {
   if (group === 'persona') clarify(groups, (_, key) => key);
   if (group === 'session') clarify(groups, (p) => p.session_id === p.session_label ? null : p.session_id);
   clarify(groups);
-  const leads = (g) => g[1].some(orchestrator);
   return groups.sort((a, b) => {
     if (group === 'urgency') return a[3] - b[3];
-    if (group === 'persona' && leads(a) !== leads(b)) return leads(a) ? -1 : 1;
-    return byName(a[0], b[0]) || compare(a[2], b[2]);
+    const rank = group === 'persona' ? personaRank(a) - personaRank(b) : 0;
+    return rank || byName(a[0], b[0]) || compare(a[2], b[2]);
   });
 }
 

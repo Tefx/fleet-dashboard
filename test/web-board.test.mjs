@@ -352,13 +352,29 @@ test('TV and desktop use identical stable groups and priorities for every mode',
   assert.deepEqual(wallGroups(null), []);
 });
 
+test('Persona seats smiths and architects before plan owners while keeping peers together', () => {
+  const roles = ['commander', 'general', 'arch', 'forgemaster', 'software-architect',
+    'vectl-orchestrator', 'forgemaster', 'advisor'];
+  const raw = roles.map((id, i) => ({
+    panel_key: String(i), host_id: 'runner', display_state: i < 4 ? 'working' : 'error', meta: { persona: id },
+  }));
+  const { panels } = projectSnapshot({ hosts: [], panels: raw }, { persona, personas });
+  const groups = groupPanels(panels, 'persona', personas.roleName);
+  assert.deepEqual(groups.map(g => g[3]), ['forgemaster', 'software-architect', 'vectl-orchestrator', 'advisor', 'general']);
+  assert.deepEqual(groups.map(g => keys(g[1])), [['6', '3'], ['4', '2'], ['5', '0'], ['7'], ['1']]);
+  assert.deepEqual(wallGroups({ panels: [...panels].reverse() }, 'persona', 'all', '', personas.roleName), groups);
+  assert.deepEqual(names(wallGroups({ panels: raw }, 'persona', 'working')), ['forgemaster', 'arch', 'commander', 'general']);
+  assert.equal(groupPanels(panels, 'urgency')[0][0], 'Needs attention');
+  assert.equal(groupPanels(panels, 'priority')[0][1][0].panel_key, '5');
+});
+
 test('Canonical portrait aliases share one group and seating boundary while unknown roles stay distinct', () => {
   const roles = ['engineer', 'software-engineer', 'commander', 'architect', 'arch', 'custom-a', 'custom-b'];
   const { panels } = projectSnapshot({ hosts: [], panels: roles.map((id) => ({
     panel_key: id, host_id: 'runner', display_state: 'working', meta: { persona: id },
   })) }, { persona, personas });
   const groups = groupPanels(panels, 'persona', personas.roleName);
-  assert.deepEqual(names(groups), ['Orchestrator', 'Architect', 'custom-a', 'custom-b', 'Software engineer']);
+  assert.deepEqual(names(groups), ['Architect', 'Orchestrator', 'custom-a', 'custom-b', 'Software engineer']);
   const byId = (id) => panels.find((p) => p.panel_key === id);
   assert.equal(groupId(byId('engineer')), groupId(byId('software-engineer')));
   assert.equal(groupId(byId('architect')), groupId(byId('arch')));

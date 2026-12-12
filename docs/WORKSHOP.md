@@ -25,6 +25,8 @@ Use **Display → Theme** or **T** in a standalone TV browser. In the Tizen app,
 
 One to three active agents share a continuous landscape. Four or five can share it on a wide display when the names, group labels, active phases and companion lists fit. Longer content falls back to two balanced rows. Larger groups use a portrait roster with extra height for plan owners. Ten seats typically use rows of four, three and three. Twenty seats use five rows of four. The remote follows the actual row breaks. The stage pages above 24 seats.
 
+In the panorama, every task and its notes have separate rows. The seat with the least remaining space sets the height of the whole illustration. The stage measures again if wrapping, text metrics or the host area change. The name, role and task start at the same height across seats.
+
 Automatic focus accents the name. With manual focus, the character moves in front of its neighbors and casts a small shadow. The bench, status seals, labels and hit areas remain fixed. A small bookmark matches the mark in the detail pane and stays visible with motion reduced. Press **OK** to open details. **Back** returns to the stage.
 
 The panorama places a seal near the lower right of each figure, companions at the left and inbound mail on the shared workbench. The roster moves the status symbol next to its text. Both views keep a readable status when motion is paused or reduced.
@@ -51,7 +53,7 @@ The worktable has one landscape and drafting surface per theme. Two transparent 
 
 Sira rests both elbows on the table. The cube casts a static reflection between her sleeves, brighter at night. When adjusting poses, check both facing directions and manual focus. Keep Altair's cuff and Kagu's glove in front of the edge and leave the compass points clear of the status seal.
 
-The original Daedalus, Cyrus and Kagu composition retains its illustrated group scene in that seat order. Other professions and legacy characters share an engraved gallery overlooking the same mountains. The composition follows the roster and never removes a session to complete a picture.
+The layered figures face the center of the table. A figure in the exact middle keeps its original pose. Changing seats mirrors the tools and any reflected light with the figure. The original Daedalus, Cyrus and Kagu painting still appears when a grouping produces that exact seat order. Other professions and legacy characters share an engraved gallery overlooking the same mountains. The composition follows the roster and never removes a session to complete a picture.
 
 The idle strip shows up to eight portraits and a remainder count. Up to five portraits also have names. Choose the strip to see the full roster. A sleeping agent can return to the stage without changing its character.
 
@@ -81,7 +83,7 @@ Grouping arranges the visible agents. It leaves project ownership, host telemetr
 
 | Mode | Identity and order |
 | --- | --- |
-| Persona | Default. Canonical aliases share a group. Unknown roles keep their original identities. Orchestrators lead, followed by role name. Equivalent seats can move closer to collaborators. |
+| Persona | Default. Forgemasters sit first, then architects, orchestrators and the remaining groups by role name. Canonical aliases share a group. Unknown roles keep their original identities. Equivalent seats can move closer to collaborators. |
 | Urgency | Needs attention, working, waiting, done and idle. Specific failure or wait reasons remain visible. |
 | Session | Host and session ID, with a label fallback. Disambiguate equal labels to avoid merging distinct sessions. |
 | Host | Explicit machine ID, including a machine named `all`. |

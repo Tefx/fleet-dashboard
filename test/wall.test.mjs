@@ -46,7 +46,7 @@ test('group membership uses persona IDs and host-scoped sessions, respects idle 
   assert.equal(board.isResting(sleeping, 0), true);
   assert.equal(board.isResting(dozing, 1), false);
   data.panels.push(panel('lead', 'working', 'vectl-orchestrator'));
-  assert.equal(ids('persona')[0], 'lead');
+  assert.deepEqual(ids('persona').slice(0, 2), ['c', 'lead']);
 });
 
 // Minimal browser surface to exercise the production remote dispatcher and
@@ -90,6 +90,7 @@ class Element extends EventTarget {
   get textContent() { return this.text + this.children.map(el => el.textContent).join(''); }
   set textContent(text) { this.text = String(text); this.children.forEach(el => { el.parentNode = null; }); this.children = []; }
   get firstChild() { return this.children[0]; }
+  getBoundingClientRect() { return { height: this.clientHeight, bottom: this.clientHeight }; }
   contains(el) { return this === el || this.children.some(child => child.contains(el)); }
   querySelectorAll(query) {
     return this.children.flatMap(el => [...(el.className.split(' ').includes(query.slice(1)) ? [el] : []), ...el.querySelectorAll(query)]);
@@ -109,6 +110,7 @@ function setup(t, embedded = false) {
   const parent = { postMessage: data => messages.push(data) };
   const win = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }), parent, innerWidth: 1920 });
   Object.assign(globalThis, { document: doc, window: win, location: { search: embedded ? '?embed=tizen&mount=test' : '?theme=light' },
+    getComputedStyle: () => ({ rowGap: '10px', paddingBottom: '6px' }),
     cancelAnimationFrame: () => {} });
   const fake = () => new Element('svg');
   const widgets = { paintHistory() {}, paintHostRack() {}, paintSeismograph() {} };
@@ -138,7 +140,7 @@ function setup(t, embedded = false) {
     focus, board, network, widgets, persona, planTools, graph, markdown: { renderMarkdownInline: s => s }, exit() { messages.push('desktop'); } });
   t.after(() => {
     controller.destroy();
-    for (const name of ['window', 'document', 'location', 'cancelAnimationFrame']) delete globalThis[name];
+    for (const name of ['window', 'document', 'location', 'cancelAnimationFrame', 'getComputedStyle']) delete globalThis[name];
   });
   const fire = (target, type, attrs) => {
     const event = Object.assign(new Event(type, { cancelable: true }), attrs);
@@ -314,7 +316,7 @@ test('changes in letter width and measured panorama height invalidate route clea
   controller.update(data);
   assert.equal(view('.station-mail').textContent, '12');
   assert.equal(workshops.length, first + 1);
-  view('.wfeatured').querySelector('.wlinework').scrollHeight += 100;
+  view('.wfeatured').querySelector('.wlinework').clientHeight += 100;
   data.panels[2].message = 'Updated task';
   controller.update(data);
   assert.equal(workshops.length, first + 2);
