@@ -60,7 +60,7 @@ async function boot() {
 
   function navigate(destination, group) {
     const url = new URL(location.href);
-    for (const key of ['mode', 'view', 'theme', 'embed', 'mount', 'group']) url.searchParams.delete(key);
+    for (const key of ['mode', 'view', 'theme', 'embed', 'mount', 'group', 'pose', 'portrait']) url.searchParams.delete(key);
     if (destination === 'tv') url.searchParams.set('mode', 'tv');
     if (destination === 'crew') url.searchParams.set('view', 'crew');
 
@@ -68,6 +68,11 @@ async function boot() {
     location.assign(url.href);
   }
 
+  const stationFeedback = !guide && network.createStationFeedback({
+    root,
+    sessionKey: model.sessionKey,
+    isCitoUncertain: focus.isCitoUncertain,
+  });
   let surface;
   const feed = transport.createFeed({
     query,
@@ -88,6 +93,7 @@ async function boot() {
       if (connection.lost || connection.paused) history.clear();
       online = connection.connected;
       if (!document.hidden) surface.update(snapshot, connection);
+      if (stationFeedback) stationFeedback(snapshot, connection);
     },
   });
   root.textContent = '';

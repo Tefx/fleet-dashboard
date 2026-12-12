@@ -211,9 +211,10 @@
 }
 .dark .workshop { --floor-dot:rgba(140,167,218,.18);--floor-light:rgba(68,99,151,.2) }
 .workshop .station { --ring:var(--green); --halo:rgba(57,191,162,.14) }
-.workshop .station[data-state=blocked],.workshop .station[data-state=error],
+.workshop .station[data-state=error]{ --ring:var(--danger); --halo:rgba(218,64,76,.17) }
+.workshop .station[data-state=blocked],
 .workshop .station[data-state=unattended]{ --ring:var(--amber); --halo:rgba(240,165,55,.2) }
-.workshop .station[data-state=sub_wait],.workshop .station[data-state=waiting]{ --ring:#9c73d3; --halo:rgba(140,102,217,.17) }
+.workshop .station[data-state=sub_wait],.workshop .station[data-state=rem_wait],.workshop .station[data-state=waiting]{ --ring:#9c73d3; --halo:rgba(140,102,217,.17) }
 .workshop .station[data-state=idle],.workshop .station[data-state=stale]{ --ring:var(--faint);--halo:rgba(130,149,183,.17) }
 .workshop .station[data-state=done]{ --ring:var(--primary);--halo:rgba(95,126,230,.15) }
 .station-pilot{display:block;position:relative;isolation:isolate;flex:none}
@@ -255,3 +256,34 @@
   .wall:not(.paused) .network-route.network-arrival svg {animation:network-arrive .9s ease-out}
 }
 @keyframes network-arrive {from{stroke-width:5;opacity:.35}to{stroke-width:2.8;opacity:1}}
+
+/* Animate only the artwork. Badge position, station size and text stay fixed. */
+@media (prefers-reduced-motion:no-preference) {
+  .station-received .station-pilot > .pilot {animation:station-listen .6s ease-in-out}
+  .station-received .station-mail svg {animation:station-letter .68s ease-out}
+  .station-finished .station-pilot > .pilot {animation:station-hop .66s ease-in-out}
+  .station-finished .station-pilot:before {animation:station-landing .76s ease-out}
+  .paused .station-pilot > .pilot,.paused .station-pilot:before,.paused .station-mail svg,
+  .lost .station-pilot > .pilot,.lost .station-pilot:before,.lost .station-mail svg {animation:none}
+}
+@keyframes station-listen {
+  0%,100% {transform:none}
+  36% {transform:translate(2%,-2%) rotate(4deg)}
+  72% {transform:rotate(-1deg)}
+}
+@keyframes station-letter {
+  0%,100% {transform:none}
+  30% {transform:translateY(-12%) rotate(9deg)}
+  58% {transform:rotate(-5deg)}
+}
+@keyframes station-hop {
+  0%,100% {transform:none}
+  16% {transform:translateY(2%) scale(1.02,.96)}
+  45% {transform:translateY(-6%) rotate(-2deg)}
+  74% {transform:translateY(1%) scale(1.01,.98)}
+}
+@keyframes station-landing {
+  0%,45% {transform:none;opacity:1}
+  85% {transform:scale(1.17,1.25);opacity:.28}
+  100% {transform:none;opacity:1}
+}

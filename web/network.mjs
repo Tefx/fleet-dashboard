@@ -631,6 +631,99 @@ export function createNetwork({
   return root;
 }
 
+// Observe live samples, never DOM creation. A newly visible station first
+// establishes a baseline, as does the first good sample after an outage.
+export function createStationFeedback({ root, sessionKey, isCitoUncertain }) {
+  const doc = root.ownerDocument;
+  const reduced = doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)');
+  const playing = new Map();
+  const seen = new Set();
+  let previous;
+
+  function stop(card) {
+    clearTimeout(playing.get(card));
+    playing.delete(card);
+    card.classList.remove('station-received', 'station-finished');
+  }
+
+  function reset() {
+    for (const card of playing.keys()) stop(card);
+    previous = null;
+    seen.clear();
+  }
+
+  return (frame, connection) => {
+    if (
+      !frame || !connection.connected || connection.paused || connection.lost || connection.authRequired ||
+      doc.hidden || reduced.matches || frame.bootstrapping || frame.stale ||
+      (frame.frame_truncated && !frame.omitted_sections?.length) ||
+      frame.omitted_sections?.includes('inventory') || frame.summary?.complete_inventory === false ||
+      root.closest('.paused, .lost') || root.querySelector('.wall.paused, .wall-dim, .wshade')
+    ) return reset();
+
+    const cards = new Map();
+    for (const card of root.querySelectorAll('.workshop .station[data-panel-key]')) {
+      cards.set(card.dataset.panelKey, card);
+    }
+    if (!cards.size) return reset();
+    for (const card of playing.keys()) {
+      if (cards.get(card.dataset.panelKey) !== card) stop(card);
+    }
+
+    const rev = frame.snapshot_rev;
+    const sampled = frame.generated_at_ms;
+    if (previous && (rev < previous.rev || sampled < previous.sampled)) reset();
+    const fresh = previous && (Number.isFinite(rev) ? rev !== previous.rev : sampled > previous.sampled);
+    const panels = new Map();
+    for (const panel of frame.panels) {
+      if (!panel.stale && cards.has(panel.panel_key)) {
+        panels.set(panel.panel_key, { id: sessionKey(panel), state: panel.display_state });
+      }
+    }
+
+    // A count can also rise on rebinding or an inbox recovery. Require a
+    // new, timestamped incoming envelope with an unambiguous recipient.
+    const c = frame.cito;
+    const mail = c && !c.stale && !isCitoUncertain(c) && !frame.omitted_sections?.includes('cito') &&
+      c.source !== 'disabled' && c.source !== 'osc_only';
+    const clock = mail ? c.now_ms ?? sampled : null;
+    const recipients = new Set();
+    if (mail) {
+      const actors = new Map();
+      for (const actor of c.actors || []) {
+        if (!actor.id) continue;
+        actors.set(actor.id, actor.kind === 'human' || actors.has(actor.id) ? null : actor.panel_key);
+      }
+      for (const s of c.signals || []) {
+        if (!s.id || s.direction !== 'inbound' || s.source !== 'sqlite') continue;
+        const key = JSON.stringify([s.hub, s.id]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (seen.size > 512) seen.delete(seen.values().next().value);
+        if (!fresh || !Number.isFinite(previous.clock) || !Number.isFinite(clock) ||
+            !Number.isFinite(s.ts) || s.ts <= previous.clock || s.ts > clock) continue;
+        const recipient = actors.get(s.toActor);
+        if (recipient) recipients.add(recipient);
+      }
+    } else seen.clear();
+
+    if (fresh) for (const [key, panel] of panels) {
+      const prior = previous.panels.get(key);
+      if (!prior || prior.id !== panel.id) continue;
+      const card = cards.get(key);
+      const done = panel.state === 'done' && card.dataset.state === 'done' &&
+        ['working', 'sub_wait', 'rem_wait'].includes(prior.state);
+      const arrived = recipients.has(key);
+      if (!done && !arrived) continue;
+      if (done) card.classList.add('station-finished');
+      if (arrived) card.classList.add('station-received');
+      clearTimeout(playing.get(card));
+      playing.set(card, setTimeout(() => stop(card), 850));
+    }
+    previous = { rev, sampled, clock, panels };
+  };
+}
+
 // A character can represent multiple listeners. Only draw routes with two
 // proven, distinct, visible endpoints. The full graph retains every listener.
 export function workshopLinks(cito, keys, selected) {
@@ -713,6 +806,8 @@ export function drawWorkshop(stage, cito, selected) {
   for (const card of stage.querySelectorAll('.station[data-panel-key]')) {
     const pilot = card.querySelector('.station-pilot');
     if (!pilot) continue;
+    const beat = pilot.querySelector('.pilot')?.style.getPropertyValue('--portrait-beat');
+    if (beat) pilot.style.setProperty('--portrait-beat', beat);
     const r = pilot.getBoundingClientRect(),
       c = card.getBoundingClientRect();
     const left = c.left - base.left + stage.scrollLeft,

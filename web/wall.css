@@ -277,6 +277,7 @@
 .wall .wstatement { color: var(--fg2); }
 .wall .wcurrent { font-weight: 550; }
 .wall .wstation.wlong { grid-template-rows: minmax(0, 1fr) 6.05em; }
+.wall .wlong .wlinework { padding-top: .18em; padding-bottom: .18em; gap: .12em; }
 .wall .wlong .wcurrent, .wall .wfeatured .wcurrent {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -288,7 +289,7 @@
 }
 .wall .wstation .wflex > svg:not(.pilot) { width: 1.03em; height: 1.03em; }
 .wall .wfeatured .wrow.wstation {
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr) 7.35em 7.3em;
   gap: .94em;
   padding: 1em;
 }
@@ -301,10 +302,11 @@
 .wall .wfeatured .wlinework {
   font-size: 1.04em;
   min-height: 5.8em;
-  padding: .62em .7em;
-  gap: .38em;
+  padding: .29em .7em;
+  gap: .19em;
 }
-.wall .wfeatured .wstatement { -webkit-line-clamp: 3; }
+.wall .wfeatured .wstatement { -webkit-line-clamp: 3; line-height: 1.12; flex-shrink: 0; }
+.wall .wfeatured .wcurrent { flex-shrink: 0; }
 .wall .wcontext {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -314,6 +316,7 @@
   color: var(--fg2);
   font-size: .93em;
 }
+.wall .wfeatured .wcontext { align-content: start; border-radius: .65em; }
 .wall .wcontext:empty { display: none; }
 .wall .wsingle .wrow.wstation { grid-template-columns: 44% minmax(0, 1fr); grid-template-rows: 1fr 1fr; padding: 2em; }
 .wall .wsingle .wagent { grid-row: 1 / 3; }

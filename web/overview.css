@@ -212,7 +212,7 @@
   }
   .ov-stage>.empty{grid-column:1/-1}
   .ov-stage .ov-agent-row{
-    display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;
+    display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;
     min-width:0;min-height:0;padding:0 clamp(11px,1vw,21px);gap:0;border:1px solid transparent;
     border-radius:15px;background:transparent;overflow:hidden
   }
@@ -220,7 +220,7 @@
   .ov-stage .ov-agent-row:hover{background:var(--floor-light)}
   .ov-stage .ov-selected{border-color:var(--primary);background:var(--floor-light)}
   .ov-stage .ov-selected .steps>span:not(.current):not(.complete){background:var(--track)}
-  .ov-stage .ov-ident{gap:clamp(10px,.8vw,18px);flex:1;min-height:0;padding:3px 0}
+  .ov-stage .ov-ident{gap:clamp(10px,.8vw,18px);flex:1 1 100%;min-height:0;padding:3px 0}
   .ov-stage .ov-ident .station-pilot{width:var(--portrait);height:100%;max-height:var(--portrait)}
   .ov-stage .ov-ident .pilot{width:100%;height:100%}
   .ov-stage .ov-id-text{gap:2px}
@@ -229,7 +229,7 @@
   .ov-stage .rail-state{font-size:clamp(11px,.86vw,15px);gap:4px}
   .ov-stage .ov-persona{font-size:clamp(12px,.98vw,17px);font-weight:520;color:var(--fg2)}
   .ov-stage .ov-sub{font-size:clamp(11.5px,.91vw,15px)}
-  .ov-stage .ov-workload,.ov-stage .ov-assignment{flex:0 0 auto;gap:1px;min-height:30%}
+  .ov-stage .ov-workload,.ov-stage .ov-assignment{flex:1 0 auto;gap:1px;min-height:30%}
   .ov-stage .ov-task-text,.ov-stage .ov-project{gap:4px;padding:3px 0 7px}
   .ov-stage .ov-vectl{font-size:0;gap:0}
   .ov-stage .ov-phase{gap:5px;font-size:clamp(13px,.99vw,17px)}
@@ -252,7 +252,7 @@
 }
 @media(min-width:1024px) and (max-width:1240px){
   .ov-stage .ov-ident{gap:6px}
-  .ov-stage .ov-agent-cap{flex-wrap:wrap;row-gap:1px}
+  .ov-stage .ov-agent-cap{flex-wrap:nowrap;gap:3px}
   .ov-stage .ov-agent-row{padding:0 9px}
   .ov-stage .ov-agent-cap strong{font-size:15px}
   .ov-stage .rail-state{font-size:10.5px}
@@ -295,10 +295,10 @@
 .ov-stage[data-density=solo] .ov-task-text>span:first-child{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .ov-stage[data-density=solo] .ov-agent-row{padding:0 clamp(14px,1.5vw,32px)}
 .ov-stage[data-density=solo] .ov-ident{flex-direction:column;justify-content:center;gap:8px}
-.ov-stage[data-density=solo] .ov-ident .station-pilot{width:min(68%,24vh,250px);height:min(24vh,250px);max-height:59%}
+.ov-stage[data-density=solo] .ov-ident .station-pilot{width:min(68%,24vh,250px);height:min(24vh,250px);max-height:min(59%,calc(100% - 90px))}
 .ov-stage[data-density=solo] .ov-ident .pilot{max-height:25vh}
 .ov-stage[data-density=solo] .ov-ident .ov-id-text{flex:none;max-width:100%;align-items:center;gap:4px}
-.ov-stage[data-density=solo] .ov-agent-cap{justify-content:center;gap:10px;max-width:100%}
+.ov-stage[data-density=solo] .ov-agent-cap{justify-content:center;gap:10px;max-width:100%;flex-wrap:nowrap}
 .ov-stage[data-density=solo] .ov-agent-cap strong{font-size:clamp(19px,1.8vw,34px)}
 .ov-stage[data-density=solo] .ov-persona{font-size:clamp(15px,1.2vw,22px);max-width:100%}
 .ov-stage[data-density=solo] .ov-sub{max-width:100%;font-size:clamp(13px,1vw,18px)}
@@ -417,10 +417,20 @@
 .ov-stage[data-slim=true] .ov-cast{display:flex}
 .ov-stage[data-slim=true] .ov-companions{display:none}
 .ov-stage[data-density=solo] .ov-ident{flex:1 1 52%}
-.ov-stage[data-density=solo] .ov-assignment,.ov-stage[data-density=solo] .ov-workload{flex:1 0 auto}
+.ov-stage[data-density=solo] .ov-task-text{justify-content:flex-start;gap:6px;padding-top:4px}
+.ov-stage[data-density=solo] .ov-task-text>span:first-child{-webkit-line-clamp:3}
+.ov-stage[data-density=solo] .ov-task-text .ov-in-notes{display:none}
+.ov-stage[data-density=solo] .ov-workload{align-items:flex-start}
+
 .ov-stage[data-density=solo] .ov-project{justify-content:flex-start}
 .ov-stage[data-density=solo] .ov-title{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.ov-stage[data-density=solo] .ov-notes{min-height:5.4em;align-content:start}
+.ov-stage[data-density=solo] .ov-notes{min-height:4.6em;align-content:start}
+.ov-stage[data-density=solo] .ov-ident .station-pilot{aspect-ratio:1;width:auto;max-width:68%}
+.ov-stage[data-density=solo] .ov-note .icon{width:14px;height:14px}
+.ov-stage[data-density=solo][data-slim=true] .ov-notes{font-size:11.5px;gap:3px}
+.ov-stage[data-density=solo][data-slim=true] .ov-project{gap:4px}
+.ov-stage[data-density=solo][data-slim=true] .ov-agent-cap strong{font-size:18px}
+.ov-stage[data-density=solo][data-slim=true] .ov-ident{gap:10px}
 .ov-stage[data-density=mini] .ov-mail{transform:translate(-44%,-62%)}
 .ov-stage[data-density=mini] .ov-age{display:none}
 .ov-stage[data-density=mini] .ov-ident{gap:10px}

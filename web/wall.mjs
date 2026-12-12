@@ -205,7 +205,7 @@ function agentPreview(p, snapshot, context) {
     card.append(section('Larva', join(count(r, 'run'), m.rem != null ? count(m.rem, 'reminder') : '')));
     const items = team(p, context).roles.slice(0, 2);
     for (const x of items) card.append(div('wline wrun',
-      flex(avatar(x, 'tiny'), span('wcut', roleName(x.persona))), dim(number(x.count))));
+      flex(avatar(x, 'tiny', 'portrait'), span('wcut', roleName(x.persona))), dim(number(x.count))));
     if (!items.length && r) card.append(dim('Roles unavailable'));
   }
   if (n) {
@@ -970,7 +970,7 @@ export function createWall(context) {
       if (locationOf(p)) contextRows.push(['Server', locationOf(p)]);
     }
     return { key: p.panel_key, name: title(p), persona: meta.persona, variant: p.portraitVariant, contextRows,
-      alerts, crew, state: p.stale ? 'idle' : ['blocked', 'working', 'waiting', 'done', 'idle'][rank(p)],
+      alerts, crew, state: p.stale ? 'stale' : state(p), thinking: p.thinking === true,
       status, tone, caption, grouping, role: role(p), subject: owns ? join(entry.name, entry.scope) : repo(p),
       message: message || note || '—', note: message && note, linked, ctx, counts,
       metric: p.stale ? 'Last known' : alerts ? alerts + ' unread' : ctx,
@@ -1020,6 +1020,7 @@ export function createWall(context) {
       stage.style.gridTemplateColumns = wide ? 'repeat(' + layout.tracks + ', minmax(0, 1fr))' : 'minmax(0, 1fr)';
       stage.style.gridTemplateRows = (wide ? '2.38em' : 'var(--wheading)') + ' repeat(' + lines + ', minmax(0, 1fr))' + (tray ? ' 2.12em' : '');
       stage.classList.toggle('workshop', wide);
+      stage.dataset.motion = items.length > 12 ? 'crowd' : items.length > 4 ? 'team' : 'full';
       stage.classList.toggle('wfeatured', featured);
       stage.classList.toggle('wsingle', featured && items.length === 1);
       stage.classList.toggle('wsparse', wide && layout.lines === 2);
@@ -1027,6 +1028,15 @@ export function createWall(context) {
       stage.classList.toggle('wpacked', wide && layout.lines === 4);
       stage.classList.toggle('wcrowded', wide && layout.columns >= 5);
       stage.classList.toggle('wdense', !wide && items.length === countPerPage);
+      // Every station in a row shares the same space for a wrapped phase.
+      const wrap = [];
+      if (wide && !featured && layout.lines < 4) {
+        for (const width of layout.widths) {
+          const band = items.slice(wrap.length, wrap.length + width);
+          const long = band.some(item => item.plan?.current.length > 30);
+          wrap.push(...band.map(() => long));
+        }
+      }
       const nodes = items.map((item, local) => {
         const i = start + local;
         const name = span('wstrong wcut', item.name);
@@ -1037,7 +1047,7 @@ export function createWall(context) {
         const mail = wide && item.alerts ? span('station-mail', ico('Mail'), number(item.alerts)) : null;
         if (mail) mail.setAttribute('aria-label', number(item.alerts) + ' unread');
         const crew = wide && item.crew.roles.length ? span('wcompanions', item.crew.roles
-          .slice(0, featured ? 4 : layout.columns > 4 ? 2 : 3).map(r => avatar(r, 'child', 'idle'))) : null;
+          .slice(0, featured ? 4 : layout.columns > 4 ? 2 : 3).map(r => avatar(r, 'child', 'portrait'))) : null;
         if (crew) {
           crew.title = item.crew.text;
           crew.setAttribute('aria-label', crew.title);
@@ -1064,7 +1074,7 @@ export function createWall(context) {
           card.dataset.panelKey = item.key;
           card.dataset.state = item.state;
           card.style.gridColumn = 'span ' + layout.spans[local];
-          if (!featured && layout.lines < 4 && item.plan?.current.length > 30) card.classList.add('wlong');
+          if (wrap[local]) card.classList.add('wlong');
           card.title = join(item.name, item.caption, item.status, item.subject, item.plan?.current || item.message,
             item.plan?.next, item.plan?.finished, item.crew.text, item.ctx, item.alerts ? item.alerts + ' unread' : '');
         }

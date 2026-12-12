@@ -39,6 +39,7 @@
 .studio-mode .state-choice[aria-pressed=true] {color:var(--accent);background:var(--tint)}
 .studio-mode .state-choice:hover {color:var(--accent)}
 .studio-mode .cast4-controls {gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding:11px 0 13px}
+.studio-mode .pose-picker .state-choice {padding:9px 10px;font-size:13px;text-align:center}
 .studio-mode .cast-tone {gap:7px}
 .studio-mode .team5 {
   background:var(--bg);
@@ -139,27 +140,46 @@
   top:0;
   bottom:0;
   background:#10192d80;
-  display:grid;
-  grid-template-columns:minmax(0,1fr);
-  align-items:center;
+  display:flex;
+  flex-direction:column;
   padding:20px;
   overflow-y:auto;
   overscroll-behavior:contain;
 }
 .studio-mode .role-cover5[hidden] {display:none}
 .studio-mode .role-sheet5 {
+  flex:none;
   margin:auto;
   width:100%;
-  max-width:770px;
+  max-width:896px;
   background:var(--bg);
   padding:22px 30px;
   border-radius:20px;
 }
 .studio-mode .role-sheet5>.line:first-child {font-weight:600;font-size:16px}
 .studio-mode .role-sheet5>.line:first-child>.flex {flex-wrap:wrap}
-.studio-mode .role-sheet5 .choices {justify-content:center;margin-bottom:16px}
-.studio-mode .profile5 {display:grid;grid-template-columns:42% minmax(0,1fr);align-items:center;gap:26px;margin:22px 0 32px}
-.studio-mode .role-pic5 .pilot {height:auto;width:100%}
+.studio-mode .profile5 {display:grid;grid-template-columns:40% minmax(0,1fr);align-items:center;gap:24px;margin:10px 0 18px}
+.studio-mode .role-pic5 .pilot {height:auto;width:100%;max-width:clamp(190px,32vh,300px);margin:auto}
+.studio-mode .pose-samples {
+  display:grid;
+  grid-template-columns:repeat(8,minmax(0,1fr));
+  gap:6px;
+  margin-bottom:18px;
+}
+.studio-mode .pose-sample {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:space-between;
+  gap:5px;
+  padding:8px 0;
+  border-radius:10px;
+  background:var(--ground);
+  border:1px solid var(--line);
+}
+.studio-mode .pose-sample:hover {background:var(--tint);border-color:var(--accent)}
+.studio-mode .pose-sample .pilot {width:72%;height:auto;max-width:78px}
+.studio-mode .pose-sample .motion-state {gap:4px;letter-spacing:-.015em}
 .studio-mode .role-note5 {overflow-wrap:anywhere}
 .studio-mode .role-note5 code {color:var(--accent);font-size:14px}
 .studio-mode .role-note5 p {font-size:16px;line-height:1.5;letter-spacing:-.01em;margin:14px 0}
@@ -174,14 +194,20 @@
   clip:rect(0,0,0,0);
   white-space:nowrap;
 }
-.studio-mode button:focus,.studio-mode select:focus {outline:2px solid var(--focus);outline-offset:1px}
+.studio-mode button:focus,.studio-mode select:focus {outline:2px solid var(--primary);outline-offset:1px}
 .studio-mode button:focus:not(:focus-visible),.studio-mode select:focus:not(:focus-visible) {outline:none}
 .studio-mode h1:focus {outline:none}
 @media(max-width:1200px){
   .studio-mode .line-up {grid-template-columns:repeat(5,minmax(0,1fr))}
 }
-@media(max-width:1100px){
+@media(max-width:1250px){
   .studio-mode .cast4-controls .choices {order:3;width:100%}
+  .studio-mode .pose-picker {justify-content:space-between}
+}
+@media(max-width:850px){
+  .studio-mode .pose-samples {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .studio-mode .pose-sample .pilot {max-width:60px}
+  .studio-mode .pose-picker {display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
 }
 @media(max-width:980px){
   .studio-mode .line-up {grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -210,6 +236,7 @@
   .studio-mode .choices {gap:1px}
   .studio-mode .guide-nav {justify-content:space-between}
   .studio-mode .state-choice {font-size:12px;padding:9px 7px;min-height:41px}
+  .studio-mode .pose-picker .state-choice {padding:6px 1px;font-size:12px}
   .studio-mode .team5 {max-width:54%;font-size:13px;min-height:41px}
   .studio-mode .study4 {padding:16px}
   .studio-mode .study-choices {gap:8px;grid-template-columns:repeat(3,1fr)}
@@ -220,8 +247,19 @@
   .studio-mode .role-cover5 {padding:10px}
   .studio-mode .role-note5 h2 {font-size:23px}
   .studio-mode .role-note5 p {font-size:14px;margin:8px 0}
-  .studio-mode .role-pic5 .pilot {max-width:182px;margin:auto}
+  .studio-mode .role-pic5 .pilot {max-width:clamp(104px,18vh,164px)}
+  .studio-mode .pose-samples {margin-bottom:12px;gap:5px}
+  .studio-mode .pose-sample {padding:6px 0}
+  .studio-mode .pose-sample .signal-dot {display:none}
   .studio-mode .role-nav5 {padding-top:10px}
+}
+@media(max-width:386px){
+  .studio-mode .pose-picker {display:flex}
+  .studio-mode .pose-picker .state-choice {padding:6px 7px}
+  .studio-mode .pose-sample .motion-state {font-size:11px}
+}
+@media(max-width:335px){
+  .studio-mode .pose-samples {grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:360px){
   .studio-mode .studio-top .gap {gap:3px}

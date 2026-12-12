@@ -267,38 +267,46 @@ export function assignPortraitVariants(panels) {
   return panels;
 }
 
-function poseOf(panel, pose) {
-  const raw =
-    pose || (panel.stale ? 'sleep' : panel.display_state || panel.effective_state || panel.status || panel.state);
+// A pose controls the body. The cue preserves the reason for that pose.
+function activity(panel, pose) {
+  const raw = pose || (panel?.stale ? 'stale' :
+    panel?.display_state || panel?.effective_state || panel?.status || panel?.state);
   switch (raw) {
+    case 'stale':
+    case 'offline':
+      return ['sleep', 'stale'];
     case 'sleep':
     case 'standby':
-    case 'offline':
-      return 'sleep';
-    case 'blocked':
+      return ['sleep', 'idle'];
     case 'error':
-    case 'unattended':
     case 'failed':
+      return ['alert', 'error'];
+    case 'unattended':
+      return ['alert', 'unattended'];
+    case 'blocked':
     case 'alert':
-      return 'alert';
-    case 'sub_wait':
+      return ['alert', 'input'];
     case 'rem_wait':
+      return ['listen', 'reminder'];
+    case 'sub_wait':
     case 'waiting':
     case 'wait':
     case 'listen':
-      return 'listen';
+      return ['listen', 'wait'];
     case 'done':
     case 'complete':
     case 'completed':
     case 'succeeded':
-      return 'done';
+      return ['done', 'done'];
     case 'idle':
-      return 'idle';
+      return ['idle', 'idle'];
     case 'think':
     case 'thinking':
-      return 'think';
+      return ['think', 'think'];
+    case 'portrait':
+      return ['portrait', 'none'];
     default:
-      return !pose && panel.thinking === true ? 'think' : 'work';
+      return !pose && panel?.thinking === true ? ['think', 'think'] : ['work', 'work'];
   }
 }
 
@@ -316,20 +324,30 @@ const artCache = new Map();
 const artLimit = 128;
 export function avatar(panel, kind = 'large', pose) {
   const id = portraitId(panel);
-  const state = poseOf(panel || {}, pose);
+  const [state, cue] = activity(panel, pose);
   const variant =
     Number.isSafeInteger(panel?.portraitVariant) && panel.portraitVariant > 0 ? panel.portraitVariant : 0;
-  const key = [id, kind, state, variant].join('/');
+  const key = [id, kind, state, cue, variant].join('/');
   // Detached templates contain only artwork, never session data or handlers.
-  const existing = artCache.get(key);
-  if (existing && existing.ownerDocument === document) return existing.cloneNode(true);
-  const art = draw(id, kind, state, variant);
-  if (artCache.size >= artLimit) artCache.delete(artCache.keys().next().value);
-  artCache.set(key, art);
-  return art.cloneNode(true);
+  let art = artCache.get(key);
+  if (!art || art.ownerDocument !== document) {
+    art = draw(id, kind, state, cue, variant);
+    if (artCache.size >= artLimit) artCache.delete(artCache.keys().next().value);
+    artCache.set(key, art);
+  }
+  const copy = art.cloneNode(true);
+  // Sample the clock on insertion. Caching this offset restarts the same
+  // fragment of an action every time a fresh snapshot replaces the station.
+  if (kind !== 'child' && kind !== 'tiny') {
+    const seed = String(panel?.panel_key || id);
+    let phase = variant;
+    for (let i = 0; i < seed.length; i++) phase = (phase * 31 + seed.charCodeAt(i)) % 4093;
+    copy.style.setProperty('--portrait-beat', -(performance.now() + phase) / 1000 + 's');
+  }
+  return copy;
 }
 
-function draw(id, kind, state, variant) {
+function draw(id, kind, state, cue, variant) {
   const tiny = kind === 'tiny' || kind === 'child',
     N = 'none',
     K = '#192035',
@@ -357,13 +375,10 @@ function draw(id, kind, state, variant) {
     focusable: false,
     class: 'pilot ' + kind + ' cast-' + id,
     'data-pose': state,
+    'data-cue': cue,
     'stroke-linejoin': 'round',
     'stroke-linecap': 'round',
   });
-  const ix = portraits.findIndex((role) => role.id === id) + variant;
-  // Keep the animation phase continuous when live data replaces a portrait.
-  const beat = performance.now() / 1000 + 0.31 * ((ix * 7) % 13);
-  root.style.setProperty('--portrait-beat', -beat + 's');
   const g = (pr, cls = '', t = '') => node('g', { class: cls, transform: t }, pr);
   // Leave out subpixel highlights before allocating DOM for the 16–24 px art.
   const width = (stroke, w) => (tiny && stroke === K && w <= 3.2 ? w * 0.74 : w);
@@ -393,11 +408,20 @@ function draw(id, kind, state, variant) {
   };
   const mirrored = id === 'executor' && variant % 2 === 1;
   const frame = mirrored ? g(root, '', 'translate(100 0) scale(-1 1)') : root;
+  const rest = cue === 'idle' || cue === 'stale';
+  const look = state === 'listen' ? 'rotate(7 50 70)' :
+    state === 'think' ? 'rotate(-7 50 65)' :
+    cue === 'idle' ? 'translate(0 6) rotate(-8 50 70)' :
+    cue === 'error' ? 'rotate(-4 50 70)' :
+    cue === 'work' ? 'translate(0 2)' : '';
   const a = g(frame, 'agent-body'),
     left = g(a, 'behind'),
     body = g(a, 'bust'),
-    head = g(a, 'agent-face'),
-    gear = g(a, 'tool');
+    head = g(look ? g(a, '', look) : a, 'agent-face'),
+    gear = g(id === 'uiux-auditor' ? null : a, 'tool');
+  // Eyewear follows the head. Set held tools down when looking away.
+  if (id !== 'uiux-auditor' && state !== 'work' && state !== 'portrait' && !tiny)
+    gear.setAttribute('transform', rest ? 'translate(13 26) scale(.74)' : 'translate(9 18) scale(.82)');
   const skins = [
     ['#ffce9e', '#dc865d', '#f49974'],
     ['#eba56e', '#b55747', '#d87252'],
@@ -464,7 +488,8 @@ function draw(id, kind, state, variant) {
     const sleepy = state === 'sleep' || state === 'idle',
       happy = state === 'done',
       alert = state === 'alert';
-    const stare = state === 'think' ? 2 : state === 'listen' ? -1.5 : 0;
+    const stare = state === 'think' ? -2.4 : state === 'listen' ? 2.6 : 0;
+    const gaze = state === 'think' ? -2 : state === 'listen' || state === 'work' ? 1.8 : 0;
     if (ears !== 3) {
       if (!tiny)
         mirror(q, (t) => {
@@ -476,7 +501,7 @@ function draw(id, kind, state, variant) {
         const t = g(q, 'eye-socket', 'translate(' + cx + ' ' + y + ') scale(' + -k + ' 1)');
         if (happy || sleepy) line(t, happy ? 'M-5 1 Q0 -6 5 1' : 'M-5 0 Q0 5 5 0', K, 3);
         else {
-          const eyeG = g(t, 'blink');
+          const eyeG = g(gaze ? g(t, '', 'translate(0 ' + gaze + ')') : t, 'blink');
           oval(eyeG, -k * stare, 0, tiny ? 6 : style === 2 ? 4.2 : 4.9, alert ? 7 : 6.2, K);
           if (!tiny) oval(eyeG, -k * stare, 2.2, 3.1, 2.4, eye);
           dot(eyeG, -k * stare + 1.3 * k, -2.1, tiny ? 2.25 : 1.65, W);
@@ -498,12 +523,14 @@ function draw(id, kind, state, variant) {
           );
       }
     }
-    if (alert) oval(q, 50, 62, 2.6, 3.2, K);
+    if (cue === 'error' || cue === 'unattended') line(q, 'M45 64 Q50 58 55 64', K, 2.6);
+    else if (alert) oval(q, 50, 62, 2.6, 3.2, K);
     else if (happy) path(q, 'M45 60 Q50 62 55 60 Q51 70 45 60Z', '#e67a81', K, 1.9);
     else
       line(
         q,
-        sleepy ? 'M48 62 H52' : style === 2 || state === 'think' ? 'M47 62 L53 62' : 'M46 61 Q50 65 54 61',
+        sleepy ? 'M48 62 H52' : style === 2 || state === 'think' || state === 'work'
+          ? 'M47 62 L53 62' : 'M46 61 Q50 65 54 61',
         K,
         2.2
       );
@@ -544,6 +571,11 @@ function draw(id, kind, state, variant) {
       coat('#79869c', '#34425c', S);
       face(0, '#3b4d65', '#577590');
       locks('#36445a', '#212941', '#728398', 1);
+      if (state === 'work' && !tiny) {
+        path(gear, 'M20 70 H80 L76 94 H24Z', '#293751', K, 3);
+        line(gear, 'M33 77 L39 82 33 87 M47 87 H54', M, 3.5);
+        line(g(gear, 'point'), 'M69 77 V87', W, 3.5);
+      }
       break;
     }
     case 'vectl-orchestrator': {
@@ -559,6 +591,23 @@ function draw(id, kind, state, variant) {
       cut(sig, 'M25 30 L17 17 36 25 50 8 62 25 82 17 76 30 63 26 50 35 38 26Z', '#ffed95');
       mirror(sig, (t) => cut(t, 'M21 23 L31 28 25 29Z', O));
       gem(sig, 50, 26, 9, '#00ba91');
+      if (state === 'work' && !tiny) {
+        // A command table, with the staff moving between two route markers.
+        path(gear, 'M20 71 L43 75 60 70 81 73 88 92 62 89 44 96 12 91Z', '#0c525e');
+        cut(gear, 'M43 77 L59 72 61 87 44 93Z', '#218584');
+        line(gear, 'M25 85 L36 81 44 86 53 79 66 84', M, 2.8);
+        dot(gear, 30, 83, 3.5, W);
+        dot(gear, 53, 79, 4, Y, K, 1.8);
+        dot(gear, 66, 84, 4, Y, K, 1.8);
+        path(gear, 'M12 74 Q7 75 9 83 L15 89 Q21 92 24 86 L21 79 Q27 72 21 71 L16 74Z', W, K, 2.6);
+        const staff = g(gear, 'act-command');
+        line(staff, 'M53 79 L86 56', K, 7);
+        line(staff, 'M53 79 L86 56', Y, 3.6);
+        gem(staff, 86, 56, 5.4, M);
+        path(staff, 'M77 79 L69 70 Q65 64 72 62 L75 60 Q79 58 83 63 L88 70 Q89 76 77 79Z', W, K, 2.7);
+        cut(staff, 'M73 70 Q79 72 84 67 L86 71 78 77Z', L);
+        line(staff, 'M71 64 L76 68', K, 2);
+      }
       break;
     }
     case 'vectl-planner': {
@@ -583,6 +632,16 @@ function draw(id, kind, state, variant) {
         [74, 77],
       ])
         dot(map, x, y, 3.2, '#fa5b52', K, 1.6);
+      if (state === 'work' && !tiny) {
+        path(map, 'M11 73 Q5 74 8 83 L13 90 Q23 92 21 82 L19 75 Q17 70 11 73Z', skins[3][0], K, 2.6);
+        line(map, 'M10 80 L16 78', skins[3][1], 2.4);
+        const pen = g(map, 'act-draft');
+        path(pen, 'M51 85 L55 72 75 48 Q79 44 84 51 L65 77Z', '#3272b9', K, 2.9);
+        path(pen, 'M51 85 L55 72 65 77Z', Y, K, 2.3);
+        line(pen, 'M70 55 L77 60', S, 3);
+        path(pen, 'M72 84 L63 75 Q59 70 64 68 Q71 60 76 67 L84 75 Q85 81 72 84Z', skins[3][0], K, 2.8);
+        line(pen, 'M64 69 L70 73', skins[3][1], 2.5);
+      }
       break;
     }
     case 'forgemaster': {
@@ -602,12 +661,23 @@ function draw(id, kind, state, variant) {
       path(head, 'M39 10 L61 10 59 33 50 40 41 33Z', '#ffbd46');
       gem(head, 50, 26, 7, '#2ec7e9');
       for (let x of [23, 33, 67, 77]) dot(head, x, 33, 2.3, '#853d2c');
-      const smith = g(g(gear, '', 'translate(-3 5) scale(.93 .96)'), 'smith');
+      const working = state === 'work' && !tiny;
+      if (working) {
+        path(gear, 'M24 83 H57 L52 91 42 94 H29Z', '#4c6084');
+        gem(gear, 34, 81, 7.4, '#ff9a27');
+      }
+      const smith = g(g(gear, '', 'translate(-3 5) scale(.93 .96)'), working ? 'act-strike' : 'smith');
       path(smith, 'M14 91 L28 68 22 64 6 86Z', '#c27d49');
       path(smith, 'M6 59 L10 47 34 57 38 64 33 78 7 69Z', '#7991ae');
       cut(smith, 'M10 57 L13 51 33 59 30 64Z', '#c4e6ff');
       gem(smith, 23, 64, 6, M);
-      star(g(smith, 'flash'), 7, 41, 7, '#ffad28');
+      if (working) {
+        path(smith, 'M8 75 Q9 70 15 72 L22 77 Q24 84 16 89 L10 86 Q5 83 8 75Z', '#ea9a47', K, 2.7);
+        line(smith, 'M10 77 L16 81', '#8f4734', 2.3);
+        const sparks = g(gear, 'act-sparks');
+        star(sparks, 40, 76, 9, '#ffed62');
+        line(sparks, 'M46 72 L51 66 M50 78 L57 77', '#ffbc2d', 3.6);
+      } else star(g(smith, 'flash'), 7, 41, 7, '#ffad28');
       break;
     }
     case 'software-architect': {
@@ -621,12 +691,21 @@ function draw(id, kind, state, variant) {
       path(head, 'M5 36 L31 27 63 23 94 35 Q81 41 54 37 Q28 42 5 36Z', '#638dff');
       cut(head, 'M14 36 L61 26 86 34 Q62 31 54 35Z', '#9ddaff');
       gem(head, 50, 31, 7, '#42e4ff');
-      const cube = g(gear, 'float');
+      const working = state === 'work' && !tiny;
+      const cube = g(gear, working ? 'act-build' : 'float');
       path(cube, 'M58 65 L76 56 94 65 94 83 76 93 58 83Z', '#3cb7f5');
       cut(cube, 'M61 65 L76 58 91 65 76 73Z', '#b2fcff');
       cut(cube, 'M76 74 L92 66 92 82 76 91Z', '#3163d5');
       line(cube, 'M61 66 L76 74 91 66 M76 74 V89', W, 2.1);
       star(cube, 88, 50, 6, '#4ed5ff');
+      if (working) {
+        path(gear, 'M88 82 Q97 81 96 88 L89 94 77 96 Q69 95 72 89 L82 86Z', S, K, 2.7);
+        const wand = g(gear, 'act-survey');
+        line(wand, 'M20 88 L50 68', K, 8);
+        line(wand, 'M20 88 L50 68', Y, 3.8);
+        path(wand, 'M14 81 L21 75 Q29 71 33 79 L35 85 Q33 94 23 94 L16 91Z', W, K, 2.8);
+        gem(wand, 50, 68, 6, '#6bf8ff');
+      }
       break;
     }
     case 'archimedes': {
@@ -650,6 +729,11 @@ function draw(id, kind, state, variant) {
       line(arc, 'M11 54 Q-6 80 27 77 Q65 74 90 38 Q103 18 77 22', '#73dbfc', 2);
       dot(arc, 81, 49, 6.5, Y, K, 2.5);
       dot(arc, 79, 47, 2, W);
+      if (state === 'work' && !tiny) {
+        const satellite = g(arc, 'act-orbit');
+        dot(satellite, 23, 77, 7, '#46d4ff', K, 2.7);
+        line(satellite, 'M20 75 L23 73', S, 2);
+      }
       break;
     }
     case 'uiux-designer': {
@@ -675,6 +759,11 @@ function draw(id, kind, state, variant) {
         [19, 77, '#ffd645'],
       ])
         gem(gear, x, y, 5, c);
+      if (state === 'work' && !tiny) {
+        path(brush, 'M68 86 Q57 82 65 75 L71 70 Q79 69 83 77 L78 88Z', skins[3][0], K, 2.9);
+        line(brush, 'M67 76 L75 80', skins[3][1], 2.4);
+        line(g(gear, 'act-paint'), 'M62 35 Q76 31 90 40', '#61f9df', 5);
+      }
       break;
     }
     case 'general': {
@@ -688,9 +777,12 @@ function draw(id, kind, state, variant) {
       const dial = g(gear, 'dial');
       dot(dial, 74, 75, 18, Y, K, 3);
       dot(dial, 74, 75, 13, '#19435d', K, 2);
-      path(dial, 'M65 85 L70 71 83 65 78 79Z', W, K, 1.5);
-      cut(dial, 'M70 71 L83 65 78 79Z', '#ff6558');
+      const needle = state === 'work' && !tiny ? g(dial, 'act-compass') : dial;
+      path(needle, 'M65 85 L70 71 83 65 78 79Z', W, K, 1.5);
+      cut(needle, 'M70 71 L83 65 78 79Z', '#ff6558');
       dot(dial, 74, 75, 2, Y);
+      if (state === 'work' && !tiny)
+        path(gear, 'M54 81 Q60 78 65 85 L70 90 Q73 97 60 95 L50 89Z', '#f5dfac', K, 2.6);
       break;
     }
     case 'executor': {
@@ -711,10 +803,19 @@ function draw(id, kind, state, variant) {
       });
       path(gear, 'M24 65 Q42 74 74 67 L73 77 Q64 84 47 86 L26 78Z', '#f44136');
       line(gear, 'M32 71 Q50 77 65 73', '#ff9959', 3);
-      const wrench = g(gear, 'turn');
+      const working = state === 'work' && !tiny;
+      if (working) {
+        path(gear, 'M81 45 L90 43 97 49 95 58 86 61 79 55Z', Y, K, 2.8);
+        dot(gear, 88, 52, 3.4, O);
+      }
+      const wrench = g(gear, working ? 'act-ratchet' : 'turn');
       path(wrench, 'M58 88 L76 65 Q68 51 83 45 L80 56 87 59 95 50 Q101 67 85 71 L68 94Z', S);
       line(wrench, 'M65 87 L81 68', L, 4);
       dot(wrench, 65, 87, 2, K);
+      if (working) {
+        path(wrench, 'M68 90 L61 83 Q59 79 65 77 L69 73 Q72 71 76 75 L82 82 Q81 92 68 90Z', '#f39e41', K, 3);
+        line(wrench, 'M65 78 L72 84 M70 75 L76 80', '#a44634', 2.2);
+      }
       break;
     }
     case 'software-engineer': {
@@ -726,9 +827,25 @@ function draw(id, kind, state, variant) {
       cut(head, 'M30 32 Q43 16 65 21 L47 25 52 26Z', '#6053a7');
       path(head, 'M16 40 Q22 25 45 13 L53 11 67 17 84 38 Q67 26 51 24 Q35 28 16 40Z', '#a988ff');
       gem(head, 51, 20, 7, M);
-      const runes = g(gear, 'plan');
-      path(runes, 'M27 71 L72 71 77 92 23 92Z', '#302061');
-      line(runes, 'M41 77 L34 82 41 87 M59 77 L66 82 59 87 M53 76 L47 88', M, 3);
+      if (state === 'work' && !tiny) {
+        // The screen stays fixed as each hand depresses its own bank of keys.
+        path(gear, 'M26 67 H74 V84 L83 92 80 96 H20 L17 92 26 84Z', '#302061', K, 3);
+        line(gear, 'M41 71 L35 75 41 79 M59 71 L65 75 59 79 M53 70 L47 80', M, 3.2);
+        cut(gear, 'M28 84 H72 L79 92 H21Z', '#9177d1');
+        line(gear, 'M30 87 H34 M40 87 H44 M48 87 H52 M56 87 H60 M66 87 H70 M43 91 H57', S, 2.5);
+        for (const side of ['left', 'right']) {
+          const wrist = g(gear, '', side === 'left' ? '' : 'translate(100 0) scale(-1 1)');
+          const hand = g(wrist, 'act-key-' + side);
+          path(hand, 'M10 76 Q14 68 25 72 L35 77 Q44 76 44 84 L41 87 31 86 26 90 15 89Z', W, K, 2.8);
+          cut(hand, 'M15 78 Q24 87 32 81 L40 85 30 84 24 88 16 86Z', L);
+          line(hand, 'M25 73 L19 86', '#8062d5', 5.6);
+          line(hand, 'M34 79 L35 83', K, 2.1);
+        }
+      } else {
+        const runes = g(gear, 'plan');
+        path(runes, 'M27 71 L72 71 77 92 23 92Z', '#302061');
+        line(runes, 'M41 77 L34 82 41 87 M59 77 L66 82 59 87 M53 76 L47 88', M, 3);
+      }
       mirror(gear, (t) => {
         path(t, 'M6 29 L20 52 18 71 5 87 10 61Z', '#7950d3');
         line(t, 'M12 53 L13 67', M, 3);
@@ -750,12 +867,20 @@ function draw(id, kind, state, variant) {
       cut(head, 'M20 39 Q17 8 46 14 Q30 19 27 32 L39 23Z', '#da72ff');
       cut(head, 'M45 16 Q65 20 73 40 L54 25 45 35 53 23Z', '#fb9df3');
       line(head, 'M21 49 L20 60 M26 48 L24 54', '#5becff', 3);
-      const pane = g(gear, 'float');
+      const working = state === 'work' && !tiny;
+      const pane = g(gear, working ? 'act-window' : 'float');
       path(pane, 'M46 64 L89 59 93 85 50 91Z', '#3ec1f6');
       cut(pane, 'M48 66 L86 62 84 65 49 70Z', '#d6ffff');
       line(pane, 'M54 76 L64 75 M55 81 L60 80', W, 2.7);
-      const pointer = g(pane, 'point');
+      const pointer = g(pane, working ? 'act-cursor' : 'point');
       path(pointer, 'M68 68 L87 78 79 81 84 90 77 94 73 84 67 89Z', W, K, 2.7);
+      if (working) {
+        path(gear, 'M6 92 L13 84 H39 L47 92 42 95 H11Z', '#69459f', K, 2.5);
+        const mouse = g(gear, 'act-mouse');
+        oval(mouse, 25, 84, 13, 6, W, K, 2.5);
+        path(mouse, 'M9 76 L16 68 Q19 66 25 69 L34 74 Q42 83 34 83 L27 79 21 85 12 84Z', skins[4][0], K, 2.7);
+        line(mouse, 'M25 73 L34 80', skins[4][1], 2);
+      }
       break;
     }
     case 'devops-engineer': {
@@ -779,6 +904,12 @@ function draw(id, kind, state, variant) {
       cut(box, 'M58 74 L70 67 86 69 73 76Z', '#ffe5a5');
       line(box, 'M56 75 L74 78 89 71 M74 78 V92', K, 2);
       line(box, 'M59 82 L63 79 M59 82 L62 85 M59 82 Q69 80 68 87', W, 2);
+      if (state === 'work' && !tiny) {
+        path(box, 'M44 83 L55 80 61 85 57 91 48 94 41 91Z M90 79 Q99 80 94 88 L84 94 80 88Z', W, K, 2.6);
+        const streaks = g(gear, 'act-dispatch');
+        line(streaks, 'M14 76 H34 M9 83 H27 M18 90 H34', K, 5);
+        line(streaks, 'M14 76 H34 M9 83 H27 M18 90 H34', W, 2.6);
+      }
       break;
     }
     case 'embedded-firmware-engineer': {
@@ -807,6 +938,15 @@ function draw(id, kind, state, variant) {
       path(chip, 'M12 63 H38 V89 H12Z', '#086f79');
       path(chip, 'M18 69 H32 V83 H18Z', M, K, 2);
       gem(chip, 25, 76, 4, '#04bdbc');
+      if (state === 'work' && !tiny) {
+        const probe = g(gear, 'act-probe');
+        line(probe, 'M40 76 L57 81', K, 5);
+        line(probe, 'M40 76 L57 81', W, 2.4);
+        path(probe, 'M52 84 L55 73 90 80 86 93Z', '#ee6d30');
+        path(probe, 'M66 88 L64 80 68 73 Q78 68 83 78 L81 90 Q72 96 66 88Z', Y, K, 2.8);
+        line(probe, 'M71 76 L69 82 M76 76 L75 84', O, 2.1);
+        star(g(gear, 'act-solder'), 39, 76, 9, W);
+      }
       break;
     }
     case 'senior-engineer': {
@@ -835,6 +975,11 @@ function draw(id, kind, state, variant) {
       }
       line(chain, 'M50 68 Q59 66 55 76', K, 7);
       line(chain, 'M50 68 Q59 66 55 76', Y, 3.7);
+      if (state === 'work' && !tiny) mirror(chain, (t) => {
+        const grip = g(t, 'act-tug');
+        path(grip, 'M15 78 Q21 70 29 75 L34 82 Q37 90 27 91 L17 89Z', skins[4][0], K, 2.8);
+        line(grip, 'M25 77 L28 82', skins[4][1], 2.2);
+      });
       break;
     }
     case 'principal-engineer': {
@@ -853,6 +998,11 @@ function draw(id, kind, state, variant) {
       const bolt = g(gear, 'flash');
       path(bolt, 'M78 54 L95 52 83 70 92 69 65 97 72 77 61 78Z', Y, K, 2.9);
       cut(bolt, 'M79 57 L88 56 68 74Z', W);
+      if (state === 'work' && !tiny) {
+        const charge = g(gear, 'act-charge');
+        path(charge, 'M39 88 L54 76 58 82 68 80 58 91 54 87Z', '#ff794b', K, 2);
+        path(charge, 'M14 79 L23 76 26 68 Q31 65 33 75 L44 76 Q50 84 39 90 L21 90Z', S, K, 2.7);
+      }
       break;
     }
     case 'pathway-auditor': {
@@ -866,13 +1016,15 @@ function draw(id, kind, state, variant) {
       path(head, 'M4 33 Q43 30 78 25 L96 30 Q68 37 13 41Z', '#40c28e');
       line(head, 'M22 35 L62 30', '#aff5a8', 2.7);
       path(gear, 'M42 74 L29 62 43 76 51 74 58 88 49 95Z', '#efa344', K, 2.5);
-      const lens = g(gear, 'trace');
+      const lens = g(gear, state === 'work' && !tiny ? 'act-inspect' : 'trace');
       path(lens, 'M71 65 L77 60 96 79 89 86Z', '#bc7037');
       dot(lens, 64, 51, 17, N, K, 7);
       dot(lens, 64, 51, 17, '#83f0ff30', Y, 3.6);
       line(lens, 'M52 47 Q54 42 59 41', W, 3.4);
       line(lens, 'M73 45 V57', '#145369', 2);
       for (let y of [45, 51, 57]) dot(lens, 73, y, 1.6, M, '#145369', 1);
+      if (state === 'work' && !tiny)
+        path(lens, 'M76 77 L84 69 Q89 65 94 72 L96 79 88 88 Q80 90 76 77Z', skins[0][0], K, 2.7);
       break;
     }
     case 'structural-auditor': {
@@ -893,6 +1045,10 @@ function draw(id, kind, state, variant) {
       const level = g(gear, 'point');
       dot(level, 50, 78, 7, '#a9fc89', K, 2);
       dot(level, 48, 76, 2, W);
+      if (state === 'work' && !tiny) mirror(gear, (t) => {
+        path(t, 'M7 80 Q11 76 17 81 L23 86 21 93 11 93 Q6 90 7 80Z', Y, K, 2.6);
+        line(t, 'M11 84 L16 87', O, 2.4);
+      });
       break;
     }
     case 'doc-reviewer': {
@@ -907,6 +1063,11 @@ function draw(id, kind, state, variant) {
       glasses('#fff9b7');
       book('#e4753b');
       path(gear, 'M60 83 L68 82 68 96 64 93 60 96Z', '#dc3f46', K, 1.8);
+      if (state === 'work' && !tiny) {
+        const read = g(gear, 'act-read');
+        path(read, 'M12 84 L33 74 Q41 72 39 79 L29 83 Q27 91 19 92 L12 90Z', skins[3][0], K, 2.6);
+        path(gear, 'M73 82 Q72 73 78 72 Q86 70 86 83 L80 91 74 89Z', skins[3][0], K, 2.6);
+      }
       break;
     }
     case 'uiux-auditor': {
@@ -932,6 +1093,11 @@ function draw(id, kind, state, variant) {
         line(t, 'M18 14 H5 V28 M5 61 V75 H18', K, 6);
         line(t, 'M18 14 H5 V28 M5 61 V75 H18', '#ff78aa', 2.6);
       });
+      if (state === 'work' && !tiny) {
+        const adjust = g(gear, 'act-adjust');
+        path(adjust, 'M75 81 L72 70 78 54 Q82 51 85 56 L83 66 91 72 86 84Z', S, K, 2.6);
+        line(adjust, 'M78 69 L83 66', L, 2);
+      }
       break;
     }
     case 'integration-verifier': {
@@ -953,6 +1119,11 @@ function draw(id, kind, state, variant) {
       const pulse = g(gear, 'pulse');
       line(pulse, 'M21 80 H34 L41 74 48 87 56 71 64 80 H79', '#42ffbd', 3);
       for (let x of [20, 80]) dot(gear, x, 80, 4, W, K, 1.6);
+      if (state === 'work' && !tiny) {
+        const test = g(gear, 'act-test');
+        dot(test, 34, 80, 5, Y, K, 2);
+        mirror(gear, (t) => path(t, 'M7 73 Q9 70 14 74 L19 86 Q17 94 10 89 L5 82Z', S, K, 2.6));
+      }
       break;
     }
     case 'blind-tester': {
@@ -978,6 +1149,10 @@ function draw(id, kind, state, variant) {
       cut(io, 'M63 74 H75 V88 H63Z', '#7855aa');
       line(io, 'M68 81 H89 M84 75 L90 81 84 87', K, 6);
       line(io, 'M68 81 H89 M84 75 L90 81 84 87', Y, 2.8);
+      if (state === 'work' && !tiny) {
+        const tap = g(gear, 'act-tap');
+        path(tap, 'M21 92 L27 85 44 78 Q51 78 48 84 L38 89 Q35 96 27 96Z', skins[1][0], K, 2.6);
+      }
       break;
     }
     case 'gate-reviewer': {
@@ -995,8 +1170,77 @@ function draw(id, kind, state, variant) {
       dot(seal, 50, 78, 16, Y, K, 3);
       dot(seal, 50, 78, 11, '#b02a48', K, 2);
       line(seal, 'M44 78 L49 83 57 73', '#fff4bd', 3.4);
+      if (state === 'work' && !tiny) {
+        mirror(seal, (t) => path(t, 'M16 79 L29 72 Q38 67 41 74 L37 86 26 91 18 88Z', Y, K, 2.8));
+      }
       break;
     }
+  }
+  if (id === 'uiux-auditor') head.append(gear);
+
+  // Leave the upper right for Cito and the lower right for companions.
+  // Keep these gestures in screen coordinates even on mirrored portraits.
+  if (cue === 'work' || cue === 'none') return root;
+  if (tiny && !['error', 'input', 'unattended', 'stale'].includes(cue)) return root;
+  const cueLayer = g(root, 'expression');
+  const sign = g(cueLayer, 'cue-mark');
+  const violet = '#7253c7';
+  if (cue === 'input') {
+    path(sign, 'M2 16 Q2 2 17 2 Q32 2 32 16 Q32 25 25 28 L26 36 15 30 Q2 30 2 16Z', Y, K, 2.8);
+    line(sign, 'M12 13 C12 6 23 6 22 13 Q22 16 17 18 V19', K, 3.9);
+    dot(sign, 17, 24, 2.1, K);
+    if (!tiny) {
+      const hand = g(cueLayer, 'raise-hand');
+      path(hand, 'M12 70 L26 65 34 80 Q26 92 15 83Z', '#4b617d');
+      path(hand,
+        'M11 69 Q5 65 4 59 L2 52 Q2 48 6 49 L9 55 6 44 Q6 39 11 42 L14 51 14 41 Q16 36 19 41 L20 52 23 46 Q27 44 27 49 L25 58 Q30 53 32 57 Q33 61 24 69Z',
+        W, K, 2.6);
+      line(hand, 'M16 63 Q18 58 23 58', L, 2.1);
+      path(hand, 'M9 68 L26 64 29 71 11 75Z', Y, K, 2.6);
+    }
+  } else if (cue === 'error') {
+    path(sign, 'M1 12 L10 2 H24 L33 11 V24 L24 33 H10 L1 24Z', '#e43650', K, 2.8);
+    line(sign, 'M17 9 V19', W, 5);
+    dot(sign, 17, 26, 2.7, W);
+    if (!tiny) {
+      line(cueLayer, 'M81 52 L91 46 M84 59 L96 58 M83 66 L91 71', K, 5.4);
+      line(cueLayer, 'M81 52 L91 46 M84 59 L96 58 M83 66 L91 71', '#ff725e', 2.5);
+    }
+  } else if (cue === 'unattended') {
+    line(sign, 'M6 4 V40', K, 5.5);
+    path(sign, 'M6 6 Q14 1 23 6 L35 5 28 14 35 22 Q24 26 18 21 Q12 19 6 23Z', '#ff922d', K, 2.8);
+    line(sign, 'M13 10 V16 M20 11 V17', W, 3.5);
+  } else if (cue === 'wait') {
+    path(sign, 'M5 5 H28 C28 13 24 15 20 18 C24 21 28 23 28 31 H5 Q5 23 13 18 Q5 13 5 5Z', '#eee8ff', K, 2.8);
+    cut(sign, 'M10 11 H23 L16.5 17Z M9 29 L16.5 22 24 29Z', violet);
+    line(sign, 'M4 5 H29 M4 31 H29', K, 7);
+    line(sign, 'M4 5 H29 M4 31 H29', '#b19bff', 2.7);
+    dot(g(sign, 'sand'), 16.5, 20, 1.55, violet);
+  } else if (cue === 'reminder') {
+    dot(sign, 17, 17, 15, violet, K, 2.9);
+    line(sign, 'M17 8 V18 L24 21', W, 3.6);
+  } else if (cue === 'think') {
+    path(sign, 'M10 23 C-4 23 -1 4 10 5 Q17 -2 25 5 C39 2 41 23 29 23Z', W, K, 2.6);
+    for (const x of [11, 19, 27]) dot(sign, x, 14, 2.4, K);
+    dot(sign, 20, 29, 3.8, W, K, 2);
+    dot(sign, 25, 36, 2, W, K, 1.5);
+    const hand = g(cueLayer, 'ponder-hand');
+    path(hand, 'M18 84 L32 71 44 82 34 94Z', '#44567b');
+    path(hand, 'M29 73 Q27 67 33 66 L41 68 52 65 Q58 64 56 70 L49 74 Q52 81 40 84Z', W, K, 2.8);
+    path(hand, 'M24 74 L30 69 44 82 39 88Z', Y, K, 2.6);
+  } else if (cue === 'done') {
+    dot(sign, 17, 17, 15, '#14815f', K, 2.8);
+    line(sign, 'M9 17 L15 23 25 11', W, 4.7);
+    star(sign, 8, 41, 7, Y);
+    star(sign, 87, 59, 10, Y);
+  } else if (cue === 'idle') {
+    path(sign, 'M20 4 A15 15 0 1 0 31 26 A17 17 0 0 1 20 4Z', '#ffe294', K, 2.6);
+    star(sign, 28, 11, 6, Y);
+  } else if (cue === 'stale') {
+    dot(sign, 17, 17, 15, '#64748b', K, 2.7);
+    line(sign, 'M6 13 Q17 3 28 13 M10 18 Q17 12 24 18 M17 24 V25', W, 3.2);
+    line(sign, 'M6 5 L28 28', '#64748b', 7);
+    line(sign, 'M6 5 L28 28', W, 3.4);
   }
   return root;
 }

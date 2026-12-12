@@ -19,6 +19,24 @@ A station represents one session. A character indicates its role. The name, proj
 | Searching or requesting a state | Include matching resting agents in the results. A compact desktop list shows the complete filtered roster. |
 | Missing or unreliable mail data | Do not infer a clear inbox from a dropped or stale feed. The optional integration may be disabled. |
 
+## Reading a station
+
+Portraits, names and the tops of work areas line up across each row, even if only one station has a long phase title. Fleet keeps the status text visible while the artwork moves.
+
+| Signal | Portrait |
+| --- | --- |
+| Working | Look down at a role-specific tool. The orchestrator traces a map, the engineer types and the forgemaster strikes a core. |
+| Thinking | Look up toward a thought bubble. This requires a live thinking signal. A configured reasoning level never triggers it. |
+| Waiting | Tilt toward companions. An hourglass marks a subagent wait and a clock marks a reminder. |
+| Needs input | Raise a hand under a question mark. |
+| Error or unattended | Show a red warning or an orange flag for claimed work without supervision. |
+| Done | Smile with a check. A single hop marks an observed transition from work or waiting. |
+| Idle or stale | Close the eyes under a moon when idle. A faded portrait with a crossed-out connection marks stale data. |
+
+An incoming Cito signal briefly moves the recipient and envelope. A fresh, timestamped inbound receipt must identify the same visible session across observations. Initial loads, replay and recovery only establish a baseline. Companion portraits represent specialties and counts without implying a run state.
+
+The workshop reduces secondary motion above four stations. Above twelve, working stations keep the moving base and only the selected character performs the full action. Pause, stale data and reduced motion leave the static cues intact. The Persona guide accepts links such as `/?view=crew&portrait=vectl-orchestrator&pose=working`.
+
 ## Group and selection
 
 Grouping arranges the visible agents. It leaves project ownership, host telemetry and Cito identities intact. Group names appear on stations. A number beside a name counts the members of that group on the main floor, including other TV pages. The small color mark provides a second cue. Several groups can share a color.
@@ -51,7 +69,7 @@ Use `npm test` for the model, geometry, state machines, compatibility checks and
 
 | Surface | Checks |
 | --- | --- |
-| Workshop | Resize across two, three, twelve and twenty-four agents, then shrink. Retain the selected owner, all active plans and visible host readings. |
+| Workshop | Resize across two, three, twelve and twenty-four agents, then shrink. Retain the selected owner, all active plans and visible host readings. Check row alignment to one CSS pixel on desktop, tablet and TV. |
 | Group and search | Switch all six modes, jump to a group, search an empty result and a matching project, filter idle, then inject a reminder. |
 | Phone | Fold and reopen resting agents. Open the owner from an observer. Refresh with a simultaneous alert and verify the same plan stays selected. |
 | Vectl and Inspect | Follow dependencies, lock a plan, receive new progress, reconnect, inspect the team and return to the initiating session. |

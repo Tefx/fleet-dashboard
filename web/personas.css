@@ -33,73 +33,351 @@
   transform-box: fill-box;
   transform-origin: center;
 }
-.pilot .smith {
-  transform-origin: 10px 87px;
-}
-.pilot .turn,
 .pilot .quill {
   transform-origin: 66px 89px;
 }
-.pilot .trace {
-  transform-origin: 87px 80px;
+.pilot.cast-doc-reviewer .quill {
+  transform-origin: 70px 39px;
 }
 .pilot .agent-face {
   transform-origin: 50px 73px;
 }
+.pilot[data-cue='stale'] .agent-body {
+  filter: grayscale(1);
+  opacity: .57;
+}
+.pilot[data-cue='idle'] .tool {
+  opacity: .72;
+}
+.pilot .raise-hand { transform-origin: 26px 80px; }
+.pilot .cue-mark { transform-origin: 17px 17px; }
+
 @media (prefers-reduced-motion: no-preference) {
   .pilot .blink {
-    animation: eyes5 5.4s var(--portrait-beat) ease-in-out infinite;
+    animation: pilot-blink 5.4s var(--portrait-beat) ease-in-out infinite;
   }
   .pilot[data-pose='work'] .agent-face {
-    animation: attend5 6.2s var(--portrait-beat) ease-in-out infinite;
+    animation: pilot-focus 4.8s var(--portrait-beat) ease-in-out infinite;
   }
-  .pilot[data-pose='work'] .float,
   .pilot[data-pose='work'] .carry,
   .pilot[data-pose='work'] .plan {
-    animation: lift5 4s var(--portrait-beat) ease-in-out infinite;
+    animation: pilot-lift 3.4s var(--portrait-beat) ease-in-out infinite;
   }
-  .pilot[data-pose='work'] .quill,
-  .pilot[data-pose='work'] .turn,
-  .pilot[data-pose='work'] .trace {
-    animation: act5 4.4s var(--portrait-beat) ease-in-out infinite;
+  .pilot[data-pose='work'] .quill {
+    animation: pilot-write 4.4s var(--portrait-beat) ease-in-out infinite;
   }
-  .pilot[data-pose='work'] .signal,
-  .pilot[data-pose='work'] .seal {
-    animation: beat5 3.4s var(--portrait-beat) ease-in-out infinite;
+  .pilot[data-pose='work'] .signal {
+    animation: pilot-signal 3.6s var(--portrait-beat) ease-in-out infinite;
   }
-  .pilot[data-pose='work'] .point,
-  .pilot[data-pose='work'] .scan {
-    animation: read5 4s var(--portrait-beat) ease-in-out infinite;
+  .pilot[data-pose='work'] .point {
+    animation: pilot-scan 4s var(--portrait-beat) ease-in-out infinite;
   }
   .pilot[data-pose='work'] .pulse,
   .pilot[data-pose='work'] .flash {
-    animation: light5 3s var(--portrait-beat) ease-in-out infinite;
-  }
-  .pilot[data-pose='work'] .smith {
-    animation: smith5 3s var(--portrait-beat) ease-out infinite;
+    animation: pilot-light 3s var(--portrait-beat) ease-in-out infinite;
   }
   .pilot[data-pose='work'] .orbit5,
   .pilot[data-pose='work'] .dial,
   .pilot[data-pose='work'] .links {
-    animation: rotate5 5.5s var(--portrait-beat) ease-in-out infinite;
+    animation: pilot-turn 5.5s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='think'] .cue-mark,
+  .pilot[data-pose='think'] .ponder-hand {
+    animation: pilot-lift 3.9s var(--portrait-beat) ease-in-out infinite;
   }
   .pilot[data-pose='think'] .agent-face {
-    animation: ponder5 6s var(--portrait-beat) ease-in-out infinite;
+    animation: pilot-ponder 5.6s var(--portrait-beat) ease-in-out infinite;
   }
-  .pilot[data-pose='alert'] .agent-face {
-    animation: alert5 6.5s var(--portrait-beat) ease-in-out infinite;
+  .pilot[data-cue='input'] .raise-hand {
+    animation: pilot-wave 5s var(--portrait-beat) ease-in-out infinite;
   }
-  .pilot[data-pose='done'] .agent-body {
-    animation: agree5 5s var(--portrait-beat) ease-out infinite;
+  .pilot[data-pose='listen'] .agent-face {
+    animation: pilot-listen 5.2s var(--portrait-beat) ease-in-out infinite;
   }
-  .pilot[data-pose='listen'] .agent-body {
-    animation: listen5 6.5s var(--portrait-beat) ease-in-out infinite;
+  .pilot[data-pose='listen'] .sand {
+    animation: pilot-sand 2.2s var(--portrait-beat) ease-in infinite;
   }
-  .pilot[data-pose='sleep'] .agent-body,
-  .pilot[data-pose='idle'] .agent-body {
-    animation: rest5 5s var(--portrait-beat) ease-in-out infinite;
+  .pilot[data-cue='idle'] .agent-body {
+    animation: pilot-rest 5.8s var(--portrait-beat) ease-in-out infinite;
+  }
+  .workshop .station[data-state='working'] .station-pilot:after,
+  .workshop .station[data-state='sub_wait'] .station-pilot:after,
+  .workshop .station[data-state='rem_wait'] .station-pilot:after {
+    animation: pilot-ring 3.8s var(--portrait-beat, 0s) ease-in-out infinite;
   }
 }
+
+@keyframes pilot-blink {
+  0%, 64%, 68%, 100% { transform: scaleY(1); }
+  66% { transform: scaleY(.09); }
+}
+@keyframes pilot-focus {
+  0%, 22%, 85%, 100% { transform: translateY(-1px) rotate(-2deg); }
+  36%, 62% { transform: translateY(2.5px) rotate(2deg); }
+  52% { transform: translateY(1px); }
+}
+@keyframes pilot-lift {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+@keyframes pilot-write {
+  0%, 36%, 75%, 100% { transform: rotate(0); }
+  48%, 64% { transform: rotate(-12deg); }
+  59% { transform: rotate(-3deg); }
+}
+@keyframes pilot-light {
+  0%, 47%, 100% { opacity: .64; }
+  60%, 68% { opacity: 1; }
+}
+@keyframes pilot-signal {
+  0%, 36%, 70%, 100% { transform: scale(1); }
+  52% { transform: scale(1.055); }
+}
+@keyframes pilot-turn {
+  0%, 100% { transform: rotate(-5deg); }
+  50% { transform: rotate(7deg); }
+}
+@keyframes pilot-scan {
+  0%, 14%, 82%, 100% { transform: translateX(0); }
+  42%, 52% { transform: translateX(-7px); }
+}
+@keyframes pilot-ponder {
+  0%, 90%, 100% { transform: rotate(0); }
+  28%, 56% { transform: rotate(5deg); }
+}
+@keyframes pilot-wave {
+  0%, 64%, 94%, 100% { transform: rotate(0); }
+  71%, 85% { transform: rotate(10deg) translateY(-3px); }
+  78% { transform: rotate(-3deg); }
+}
+@keyframes pilot-listen {
+  0%, 80%, 100% { transform: rotate(-2deg); }
+  35%, 58% { transform: rotate(3deg) translateY(1.7px); }
+}
+@keyframes pilot-sand {
+  0%, 65% { transform: translateY(-3px); opacity: 0; }
+  70% { opacity: 1; }
+  98%, 100% { transform: translateY(4px); opacity: 0; }
+}
+@keyframes pilot-rest {
+  0%, 100% { transform: scaleY(.958); }
+  50% { transform: scaleY(1); }
+}
+@keyframes pilot-ring {
+  0%, 100% { transform: scale(.82); opacity: .22; }
+  50% { transform: scale(1.16); opacity: .55; }
+}
+
+/* Keep tools attached to their hands. Origins use the same 100-unit grid
+   as the artwork. Slow holds separate short, readable bursts of work. */
+@media (prefers-reduced-motion: no-preference) {
+  .pilot[data-pose='work'] .act-command {
+    transform-origin: 79px 66px;
+    animation: pilot-command 3.6s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-draft {
+    transform-origin: 51px 85px;
+    animation: pilot-draft 3.4s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-strike {
+    transform-origin: 14px 82px;
+    animation: pilot-strike 2.8s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-sparks {
+    transform-origin: 34px 81px;
+    animation: pilot-sparks 2.8s var(--portrait-beat) ease-out infinite;
+  }
+  .pilot[data-pose='work'] .act-survey {
+    transform-origin: 23px 83px;
+    animation: pilot-survey 3.8s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-build {
+    animation: pilot-build 3.8s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-ratchet {
+    transform-origin: 88px 52px;
+    animation: pilot-ratchet 3.2s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-key-left,
+  .pilot[data-pose='work'] .act-key-right {
+    transform-origin: 14px 80px;
+    animation: pilot-type 2.55s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-key-right {
+    animation-delay: calc(var(--portrait-beat) - 0.175s);
+  }
+  .pilot[data-pose='work'] .act-cursor,
+  .pilot[data-pose='work'] .act-mouse {
+    transform-origin: 68px 68px;
+    animation: pilot-click 3.2s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-mouse {
+    transform-origin: 24px 86px;
+  }
+  .pilot[data-pose='work'] .act-dispatch {
+    animation: pilot-dispatch 4s var(--portrait-beat) ease-out infinite;
+  }
+  .pilot[data-pose='work'] .act-probe {
+    transform-origin: 73px 82px;
+    animation: pilot-probe 3s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-solder {
+    animation: pilot-contact 3s var(--portrait-beat) ease-in-out infinite;
+  }
+}
+@keyframes pilot-command {
+  0%, 15%, 84%, 100% { transform: translate(0, 0) rotate(0); }
+  29%, 69% { transform: translate(4px, -6px) rotate(-5deg); }
+  43%, 57% { transform: translate(7px, -4px) rotate(-24deg); }
+  50% { transform: translate(7px, -3px) rotate(-24deg); }
+}
+@keyframes pilot-draft {
+  0%, 14%, 89%, 100% { transform: translate(0, 0) rotate(0); }
+  34% { transform: translate(10px, -4px) rotate(-6deg); }
+  49%, 58% { transform: translate(22px, -8px) rotate(-18deg); }
+  71% { transform: translate(9px, -11px) rotate(-7deg); }
+}
+@keyframes pilot-strike {
+  0%, 12%, 80%, 100% { transform: translate(0, 0) rotate(0); }
+  32%, 57% { transform: translate(1px, -5px) rotate(-15deg); }
+  39%, 64% { transform: translate(0, 1px) rotate(18deg); }
+}
+@keyframes pilot-sparks {
+  0%, 38%, 63%, 100% { transform: scale(0.3); opacity: 0; }
+  40%, 65% { transform: scale(0.8); opacity: 1; }
+  51%, 76% { transform: scale(1.3); opacity: 0; }
+}
+@keyframes pilot-survey {
+  0%, 20%, 84%, 100% { transform: rotate(0); }
+  36%, 61% { transform: rotate(-11deg); }
+}
+@keyframes pilot-build {
+  0%, 25%, 82%, 100% { transform: translateY(0); }
+  42%, 65% { transform: translate(3px, -5px); }
+}
+@keyframes pilot-ratchet {
+  0%, 14%, 51%, 84%, 100% { transform: rotate(0); }
+  32%, 41%, 66%, 74% { transform: rotate(24deg); }
+}
+@keyframes pilot-type {
+  0%, 13%, 27%, 41%, 57%, 71%, 100% { transform: rotate(-5deg); }
+  6%, 20%, 34%, 64% { transform: rotate(9deg); }
+  82%, 93% { transform: rotate(0); }
+}
+@keyframes pilot-click {
+  0%, 15%, 79%, 100% { transform: translate(0, 0) scale(1); }
+  33%, 54% { transform: translate(-7px, 3px) scale(1); }
+  41% { transform: translate(-7px, 3px) scale(0.82); }
+}
+@keyframes pilot-dispatch {
+  0%, 28%, 60%, 100% { transform: translateX(4px); opacity: 0; }
+  38% { opacity: 1; }
+  52% { transform: translateX(-6px); opacity: 0; }
+}
+@keyframes pilot-probe {
+  0%, 20%, 84%, 100% { transform: translateX(3px) rotate(21deg); }
+  37%, 65% { transform: translateX(0) rotate(0); }
+}
+@keyframes pilot-contact {
+  0%, 35%, 54%, 72%, 100% { opacity: 0; }
+  40%, 61% { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pilot[data-pose='work'] .act-orbit {
+    animation: pilot-orbit 4.5s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-paint {
+    transform-origin: 88px 40px;
+    animation: pilot-paint 4.4s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-compass {
+    transform-origin: 74px 75px;
+    animation: pilot-compass 4s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-tug {
+    animation: pilot-tug 3.3s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-charge,
+  .pilot[data-pose='work'] .act-tap {
+    animation: pilot-tap 3s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-inspect {
+    animation: pilot-inspect 4.2s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-read {
+    animation: pilot-read 3.6s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-adjust {
+    animation: pilot-adjust 4s var(--portrait-beat) ease-in-out infinite;
+  }
+  .pilot[data-pose='work'] .act-test {
+    animation: pilot-test 3s var(--portrait-beat) linear infinite;
+  }
+  .pilot.cast-gate-reviewer[data-pose='work'] .seal {
+    animation: pilot-seal 3.5s var(--portrait-beat) ease-in-out infinite;
+  }
+}
+@keyframes pilot-orbit {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(21px, -5px); }
+}
+@keyframes pilot-paint {
+  0%, 36%, 76%, 100% { transform: scaleX(0.2); opacity: 0; }
+  48%, 61% { transform: scaleX(0.78); opacity: 1; }
+}
+@keyframes pilot-compass {
+  0%, 14%, 84%, 100% { transform: rotate(0); }
+  32% { transform: rotate(46deg); }
+  40%, 54% { transform: rotate(32deg); }
+  68% { transform: rotate(-12deg); }
+}
+@keyframes pilot-tug {
+  0%, 22%, 70%, 100% { transform: translateX(0); }
+  42%, 53% { transform: translateX(-5px); }
+}
+@keyframes pilot-tap {
+  0%, 36%, 72%, 100% { transform: translate(-5px, 1px); }
+  49%, 61% { transform: translate(2px, -1px); }
+}
+@keyframes pilot-inspect {
+  0%, 15%, 80%, 100% { transform: translate(0, 0); }
+  35%, 50% { transform: translate(-3px, 5px); }
+  64% { transform: translate(1px, 7px); }
+}
+@keyframes pilot-read {
+  0%, 12%, 92%, 100% { transform: translate(0, 0); }
+  34% { transform: translate(7px, -1px); }
+  48% { transform: translate(0, 4px); }
+  71% { transform: translate(7px, 4px); }
+}
+@keyframes pilot-adjust {
+  0%, 16%, 79%, 100% { transform: translate(0, 6px); }
+  38%, 51% { transform: translate(-4px, -1px); }
+}
+@keyframes pilot-test {
+  0%, 9%, 76%, 100% { transform: translate(0, 0); opacity: 0; }
+  17% { transform: translate(0, 0); opacity: 1; }
+  27% { transform: translate(7px, -6px); }
+  40% { transform: translate(14px, 7px); }
+  53% { transform: translate(22px, -9px); }
+  63% { transform: translate(30px, 0); opacity: 1; }
+  73% { transform: translate(43px, 0); opacity: 0; }
+}
+@keyframes pilot-seal {
+  0%, 18%, 76%, 100% { transform: translateY(0); }
+  40% { transform: translateY(-7px); }
+  49%, 55% { transform: translateY(2px); }
+  60% { transform: translateY(-1px); }
+}
+
+/* At a distance, motion should draw the eye to work and calls for help. */
+.workshop[data-motion='team'] .station:not(.ov-selected):not(.chosen) .blink,
+.workshop[data-motion='team'] .station:not(.ov-selected):not(.chosen) .signal,
+.workshop[data-motion='crowd'] .station:not(.ov-selected):not(.chosen) .pilot g,
+.workshop[data-motion='crowd'] .station:not(.ov-selected):not(.chosen):not([data-state='working']) .station-pilot:after,
+.paused .station-pilot:after,
+.lost .station-pilot:after,
+.wall-dim .station-pilot:after,
 .paused .pilot g,
 .lost .pilot g,
 .wall-dim .pilot g,
@@ -107,156 +385,4 @@
 .pilot.tiny g,
 .pilot.child g {
   animation: none !important;
-}
-@keyframes eyes5 {
-  0%,
-  64%,
-  68%,
-  100% {
-    transform: scaleY(1);
-  }
-  66% {
-    transform: scaleY(0.09);
-  }
-}
-@keyframes attend5 {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(1.45px);
-  }
-}
-@keyframes lift5 {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-3px);
-  }
-}
-@keyframes act5 {
-  0%,
-  36%,
-  75%,
-  100% {
-    transform: rotate(0);
-  }
-  48%,
-  64% {
-    transform: rotate(-8deg);
-  }
-  59% {
-    transform: rotate(-3deg);
-  }
-}
-@keyframes smith5 {
-  0%,
-  36%,
-  66%,
-  100% {
-    transform: rotate(0);
-  }
-  52% {
-    transform: rotate(-12deg);
-  }
-  60% {
-    transform: rotate(5deg);
-  }
-}
-@keyframes light5 {
-  0%,
-  47%,
-  100% {
-    opacity: 0.65;
-  }
-  60%,
-  68% {
-    opacity: 1;
-  }
-}
-@keyframes beat5 {
-  0%,
-  36%,
-  70%,
-  100% {
-    transform: scale(1);
-  }
-  52% {
-    transform: scale(1.055);
-  }
-}
-@keyframes rotate5 {
-  0%,
-  100% {
-    transform: rotate(-5deg);
-  }
-  50% {
-    transform: rotate(7deg);
-  }
-}
-@keyframes read5 {
-  0%,
-  14%,
-  82%,
-  100% {
-    transform: translateX(0);
-  }
-  42%,
-  52% {
-    transform: translateX(-4px);
-  }
-}
-@keyframes ponder5 {
-  0%,
-  90%,
-  100% {
-    transform: rotate(0);
-  }
-  28%,
-  56% {
-    transform: rotate(-5deg);
-  }
-}
-@keyframes alert5 {
-  0%,
-  54%,
-  66%,
-  100% {
-    transform: translateY(0);
-  }
-  59% {
-    transform: translateY(-2.7px);
-  }
-}
-@keyframes agree5 {
-  0%,
-  52%,
-  68%,
-  100% {
-    transform: translateY(0);
-  }
-  59% {
-    transform: translateY(-3.1px);
-  }
-}
-@keyframes listen5 {
-  0%,
-  100% {
-    transform: rotate(-1deg);
-  }
-  45% {
-    transform: rotate(2.7deg);
-  }
-}
-@keyframes rest5 {
-  0%,
-  100% {
-    transform: scaleY(0.958);
-  }
-  50% {
-    transform: scaleY(1);
-  }
 }

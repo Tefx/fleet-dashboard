@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildCitoModel } from '../src/core/cito-model.mjs';
-import { actorNames, createNetwork } from '../web/network.mjs';
+import { actorNames, createNetwork, createStationFeedback } from '../web/network.mjs';
+import { sessionKey } from '../web/model.mjs';
+import { isCitoUncertain } from '../web/focus-controller.mjs';
 
 class Element {
   constructor(tag) {
@@ -83,6 +85,122 @@ function fixture() {
   });
   return buildCitoModel({ nodes, sqliteSignals });
 }
+
+function feedbackStage(t) {
+  const reduced = { matches: false };
+  const root = {
+    ownerDocument: { hidden: false, defaultView: { matchMedia: () => reduced } },
+    closest: () => null,
+    querySelector: () => root.paused,
+    querySelectorAll: () => root.cards,
+  };
+  const events = [];
+  const observe = createStationFeedback({ root, sessionKey, isCitoUncertain });
+  t.after(() => observe(null, { connected: false }));
+  const signal = (id, ts, changes = {}) => ({
+    id, ts, hub: 'work', source: 'sqlite', direction: 'inbound', fromActor: 'one', toActor: 'two', ...changes,
+  });
+  function sample(rev, state, signals = [], patch = {}, status = {}) {
+    const panels = ['alice', 'bob'].map((key, i) => ({
+      panel_key: key, session_id: key, display_state: i ? state : 'working', meta: { sid: key },
+    }));
+    const frame = {
+      snapshot_rev: rev,
+      generated_at_ms: rev * 1000,
+      panels,
+      cito: {
+        lifecycle: 'running', db_status: 'ok', source: 'sqlite', now_ms: rev * 1000, signals,
+        actors: [{ id: 'one', panel_key: 'alice' }, { id: 'two', panel_key: 'bob' }],
+      },
+    };
+    patch.edit?.(frame);
+    root.cards = frame.panels.filter(p => p.panel_key !== patch.hidden).map(p => ({
+      dataset: { panelKey: p.panel_key, state: p.display_state },
+      classList: {
+        add: cls => events.push([p.panel_key, cls]),
+        remove() {},
+      },
+    }));
+    observe(frame, { connected: true, ...status });
+    return frame;
+  }
+  return { root, reduced, events, sample, signal, observe };
+}
+
+test('only a newly delivered Cito envelope animates the recipient, once per observation', t => {
+  const { sample, signal, events, observe } = feedbackStage(t);
+  const initial = signal('first', 950);
+  sample(1, 'working', [initial]);
+  const deliveries = [initial, signal('second', 1200), signal('third', 1300)];
+  const frame = sample(2, 'working', deliveries);
+  observe(frame, { connected: true });
+  sample(2, 'working', deliveries, { edit: f => f.panels.reverse() });
+  sample(3, 'working', [signal('second', 2550), signal('old', 300), signal('sent', 2800, { direction: 'outbound' }),
+    signal('unknown', 2900, { toActor: 'missing' }), signal('undated', null), signal('future', 9000)]);
+  sample(4, 'working', [signal('ambiguous', 3900)], {
+    edit: f => f.cito.actors.push({ id: 'two', panel_key: 'alice' }),
+  });
+  assert.deepEqual(events, [['bob', 'station-received']]);
+});
+
+test('completion reacts once to active work, not initial Done, idle, a new seat or a recycled session', t => {
+  const { events, sample } = feedbackStage(t);
+  sample(1, 'done');
+  sample(2, 'idle');
+  sample(3, 'done');
+  sample(4, 'working', [], { hidden: 'bob' });
+  sample(5, 'done');
+  sample(6, 'working');
+  sample(7, 'done', [], { edit: f => { f.panels[1].meta.sid = 'new'; } });
+  sample(8, 'working');
+  sample(9, 'done', [], { edit: f => f.panels.reverse() });
+  sample(10, 'done');
+  assert.deepEqual(events, [['bob', 'station-finished']]);
+});
+
+test('suspended, offline and incomplete samples never play through recovery', t => {
+  const { sample, signal, events, reduced, root } = feedbackStage(t);
+  let rev = 0;
+  for (const suspend of [
+    () => { root.paused = true; },
+    () => { root.ownerDocument.hidden = true; },
+    () => { reduced.matches = true; },
+    () => { return { paused: true }; },
+    () => { return { lost: true }; },
+    () => { return { connected: false }; },
+    () => { return { authRequired: true }; },
+    () => { return { edit: f => { f.frame_truncated = true; } }; },
+    () => { return { edit: f => { f.stale = true; } }; },
+    () => { return { edit: f => { f.panels[1].stale = true; } }; },
+  ]) {
+    sample(++rev, 'working');
+    const status = suspend() || {};
+    sample(++rev, 'working', [signal('during-' + rev, rev * 1000 - 10)], status, status);
+    root.paused = root.ownerDocument.hidden = reduced.matches = false;
+    sample(++rev, 'done', [signal('recovery-' + rev, rev * 1000 - 10)]);
+  }
+  assert.deepEqual(events, []);
+});
+
+test('Cito recovery has its own baseline and does not suppress independent completion', t => {
+  const { sample, signal, events } = feedbackStage(t);
+  sample(1, 'working');
+  sample(2, 'working', [signal('late', 1900)], { edit: f => { f.cito.db_status = 'stale'; } });
+  sample(3, 'done', [signal('restored', 2900)]);
+  sample(4, 'sub_wait');
+  sample(5, 'done', [signal('delivered', 4800)]);
+  assert.deepEqual(events, [
+    ['bob', 'station-finished'], ['bob', 'station-finished'], ['bob', 'station-received'],
+  ]);
+});
+
+test('shedding unrelated details preserves live events on a busy fleet', t => {
+  const { sample, signal, events } = feedbackStage(t);
+  const lean = { edit: f => { f.frame_truncated = true; f.omitted_sections = ['detail', 'nunc']; } };
+  sample(1, 'working', [], lean);
+  sample(2, 'done', [signal('new', 1800)], lean);
+  assert.deepEqual(events, [['bob', 'station-finished'], ['bob', 'station-received']]);
+});
 
 test('all actors, named endpoints and directions fit in compact, full, TV and 4K views', (t) => {
   const cito = fixture();

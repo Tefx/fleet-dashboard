@@ -3,20 +3,33 @@ const tabs = { cast: 'Characters', sizes: 'Size check', test: 'Recognition test'
 const poses = {
   mixed: 'All states',
   working: 'Working',
-  blocked: 'Needs input',
-  sub_wait: 'Waiting',
   thinking: 'Thinking',
+  waiting: 'Waiting',
+  blocked: 'Needs input',
+  error: 'Error',
+  unattended: 'Unattended',
   done: 'Done',
-  sleep: 'Standby',
+  idle: 'Idle',
+  stale: 'Stale',
 };
 const tones = {
   working: 'good',
-  blocked: 'amber',
-  sub_wait: 'violet',
   thinking: 'accent',
+  waiting: 'violet',
+  blocked: 'amber',
+  error: 'red',
+  unattended: 'amber',
   done: 'blue',
-  sleep: 'muted',
+  idle: 'muted',
+  stale: 'muted',
 };
+const states = Object.keys(tones);
+function poseName(key) {
+  if (key === 'offline') return 'stale';
+  if (key === 'sleep') return 'idle';
+  if (key === 'sub_wait' || key === 'rem_wait') return 'waiting';
+  return states.includes(key) ? key : 'mixed';
+}
 const groups = {
   all: 'All personas',
   vectl: 'Vectl',
@@ -71,6 +84,8 @@ function shuffled(team) {
 // Inject the same portraits module loaded by the app, including on token-authenticated hubs.
 export function mountGuide({ root, ico, theme, paused, exit, panels = [], personas }) {
   const { avatar, portraits, portraitId } = personas;
+  const browser = document.defaultView;
+  const params = new URLSearchParams(browser?.location.search);
   const html = document.documentElement;
   const classes = ['studio-mode', 'dark', 'paused', 'mono-cast', 'still-cast', 'dialog5'];
   const saved = classes.map((name) => [name, html.classList.contains(name)]);
@@ -91,17 +106,26 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
   let selected = 'all',
     team = portraits,
     mode = 'cast',
-    chosen = 'mixed',
-    profile = null;
+    chosen = poseName(params.get('pose')),
+    profile = null,
+    alternates = [];
   let quizSize = 32,
     order,
     queue,
     step,
     misses;
   const wrong = new Set();
-  const stateFor = (role) => (chosen === 'mixed' ? role.pose : chosen);
-  function stateLabel(role) {
-    const key = stateFor(role);
+  const stateFor = (role) => (chosen === 'mixed' ? poseName(role.pose) : chosen);
+  function updateLink() {
+    if (!browser) return;
+    const url = new URL(browser.location.href);
+    if (chosen === 'mixed') url.searchParams.delete('pose');
+    else url.searchParams.set('pose', chosen);
+    if (profile) url.searchParams.set('portrait', profile.id);
+    else url.searchParams.delete('portrait');
+    browser.history.replaceState(browser.history.state, '', url.href);
+  }
+  function stateLabel(key) {
     return span('flex motion-state ' + tones[key], span('signal-dot'), poses[key]);
   }
   function iconButton(icon, label, action) {
@@ -160,7 +184,7 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
     return pick;
   }
   function chooseState() {
-    return group(
+    const picker = group(
       'Preview state',
       ...Object.entries(poses).map(([key, label]) => {
         const option = pressed(
@@ -168,11 +192,9 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
             'state-choice',
             () => {
               chosen = key;
+              updateLink();
               renderSheet();
-              if (profile) renderProfile();
-              (profile ? cover : sheet)
-                .querySelector('[data-pose-choice="' + key + '"]')
-                .focus({ preventScroll: true });
+              sheet.querySelector('[data-pose-choice="' + key + '"]').focus({ preventScroll: true });
             },
             label
           ),
@@ -182,23 +204,28 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
         return option;
       })
     );
+    picker.classList.add('pose-picker');
+    return picker;
+  }
+  function openProfile(role) {
+    profile = role;
+    alternates = states.filter((key) => key !== stateFor(role));
+    updateLink();
+    renderProfile();
+    cover.querySelector('button').focus({ preventScroll: true });
+    // Hide the rest of the guide only after focus has entered the dialog.
+    top.setAttribute('aria-hidden', 'true');
+    main.setAttribute('aria-hidden', 'true');
   }
   function characters() {
     const cards = div('line-up');
     for (const role of team) {
       const card = button(
         'lineup-item',
-        () => {
-          profile = role;
-          renderProfile();
-          cover.querySelector('button').focus({ preventScroll: true });
-          // Hide the rest of the guide only after focus has entered the dialog.
-          top.setAttribute('aria-hidden', 'true');
-          main.setAttribute('aria-hidden', 'true');
-        },
+        () => openProfile(role),
         span('portrait', avatar({ persona: role.id }, 'hero', stateFor(role))),
         span('role-title', role.title),
-        stateLabel(role)
+        stateLabel(stateFor(role))
       );
       card.title = role.id + ' · ' + role.character;
       card.dataset.portrait = role.id;
@@ -210,22 +237,54 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
   function closeProfile() {
     const id = profile.id;
     profile = null;
+    updateLink();
     cover.hidden = true;
     cover.textContent = '';
     html.classList.remove('dialog5');
     top.removeAttribute('aria-hidden');
     main.removeAttribute('aria-hidden');
+    renderSheet();
     sheet.querySelector('[data-portrait="' + id + '"]').focus();
   }
   function moveProfile(offset) {
     const cursor = Array.from(cover.querySelectorAll('button')).indexOf(document.activeElement);
     profile = team[(team.indexOf(profile) + team.length + offset) % team.length];
+    if (chosen === 'mixed') alternates = states.filter((key) => key !== stateFor(profile));
+    updateLink();
     renderProfile();
     cover.querySelectorAll('button')[Math.max(0, cursor)].focus();
     live.textContent = profile.title;
   }
+  function compareStates(role, portrait, caption) {
+    // Replace just the two chosen poses. Keep focus and the other animations intact.
+    function sampleButton(key, i) {
+      const option = button('pose-sample', () => {
+        const previous = stateFor(role);
+        chosen = alternates[i];
+        alternates[i] = previous;
+        updateLink();
+        portrait.textContent = caption.textContent = '';
+        portrait.append(avatar({ persona: role.id }, 'hero', chosen));
+        caption.append(stateLabel(chosen));
+        show(previous);
+        live.textContent = role.title + ' · ' + poses[chosen];
+      });
+      function show(pose) {
+        option.dataset.poseChoice = pose;
+        option.textContent = '';
+        option.append(avatar({ persona: role.id }, 'large', pose), stateLabel(pose));
+      }
+      show(key);
+      return option;
+    }
+    const options = group('Compare states', ...alternates.map(sampleButton));
+    options.classList.add('pose-samples');
+    return options;
+  }
   function renderProfile() {
     const role = profile;
+    const portrait = div('role-pic5', avatar({ persona: role.id }, 'hero', stateFor(role)));
+    const caption = span('role-state', stateLabel(stateFor(role)));
     const sessions = (typeof panels === 'function' ? panels() : panels)
       .filter((panel) => portraitId(panel) === role.id && panel.callsign)
       .map((panel) => panel.callsign);
@@ -241,11 +300,11 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
       'role-sheet5',
       div(
         'line',
-        span('flex gap', role.character, stateLabel(role)),
+        span('flex gap', role.character, caption),
         iconButton('X', 'Close profile', closeProfile)
       ),
-      div('profile5', div('role-pic5', avatar({ persona: role.id }, 'hero', stateFor(role))), content),
-      chooseState(),
+      div('profile5', portrait, content),
+      compareStates(role, portrait, caption),
       div(
         'line role-nav5',
         button('link flex', () => moveProfile(-1), ico('ChevronLeft', 16), 'Previous'),
@@ -266,7 +325,8 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
   };
 
   function sample(role, size) {
-    const svg = avatar({ persona: role.id }, size <= 24 ? 'tiny' : 'large', 'working');
+    const pose = mode === 'test' ? 'portrait' : chosen === 'mixed' ? 'working' : chosen;
+    const svg = avatar({ persona: role.id }, size <= 24 ? 'tiny' : 'large', pose);
     svg.style.width = svg.style.height = size + 'px';
     return svg;
   }
@@ -455,7 +515,9 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
   root.append(top, main, cover, live);
   root.addEventListener('keydown', onKey);
   renderSheet();
-  heading.focus({ preventScroll: true });
+  const linked = portraits.find((role) => role.id === params.get('portrait'));
+  if (linked) openProfile(linked);
+  else heading.focus({ preventScroll: true });
   return () => {
     root.removeEventListener('keydown', onKey);
     for (const [key, enabled] of saved) html.classList.toggle(key, enabled);

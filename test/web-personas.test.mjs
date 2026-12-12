@@ -169,6 +169,43 @@ test('paired eyes stay level through preview poses and tiny artwork keeps both g
   assert.match(dial.children[0].getAttribute('d'), /M51 50 A12 12/, 'the eyepiece has a transparent aperture');
 });
 
+test('attention, waiting and freshness remain distinct on a still portrait', t => {
+  setup(t);
+  const panel = { persona: 'vectl-orchestrator', display_state: 'working', meta: { think: 'high' } };
+  const cues = new Set(), drawings = new Set();
+  for (const [display_state, cue] of Object.entries({
+    working: 'work', thinking: 'think', sub_wait: 'wait', rem_wait: 'reminder', blocked: 'input',
+    error: 'error', unattended: 'unattended', done: 'done', idle: 'idle', stale: 'stale',
+  })) {
+    const svg = avatar({ ...panel, display_state, stale: display_state === 'stale' }, 'hero');
+    assert.equal(svg.getAttribute('data-cue'), cue);
+    assert.equal(Boolean(svg.querySelector('.raise-hand')), cue === 'input');
+    assert.equal(Boolean(svg.querySelector('.act-command')), cue === 'work');
+    if (cue !== 'work') assert.ok(svg.querySelector('.cue-mark'));
+    cues.add(svg.getAttribute('data-cue'));
+    drawings.add(svg.querySelectorAll('path').map(path => path.getAttribute('d')).join('|'));
+  }
+  assert.equal(cues.size, 10);
+  assert.equal(drawings.size, 10);
+  assert.equal(avatar({ ...panel, stale: true, thinking: true }).getAttribute('data-cue'), 'stale');
+  assert.equal(avatar(panel, 'child', 'portrait').getAttribute('data-cue'), 'none');
+  assert.equal(avatar(panel, 'child', 'portrait').querySelectorAll('.blink').length, 2);
+});
+
+test('cached artwork keeps moving across refreshes without synchronizing sessions', t => {
+  setup(t);
+  let now = 5000;
+  t.mock.method(performance, 'now', () => now);
+  const panel = { panel_key: 'alice', persona: 'forgemaster', display_state: 'working' };
+  const beat = p => parseFloat(avatar(p, 'hero').style['--portrait-beat']);
+  const first = beat(panel);
+  assert.notEqual(first, beat({ ...panel, panel_key: 'bob' }));
+  now += 2500;
+  assert.ok(Math.abs(beat(panel) - first + 2.5) < 1e-6);
+  assert.equal(avatar(panel, 'hero', 'waiting').querySelector('.act-strike'), undefined);
+  assert.ok(avatar(panel, 'hero').querySelector('.act-strike'));
+});
+
 test('session variants are independent of sort, status, callsign changes and mutations to returned SVG', t => {
   setup(t);
   const original = assignAgentCallsigns(['b','a','c'].map(block_id =>

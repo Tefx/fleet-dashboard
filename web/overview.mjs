@@ -20,7 +20,7 @@ export function stageGrid(count, width, height) {
   const density =
     tile < 115
       ? 'mini'
-      : tile < 158
+      : tile < 180
         ? 'dense'
         : tile >= 385 && count <= 3
           ? 'solo'
@@ -110,10 +110,32 @@ export function createOverview({
       roster.clientHeight - parseFloat(css.paddingBottom) - parseFloat(css.paddingTop),
     );
   }
+  let alignStations = false;
   function draw() {
+    // Match each row to its most detailed station before anchoring mail
+    // and routes. Read every natural size before writing any constraints.
+    if (alignStations) {
+      const bands = new Map();
+      for (const item of roster.querySelectorAll('.station')) {
+        const top = item.offsetTop;
+        const band = bands.get(top) || { height: Infinity, cells: [] };
+        const identity = item.querySelector('.ov-ident');
+        const height = identity.getBoundingClientRect().height;
+        band.height = Math.min(band.height, height);
+        band.cells.push({ identity, height });
+        bands.set(top, band);
+      }
+      for (const { height, cells } of bands.values()) {
+        for (const cell of cells) {
+          if (height > 0 && cell.height > height) cell.identity.style.flex = '0 0 ' + height + 'px';
+        }
+      }
+      alignStations = false;
+    }
     network.drawWorkshop(roster, graph, state.selected);
   }
   function arrange(items) {
+    alignStations = items.length > 1;
     const grid = geometry(items.length);
     roster.style.setProperty('--bands', String(grid.rows));
     roster.style.setProperty('--tracks', String(grid.tracks));
@@ -123,6 +145,7 @@ export function createOverview({
       Math.round(Math.min(grid.tile * 0.44, grid.cell * 0.3, 136)) + 'px',
     );
     roster.dataset.density = grid.density;
+    roster.dataset.motion = items.length > 12 ? 'crowd' : items.length > 4 ? 'team' : 'full';
     roster.dataset.slim = String(grid.cell < 256);
     roster.dataset.horizon = String(grid.tile >= 280 && grid.density === 'roomy');
     items.forEach((item, i) => {
@@ -329,7 +352,7 @@ export function createOverview({
       sp('truncate ' + (urgent(p) ? 'amber' : ''), prose(primary || shortStatus(p))),
       note
         ? sp(
-            'truncate ov-sub',
+            'truncate ov-sub' + (slots[0]?.head || note === p.meta.branch ? ' ov-in-notes' : ''),
             ico(slots.length ? 'NotebookText' : note === p.meta.branch ? 'GitBranch' : 'ListChecks', 13),
             prose(note),
           )
@@ -362,7 +385,7 @@ export function createOverview({
   }
 
   function cast(team) {
-    return team.roles.slice(0, 3).map((r) => avatar({ persona: r.persona }, 'child', 'idle'));
+    return team.roles.slice(0, 3).map((r) => avatar({ persona: r.persona }, 'child', 'portrait'));
   }
   function crew(p) {
     const team = companions(p);
@@ -440,7 +463,7 @@ export function createOverview({
     const team = companions(p);
     if (team.count) add('Workflow', 'Larva', crewTitle(team));
     add('NotebookText', 'Nunc', p.nunc?.slots?.[0]?.head);
-    if (!notes.length && p.meta.branch) add('GitBranch', 'Branch', p.meta.branch);
+    if (p.meta.branch && (!owned || !notes.length)) add('GitBranch', 'Branch', p.meta.branch);
     return notes.length ? b('ov-notes', () => inspect(p), notes.slice(0, 3)) : null;
   }
 
