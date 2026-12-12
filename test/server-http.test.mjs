@@ -146,7 +146,7 @@ test('read-only routing, strict Host validation, and token auth', async (t) => {
     assert.match(denied, /^HTTP\/1\.1 401 /);
     assert.match(denied, /\r\nWWW-Authenticate: Bearer realm="fleet-hub"\r\n/i);
   }
-  for (const path of ['/', '/index.html', '/health', '/styles.css', '/api/persona.mjs', '/api/sprites', '/api/snapshot', '/api/stream']) {
+  for (const path of ['/', '/index.html', '/classic.html', '/api/plan-history.mjs', '/fleet.mjs', '/wall.css', '/health', '/styles.css', '/api/persona.mjs', '/api/sprites', '/api/snapshot', '/api/stream']) {
     for (const method of ['GET', 'HEAD']) {
       const denied = await call(path, { method, headers: { origin: 'https://evil.example' } });
       assert.equal(denied.status, 401, `${method} ${path}`);
@@ -791,4 +791,18 @@ test('an undrained HTTP response is destroyed and its SSE slot becomes available
   assert.equal(drained, false);
   assert.deepEqual(telemetry.changes, [1, 0]);
   assert.equal((await call('/api/stream', { method: 'HEAD' })).status, 200);
+});
+
+test('Hub serves observed phase completion to a newly connected client without dating existing history', async t => {
+  const panels = status => [panel('editor', { session_id: 'a', cwd: '/repo', plan: { project: 'Service',
+    active: status === 'done' ? null : { id: 'v2', name: 'Delivery', status },
+    phases: [{ id: 'v1', status: 'done' }, { id: 'v2', status, done_steps: 2, total_steps: 2 }] } })];
+  const collector = source({ generated_at_ms: 1000, panels: panels('in_progress') });
+  const { call } = await fixture(t, collector);
+  collector.publish({ generated_at_ms: 2000, panels: panels('done') });
+  collector.publish({ generated_at_ms: 5000, panels: panels('done') });
+  const current = async () => JSON.parse((await call('/api/snapshot')).body).panels[0].plan;
+  assert.deepEqual((await current()).recent_phases, [{ id: 'v2', name: 'Delivery', ts: 2000, done: 2, total: 2 }]);
+  collector.publish({ generated_at_ms: 903000, panels: panels('done') });
+  assert.equal((await current()).recent_phases, undefined);
 });

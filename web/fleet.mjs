@@ -1,0 +1,125 @@
+// Every protected asset must carry the same token as the entry document.
+// Import only the presentation selected by the user.
+const query = new URL(import.meta.url).search;
+const load = (name) => import('./' + name + '.mjs' + query);
+const params = new URLSearchParams(location.search);
+const tv = params.get('mode') === 'tv';
+const guide = !tv && params.get('view') === 'crew';
+export const ready = boot();
+
+async function boot() {
+  const [
+    ui,
+    model,
+    transport,
+    focus,
+    widgets,
+    graph,
+    markdown,
+    persona,
+    personas,
+    planTools,
+    view,
+    insights,
+    plans,
+    workbench,
+  ] = await Promise.all([
+    load('ui'),
+    load('model'),
+    load('feed'),
+    load('focus-controller'),
+    load('canvas-widgets'),
+    load('cito-graph'),
+    load('markdown-inline'),
+    import('/api/persona.mjs' + query),
+    load('personas'),
+    import('/api/plan-history.mjs' + query),
+    load(tv ? 'wall' : guide ? 'guide' : 'dashboard'),
+    !tv && !guide && load('insights'),
+    !tv && !guide && load('plan-view'),
+    !tv && !guide && load('workbench'),
+  ]);
+  const root = document.getElementById('app');
+  const history = planTools.createPlanHistory();
+  const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+  const { avatar, roleName } = personas;
+  let lastFrame,
+    snapshot,
+    sampledAt = 0,
+    elapsedAtPause = 0,
+    online = false;
+  const elapsed = () => Math.floor((online ? performance.now() - sampledAt : elapsedAtPause) / 1000);
+  const recentFor = (panel, minutes) =>
+    history.recent(panel, snapshot?.generated_at_ms + elapsed() * 1000, minutes);
+
+  function navigate(destination, group) {
+    const url = new URL(location.href);
+    for (const key of ['mode', 'view', 'theme', 'embed', 'mount', 'group']) url.searchParams.delete(key);
+    if (destination === 'tv') url.searchParams.set('mode', 'tv');
+    if (destination === 'crew') url.searchParams.set('view', 'crew');
+
+    if (group) url.searchParams.set('group', group);
+    location.assign(url.href);
+  }
+
+  let surface;
+  const feed = transport.createFeed({
+    query,
+    validSnapshot: model.validSnapshot,
+    onUpdate(raw, connection) {
+      if (raw && lastFrame !== raw) {
+        if (raw.generated_at_ms !== lastFrame?.generated_at_ms) {
+          sampledAt = performance.now();
+          elapsedAtPause = 0;
+        }
+        lastFrame = raw;
+        history.observe(raw);
+        snapshot = model.projectSnapshot(raw, { persona, personas });
+        for (const panel of snapshot.panels) panel.projectKey = planTools.planKey(panel);
+      }
+      if (online && !connection.connected) elapsedAtPause = performance.now() - sampledAt;
+      if (!online && connection.connected) sampledAt = performance.now() - elapsedAtPause;
+      if (connection.lost || connection.paused) history.clear();
+      online = connection.connected;
+      if (!document.hidden) surface.update(snapshot, connection);
+    },
+  });
+  root.textContent = '';
+  const common = {
+    root,
+    params,
+    ui,
+    focus,
+    widgets,
+    graph,
+    markdown,
+    persona,
+    personas,
+    planTools,
+    model,
+    theme,
+    avatar,
+    roleName,
+    ico: ui.ico,
+    planFor: (p) => p?.plan || null,
+    recentFor,
+    elapsed,
+    paused: false,
+    group: params.get('group') || 'persona',
+    exit: () => navigate('dashboard', params.get('group')),
+  };
+  if (tv) surface = view.createWall(common);
+  else if (guide) {
+    const cleanup = view.mountGuide({ ...common, panels: () => snapshot?.panels || [] });
+    surface = { update() {}, destroy: cleanup };
+  } else surface = view.createDashboard({ ...common, feed, navigate, insights, plans, workbench });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) history.clear();
+    feed.connect();
+  });
+  window.addEventListener('pagehide', feed.disconnect);
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) feed.connect();
+  });
+  feed.connect();
+}

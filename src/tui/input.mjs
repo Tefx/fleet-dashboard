@@ -1,5 +1,5 @@
 const TAB_KEYS = ['inspect', 'plan', 'cito'];
-const GROUPS = ['mission', 'attention', 'host', 'persona'];
+const GROUPS = ['persona', 'mission', 'attention', 'host'];
 const directions = { A: 'up', B: 'down', C: 'right', D: 'left', '5~': 'pageup', '6~': 'pagedown', Z: '[' };
 
 /** Decode one chunk and return the unconsumed VT prefix for the next chunk. */
@@ -14,7 +14,7 @@ export function parseStdinEvents(buf, { flushEsc = false } = {}) {
       if (ch === '\x03') key('ctrl+c');
       else if (ch === '\t') key('tab');
       else if (ch === '\r' || ch === '\n') key('enter');
-      else if (/^[a-z1-9\[\]]$/.test(ch)) key(ch);
+      else if (/^[a-z1-9?\[\]]$/.test(ch)) key(ch);
       continue;
     }
     if (i === text.length) {
@@ -55,10 +55,15 @@ export function parseStdinEvents(buf, { flushEsc = false } = {}) {
   return { events, rest: '' };
 }
 
-export function createInitialUiState() {
+export function createInitialUiState(panels = []) {
+  // Start at the session that needs attention, independently of the Stage sort.
+  const candidates = panels.filter((panel) => !panel.stale);
+  const initial = candidates.find((panel) => ['blocked', 'error', 'unattended'].includes(panel.display_state)) ??
+    candidates.find((panel) => panel.plan?.active);
+  const tab = initial?.plan ? 'plan' : 'inspect';
   return {
-    focus: 'stage', tab: 'inspect', lastTab: 'inspect', zen: null, selected: null, scroll: {},
-    grouping: 'mission', host: null, shells: false, locked: false, tick: 0,
+    focus: 'stage', tab, lastTab: tab, zen: null, selected: initial?.panel_key ?? null, scroll: {},
+    grouping: 'persona', host: null, shells: false, locked: true, help: false, helpScroll: 0, tick: 0,
   };
 }
 
@@ -78,10 +83,12 @@ export function selectPanel(ui, panel) {
 
 function show(ui, tab) {
   const focus = tab === 'stage' ? 'stage' : 'workbench';
-  return { ...ui, focus, ...(focus === 'workbench' && { tab }), ...(ui.zen && { zen: focus }) };
+  return { ...ui, focus, ...(focus === 'workbench' && { tab }), ...(ui.zen && { zen: focus }),
+    ...(tab === 'cito' && ui.tab !== 'cito' && { lastTab: ui.tab }) };
 }
 
 function position(ui, delta, view, surface) {
+  if (ui.help) return { ...ui, helpScroll: Math.max(0, Math.min(view.maxScroll, view.scroll + delta)) };
   if (surface === 'stage') {
     const cursor = view.panels.findIndex((panel) => panel.panel_key === ui.selected);
     return selectPanel(ui, view.panels[Math.max(0, Math.min(view.panels.length - 1, cursor + delta))]);
@@ -96,12 +103,15 @@ const selectedPanel = (ui, view) => view.panels.find((panel) => panel.panel_key 
 const target = (ui, panel, type) => result(ui, panel ? { type, panel } : null);
 
 export function applyKeyEvent(ui, { key }, view) {
+  if (key === 'ctrl+c') return result(ui, { type: 'exit' });
+  if (key === '?' || (ui.help && ['esc', 'q', 'enter'].includes(key))) return result({ ...ui, help: !ui.help, helpScroll: 0 });
   const surface = view.layout.dual ? ui.focus : view.layout.surface;
   if (['up', 'down', 'k', 'j', 'pageup', 'pagedown'].includes(key)) {
     const up = ['up', 'k', 'pageup'].includes(key);
-    const page = key.startsWith('page') ? (surface === 'stage' ? Math.max(1, view.visible.length) : view.pageSize) : 1;
+    const page = key.startsWith('page') ? (surface === 'stage' && !ui.help ? Math.max(1, view.visible.length) : view.pageSize) : 1;
     return result(position(ui, (up ? -1 : 1) * page, view, surface));
   }
+  if (ui.help) return result(ui);
   if (/^[1-9]$/.test(key)) {
     if (surface === 'workbench') return result(TAB_KEYS[key - 1] ? show(ui, TAB_KEYS[key - 1]) : ui);
     const panel = view.visible[key - 1];
@@ -111,6 +121,7 @@ export function applyKeyEvent(ui, { key }, view) {
     case 'enter': return target(ui, selectedPanel(ui, view), 'jump');
     case 'v': return target(ui, selectedPanel(ui, view), 'vectl');
     case 'right': case 'd': return result(show(ui, 'inspect'));
+    case 'p': return result(show(ui, 'plan'));
     case 'left': return result(show(ui, 'stage'));
     case 'tab': case '[': case ']':
       return result(show(ui, cycle(TAB_KEYS, ui.tab, key === '[' ? -1 : 1)));
@@ -118,9 +129,9 @@ export function applyKeyEvent(ui, { key }, view) {
     case 's': return result({ ...ui, grouping: cycle(GROUPS, ui.grouping) });
     case 'h': return result({ ...ui, host: cycle([null, ...view.hosts], ui.host) });
     case 'a': return result({ ...ui, shells: !ui.shells });
-    case 'c': return result(surface === 'workbench' && ui.tab === 'cito' ? show(ui, ui.lastTab) :
-      show({ ...ui, lastTab: ui.tab === 'cito' ? ui.lastTab : ui.tab }, 'cito'));
-    case 'l': return result(ui.tab === 'plan' && (surface === 'workbench' || view.layout.dual) ? { ...ui, locked: !ui.locked } : ui);
+    case 'c': return result(show(ui, surface === 'workbench' && ui.tab === 'cito' ? ui.lastTab : 'cito'));
+    case 'l': return result(ui.tab === 'plan' && (surface === 'workbench' || view.layout.dual)
+      ? { ...ui, locked: !ui.locked, scroll: { ...ui.scroll, plan: 0 } } : ui);
     case 'w': return result(ui, { type: 'window' });
     case 'r': return result(ui, { type: 'refresh' });
     case 'esc':
@@ -128,7 +139,6 @@ export function applyKeyEvent(ui, { key }, view) {
       if (ui.focus === 'workbench') return result(show(ui, 'stage'));
       return result(ui, { type: 'return' });
     case 'q': return result(ui, { type: 'return' });
-    case 'ctrl+c': return result(ui, { type: 'exit' });
     default: return result(ui);
   }
 }
@@ -147,22 +157,24 @@ export function resolveHit(regions, row, col, tolerance = 1) {
 }
 
 export function applyMouseEvent(ui, event, view) {
+  if (ui.help && event.type === 'click') return result({ ...ui, help: false, helpScroll: 0 });
   if (event.type === 'wheel') {
     const surface = view.layout.dual ? event.col < view.layout.splitCol ? 'stage' : 'workbench' : view.layout.surface;
     return result(position(ui, event.delta, view, surface));
   }
-  const hit = resolveHit(view.regions, event.row, event.col, 1);
+  const hit = resolveHit(view.regions, event.row, event.col, 0);
   if (!hit) return result(ui);
   const byKey = (key) => view.panels.find((panel) => panel.panel_key === key);
   switch (hit.type) {
+    case 'move': return result(position(ui, hit.value, view, 'stage'));
     case 'panel': return result(selectPanel(show(ui, 'stage'), byKey(hit.value)));
     case 'open_panel': {
       const p = byKey(hit.value) ?? selectedPanel(ui, view);
       return p ? target(selectPanel(ui, p), p, 'jump') : result(ui);
     }
     case 'inspect_panel': {
-      const p = byKey(hit.value) ?? selectedPanel(ui, view);
-      return result(show(p ? selectPanel(ui, p) : ui, 'inspect'));
+      const p = byKey(hit.value);
+      return result(p ? show(selectPanel(ui, p), 'inspect') : ui);
     }
     case 'vectl_panel': {
       const p = byKey(hit.value) ?? selectedPanel(ui, view);
@@ -170,10 +182,12 @@ export function applyMouseEvent(ui, event, view) {
     }
     case 'host_pick': return result({ ...ui, host: ui.host === hit.value ? null : hit.value });
     case 'host_clear': return result({ ...ui, host: null });
+    case 'group': return result({ ...ui, grouping: hit.value });
     case 'tab': return result(show(ui, hit.value));
     case 'scroll': return result(position(ui, hit.value * view.pageSize, view, 'workbench'));
     default: {
-      const key = { sort: 's', host: 'h', open: 'enter', vectl: 'v', locked: 'l', back: 'esc', window: 'w', refresh: 'r', cito: 'c' }[hit.type];
+      const key = { sort: 's', host: 'h', open: 'enter', vectl: 'v', locked: 'l', back: 'esc', return: 'q',
+        window: 'w', refresh: 'r', cito: 'c', help: '?', zen: 'z', shells: 'a', views: 'tab' }[hit.type];
       return key ? applyKeyEvent(ui, { key }, view) : result(ui);
     }
   }

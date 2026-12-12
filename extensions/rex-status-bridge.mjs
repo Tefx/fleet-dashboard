@@ -9,7 +9,7 @@ import { validHostSys } from '../src/core/host-sys.mjs';
 import { personaIcon } from '../src/core/persona.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
 
-export const BRIDGE_BUILD = '0.10.2';
+export const BRIDGE_BUILD = '0.11.0';
 const MAX_RECORD_BYTES = 1_800;
 const MAX_PLAN_BYTES = 16 * 1024 * 1024;
 const PULSE_MS = 5_000;
@@ -189,16 +189,30 @@ function projectPlan(source, claims = new Map()) {
     remaining.find((p) => p.status === 'pending') ?? remaining[0];
   const pipeline = [];
   const trail = [];
+  const longPlan = phases.length > TRAIL_LIMIT;
+  // The hub observes open → done transitions by ID. A finished phase drops
+  // out of the pipeline, so retain the last completed IDs in plan order,
+  // newest position first. Wire shedding removes rows from the other end.
+  if (longPlan) {
+    const limit = TRAIL_LIMIT - Math.min(2, remaining.length);
+    for (let i = phases.length - 1; i >= 0 && trail.length < limit; i--) {
+      const p = phases[i];
+      if (p.status !== 'done') continue;
+      const id = previewIdentity(p.id, 128);
+      if (id) trail.push({ id, status: 'done', total_steps: p.steps.length, done_steps: p.done });
+    }
+  }
   const tail = phases.at(-1);
   let activePhase;
   let last_phase = null;
   for (const p of phases) {
+    const inPipeline = p.status !== 'done' && pipeline.length < 6;
+    const inTrail = trail.length < TRAIL_LIMIT && (!longPlan || p.status !== 'done');
+    if (!inTrail && !inPipeline && p !== selected && p !== tail) continue;
     const id = previewIdentity(p.id, 128);
     if (!id) continue;
-    const inPipeline = p.status !== 'done' && pipeline.length < 6;
-    if (trail.length === TRAIL_LIMIT && !inPipeline && p !== selected && p !== tail) continue;
     const status = preview(p.status, 24);
-    if (trail.length < TRAIL_LIMIT) trail.push({ id, status, total_steps: p.steps.length, done_steps: p.done });
+    if (inTrail) trail.push({ id, status, total_steps: p.steps.length, done_steps: p.done });
     if (inPipeline || p === selected || p === tail) {
       const name = preview(p.name, 48);
       const total = p.steps.length;
@@ -556,12 +570,16 @@ function planFrame(plan) {
   const phases = [...plan.phases];
   const pipeline = [...plan.pipeline];
   const steps = [...(plan.active?.steps ?? [])];
+  // Keep one completion alongside the first unfinished phase and step when
+  // possible. Even that row is expendable before the last step or phase.
+  const keepDone = plan.total_phases > TRAIL_LIMIT && phases[0]?.status === 'done' ? 1 : 0;
   const active = plan.active && { ...plan.active, steps,
     get omitted_steps() { return plan.active.omitted_steps + plan.active.steps.length - steps.length; } };
   return structured('vectl/plan', 'vectl', { ...plan, phases, pipeline, active,
     get more_phases() { return plan.more_phases + plan.pipeline.length - pipeline.length; },
     get omitted() { return plan.total_phases - phases.length; },
-  }, [phases, { rows: pipeline, min: 1 }, steps, pipeline, 'project'], 'Plan',
+  }, [{ rows: phases, min: keepDone }, { rows: pipeline, min: 1 }, { rows: steps, min: keepDone },
+    phases, steps, pipeline, 'project'], 'Plan',
     plan.complete ? 100 : Math.round(100 * plan.rem_done_steps / (plan.rem_total_steps || 1)));
 }
 

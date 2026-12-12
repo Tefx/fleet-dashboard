@@ -24,32 +24,52 @@ const rgbStr = Object.fromEntries(
 
 const URGENT = new Set(['blocked', 'error', 'unattended']);
 
+// Keep the six canonical silhouettes and distinguish roles sharing a uniform.
+// The compact terminal and Kitty use the same palette and animation frame.
+const trim = new Map([
+  ['vectl-planner', { N: 'v', B: 'V', S: 'G' }],
+  ['archimedes', { N: 'n', B: 'G' }],
+  ['devops-engineer', { u: 't', v: 'C', V: 'Y' }],
+  ['software-engineer', { u: 'd', v: 'N', V: 'B' }],
+  ['embedded-firmware-engineer', { u: 'd', v: 'm', V: 'M' }],
+  ['principal-engineer', { C: 'B', c: 'N', T: 'S' }],
+  ['senior-engineer', { v: 'm', V: 'M' }],
+  ['blind-tester', { T: 'n', t: 'd', B: 'V' }],
+  ['structural-auditor', { T: 'v', t: 'u' }],
+  ['integration-verifier', { T: 'm', t: 'd' }],
+  ['gate-reviewer', { T: 'G', t: 'g' }],
+  ['doc-reviewer', { T: 'S', t: 's' }],
+  ['uiux-auditor', { N: 'P', B: 'V' }],
+]);
+const recolored = new Map();
+
 export function resolveSpriteAnimKey(panel, arch, sleep = false) {
   if (sleep && arch?.sleep?.length) return 'sleep';
   const display = panel?.display_state ?? panel?.effective_state ?? panel?.state ?? 'idle';
   if (URGENT.has(display) && arch?.blocked?.length) return 'blocked';
-  if ((display === 'working' || display === 'sub_wait' || display === 'rem_wait') && arch?.working?.length) return 'working';
+  if ((display === 'sub_wait' || display === 'rem_wait') && arch?.sub_wait?.length) return 'sub_wait';
+  if (display === 'working' && arch?.working?.length) return 'working';
   if (display === 'done' && arch?.done?.length) return 'done';
   if (display === 'idle' && arch?.idle?.length) return 'idle';
   return arch?.working?.length ? 'working' : Object.keys(arch ?? {})[0] || 'idle';
 }
 
 export function getKittySpriteSpec(panel, tick = 0, sleep = false) {
-  const archetype = personaArchetype(panel?.meta?.persona);
+  const id = panel?.meta?.persona;
+  const archetype = personaArchetype(id);
   const arch = sprites[archetype] ?? sprites.commander;
   const animKey = resolveSpriteAnimKey(panel, arch, sleep);
   const frames = arch[animKey] ?? sprites.commander.working;
   const frameIdx = Math.abs(Math.trunc(tick)) % frames.length;
-  return {
-    key: `${archetype}:${animKey}:${frameIdx}`,
-    archetype,
-    animKey,
-    frameIdx,
-    grid: frames[frameIdx],
-  };
+  const colors = trim.get(id);
+  const key = `${colors ? id : archetype}:${animKey}:${frameIdx}`;
+  if (colors && !recolored.has(key)) {
+    recolored.set(key, frames[frameIdx].map((line) => line.replace(/./g, (cell) => colors[cell] ?? cell)));
+  }
+  return { key, archetype, animKey, frameIdx, grid: recolored.get(key) ?? frames[frameIdx] };
 }
 
-export function encodeKittySpriteRgbaZlib(grid, scale = 7, cellW = 0, cellH = 0) {
+export function encodeKittySpriteRgbaZlib(grid, scale = 7, cellW = 0, cellH = 0, cols = 12, rows = 5) {
   const h = grid.length;
   const w = grid[0]?.length || 0;
   const spriteW = w * scale;
@@ -57,8 +77,8 @@ export function encodeKittySpriteRgbaZlib(grid, scale = 7, cellW = 0, cellH = 0)
   let W = spriteW;
   let H = spriteH;
   if (Number.isFinite(cellW) && Number.isFinite(cellH) && cellW > 0 && cellH > 0) {
-    const boxW = 12 * cellW;
-    const boxH = 5 * cellH;
+    const boxW = cols * cellW;
+    const boxH = rows * cellH;
     if (boxW >= boxH) W = Math.max(spriteW, Math.min(spriteW * 4, Math.round((H * boxW) / boxH)));
     else H = Math.max(spriteH, Math.min(spriteH * 4, Math.round((W * boxH) / boxW)));
   }
@@ -100,24 +120,29 @@ export function buildKittyPlacePayload(imageId, row, col, cols = 12, rows = 5) {
   return `\x1b[${row};${col}H\x1b_Ga=p,i=${imageId},c=${cols},r=${rows},C=1,q=2\x1b\\`;
 }
 
-function majorityPixel(frame, x, y) {
-  const keys = [frame[y][x], frame[y][x + 1], frame[y + 1][x], frame[y + 1][x + 1]];
-  let best = keys[0];
-  let bestCount = 0;
-  for (const key of keys) {
-    const count = keys.filter((k) => k === key).length;
-    if (count > bestCount) { best = key; bestCount = count; }
+function majorityPixel(frame, x, y, stride) {
+  let best, bestCount = 0;
+  const counts = new Map();
+  for (let row = y; row < y + stride; row++) {
+    for (let col = x; col < x + stride; col++) {
+      const key = frame[row][col];
+      if (stride > 2 && ['O', 'E'].includes(key)) continue;
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      if (count > bestCount) { best = key; bestCount = count; }
+    }
   }
   return rgbStr[best];
 }
 
-export function renderHalfBlockSprite(frame, bgAnsi = '') {
+export function renderHalfBlockSprite(frame, bgAnsi = '', compact = false) {
   const reset = `\x1b[0m${bgAnsi}`;
-  return Array.from({ length: 5 }, (_, row) => {
+  const stride = compact ? 5 : 2;
+  return Array.from({ length: 10 / stride }, (_, row) => {
     let text = bgAnsi;
-    for (let x = 0; x < 20; x += 2) {
-      const top = majorityPixel(frame, x, row * 4);
-      const bottom = majorityPixel(frame, x, row * 4 + 2);
+    for (let x = 0; x < 20; x += stride) {
+      const top = majorityPixel(frame, x, row * stride * 2, stride);
+      const bottom = majorityPixel(frame, x, (row * 2 + 1) * stride, stride);
       if (top && bottom) text += `\x1b[38;2;${top}m\x1b[48;2;${bottom}m▀${reset}`;
       else if (top) text += `\x1b[38;2;${top}m▀${reset}`;
       else if (bottom) text += `\x1b[38;2;${bottom}m▄${reset}`;

@@ -712,3 +712,24 @@ test('package check validates staged manifest, privileges, classic scripts and i
   assert.notEqual(rejected.status, 0);
   assert.match(rejected.stderr, /without credentials or parameters/);
 });
+
+test('Tizen keyboard aliases reach the mounted TV and the connection label excludes credentials', async () => {
+  const hub = harness({ shell: true, seed: local, route: health });
+  await settle();
+  const frame = hub.frame();
+  hub.signal('fleet:ready');
+  assert.equal(hub.$('current-hub').textContent, local);
+  assert.equal(hub.key(34, 'PageDown').prevented, true);
+  assert.equal(hub.key(33, 'PageUp').prevented, true);
+  assert.equal(hub.key(0, 'MediaPlay').prevented, true);
+  assert.deepEqual(frame.contentWindow.messages.slice(1).map(event => event.key),
+    ['ChannelDown', 'ChannelUp', 'MediaPlayPause']);
+  hub.document.emit('keydown', { key: 'MediaPlay', keyCode: 415, repeat: true });
+  assert.equal(frame.contentWindow.messages.length, 4);
+  hub.key(10135, 'Tools');
+  assert.equal(hub.document.activeElement, hub.$('scan'));
+  hub.key(40);
+  assert.equal(hub.document.activeElement, hub.$('theme'));
+  hub.key(10009);
+  assert.equal(hub.document.activeElement, frame);
+});

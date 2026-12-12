@@ -13,7 +13,7 @@
   const AWAKE_KEY = 'fleet.tizen.awake';
   const awakeModes = ['Smart', 'Always On', 'System Default'];
   const keysByCode = {
-    13: 'Enter', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown',
+    13: 'Enter', 33: 'ChannelUp', 34: 'ChannelDown', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown',
     8: 'Back', 27: 'Back', 10009: 'Back', 113: 'Setup', 10135: 'Setup',
     19: 'MediaPlayPause', 415: 'MediaPlayPause', 10252: 'MediaPlayPause',
     427: 'ChannelUp', 428: 'ChannelDown',
@@ -66,6 +66,8 @@
 
   function syncFocus() {
     const active = mount?.phase === 'ready' && !overlay && !document.hidden && !exiting;
+    $('current-hub').hidden = mount?.phase !== 'ready';
+    $('current-hub').textContent = mount?.phase === 'ready' ? mount.origin : '';
     $('shell-setup').hidden = Boolean(overlay || active || mount?.phase === 'booting');
     if (mount) {
       mount.frame.toggleAttribute('data-inactive', !active);
@@ -178,6 +180,7 @@
       const button = document.createElement('button');
       const ready = candidate.state === 'ready';
       button.type = 'button';
+      button.dataset.result = candidate.state;
       button.textContent = `${ready ? 'Verified Ready Hub' : 'Unverified / Auth Required'} — ${candidate.origin}`;
       button.addEventListener('click', () => {
         cancelOperation();
@@ -341,8 +344,13 @@
 
   document.addEventListener('keydown', event => {
     if (event.keyCode === 10182 || event.key === 'Exit' || document.hidden || exiting) return;
-    const key = keysByCode[event.keyCode] || ({ Escape: 'Back', Backspace: 'Back', F2: 'Setup', Tools: 'Setup' })[event.key] || event.key;
+    const key = keysByCode[event.keyCode] || ({ Escape: 'Back', Backspace: 'Back', F2: 'Setup', Tools: 'Setup',
+      PageUp: 'ChannelUp', PageDown: 'ChannelDown', MediaPlay: 'MediaPlayPause', MediaPause: 'MediaPlayPause' })[event.key] || event.key;
     if ((event.key === 'Backspace' || event.keyCode === 8) && document.activeElement?.tagName === 'INPUT') return;
+    if (event.repeat && forwardedKeys.has(key) && !key.startsWith('Arrow')) {
+      event.preventDefault();
+      return;
+    }
     if (key === 'Setup') {
       event.preventDefault();
       if (overlay !== 'setup') setup('Select Scan LAN or use Manual Entry to change hubs.');
@@ -359,7 +367,7 @@
       controls[(index + delta + controls.length) % controls.length]?.focus();
     } else if (!overlay && mount?.phase === 'ready' && forwardedKeys.has(key)) {
       event.preventDefault();
-      send('fleet:tizen-key', { key, keyCode: event.keyCode });
+      send('fleet:tizen-key', { key, keyCode: event.keyCode || 0 });
     } else if (!overlay && key === 'Back') {
       event.preventDefault();
       if (mount?.phase === 'booting') setup('The dashboard is starting.');

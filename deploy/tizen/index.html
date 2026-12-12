@@ -14,19 +14,22 @@
 </head>
 <body>
   <div id="dashboard"></div>
-  <div id="launch" aria-hidden="true"></div>
+  <div id="launch" aria-hidden="true"><strong>Fleet</strong><span>Connecting to hub…</span></div>
   <main id="shell-controls">
     <button id="shell-setup" type="button" aria-haspopup="dialog" hidden>Setup</button>
     <div class="scrim" id="setup" hidden>
       <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="setup-title">
-        <h1 id="setup-title">Hub &amp; Display</h1>
-        <p id="status" role="status">Looking for Fleet Hub.</p>
+        <div class="intro">
+          <span class="wordmark">Fleet</span>
+          <h1 id="setup-title">Hub &amp; display</h1>
+          <p id="status" role="status">Looking for Fleet Hub.</p>
+          <p id="current-hub" hidden></p>
+        </div>
         <div class="controls">
           <button id="scan" type="button">Scan LAN</button>
           <button id="theme" type="button">Theme: Paper</button>
           <button id="awake" type="button">Screen Awake: Smart</button>
           <button id="manual-toggle" type="button" aria-controls="manual" aria-expanded="false">Manual Entry</button>
-          <button id="close-setup" type="button" hidden>Close Setup</button>
         </div>
         <ul id="results" aria-label="Discovered hubs" hidden></ul>
         <form id="manual" autocomplete="off" hidden>
@@ -35,6 +38,12 @@
           <button type="submit">Connect</button>
           <p>Tokens are not saved. Use HTTPS for authenticated hubs whenever possible.</p>
         </form>
+        <button id="close-setup" type="button" hidden>Return to Fleet</button>
+        <div class="remote-help">
+          <span><kbd>↑ ↓</kbd> Move</span>
+          <span><kbd>OK</kbd> Select</span>
+          <span><kbd>Back</kbd> Close</span>
+        </div>
       </section>
     </div>
     <div id="exit-bar" role="dialog" aria-modal="true" aria-labelledby="exit-title" hidden>

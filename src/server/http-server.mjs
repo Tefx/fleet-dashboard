@@ -9,12 +9,28 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { projectCitoForPanels } from '../collectors/cito-collector.mjs';
 import { buildCitoModel } from '../core/cito-model.mjs';
+import { createPlanHistory } from '../core/plan-history.mjs';
 import { getSpritePayload } from '../core/sprites.mjs';
 
 const WEB_DIR = fileURLToPath(new URL('../../web/', import.meta.url));
-const PERSONA_DIR = fileURLToPath(new URL('../core/', import.meta.url));
+const CORE_DIR = fileURLToPath(new URL('../core/', import.meta.url));
 const ASSETS = new Map([
   ['/', 'index.html'], ['/index.html', 'index.html'], ['/styles.css', 'styles.css'],
+  ['/classic.html', 'classic.html'],
+  ['/fleet.css', 'fleet.css'],
+  ['/fleet.mjs', 'fleet.mjs'],
+  ['/feed.mjs', 'feed.mjs'],
+  ['/dashboard.mjs', 'dashboard.mjs'],
+  ['/insights.mjs', 'insights.mjs'],
+  ['/plan-view.mjs', 'plan-view.mjs'],
+  ['/ui.mjs', 'ui.mjs'],
+  ['/model.mjs', 'model.mjs'],
+  ['/wall.mjs', 'wall.mjs'],
+  ['/wall.css', 'wall.css'],
+  ['/personas.mjs', 'personas.mjs'],
+  ['/personas.css', 'personas.css'],
+  ['/guide.mjs', 'guide.mjs'],
+  ['/guide.css', 'guide.css'],
   ['/app.mjs', 'app.mjs'], ['/roster.mjs', 'roster.mjs'], ['/workbench.mjs', 'workbench.mjs'],
   ['/focus-controller.mjs', 'focus-controller.mjs'],
   ['/canvas-widgets.mjs', 'canvas-widgets.mjs'], ['/cito-graph.mjs', 'cito-graph.mjs'],
@@ -183,7 +199,8 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   const allowedHostsForRequest = hostAllowlist(bind, hosts, allowedHosts, getNetworkInterfaces, now, hostRefreshMs);
   const auth = authToken === undefined ? null : digest(authToken);
   const clients = new Set();
-  let snapshot = rexCollector.getSnapshot();
+  const history = createPlanHistory();
+  let snapshot = history.project(rexCollector.getSnapshot());
   let integrations = observedIntegrations(snapshot.panels);
   let observation;
   let cito = projectCitoForPanels(observation, snapshot.panels);
@@ -300,7 +317,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
       const tokens = queryAt < 0 ? [] : new URLSearchParams(req.url.slice(queryAt + 1)).getAll('token');
       const token = authorization.length === 1 ? /^Bearer (\S+)$/i.exec(authorization[0])?.[1] : tokens[0];
       if (authorization.length + tokens.length !== 1 || token == null || !timingSafeEqual(auth, digest(token))) {
-        if (ASSETS.get(path) === 'index.html') {
+        if (ASSETS.get(path)?.endsWith('.html')) {
           return send(req, res, 401, { ...AUTH_CHALLENGE, 'Content-Type': 'text/html; charset=utf-8' }, DENIED_DOCUMENT);
         }
         return send(req, res, 401, AUTH_CHALLENGE);
@@ -314,8 +331,10 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
             cito: Boolean(cito.citoAvailable) || integrations.cito } });
         return send(req, res, 200, { ...NO_STORE, 'Content-Type': JSON_TYPE }, body);
       }
+      case '/api/plan-history.mjs':
+        return serveAsset(req, res, CORE_DIR, 'plan-history.mjs', auth);
       case '/api/persona.mjs':
-        return serveAsset(req, res, PERSONA_DIR, 'persona.mjs', auth);
+        return serveAsset(req, res, CORE_DIR, 'persona.mjs', auth);
       case '/api/sprites':
         return cached(req, res, spriteBody, `"${sprites.etag}"`, 'public, max-age=86400, must-revalidate', JSON_TYPE);
       case '/api/snapshot': {
@@ -347,7 +366,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   });
   server.once('listening', () => {
     unsubscribe = rexCollector.subscribe((next) => {
-      snapshot = next;
+      snapshot = history.project(next);
       integrations = observedIntegrations(next.panels);
       publish();
       refreshCito();

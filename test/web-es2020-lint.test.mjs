@@ -212,7 +212,9 @@ test('every zero-build web asset passes the ES2020 / TV compatibility policy', a
   const web = new URL('../web/', import.meta.url);
   const names = (await readdir(web)).sort();
   const required = ['app.mjs', 'canvas-widgets.mjs', 'cito-graph.mjs', 'focus-controller.mjs', 'index.html',
-    'roster.mjs', 'styles.css', 'workbench.mjs'];
+    'roster.mjs', 'styles.css', 'workbench.mjs',
+    'classic.html', 'fleet.css', 'fleet.mjs', 'feed.mjs', 'dashboard.mjs', 'insights.mjs', 'plan-view.mjs', 'ui.mjs',
+    'model.mjs', 'wall.mjs', 'wall.css', 'personas.mjs', 'personas.css', 'guide.mjs', 'guide.css'];
   const pngSizes = new Map([['apple-touch-icon.png', 180], ['favicon.png', 64]]);
   const canonical = [...required, 'icons.mjs', 'markdown-inline.mjs', ...pngSizes.keys()].sort();
   assert.deepEqual(names, canonical, 'unexpected or missing web assets');
@@ -238,6 +240,8 @@ test('every zero-build web asset passes the ES2020 / TV compatibility policy', a
       assert.doesNotMatch(dim[1], /(?:^|;)\s*opacity\s*:/i);
     }
   }
+  const history = '../src/core/plan-history.mjs';
+  assert.deepEqual(jsViolations(await readFile(new URL(history, import.meta.url), 'utf8')), [], history);
   const persona = '../src/core/persona.mjs'; // Served as /api/persona.mjs.
   assert.deepEqual(jsViolations(await readFile(new URL(persona, import.meta.url), 'utf8')), [], persona);
 });

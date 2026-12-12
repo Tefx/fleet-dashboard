@@ -1,6 +1,6 @@
-# Fleet Dashboard — Architecture Contract (v0.10.0)
+# Fleet Dashboard — Architecture Contract
 
-This document describes the v0.10.0 release contract. See `docs/DESIGN.md` for the Swiss Precision Lithography × Living Pixel Diorama visual and interaction design.
+This document covers the live dashboard, wallboard, terminal and classic interface. The [classic design specification](DESIGN.md) applies to `/classic.html`.
 
 ---
 
@@ -51,6 +51,7 @@ fleet-dashboard/
 │   ├── core/
 │   │   ├── c7-redact.mjs        # C7 credential, header, option, and URL-userinfo redaction shared with the bridge
 │   │   ├── normalize.mjs        # Composite panel_key = JSON.stringify([host_id, block_id]), effectivePanelState, display_summary, deltaEvents
+│   │   ├── plan-history.mjs     # Observed phase transitions, project-scoped progress and open phase order
 │   │   ├── persona.mjs          # Shared role classification, archetypes, and deterministic callsigns
 │   │   ├── sprites.mjs          # Agent, human, and companion frames + palette + ETag
 │   │   ├── ring-buffer.mjs      # 60 slots x 15s = 15m monotonic HostHistoryRing with null gap semantics
@@ -62,10 +63,19 @@ fleet-dashboard/
 │   ├── tui/                    # Client-only layout/input, TrueColor half-block renderer, and Rex actuation
 │   └── server/http-server.mjs   # GET/HEAD router, Host DNS-rebinding allowlist, static ETag table, SSE backpressure
 ├── web/
-│   ├── index.html               # Responsive interactive mode, ?mode=tv wallboard, ?theme=dark opt-in
-│   ├── styles.css               # Daylight Cotton Paper and Gallery Obsidian palettes, 54:46 TV right split, responsive layout
-│   ├── app.mjs                  # EventSource sync, 35s heartbeat watchdog, shell coordination across roster & workbench
-│   ├── roster.mjs               # Stage grouping, filtering, pagination, Standby Hangar, and keyed agent rows
+│   ├── index.html               # Dashboard, ?mode=tv wallboard and ?view=crew guide
+│   ├── fleet.mjs                # Presentation selection, shared observation clock and authenticated imports
+│   ├── feed.mjs                 # SSE, fallback snapshot, revision-aware recovery and pause
+│   ├── model.mjs                # Sparse snapshot projection, session identity and preferred project
+│   ├── dashboard.mjs            # Responsive navigation, grouping, agent selection and inspector
+│   ├── ui.mjs                   # DOM primitives, controls and icons
+│   ├── plan-view.mjs            # Vectl project selector, phase progress and dependency details
+│   ├── insights.mjs             # Cito, Hosts and Pulse
+│   ├── wall.mjs                 # Wallboard and Tizen remote controls
+│   ├── personas.mjs             # Role portraits and session variants
+│   ├── guide.mjs                # Persona guide and recognition test
+│   ├── fleet.css                # Responsive dashboard styles with wall, personas and guide styles alongside
+│   ├── classic.html             # Classic interface with styles.css, app.mjs and roster.mjs
 │   ├── workbench.mjs            # Inspect, Plan DAG, Nunc memory, and Fleet Pulse Workbench renderer
 │   ├── icons.mjs                # Monochrome SVG instrument icons built with createElementNS
 │   ├── markdown-inline.mjs      # Single-pass inline Markdown projection to safe DOM nodes
@@ -104,6 +114,10 @@ fleet-dashboard/
   3. `GET /api/snapshot`: Latest `FleetSnapshot` (`Cache-Control: no-store`); wakes `idle_sleep` single-flight up to `2500ms`, distinguishing cold start (`bootstrapping: true`) from expired cache (`stale: true`).
   4. `GET /api/stream`: SSE stream (`HEAD` checks admission without occupying a slot; `GET` reserves a slot before wake wait, `503` + `Retry-After: 5` when full). Sends an initial `event: snapshot`, then idempotent snapshot events throttled to at most `1 Hz`. The serialized snapshot payload is capped at `256 KiB`. `: heartbeat <mono_ms>` is sent every `15s`. Backpressure (`write() === false`) coalesces intermediate frames until `drain`; destroy stalled clients after `15s`.
   5. `GET /api/persona.mjs`: Serves the shared `src/core/persona.mjs` as a same-origin static module. `personaRoleClass` is the sole role-class authority (`orchestrator`, `advisor`, `engineer`), shared by normalization and the browser rather than a separate `isOrchestrator` predicate. For example, `commander` is an orchestrator, while `vectl-planner` is an advisor.
+  6. `GET /api/plan-history.mjs` serves the same pure module used by the hub and terminal for project identity, phase history, pipeline order and progress events.
+- **Observed Vectl history.** The hub applies `createPlanHistory().project(frame)` on Rex updates before SSE throttling. It adds optional `plan.recent_phases` records (`id`, `name`, `done`, `total`, `ts`) to snapshots. Each project keeps up to 64 phase entries for 15 minutes in memory. The project key combines host, working directory and plan project, falling back to panel key and project when necessary. A reconnecting client can inherit prior observations from the hub. The direct terminal has its own history.
+  - Completion requires a transition from a reported open status to `done` on a continuing panel and session with advancing snapshot time. The recorded `ts` is the observation time in milliseconds. A completed phase on the first frame, a missing row or a stale panel cannot establish a transition. Multiple reporters of the same phase share one entry. A reported reopening clears it. Collector sleep, bootstrapping and omitted inventory break the comparison baseline.
+  - `phaseHorizon` preserves pipeline order. Only an entry following the active phase in that pipeline qualifies as upcoming. Other open entries stay separate. `more_phases` counts missing open phases, `active.omitted_steps` counts missing unfinished steps and `omitted` covers missing phase history. The `+N` indicator sums observed `vectl_progress` events within the selected window. The event ring is bounded and does not identify completed step IDs.
 - Snapshot revision and omissions: `snapshot_rev` identifies the hub snapshot revision, including changes originating in Cito rather than Rex. A size-limited frame sets `frame_truncated: true` and names the sections it dropped in `omitted_sections`. Consumers must distinguish omitted data from known-empty data; omitted inventory is not complete inventory. If a Cito observation supplies a finite `cito.now_ms`, SSE frame shedding preserves it along with lifecycle, provenance, and unread count. The field can be absent before the first observation or on the hub's degraded fallback after an observation rejects.
 - Core invariants:
   - Injective cross-host key: `panel_key = JSON.stringify([host_id, block_id])`.
@@ -123,8 +137,28 @@ fleet-dashboard/
   - **Receipt identity**: The producer and collector share qualified receipt normalization. `work:sig_0abc` becomes `sig_0abc` in hub `work`; the matching SQLite delivery and OSC report use the same opaque snapshot ID, `JSON.stringify(['work', 'sig_0abc'])`. An observed SQLite delivery takes precedence over its OSC hint. Distinct IDs or hub scopes remain distinct; an unqualified receipt without evidence of hub scope keeps a panel-scoped ID. The projection recomputes from current evidence, without persisted correlation history.
   - **Status and provenance**: The collector is the sole owner of the last good SQLite result and its original acquisition time. SQLite remains authoritative for local unread counts and previews; the hub reprojects the observation against current Rex panels without a second last-good cache. An inconsistent read reports `stale`; a read error reports `degraded` unless a retained result is reused, in which case it reports `stale`. A successful read replaces the result (`ok`); disabled or unavailable reads clear it (`disabled`). `source` is separate: `sqlite` for SQLite-backed data, `osc_only` for OSC fallback with topology, or `disabled` with neither. Missing optional SQLite support does not generate a degradation alert. Stale or degraded Cito freezes packets, dashes SVG routes, and displays `STALE`.
 
-### 2.5 Graphical UI/UX Contract (`?mode=tv` + Responsive Web)
-- **Browser & ES2020 Baseline**: The browser targets Samsung The Frame (2021+ Samsung Internet M85+), Raspberry Pi Chromium kiosk (`cage -- chromium --kiosk`), Safari, and desktop browsers. The optional `.wgt` targets `tv-samsung` 6.5+. Strict ES2020 + progressive CSS (`height: 100vh; height: 100dvh;`); forbid `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, CSS nesting, `backdrop-filter: blur()`, and SVG `<feGaussianBlur>`. Write text with `textContent`, text nodes, or Canvas `fillText` (never `innerHTML`). Build SVG icons with `web/icons.mjs`. The single-pass `O(n)` inline Markdown scanner in `web/markdown-inline.mjs` supplies both plain-text and DOM projections. It supports emphasis at CJK punctuation boundaries, sheds link destinations, and leaves unmatched delimiters, identifiers, paths, globs, prices, and dollar-delimited math literal.
+### 2.5 Dashboard, wallboard and terminal
+- **Browser & ES2020 Baseline**: The browser targets Samsung The Frame (2021+ Samsung Internet M85+), Raspberry Pi Chromium kiosk (`cage -- chromium --kiosk`), Safari, and desktop browsers. The optional `.wgt` targets `tv-samsung` 6.5+. Strict ES2020 + progressive CSS (`height: 100vh; height: 100dvh;`); forbid `.at()`, `Object.hasOwn`, `structuredClone`, `toSorted`, `Intl.Segmenter`, `/v` regex, `:has()`, `color-mix()`, CSS nesting, `backdrop-filter: blur()`, and SVG `<feGaussianBlur>`. Write text with `textContent`, text nodes, or Canvas `fillText` (never `innerHTML`). Build SVG icons with `web/ui.mjs` or the classic `web/icons.mjs`. The single-pass `O(n)` inline Markdown scanner in `web/markdown-inline.mjs` supplies both plain-text and DOM projections. It supports emphasis at CJK punctuation boundaries, sheds link destinations, and leaves unmatched delimiters, identifiers, paths, globs, prices, and dollar-delimited math literal.
+
+#### Dashboard and wallboard
+
+`/` and `/index.html` load `web/fleet.mjs`. Its default surface is `dashboard.mjs`. `?mode=tv` selects `wall.mjs` and takes precedence over `?view=crew`, which selects `guide.mjs`. Each surface imports only its own presentation code. When the entry URL carries a token, same-origin module imports, CSS requests and data requests propagate the token. The dashboard defaults to light, standalone TV to dark. `?theme=light` and `?theme=dark` override stored preferences on load.
+
+- `feed.mjs` uses EventSource with a full snapshot for startup and recovery. A valid snapshot event verifies liveness. After 35 seconds without one, the client retires the current attempt and retries. The last observation remains visible. Recovery accepts a complete revision at least as new as the current one. Hidden pages and paused dashboards disconnect.
+- `model.mjs` normalizes sparse snapshots without mutating history input. The selected session follows `panel_key`, Rex `session_id` and Pi `sid`. The Vectl project has its own key and can stay pinned while the operator inspects another session. A missing pin reports unavailability. The inspector owns questions, Rex locations, Larva runs and Nunc slots. A question belongs to a session, even when a step names the same persona.
+- At 1024 CSS pixels and above the desktop has an agent roster, central view and session inspector. On smaller screens the bottom tabs are Vectl, Agents, Inspect, Cito and Hosts. Pulse remains available in the header. Persona is the default grouping. Urgency, Session, Host, Mission and flat priority order are alternatives. `personas.mjs` assigns local SVG portraits and duplicate variants independently of filtering.
+- `plan-view.mjs` shows recently completed phases, the active phase with unfinished steps, and other open phases. Expanding a step exposes reported prerequisites and direct dependents among the reported rows. Counts and omissions remain visible when locked steps are hidden. Full project totals live behind the information control. `insights.mjs` provides host history, Fleet Pulse and Cito routes and signals.
+- `wall.mjs` pages agents and keeps remote focus separate from the displayed project. Right enters Vectl and cycles Inspect, Cito, Pulse and Hosts. OK on Vectl cycles available projects. Left returns to agents. From the first agent, Up reaches Group, Show, Host and Display (Setup when embedded). Play/Pause holds rotation while the feed continues. Channel + / − select the first agent on the previous or next page without wrapping. Back returns to agents, releases manual selection, then returns to the desktop or asks the Tizen shell to confirm exit.
+- `focus-controller.mjs` rotates active sessions every 12 seconds and prioritizes urgent sessions every 10 seconds. A manual selection lasts 90 seconds without input unless paused. Verified idle for three minutes opens the resting gallery, with dimming at ten minutes. The idle decision checks the entire fleet even when a filter hides activity.
+
+#### Terminal cockpit
+
+`bin/fleet-tui.mjs` observes the local collector directly. `src/tui/input.mjs` owns key and pointer routing. `render.mjs` lays out Stage and Workbench side by side at 112×24 cells or larger, with single-view navigation in narrower terminals and Zen. Persona grouping uses a labeled column and two-line rows. `kitty.mjs` renders animated 4×2-cell portraits with a TrueColor half-block fallback. The terminal chooses an urgent session first, then an active plan. `p` opens Plan for the selection, `l` toggles locked steps, `d` inspects, `c` toggles Cito and `?` opens help. Only explicit terminal input can open a Rex session, switch windows or launch a Vectl monitor.
+
+#### Classic interface
+
+The remaining layout and control details in this section describe `/classic.html` and `/classic.html?mode=tv`. They preserve the previous dashboard on the same hub.
+
 - **Swiss Precision Lithography × Living Pixel Diorama**: Daylight Cotton Paper (`#F4F1EA`) is the default; Gallery Obsidian is opt-in with `?theme=dark` independently of layout. System sans-serif carries headings and prose; tabular monospace carries telemetry. The TV Passe-Partout mat and crop marks use CSS borders inside the reserved bezel-safe inset without consuming pane space.
 - **Left Stage**: A single-column roster with a multi-column Standby Hangar at its foot. TV pages fit the measured Stage height and account for grid tracks in the Hangar. Phone layouts put the Hangar behind a disclosure control.
   - **Role-Scoped Plan Runway**: Orchestrator rows show active phase progress (`done/total`, `+Np` or `final`), with discrete step blocks for 1–12 steps and an aggregate meter otherwise. A completed plan in the `done` window shows a check and the last phase ID when available. Advisors, engineers, and idle rows show `CTX %` instead (or `CTX —`); a shared Mission ribbon also replaces duplicate row plan meters.
@@ -146,13 +180,13 @@ fleet-dashboard/
   - `MediaPlayPause` toggles Pause/Resume globally. `ChannelUp` goes to the previous page and `ChannelDown` goes to the next, without wrapping and with focus on the first row of the destination page.
   - `Back` (`Escape`, `Backspace`, or Tizen `10009`) unwinds in order: (1) close Setup/Exit and restore prior focus without changing Pause; (2) return from Workbench or Masthead to Stage; (3) release Stage pin/Pause and return to ambient; (4) at the embedded ambient root, show the shell's Stay / Exit to TV confirmation. The OS handles the separate physical Exit key.
 - **Two-Stage Quiet Gallery (TV)**: One `fullyIdle` predicate gates both timers: live SSE, fresh non-bootstrapping data, at least one host and all hosts reachable, complete inventory, no working, urgent, or waiting agents, and no unread, uncertain, or omitted Cito data. At `3m`, `.quiet-gallery` shows resting sprites and a nominal-fleet dateline in unpinned ambient mode, outside Setup/Exit. At `10m`, `.gallery-dim` applies semantic dim palette tokens, keeping root `opacity: 1`, text contrast, and the `3px` focus ring. Input or loss of verified idle wakes the display. A separate `180s` pixel orbiter shifts the wallboard by at most `±2px` inside the safe inset.
-- **Default Interactive Responsive Mode (`/`)**: At `>= 1024px`, show Left Stage and Right Workbench side by side with `Inspect | Plan | Cito | Hosts` tabs. Below `1024px`, show full-width single-column views with fixed bottom navigation (`Stage | Inspect | Plan | Cito | Hosts`), `>= 44x44px` touch targets, and `safe-area-inset-bottom` clearance. Preserve selection, tab, and filters across resize.
+- **Classic interactive mode (`/classic.html`)**: At `>= 1024px`, show Left Stage and Right Workbench side by side with `Inspect | Plan | Cito | Hosts` tabs. Below `1024px`, show full-width single-column views with fixed bottom navigation (`Stage | Inspect | Plan | Cito | Hosts`), `>= 44x44px` touch targets, and `safe-area-inset-bottom` clearance. Preserve selection, tab, and filters across resize.
 
 ### 2.6 Standalone Tizen Shell (`deploy/tizen/`)
 - **Packaging and display:** The `tv-samsung` 6.5+ wrapper uses classic scripts and loads the hosted TV dashboard in an iframe. `build-wgt.sh` stages the app or builds a signed `.wgt` with a Tizen signing profile. The build generates a `512×512` PNG icon and a `1920×1080` PNG splash. See [the sideload guide](../deploy/tizen/README.md). The shell owns `webapis.appcommon.setScreenSaver`: Smart responds to the dashboard's dim state, Always On keeps the screen awake while the shell has authority, and System Default leaves control to the OS. Release the override on hide, exit, loss of authority, or hub swap; fall back to the system default if the API is unavailable.
 - **Zero-typing LAN discovery:** A bounded IPv4 `/24` scan uses `webapis.network.getIp()` and credential-free, non-redirecting `GET /health` probes. A `200` JSON response with `ok: true` and `app: "fleet-hub"` is **Verified Ready Hub**; `401` is **Unverified / Auth Required**, not proof of identity; all other outcomes are **No Verified Hub**. Auto-connect only after the sweep settles with one verified ready hub and no other candidates. Never send saved bearer tokens on discovery probes, to redirect targets, or to a new address after a DHCP move. Authenticated hubs require explicit selection and re-authentication. On a lost-hub signal, check the current `/health` before scanning: reachable hub/SSE saturation is not address loss. Only switch automatically to a unique unauthenticated ready hub.
 - **Shell–iframe bridge:** Mount with `?mode=tv&embed=tizen&mount=<id>&theme=light|dark`. The shell retains focus until it accepts `fleet:ready` from the current iframe window, exact hub origin, and matching `mountId`; reclaim focus if readiness does not arrive within 6 seconds. The shell sends `fleet:tizen-key` and `fleet:set-theme` to the exact hub origin. The embedded dashboard checks the parent window and mount ID and uses the same dispatcher for native and forwarded keys. The dashboard sends mount-tagged, non-secret `fleet:ready`, `fleet:root-back`, `fleet:open-hub-setup`, `fleet:power-state` (including `dim`), and `fleet:hub-lost`; the shell checks source, origin, and mount ID before acting. No bridge message carries a bearer token.
-- **Theme persistence:** The shell stores Paper or Obsidian in `fleet.tizen.theme`, independent of hub IP. In standalone `?mode=tv`, press `T` to toggle Paper and Obsidian and save the preference in `fleet.tv.theme`; loading with an explicit `?theme=light|dark` override does not overwrite it.
+- **Theme persistence:** The shell stores its theme in `fleet.tizen.theme`, independent of hub IP. In standalone TV mode, `T` toggles the theme and saves the preference in `fleet.tv.theme`. The desktop preference uses `fleet.theme`.
 
 ---
 
@@ -178,13 +212,13 @@ fleet-dashboard/
 
 ## 4. Terminal HUD Visual & Telemetry Parity Baseline (Phases `v3` & `v4`)
 
-This section records the historical parity baseline, not the current layout. Sections 2.3–2.5 describe the shipped v0.9.0 behavior where the earlier role, roster, or Cito presentation differs.
+This section records the historical parity baseline, not the current layout. Sections 2.3–2.5 describe current behavior and identify the classic layout separately.
 
 To eliminate blank-page regression against the established terminal Fleet HUD, Phases `v3` and `v4` enforce a **Dual-Ledger Parity Baseline (`Port-Then-Trim`)** while preserving every Phase 1 read-only, zero-dependency, and ES2020/M85 constraint:
 
 ### 4.1 Explicit Deletion Ledger (Retained Non-Goals Only)
 - Interactive terminal-mutation actions (`focus-jump`, `keystroke`, `rex capture`, pane split/zoom orchestration) remain permanently excluded from HTTP/SSE (`GET`/`HEAD` only).
-- ANSI/Kitty escape rendering remains excluded from `src/core/*` and `src/collectors/*` (deferred to Phase 3 `bin/fleet-tui.mjs`).
+- ANSI/Kitty escape rendering remains excluded from `src/core/*` and `src/collectors/*` (owned by `src/tui/` and `bin/fleet-tui.mjs`).
 
 ### 4.2 Preserved Parity Baseline (`MUST` Port & Render)
 1. **Rich 28-Color 20x20 Pixel-Art Sprites & Callsigns (`src/core/sprites.mjs`, `src/core/persona.mjs`)**:

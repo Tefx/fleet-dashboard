@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { stripVTControlCharacters } from 'node:util';
-import { formatRoleLabel, personaArchetype } from '../core/persona.mjs';
+import { phaseHorizon, planActivity, progressCount } from '../core/plan-history.mjs';
+import { personaMonogram } from '../core/persona.mjs';
 import { subagentCount } from '../core/normalize.mjs';
 import { classifyHostLoad } from '../core/host-sys.mjs';
 import { buildCitoModel, decodeMesh } from '../core/cito-model.mjs';
@@ -14,16 +15,18 @@ export const C = {
   reset: `${ESC}0m`,
   bold: `${ESC}1m`,
   dim: `${ESC}2m`,
-  cyan: `${ESC}38;5;45m`,
-  green: `${ESC}38;5;42m`,
-  amber: `${ESC}38;5;214m`,
-  red: `${ESC}38;5;196m`,
-  violet: `${ESC}38;5;141m`,
-  blue: `${ESC}38;5;75m`,
-  slate: `${ESC}38;5;245m`,
-  darkSlate: `${ESC}38;5;240m`,
-  white: `${ESC}38;5;255m`,
-  bgSelected: `${ESC}48;5;236m`,
+  cyan: `${ESC}38;2;117;214;240m`,
+  green: `${ESC}38;2;130;219;182m`,
+  amber: `${ESC}38;2;255;202;129m`,
+  red: `${ESC}38;2;255;131;135m`,
+  violet: `${ESC}38;2;189;172;249m`,
+  blue: `${ESC}38;2;179;191;250m`,
+  slate: `${ESC}38;2;162;175;194m`,
+  darkSlate: `${ESC}38;2;106;122;146m`,
+  white: `${ESC}38;2;242;246;255m`,
+  bgSelected: `${ESC}48;2;32;39;61m`,
+  activeTab: `${ESC}48;2;185;176;255m${ESC}38;2;18;20;33m`,
+  bgBar: `${ESC}48;2;23;29;41m`,
   bgUrgent: `${ESC}48;2;45;28;16m`,
 };
 
@@ -35,14 +38,8 @@ const cap = (name) => name ? name[0].toUpperCase() + name.slice(1) : '';
 const tabs = ['inspect', 'plan', 'cito'];
 
 const STATE_LABEL = {
-  blocked: '🛑 Need',
-  error: '❌ Error',
-  unattended: '⚠️ Unattended',
-  working: '⚡ Work',
-  sub_wait: '📡 Sub',
-  rem_wait: '⏰ Wait',
-  done: '🎉 Done',
-  idle: '💤 Idle',
+  blocked: 'Blocked', error: 'Error', unattended: 'Unattended', working: 'Working',
+  sub_wait: 'Sub-wait', rem_wait: 'Rem-wait', done: 'Done', idle: 'Idle',
 };
 
 const STATE_COLOR = {
@@ -56,31 +53,15 @@ const STATE_COLOR = {
   idle: C.slate,
 };
 
-const PERSONA_EMOJI = {
-  commander: '👑',
-  architect: '📐',
-  forgemaster: '🔨',
-  crab: '🦀',
-  detective: '🔍',
-  engineer: '⚡',
-};
-
-const PERSONA_SHORT = {
-  'vectl-orchestrator': 'orch',
-  'software-architect': 'arch',
-  forgemaster: 'frg',
-  'python-engineer': 'py',
-  'rust-engineer': 'rs',
-  'frontend-engineer': 'ts',
-  'uiux-designer': 'ui',
-  'uiux-auditor': 'ui',
-  'pathway-auditor': 'aud',
-  'structural-auditor': 'aud',
-  'gate-reviewer': 'gate',
-  'vectl-planner': 'plan',
-  executor: 'exec',
-  general: 'gen',
-};
+const PERSONA_NAMES = new Map([
+  ['vectl-orchestrator', 'Orchestrator'], ['software-architect', 'Architect'],
+  ['frontend-engineer', 'Frontend'], ['devops-engineer', 'DevOps'], ['vectl-planner', 'Planner'],
+  ['embedded-firmware-engineer', 'Firmware engineer'],
+  ['uiux-designer', 'UI/UX designer'], ['uiux-auditor', 'UI/UX auditor'],
+]);
+const roleName = (id) => PERSONA_NAMES.get(id) ?? cap(plain(id || 'Agent').replace(/[-_]/g, ' '));
+const roleOf = (panel) => panel.kind === 'shell' ? 'Shell' : roleName(panel.meta?.persona);
+const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 const HOME_DIR = homedir();
 
@@ -241,40 +222,31 @@ function formatTime(ts) {
 
 function renderSegmentedBar(done, claimed, total, size = 6) {
   if (!Number.isFinite(total) || total <= 0) return `${C.darkSlate}${'─'.repeat(size)}${C.reset}`;
+  if (Number.isSafeInteger(total) && total * 2 - 1 <= size) {
+    const length = Math.min(3, Math.max(1, Math.floor((size - total + 1) / total)));
+    return Array.from({ length: total }, (_, index) => {
+      const finished = index < done, running = index < (done ?? 0) + (claimed ?? 0);
+      const color = finished ? C.green : running ? C.cyan : C.darkSlate;
+      return color + (finished ? '━' : running ? '═' : '─').repeat(length);
+    }).join(' ') + C.reset;
+  }
   const d = Math.max(0, Math.min(size, Math.round(((done ?? 0) * size) / total)));
   const c = Math.max(0, Math.min(size - d, Math.round(((claimed ?? 0) * size) / total)));
   const rem = Math.max(0, size - d - c);
   return `${C.green}${'━'.repeat(d)}${C.cyan}${'╸'.repeat(c)}${C.darkSlate}${'─'.repeat(rem)}${C.reset}`;
 }
 
-function renderProgressBar(panel, mini = false) {
-  const plan = panel.plan;
-  if (plan?.active) {
-    const a = plan.active;
-    const done = a.done ?? a.done_steps ?? 0;
-    const total = a.total ?? a.total_steps ?? 0;
-    const claimed = a.claimed ?? 0;
-    const ahead = !mini && Number.isFinite(plan.total_phases) && Number.isFinite(plan.done_phases)
-      ? Math.max(0, plan.total_phases - plan.done_phases - 1)
-      : null;
-    const prefix = !mini && a.id ? `${C.slate}${a.id}${C.reset} ` : '';
-    const tail = ahead !== null ? ` ${C.slate}· ${ahead} ahead${C.reset}` : '';
-    return `${prefix}${renderSegmentedBar(done, claimed, total, mini ? 4 : 6)} ${C.white}${done}/${total}${C.reset}${tail}`;
+function pair(left, right, width) {
+  if (!right) return padStyled(left, width);
+  const w = Math.min(visibleWidth(right), Math.floor(width * 0.65));
+  return padStyled(left, width - w - 1) + ' ' + truncateStyled(right, w);
+}
+
+function ageLabel(value) {
+  if (Number.isFinite(value) && value >= 60 && value < 3600) {
+    return Math.floor(value / 60) + 'm ' + String(Math.floor(value) % 60).padStart(2, '0') + 's';
   }
-  if (plan && Number.isFinite(plan.total_phases) && plan.total_phases > 0) {
-    const done = plan.done_phases ?? 0;
-    const total = plan.total_phases;
-    return plan.complete || done === total
-      ? `${C.green}✓${total}p${C.reset}`
-      : `${C.slate}📋${done}/${total}p${C.reset}`;
-  }
-  const ctx = panel.meta?.ctx;
-  if (!Number.isFinite(ctx)) return `${C.darkSlate}${mini ? '—' : 'CTX —'}${C.reset}`;
-  const pct = Math.max(0, Math.min(100, Math.round(ctx)));
-  const size = mini ? 4 : 6;
-  const fill = Math.round((pct * size) / 100);
-  const color = pct >= 85 ? C.red : pct >= 75 ? C.amber : C.cyan;
-  return `${color}${mini ? '' : 'CTX '}${'▰'.repeat(fill)}${'▱'.repeat(size - fill)} ${pct}%${C.reset}`;
+  return formatAge(value) || '—';
 }
 
 function truncateCallsignPreservingRoman(callsign, maxCols) {
@@ -283,25 +255,6 @@ function truncateCallsignPreservingRoman(callsign, maxCols) {
   const suffix = name.match(/ ([IVXLCDM]+)$/)?.[0] || '';
   if (!suffix || visibleWidth(suffix) >= maxCols) return clipText(name, maxCols);
   return clipText(name.slice(0, -suffix.length), Math.max(1, maxCols - visibleWidth(suffix))) + suffix;
-}
-
-function compactRole(panel, maxCols) {
-  if (panel.kind === 'shell' || panel.kind === 'vectl-top') {
-    return panel.kind === 'vectl-top' ? `${C.cyan}📊 vectl${C.reset}` : `${C.slate}🐚 shell${C.reset}`;
-  }
-  const persona = panel.meta?.persona || '';
-  const arch = personaArchetype(persona);
-  const icon = PERSONA_EMOJI[arch] || '🤖';
-  const short = PERSONA_SHORT[persona] || persona.slice(0, 4) || 'agt';
-  const name = panel.callsign || formatRoleLabel(persona, '', true);
-  const prefix = `${icon}${short} · `;
-  const fullW = visibleWidth(prefix) + visibleWidth(name);
-  if (fullW <= maxCols) return `${C.slate}${icon}${short} · ${C.white}${name}${C.reset}`;
-  const iconOnlyPrefix = `${icon} `;
-  if (maxCols < visibleWidth(prefix) + 5) {
-    return `${icon} ${C.white}${truncateCallsignPreservingRoman(name, Math.max(1, maxCols - visibleWidth(iconOnlyPrefix)))}${C.reset}`;
-  }
-  return `${C.slate}${icon}${short}${C.darkSlate}·${C.white}${truncateCallsignPreservingRoman(name, Math.max(1, maxCols - visibleWidth(icon) - visibleWidth(short) - 1))}${C.reset}`;
 }
 
 const GENERIC_WIN_RE = /^(?:Window [0-9a-f]{6,}|π\s*[-·]\s*.*|zsh.*|bash.*|fish.*)$/i;
@@ -327,12 +280,6 @@ function projectLabel(panel, repoCounts) {
   return base;
 }
 
-function hostPill(panel) {
-  if (panel.host_id === 'local') return `${C.slate}💻Loc${C.reset}`;
-  const host = plain(panel.host_id || 'remote');
-  return `${C.violet}🌐${host.length > 12 ? host.slice(0, 11) + '…' : host}${C.reset}`;
-}
-
 function unreadCount(cito, panel) {
   const value = cito?.panel_bindings?.[panel.panel_key];
   const known = (Array.isArray(value) ? value : [value]).map((row) => row?.unread_count).filter(Number.isFinite);
@@ -353,37 +300,11 @@ function curateHeadline(panel) {
   if (state === 'blocked' || state === 'error') {
     return tidyHeadline(panel.message || (state === 'blocked' ? 'Waiting for input' : 'Open pane for error details'));
   }
-  if (state === 'unattended') return 'Plan has claimed steps with 0 subagents & 0 reminders';
-  if (state === 'idle') return tidyHeadline(panel.meta?.last || 'Idle');
-  if (panel.meta?.tool) return `🔧 ${tidyHeadline(panel.meta.tool)}`;
-  if (panel.detail?.in_flight?.length) {
-    const op = panel.detail.in_flight[0];
-    return `↻ ${op.name || 'Tool'}${op.summary ? ` · ${tidyHeadline(op.summary)}` : ''}`;
-  }
-  if (panel.meta?.last) return tidyHeadline(panel.meta.last);
-  return state === 'done' ? 'Completed turn — ready for review' : '💭 Reasoning…';
-}
-
-function jumpLabel(panel) {
-  const kind = panel.meta?.blocked_kind || panel.kind || '';
-  if (panel.display_state === 'blocked') {
-    if (kind === 'permission') return '[⏎ Approve]';
-    if (kind === 'question' || kind === 'auth') return '[⏎ Answer]';
-  }
-  return '[⏎ Open]';
-}
-
-function displayPlanStepId(stepId, phaseId) {
-  const id = plain(stepId || '');
-  const pid = plain(phaseId || '');
-  if (!id) return '';
-  if (pid) {
-    for (const sep of ['.', '-', '/']) {
-      const prefix = `${pid}${sep}`;
-      if (id.startsWith(prefix) && id.length > prefix.length) return id.slice(prefix.length);
-    }
-  }
-  return id;
+  if (state === 'unattended') return 'Outstanding claim without subagents or reminders';
+  const op = panel.detail?.in_flight?.[0];
+  const activity = op?.summary || op?.name || panel.meta?.tool || panel.message || panel.meta?.last;
+  if (activity) return tidyHeadline(activity);
+  return state === 'done' ? 'Ready for review' : state === 'working' ? 'Reasoning…' : cap(statusText(state));
 }
 
 function statusText(value) {
@@ -406,11 +327,11 @@ export function groupRoster(snapshot, ui) {
       mission: `${repoBase(panel)} · ${panel.host_id}`,
       attention: statusText(panel.display_state),
       host: panel.host_id,
-      persona: panel.meta?.persona || 'Agent',
+      persona: roleOf(panel),
     }[ui.grouping] ?? `${repoBase(panel)} · ${panel.host_id}`;
     const id = ui.grouping === 'mission'
       ? JSON.stringify([label, panel.cwd || panel.plan?.project || panel.panel_key])
-      : label;
+      : ui.grouping === 'persona' ? panel.meta?.persona || 'agent' : label;
     if (!entries.has(id)) entries.set(id, { label, panels: [] });
     entries.get(id).panels.push(panel);
   }
@@ -424,8 +345,8 @@ export function groupRoster(snapshot, ui) {
   const groups = [...entries.values()].sort(({ label: a }, { label: b }) => ui.grouping === 'attention'
     ? rank.indexOf(a) - rank.indexOf(b)
     : a.localeCompare(b));
-  if (hangar.length) groups.push({ label: '💤 STANDBY HANGAR', panels: hangar, compact: true });
-  if (shells.length) groups.push({ label: '🐚 STANDALONE SHELLS', panels: shells, compact: true });
+  if (hangar.length) groups.push({ label: 'STANDBY', panels: hangar, compact: true });
+  if (shells.length) groups.push({ label: 'STANDALONE SHELLS', panels: shells, compact: true });
   return groups;
 }
 
@@ -451,7 +372,22 @@ function sectionDivider(label, width, rightChip = null, rowNum = 0, colOffset = 
   return `${C.slate}${head}${'─'.repeat(fill)}${C.reset} ${rightChip.style ?? C.cyan}${rightChip.label}${C.reset}`;
 }
 
-function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, regions) {
+function sparkline(history, field, width) {
+  const samples = history ?? [];
+  const bars = '▁▂▃▄▅▆▇█';
+  let chart = '';
+  for (let i = 0; i < width; i++) {
+    const from = Math.floor(i * samples.length / width);
+    const to = Math.floor((i + 1) * samples.length / width);
+    const values = samples.slice(from, to).map((s) => s?.[field]);
+    // Don't interpolate downtime or missing telemetry.
+    chart += values.length && values.every(Number.isFinite)
+      ? bars[Math.min(7, Math.max(0, Math.floor(Math.max(...values) * 8 / 100)))] : ' ';
+  }
+  return chart;
+}
+
+function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, regions, charts) {
   const hosts = snapshot.hosts ?? [];
   if (!hosts.length) return [];
   const priority = ['offline', 'overloaded', 'elevated', 'stale', 'unavailable', 'eco', 'nominal'];
@@ -471,7 +407,7 @@ function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, region
   const iconChar = (level) => level === 'offline' ? '✕' : level === 'overloaded' ? '▲'
     : level === 'elevated' ? '◆' : level === 'nominal' ? '●' : '○';
   const lines = [];
-  if (!compact) lines.push(sectionDivider('Host Telemetry', width));
+  if (!compact) lines.push(sectionDivider('Host Telemetry' + (charts ? ' · 15 min' : ''), width));
   const limit = compact ? 1 : Math.min(3, ranked.length);
   const hostColW = width >= 66 ? 12 : width >= 54 ? 10 : 8;
   const showCounters = !compact && width >= 56;
@@ -483,13 +419,13 @@ function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, region
     const hostName = clipText(h.host_id, hostColW);
     const padHost = `${hostName}${' '.repeat(Math.max(0, hostColW - visibleWidth(hostName)))}`;
     const stats = showCounters
-      ? `${c.blocked ? C.red : C.darkSlate}🛑${c.blocked}${C.reset} ${c.working ? C.cyan : C.darkSlate}⚡${c.working}${C.reset} ${c.idle ? C.slate : C.darkSlate}💤${c.idle}${C.reset}`
+      ? `${C.slate}${plural(c.total, 'agent')}${C.reset}${c.blocked ? C.amber + ' !' + c.blocked + C.reset : ''}`
       : `${C.slate}${c.total}ag${C.reset}`;
     const sys = h.sys;
     let metrics = h.reachable
       ? `${C.slate}CPU${C.reset} ${C.darkSlate}—${C.reset} ${C.slate}RAM${C.reset} ${C.darkSlate}—${C.reset}${compact ? '' : ` ${C.slate}${loadLabel}${C.reset} ${C.darkSlate}—${C.reset}`}`
       : `${iconColor(h.level)}${h.level}${C.reset}`;
-    if (sys) {
+    if (sys && h.reachable) {
       const cpuC = sys.cpu_pct >= 85 ? C.red : sys.cpu_pct >= 70 ? C.amber : C.white;
       const ramC = sys.mem_pct >= 90 ? C.red : sys.mem_pct >= 80 ? C.amber : C.white;
       const cpu = Number.isFinite(sys.cpu_pct) ? `${cpuC}${Math.round(sys.cpu_pct)}%${C.reset}` : `${C.darkSlate}—${C.reset}`;
@@ -501,9 +437,28 @@ function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, region
         ? ` ${sys.swap_gb >= 4 ? C.amber : C.slate}sw${sys.swap_gb.toFixed(1)}G${C.reset}` : '';
       metrics = `${C.slate}CPU${C.reset} ${cpu} ${C.slate}RAM${C.reset} ${ram}${compact ? '' : `${ld}${pres}${swap}`}`;
     }
-    const overflow = compact && ranked.length > 1 ? ` ${C.slate}+${ranked.length - 1}h${C.reset}` : '';
+    const overflow = compact && ranked.length > 1 ? ` ${C.slate}+${plural(ranked.length - 1, 'host')}${C.reset}` : '';
     const line = `${iconColor(h.level)}${iconChar(h.level)}${C.reset} ${selected ? `${C.bold}${C.cyan}` : C.white}${padHost}${C.reset} ${stats} ${C.darkSlate}·${C.reset} ${metrics}${overflow}`;
     const rowNum = rowStart + lines.length;
+    if (charts) {
+      const barWidth = Math.min(60, width - 48);
+      const host = `${iconColor(h.level)}${iconChar(h.level)}${C.reset} ${C.bold}${padHost}${C.reset}`;
+      const state = h.level === 'nominal' ? stats : `${iconColor(h.level)}${h.level}${C.reset}`;
+      for (const [j, field] of ['cpu_pct', 'mem_pct'].entries()) {
+        const value = h.reachable && Number.isFinite(sys?.[field]) ? Math.round(sys[field]) + '%' : '—';
+        const tone = j ? C.violet : C.cyan;
+        const bar = sparkline(h.history, field, barWidth);
+        const start = padStyled(j ? '  ' + state : host, 18);
+        const metric = j ? sys?.swap_gb : sys?.load1;
+        const tail = (j ? 'Swap ' : 'Load ') + (h.reachable && Number.isFinite(metric) ? metric.toFixed(1) + (j ? ' GB' : '') : '—');
+        const pressure = j && sys?.pressure && sys.pressure !== 'normal' ? '  ' + plain(sys.pressure) : '';
+        const label = j ? 'RAM' : 'CPU';
+        const text = `${start}${tone}${label} ${C.white}${value.padStart(4)}  ${tone}${bar}${C.reset}   ${tail}${pressure}`;
+        lines.push(padStyled(text, width, selected ? C.bgSelected : ''));
+      }
+      regions.push({ type: 'host_pick', value: h.host_id, row: rowNum, bottom: rowNum + 1, col: colStart, end: colStart + width - 1 });
+      continue;
+    }
     regions.push({ type: 'host_pick', value: h.host_id, row: rowNum, col: colStart, end: colStart + width - 1 });
     lines.push(padStyled(line, width, selected ? C.bgSelected : ''));
   }
@@ -511,9 +466,9 @@ function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, region
 }
 
 /** Multi-line Cito Mesh topology dock (fitted inside right Workbench column or narrow pill). */
-function renderCitoBusDock(cito, width, height, selectedKey, tick, rowStart, colStart, regions) {
+function renderCitoBusDock(cito, width, height, selectedKey, tick, rowStart, colStart, regions, nowMs) {
   if (height <= 0 || width <= 0) return [];
-  const unread = cito.unread_count ?? 0;
+  const unread = cito.unread_count ?? '—';
   const routes = cito.routes ?? [];
   const signals = cito.signals ?? [];
   const actors = cito.actors ?? [];
@@ -525,7 +480,7 @@ function renderCitoBusDock(cito, width, height, selectedKey, tick, rowStart, col
   if (height === 1) {
     const btn = '[c Cito]';
     const btnW = visibleWidth(btn);
-    const leftText = `${unread > 0 ? C.violet : C.cyan}⇄ ${summaryStr}${C.reset} ${C.slate}· ${cito.lifecycle}${C.reset}`;
+    const leftText = `${unread > 0 ? C.violet : C.cyan}⇄ ${summaryStr}${C.reset}${cito.lifecycle ? ' · ' + plain(cito.lifecycle) : ''}`;
     if (width > btnW + 8) {
       regions.push({ type: 'cito', value: 'cito', row: rowStart, col: colStart + width - btnW, end: colStart + width - 1 });
       return [`${padStyled(leftText, width - btnW - 1)} ${C.cyan}${btn}${C.reset}`];
@@ -535,6 +490,18 @@ function renderCitoBusDock(cito, width, height, selectedKey, tick, rowStart, col
 
   const lines = [];
   lines.push(sectionDivider(`◈ ${summaryStr}`, width, { type: 'cito', value: 'cito', label: '[c:Expand]', style: C.cyan }, rowStart, colStart, regions));
+  if (signals.length > 1 && height >= 5) {
+    for (const signal of signals.slice(0, Math.floor((height - 1) / 2))) {
+      const from = plain(names.get(signal.fromActor) || signal.from_label || 'Peer');
+      const to = plain(names.get(signal.toActor) || signal.to_label || 'Peer');
+      const age = Number.isFinite(signal.ts) ? ageLabel((nowMs - signal.ts) / 1000) : '';
+      const head = `${signal.unread ? C.violet + '●' : C.slate + '○'}${C.reset}  ${C.bold}${from}${C.reset} → ${to}`;
+      const row = rowStart + lines.length;
+      regions.push({ type: 'cito', row, bottom: row + 1, col: colStart, end: colStart + width - 1 });
+      lines.push(pair(head, age, width), padStyled(`${C.slate}   ${tidyHeadline(signal.text || 'Preview unavailable')}${C.reset}`, width));
+    }
+    return lines;
+  }
 
   const midW = 7;
   const laneW = Math.max(6, Math.floor((width - midW) / 2));
@@ -585,174 +552,167 @@ function renderCitoBusDock(cito, width, height, selectedKey, tick, rowStart, col
   return lines.slice(0, height);
 }
 
+// Use the same columns for the header and the data. A narrow Stage drops metrics
+// before truncating the state; the full detail remains available in Inspect.
+function stageColumns(width) {
+  const lead = width >= 54 ? 8 : 3;
+  const role = width >= 74 ? 17 : width >= 54 ? 13 : width >= 36 ? 10 : 0;
+  const state = width >= 48 ? 12 : 9;
+  const age = width >= 54 ? 8 : width >= 37 ? 5 : 0;
+  const ctx = width >= 60 ? 5 : 0;
+  const activity = Math.max(1, width - lead - role - state - age - ctx);
+  return { lead, role, activity, state, age, ctx };
+}
+
+function renderStagePanel(panel, columns, width, number, selected, ui, cito, repos, sprite) {
+  const { lead, role, activity, state, age, ctx } = columns;
+  const meta = panel.meta ?? {};
+  const attention = urgent(panel.display_state);
+  const tone = STATE_COLOR[panel.display_state] ?? C.slate;
+  const roleLabel = roleOf(panel);
+  const host = plain(panel.host_id);
+  const left = ui.grouping === 'host' ? host : roleLabel.length >= role ? roleLabel.replace(/ engineer$/, ' eng.') : roleLabel;
+  const right = ui.grouping === 'host' ? roleLabel : host;
+  const name = truncateCallsignPreservingRoman(panel.callsign || roleLabel, Math.max(1, role - 1));
+  const project = projectLabel(panel, repos);
+  const branch = plain(panel.detail?.git?.branch || meta.branch);
+  const suffix = branch && project === repoBase(panel) ? ` ${C.slate}/ ${branch}` : '';
+  const status = STATE_LABEL[panel.display_state] ?? statusText(panel.display_state);
+  const cost = meta.cost ?? panel.detail?.usage?.cost;
+  const costText = Number.isFinite(cost) ? `$${cost.toFixed(2)}` : '';
+  const usage = Number.isFinite(meta.ctx) ? Math.round(meta.ctx) : null;
+  const percent = usage === null ? '—' : `${usage}%`;
+  const contextTone = usage >= 85 ? C.red : usage >= 70 ? C.amber : C.white;
+  const unread = unreadCount(cito, panel);
+  const runs = subagentCount(panel);
+  const plan = panel.plan?.active;
+  const companions = (panel.companions ?? []).filter((c) => ui.shells || c.kind === 'vectl-top');
+  const badges = [
+    panel.stale && `${C.red}STALE${C.reset}`,
+    unread > 0 && `${C.violet}${unread} new${C.reset}`,
+    plan && `${C.violet}${plain(plan.id)} ${phaseCount(plan)}${C.reset}`,
+    runs && `${C.cyan}${plural(runs, 'run')}${C.reset}`,
+    meta.rem > 0 && `${C.amber}${meta.rem} rem${C.reset}`,
+    ...companions.map((c) => `${C.cyan}${plain(c.label || c.kind)}${c.stale ? '?' : ''}${C.reset}`),
+  ].filter(Boolean).join(' ');
+  const marker = selected ? `${C.bold}${C.violet}›${number}${C.reset}` : `${C.slate} ${number}${C.reset}`;
+  const field = (v, n) => n > 0 ? padStyled(v, n - 1) + ' ' : '';
+  const prefix = (i) => (i ? '   ' : marker + ' ') + (lead > 3 ? sprite[i] + ' ' : '');
+  const projectLabelText = `${C.white}${project}${suffix}${C.reset}`;
+  const badgeRoom = Math.max(0, activity - Math.min(visibleWidth(project), 10) - 2);
+  const proj = badges && badgeRoom >= 5 ? pair(`${C.white}${project}${C.reset}`, truncateStyled(badges, badgeRoom), activity - 1)
+    : projectLabelText;
+  const upper = prefix(0) + field(`${C.bold}${C.white}${left}${C.reset}`, role) + field(proj, activity) +
+    field(`${attention ? C.bold : ''}${tone}${status}${C.reset}`, state) +
+    field(`${C.slate}${age >= 8 ? ageLabel(panel.age_sec) : formatAge(panel.age_sec)}${C.reset}`, age) +
+    (ctx ? `${contextTone}${percent.padStart(ctx)}${C.reset}` : '');
+  const location = right + (Number.isSafeInteger(panel.window_index) ? ' #' + panel.window_index : '');
+  const lower = prefix(1) + field(`${C.slate}${name}${C.reset}`, role) +
+    field(`${attention ? tone : C.slate}${curateHeadline(panel)}${C.reset}`, activity) +
+    pair(`${C.slate}${location}${C.reset}`, age ? costText : '', state + age + ctx);
+  return [upper, lower].map((s) => padStyled(s, width, selected ? C.bgSelected : ''));
+}
+
 function stage(groups, selectedKey, width, height, ui, snapshot, cito, useKitty, topOffset) {
-  const repoCounts = new Map();
-  for (const p of snapshot.panels ?? []) {
-    const r = repoBase(p);
-    repoCounts.set(r, (repoCounts.get(r) || 0) + 1);
+  const repos = new Map();
+  for (const p of snapshot.panels ?? []) repos.set(repoBase(p), (repos.get(repoBase(p)) || 0) + 1);
+  const lines = Array(height).fill(''), regions = [], visible = [], kittyPlacements = [];
+  const result = { lines, regions, visible, kittyPlacements };
+  if (!height) return result;
+  if (!groups.length) {
+    lines[0] = `${C.slate}${clipText(snapshot.bootstrapping ? 'Waiting for fleet data…' : 'No agents in this view.', width)}${C.reset}`;
+    return result;
   }
-  const cards = [], headings = new Map();
-  let end = 0;
-  for (const { label, panels, compact } of groups) {
-    const headingRow = end++;
-    headings.set(headingRow, { label, renderedCards: 0 });
-    for (const panel of panels) {
-      const tall = !compact && height >= 6 && width >= 40;
-      const count = tall ? 5 : 1;
-      cards.push({ panel, row: end, count, tall, compact, headingRow });
-      end += count;
+
+  const columns = stageColumns(width);
+  const { lead, role, activity, state, age, ctx } = columns;
+  const tall = width >= 32 && height >= 3;
+  const heading = tall && height >= 5 && groups.some((group) => !group.compact);
+  const slots = [];
+  for (const group of groups) {
+    const { panels, compact, label } = group;
+    const count = compact || !tall ? 1 : 2;
+    const across = compact && label === 'STANDBY' && width >= 80 ? 2 : 1;
+    // In Persona mode the first column already carries the group on every row.
+    if (height > count && (compact || ui.grouping === 'mission')) {
+      slots.push({ heading: label, total: panels.length, count: 1 });
+    }
+    for (let i = 0; i < panels.length; i += across) {
+      slots.push({ members: panels.slice(i, i + across), count, across });
     }
   }
-  const current = cards.find((card) => card.panel.panel_key === selectedKey);
-  let start = height
-    ? Math.min(Math.max(0, end - height), Math.max(0, (current?.row ?? 0) - Math.min(Math.floor(height / 3), Math.max(0, height - (current?.count ?? 1)))))
-    : 0;
-  const clippedTop = cards.find((c) => c.tall && c.row < start && c.row + c.count > start);
-  if (clippedTop && current && clippedTop.panel.panel_key !== current.panel.panel_key) {
-    start = clippedTop.row + clippedTop.count;
+  const capacity = height - Number(heading);
+  const current = slots.findIndex((row) => row.members?.some((p) => p.panel_key === selectedKey));
+  let start = Math.max(0, current), used = slots[start].count;
+  while (start && used + slots[start - 1].count <= Math.ceil(capacity / 2)) used += slots[--start].count;
+  let end = Math.max(0, current) + 1;
+  while (end < slots.length && used + slots[end].count <= capacity) used += slots[end++].count;
+  if (slots[end - 1].heading) used -= slots[--end].count;
+  while (start && used + slots[start - 1].count <= capacity) used += slots[--start].count;
+  let row = 0;
+  if (heading) {
+    let head = ' '.repeat(lead);
+    const column = (text, size, key) => {
+      if (!size) return;
+      const here = ui.grouping === key;
+      const col = visibleWidth(head) + 1;
+      if (key) regions.push({ type: 'group', value: key, row: topOffset, col, end: col + size - 1 });
+      head += padStyled(`${here ? C.bold + C.blue : C.slate}${text}${here ? ' ↑' : ''}${C.reset}`, size - 1) + ' ';
+    };
+    column(ui.grouping === 'host' ? 'HOST' : 'PERSONA', role, ui.grouping === 'host' ? 'host' : 'persona');
+    column(activity >= 21 ? 'PROJECT / ACTIVITY' : 'PROJECT', activity, 'mission');
+    column('STATE', state, 'attention');
+    column('AGE', age);
+    column(' CTX', ctx);
+    lines[row++] = head;
   }
 
-  const lines = Array(height).fill('');
-  const regions = [];
-  const visible = [];
-  const kittyPlacements = [];
-  const tick = ui.tick || 0;
-
-  if (!cards.length && height) {
-    lines[0] = `${C.slate}${clipText(snapshot.bootstrapping ? 'Waiting for fleet data…' : 'No agents in this view.', width)}${C.reset}`;
-    return { lines, regions, visible, kittyPlacements };
-  }
-
-  const spriteWidth = useKitty ? 12 : 10;
-
-  for (const { panel, row, count, tall, headingRow } of cards) {
-    if (row + count <= start || row >= start + height) continue;
-    const offset = row - start;
-    const active = panel.panel_key === selectedKey;
-    if (tall && offset + count > height && !active) continue;
-    headings.get(headingRow).renderedCards++;
-
-    const isUrgent = urgent(panel.display_state);
-    const bg = active ? C.bgSelected : isUrgent ? C.bgUrgent : '';
-    const color = STATE_COLOR[panel.display_state] ?? C.slate;
-    const number = offset >= 0 && visible.length < 9 ? `${visible.length + 1}` : '·';
-    if (offset >= 0) visible.push(panel);
-
-    const children = subagentCount(panel);
-    const companions = (panel.companions ?? []).filter((c) => ui.shells || c.kind === 'vectl-top');
-    const unread = unreadCount(cito, panel);
-    const age = formatAge(panel.age_sec);
-    const stateBadge = `${STATE_LABEL[panel.display_state] ?? statusText(panel.display_state)}${age ? ` ${age}` : ''}`;
-
-    if (!tall) {
-      const proj = projectLabel(panel, repoCounts);
-      const role = compactRole(panel, 18);
-      const host = hostPill(panel);
-      const bar = panel.kind === 'shell' ? '' : ` ${renderProgressBar(panel, true)}`;
-      const comp = companions.length ? ` ${C.cyan}${companions.map((c) => c.label).join(',')}${C.reset}` : '';
-      const barChar = active ? `${color}▸${C.reset}` : ' ';
-      const rowText = `${barChar} ${C.slate}[${number}]${C.reset} ${C.white}${clipText(proj, 18)}${C.reset} ${role} ${host} ${color}${stateBadge}${C.reset}${bar}${comp}`;
-      lines[offset] = padStyled(rowText, width, bg);
-      regions.push({ type: 'panel', value: panel.panel_key, row: offset + topOffset, bottom: offset + topOffset, col: 1, end: width });
+  // Space out two-line rows only when the entire selection fits.
+  let extra = Math.max(0, capacity - used);
+  const twoLine = slots.slice(start, end).filter((slot) => slot.count === 2).length;
+  let activeRow = 0;
+  for (const slot of slots.slice(start, end)) {
+    if (slot.heading) {
+      lines[row++] = sectionDivider(`${slot.heading} · ${slot.total}`, width);
       continue;
     }
-
-    const contentW = Math.max(10, width - spriteWidth - 1);
-    const fullyVisible = offset >= 0 && offset + count <= height;
-    const spec = getKittySpriteSpec(panel, tick, false);
-    const kittyOk = Boolean(useKitty && fullyVisible);
-    const fallbackSprite = kittyOk ? null : renderHalfBlockSprite(spec.grid, bg);
-    if (kittyOk) {
-      kittyPlacements.push({ ...spec, row: offset + topOffset, col: 1, cols: 12, rows: 5 });
-    }
-
-    const hostStr = hostPill(panel);
-    const hostW = visibleWidth(hostStr);
-    const lead = `${color}${active ? '▸' : ' '}${C.reset}${C.slate}[${number}]${C.reset} `;
-    const leadW = visibleWidth(lead);
-    const midBudget = Math.max(6, contentW - leadW - hostW - 2);
-    const projBudget = Math.max(4, Math.min(22, Math.floor(midBudget * 0.54)));
-    const projText = clipText(projectLabel(panel, repoCounts), projBudget);
-    const roleBudget = Math.max(4, midBudget - visibleWidth(projText) - 1);
-    const roleText = compactRole(panel, roleBudget);
-    const leftId = `${lead}${C.bold}${C.white}${projText}${C.reset} ${roleText}`;
-    const idGap = Math.max(1, contentW - visibleWidth(leftId) - hostW);
-    const line0 = `${leftId}${' '.repeat(idGap)}${hostStr}`;
-
-    const cache = panel.meta?.cache;
-    const cost = panel.meta?.cost;
-    const extras = [
-      panel.stale && `${C.red}STALE${C.reset}`,
-      Number.isFinite(cache) && cache < 25 && Number.isFinite(cost) && cost >= 2 && `${C.amber}cache ${Math.round(cache)}%${C.reset}`,
-      children > 0 && `${C.violet}🤖${children}${C.reset}`,
-      panel.meta?.rem > 0 && `${C.amber}⏰${panel.meta.rem}${C.reset}`,
-      unread > 0 && `${C.violet}●${unread}${C.reset}`,
-      ...companions.map((c) => `${C.cyan}${c.label || c.kind}${c.stale ? '?' : ''}${C.reset}`),
-    ].filter(Boolean).join(' ');
-    const line1 = `${color}${stateBadge}${C.reset}  ${renderProgressBar(panel, false)}${extras ? `  ${extras}` : ''}`;
-
-    const headlineColor = isUrgent ? color : panel.display_state === 'done' ? C.green : C.white;
-    const wrappedHead = wrapPlain(curateHeadline(panel), Math.max(4, contentW - 2), 2);
-    const line2 = `${color}▎${C.reset} ${headlineColor}${wrappedHead[0] || '—'}${C.reset}`;
-    const line3 = wrappedHead[1] ? `${color}▎${C.reset} ${headlineColor}${wrappedHead[1]}${C.reset}` : '';
-
-    let line4 = '';
-    if (active && offset + 4 >= 0 && offset + 4 < height) {
-      const btns = [
-        { type: 'open_panel', label: jumpLabel(panel), style: C.cyan },
-        { type: 'inspect_panel', label: '[🔎 Inspect]', style: C.slate },
-      ];
-      if (panel.plan || companions.some((c) => c.kind === 'vectl-top')) {
-        btns.push({ type: 'vectl_panel', label: '[📊 Vectl]', style: C.violet });
+    const w = Math.floor(width / slot.across);
+    const y = row + topOffset;
+    for (const [j, panel] of slot.members.entries()) {
+      const selected = panel.panel_key === selectedKey;
+      const number = visible.length < 9 ? String(visible.length + 1) : '·';
+      visible.push(panel);
+      regions.push({ type: 'panel', value: panel.panel_key, row: y, bottom: y + slot.count - 1, col: 1 + j * w, end: (j + 1) * w });
+      if (slot.count === 1) {
+        const prefix = `${selected ? C.violet + '›' : C.slate + ' '}${number}${C.reset}`;
+        const who = truncateCallsignPreservingRoman(panel.callsign || roleOf(panel), 10);
+        const project = projectLabel(panel, repos);
+        const host = plain(panel.host_id);
+        const state = STATE_LABEL[panel.display_state] || 'Shell';
+        const context = Number.isFinite(panel.meta?.ctx) && w >= 40 ? ' ' + Math.round(panel.meta.ctx) + '%' : '';
+        const detail = panel.display_state === 'idle' ? formatAge(panel.age_sec) + context : state;
+        const content = `${prefix} ${padStyled(who, 10)} ${project} ${C.slate}${host}${C.reset}`;
+        const text = pair(content, detail, w - 1);
+        lines[row] += padStyled(text, w, selected ? C.bgSelected : '');
+      } else {
+        const spec = getKittySpriteSpec(panel, ui.tick);
+        const sprite = useKitty || lead <= 3 ? ['    ', '    '] : renderHalfBlockSprite(spec.grid, '', true);
+        if (useKitty && lead > 3) kittyPlacements.push({ ...spec, row: y, col: 4, cols: 4, rows: 2 });
+        const [a, b] = renderStagePanel(panel, columns, width, number, selected, ui, cito, repos, sprite);
+        lines[row] = a;
+        lines[row + 1] = b;
       }
-      let cursor = spriteWidth + 2;
-      const parts = [];
-      for (const b of btns) {
-        const bw = visibleWidth(b.label);
-        if (cursor + bw - 1 > width) break;
-        regions.push({ type: b.type, value: panel.panel_key, row: offset + 4 + topOffset, col: cursor, end: cursor + bw - 1 });
-        parts.push(`${b.style}${b.label}${C.reset}`);
-        cursor += bw + 2;
-      }
-      line4 = parts.join('  ');
     }
-
-    const bodyRows = [line0, line1, line2, line3, line4];
-    for (let i = 0; i < count; i++) {
-      const at = offset + i;
-      if (at < 0 || at >= height) continue;
-      const padHalf = ' '.repeat(Math.max(0, spriteWidth - 10));
-      const spritePrefix = kittyOk
-        ? `${bg}${' '.repeat(spriteWidth + 1)}${C.reset}`
-        : `${bg}${padHalf}${fallbackSprite[i]}${bg} ${C.reset}`;
-      lines[at] = `${spritePrefix}${padStyled(bodyRows[i], contentW, bg)}`;
-    }
-
-    regions.push({
-      type: 'panel',
-      value: panel.panel_key,
-      row: Math.max(0, offset) + topOffset,
-      bottom: Math.min(height - 1, offset + count - 1) + topOffset,
-      col: 1,
-      end: width,
-    });
-  }
-
-  // Only paint group headings that actually have at least one rendered card below them (zero orphan headers!).
-  for (const [row, info] of headings) {
-    if (info.renderedCards > 0 && row >= start && row < start + height) {
-      lines[row - start] = sectionDivider(info.label, width);
+    row += slot.count;
+    if (slot.count === 2 && ++activeRow < twoLine && extra >= twoLine - activeRow) {
+      row++;
+      extra--;
     }
   }
-
-  const aboveCount = cards.filter((c) => c.row + c.count <= start).length;
-  const belowCount = cards.filter((c) => c.row >= start + height || (c.tall && c.row - start + c.count > height && c.panel.panel_key !== selectedKey)).length;
-  if ((aboveCount > 0 || belowCount > 0) && height > 1 && !lines[height - 1]) {
-    const hints = [aboveCount ? `↑ ${aboveCount} above` : '', belowCount ? `↓ ${belowCount} more` : ''].filter(Boolean).join(' · ');
-    lines[height - 1] = `${C.slate}${clipText(`${hints} · j/k or scroll`, width)}${C.reset}`;
+  if (row < height && (start || end < slots.length)) {
+    lines[row] = `${C.slate}${start ? '↑ ' : ''}${end < slots.length ? '↓ ' : ''}More agents · j/k or scroll${C.reset}`;
   }
-
-  return { lines, regions, visible, kittyPlacements };
+  return result;
 }
 
 function inspectContent(panel, cito, width, nowMs) {
@@ -760,33 +720,33 @@ function inspectContent(panel, cito, width, nowMs) {
   const meta = panel.meta ?? {};
   const detail = panel.detail ?? {};
   const branch = detail.git?.branch || meta.branch || '';
-  const modelPart = `${meta.model || 'model?'}${meta.think ? `•${meta.think}` : ''}`;
+  const modelPart = plain([meta.model, meta.think].filter(Boolean).join(' '));
   const locPart = `${panel.session_label || panel.window_label || 'Workspace'}${Number.isSafeInteger(panel.window_index) ? `#${panel.window_index}` : ''}`;
-  const archIcon = PERSONA_EMOJI[personaArchetype(meta.persona)] || '🤖';
-  const who = panel.callsign ? `${archIcon} ${panel.callsign}` : formatRoleLabel(meta.persona, '', false);
-  const anchor = `${C.bold}${C.white}${repoBase(panel)}${branch ? `:${branch}` : ''}${C.reset} ${C.slate}· ${who} · ${modelPart} · ${locPart}${C.reset}`;
-  const pinned = [truncateStyled(anchor, width)];
+  const archIcon = personaMonogram(meta.persona);
+  const who = `${archIcon} ${plain(panel.callsign)} · ${roleOf(panel)}`;
+  const anchor = `${C.bold}${C.white}${repoBase(panel)}${branch ? `:${plain(branch)}` : ''}${C.reset}`;
+  const pinned = [pair(anchor, plain(locPart), width), pair(who, modelPart, width)];
 
   const stateColor = STATE_COLOR[panel.display_state] ?? C.slate;
-  const age = formatAge(panel.age_sec);
-  const statusRow = `${stateColor}${STATE_LABEL[panel.display_state] ?? statusText(panel.display_state)}${age ? ` ${age}` : ''}${C.reset} ${C.slate}· ${panel.host_id}${panel.stale ? ` · ${C.red}STALE${C.reset}` : ''}${C.reset}`;
+  const age = ageLabel(panel.age_sec);
+  const statusRow = `${stateColor}${STATE_LABEL[panel.display_state] ?? statusText(panel.display_state)} ${age}${C.reset} ${C.slate}· ${plain(panel.host_id)}${panel.stale ? ` · ${C.red}STALE${C.reset}` : ''}${C.reset}`;
   pinned.push(truncateStyled(statusRow, width));
 
   if (urgent(panel.display_state)) {
-    const why = panel.message || meta.blocked_kind || 'Needs attention';
-    for (const line of wrapPlain(`🛑 ${why}`, width, 2)) {
+    const why = curateHeadline(panel);
+    for (const line of wrapPlain(`› ${why}`, width, 2)) {
       pinned.push(`${stateColor}${line}${C.reset}`);
     }
   }
   pinned.push(`${C.darkSlate}${'─'.repeat(width)}${C.reset}`);
 
-  const body = [];
+  const body = [], links = [];
   const pushSection = (heading) => {
     if (body.length) body.push('');
-    body.push(`${C.slate}${heading}${C.reset}`);
+    body.push(sectionDivider(heading, width));
   };
 
-  pushSection('🎯 TASK INTENT');
+  pushSection('TASK INTENT');
   if (detail.intent) {
     for (const row of wrapPlain(tidyHeadline(detail.intent), Math.max(8, width - 2), 4)) {
       body.push(`  ${C.white}${row}${C.reset}`);
@@ -797,15 +757,16 @@ function inspectContent(panel, cito, width, nowMs) {
 
   if (panel.plan?.active) {
     const a = panel.plan.active;
-    pushSection('📋 ACTIVE PHASE');
-    body.push(truncateStyled(`  ${C.white}${a.id}${a.name ? ` · ${a.name}` : ''}${C.reset}`, width));
-    body.push(truncateStyled(`  ${renderSegmentedBar(a.done ?? a.done_steps, a.claimed, a.total ?? a.total_steps, 8)} ${C.bold}${C.white}${a.done ?? a.done_steps ?? 0}/${a.total ?? a.total_steps ?? 0}${C.reset} ${C.slate}steps · [Tab] Plan${C.reset}`, width));
+    pushSection('VECTL · CURRENT');
+    for (let i = -1; i <= 1; i++) links.push([body.length + i, 'tab', 'plan']);
+    body.push(truncateStyled(`  ${C.white}${phaseName(a)}${C.reset}`, width));
+    body.push(truncateStyled(`  ${renderSegmentedBar(a.done ?? a.done_steps, a.claimed, a.total ?? a.total_steps, 8)} ${C.bold}${C.white}${phaseCount(a)}${C.reset} ${C.slate}steps · p Plan${C.reset}`, width));
   }
 
   const subCount = subagentCount(panel);
   const remCount = meta.rem || 0;
   if (subCount > 0 || remCount > 0 || detail.subagents?.length) {
-    pushSection(`🤖 LIVE SUBAGENTS · ${subCount}${remCount ? `  ·  ⏰ ${remCount} rem` : ''}`);
+    pushSection(`LARVA · LIVE SUBAGENTS · ${subCount}${remCount ? `  ·  ${remCount} rem` : ''}`);
     for (const child of detail.subagents ?? []) {
       const phase = child.phase || child.status || 'active';
       const tool = child.active_tool || (child.thinking ? 'thinking' : '—');
@@ -829,7 +790,7 @@ function inspectContent(panel, cito, width, nowMs) {
     }
   }
 
-  pushSection('⏱ RECENT TOOL TRAIL');
+  pushSection('RECENT TOOL TRAIL');
   const inFlight = detail.in_flight ?? [];
   const tools = detail.tools ?? [];
   if (!inFlight.length && !tools.length) {
@@ -843,11 +804,11 @@ function inspectContent(panel, cito, width, nowMs) {
     for (const op of [...tools].reverse().slice(0, 8)) {
       const err = Boolean(op.err || op.is_error);
       const dur = formatDuration(op.ms);
-      body.push(truncateStyled(`  ${err ? `${C.red}❌` : `${C.green}✓`}${C.reset} ${C.white}${op.name || 'Tool'}${C.reset}${dur ? ` ${C.slate}${dur}${C.reset}` : ''}${op.summary ? ` ${C.slate}· ${op.summary}${C.reset}` : ''}`, width));
+      body.push(truncateStyled(`  ${err ? `${C.red}×` : `${C.green}✓`}${C.reset} ${C.white}${op.name || 'Tool'}${C.reset}${dur ? ` ${C.slate}${dur}${C.reset}` : ''}${op.summary ? ` ${C.slate}· ${op.summary}${C.reset}` : ''}`, width));
     }
   }
 
-  pushSection('🌿 GIT & USAGE');
+  pushSection('GIT & USAGE');
   const git = detail.git;
   const dirtyText = git
     ? (git.dirty === 0 ? `${C.green}Clean (±0)${C.reset}` : `${C.amber}±${git.dirty} files${C.reset} (${C.green}+${git.ins ?? 0}${C.reset} ${C.red}-${git.del ?? 0}${C.reset})`)
@@ -887,98 +848,177 @@ function inspectContent(panel, cito, width, nowMs) {
     if (summaryLine) body.push(truncateStyled(`  ${C.slate}${summaryLine}${C.reset}`, width));
   }
 
-  return { pinned, body };
+  appendMemory(body, panel, width);
+  if (panel.companions?.length) {
+    pushSection('COMPANIONS');
+    for (const companion of panel.companions) body.push('  ' + plain(companion.label || companion.kind) + (companion.stale ? ' · STALE' : ''));
+  }
+  return { pinned, body, links };
 }
 
-function planContent(panel, snapshot, locked, width) {
-  const pinned = [];
-  if (panel) {
-    const branch = panel.detail?.git?.branch || panel.meta?.branch || '';
-    const archIcon = PERSONA_EMOJI[personaArchetype(panel.meta?.persona)] || '🤖';
-    const who = panel.callsign ? `${archIcon} ${panel.callsign}` : formatRoleLabel(panel.meta?.persona, '', false);
-    pinned.push(truncateStyled(`${C.bold}${C.white}${repoBase(panel)}${branch ? `:${branch}` : ''}${C.reset} ${C.slate}· ${who}${C.reset}`, width));
-  }
-  pinned.push(`${C.darkSlate}${'─'.repeat(width)}${C.reset}`);
+const phaseCount = (phase) => `${phase.done ?? phase.done_steps ?? '—'}/${phase.total ?? phase.total_steps ?? '—'}`;
+const phaseName = (phase) => [plain(phase.id), plain(phase.name)].filter(Boolean).join('  ');
+const recentEvents = (events, now) => (events ?? []).filter((event) => event.ts <= now && event.ts >= now - 900_000).reverse();
 
-  const body = [];
+function phaseLine(label, phase, width, tone, extra = '') {
+  const isCurrent = label === 'Current';
+  const left = `${tone}${label.padEnd(8)}${C.reset}${isCurrent ? C.bold + C.white : C.slate}${phaseName(phase)}${C.reset}`;
+  const right = `${isCurrent ? C.green : tone}${phaseCount(phase)}${C.reset}${extra}`;
+  return pair(left, right, width);
+}
+
+function appendMemory(body, panel, width) {
+  const memory = panel?.nunc;
+  const count = memory?.count ?? panel?.meta?.nunc_count ?? memory?.slots?.length;
+  if (!memory && !count) return;
+  body.push('', sectionDivider(`NUNC MEMORY · ${plural(count ?? 0, 'slot')}`, width));
+  for (const slot of memory?.slots ?? []) {
+    const id = plain(slot.id);
+    const lines = wrapPlain(shortenPath(slot.head || '—'), width - 11);
+    for (const [i, line] of lines.entries()) {
+      body.push(`${C.violet}${padStyled(i ? '' : id, 10)}${C.reset} ${line}`);
+    }
+  }
+  if (!memory?.slots?.length) body.push(`${C.slate}Slot headers unavailable${C.reset}`);
+  if (memory?.omitted > 0) body.push(`${C.slate}+${plural(memory.omitted, 'slot')} omitted${C.reset}`);
+}
+
+function appendSession(body, panel, width) {
+  if (!panel) return;
+  const m = panel.meta ?? {}, detail = panel.detail ?? {};
+  const session = [plain(panel.host_id), plain(panel.session_label), Number.isSafeInteger(panel.window_index) ? '#' + panel.window_index : ''].filter(Boolean).join(' ');
+  const who = `${C.bold}${C.white}${plain(panel.callsign)}${C.reset}  ${C.slate}${roleOf(panel)}${C.reset}`;
+  const model = plain([m.model, m.think].filter(Boolean).join(' '));
+  body.push('', sectionDivider(`SESSION · ${session}`, width), pair(who, model, width));
+  const state = panel.display_state;
+  const tone = STATE_COLOR[state] ?? C.slate;
+  const status = state === 'blocked' ? 'Waiting for input' : STATE_LABEL[state] || statusText(state);
+  const banner = urgent(state) ? C.bgUrgent : C.bgBar;
+  const heading = `${C.bold}${tone} ${status}${panel.stale ? ' · STALE' : ''}${C.reset}`;
+  body.push(padStyled(pair(heading, ageLabel(panel.age_sec) + ' ', width), width, banner));
+  for (const line of wrapPlain(curateHeadline(panel), width - 2, urgent(state) ? Infinity : 2)) {
+    body.push(padStyled(` ${C.white}${line}${C.reset}`, width, banner));
+  }
+  const u = detail.usage ?? {};
+  const ctx = u.ctx_tok ?? u.ctx, win = u.win_tok ?? u.win, cost = m.cost ?? u.cost;
+  const metrics = [
+    Number.isFinite(ctx) && Number.isFinite(win) ? `Context ${formatCompactNum(ctx)}/${formatCompactNum(win)}`
+      : Number.isFinite(m.ctx) && `CTX ${m.ctx}%`,
+    Number.isFinite(m.cache) && `Cache ${m.cache}%`,
+    Number.isFinite(u.turns) && `Turns ${formatCompactNum(u.turns)}`,
+    Number.isFinite(cost) && `Cost $${cost.toFixed(2)}`,
+  ].filter(Boolean);
+  if (metrics.length) body.push('', ...wrapPlain(metrics.join('   '), width));
+  const git = detail.git;
+  if (git) {
+    const files = Number.isFinite(git.dirty) ? git.dirty === 0 ? 'Clean' : plural(git.dirty, 'file') : '—';
+    const branch = plain(git.branch || m.branch);
+    body.push(`Git  ${files}   ${C.green}+${git.ins ?? '—'}${C.reset}  ${C.red}-${git.del ?? '—'}${C.reset}   ${C.slate}${repoBase(panel)}${branch ? '/' + branch : ''}${C.reset}`);
+  }
+  const runs = subagentCount(panel);
+  if (runs || m.rem) {
+    body.push('', sectionDivider(`LARVA · ${plural(runs, 'run')} · ${plural(m.rem || 0, 'reminder')}`, width));
+    const children = detail.subagents ?? panel.subagents ?? [];
+    for (const child of children) {
+      const tool = child.thinking ? 'Thinking' : child.active_tool || child.phase;
+      const name = `${C.cyan}●${C.reset} ${padStyled(roleName(child.persona), 17)}`;
+      const id = width >= 55 ? ` ${C.slate}${clipText(child.id, 10)}${C.reset}` : '';
+      const state = [plain(child.status), ageLabel(child.age_s)].filter(Boolean).join('  ');
+      body.push(pair(`${name}${id}  ${plain(tool)}`, `${C.cyan}${state}${C.reset}`, width));
+    }
+    if (runs > children.length) body.push(`${C.slate}+${runs - children.length} without run details${C.reset}`);
+  }
+  appendMemory(body, panel, width);
+}
+
+function appendSteps(body, active, locked, width) {
+  const steps = active.steps ?? [];
+  const isLocked = (step) => step.locked || step.status === 'locked';
+  const count = steps.filter(isLocked).length;
+  const toggle = count ? `${count} locked · l ${locked ? 'Hide' : 'Show'}` : '';
+  body.push('', sectionDivider('OPEN STEPS', width, toggle ? { label: toggle, style: C.blue } : null));
+  for (const step of steps) {
+    if (isLocked(step) && !locked) continue;
+    const claimed = ['claimed', 'in_progress'].includes(step.status);
+    const status = isLocked(step) ? 'Locked' : claimed ? 'Claimed' : cap(plain(step.status || 'Unknown'));
+    const tone = isLocked(step) ? C.slate : claimed ? C.cyan : C.white;
+    const name = `${plain(step.id)}  ${plain(step.name)}`;
+    const firstWidth = Math.max(8, width - visibleWidth(status) - 2);
+    const [first, ...rest] = wrapPlain(name, firstWidth);
+    body.push(pair(`${tone}${claimed ? C.bold : ''}${first}${C.reset}`, `${tone}${status}${C.reset}`, width));
+    for (const more of rest) body.push(`  ${tone}${more}${C.reset}`);
+    const owner = step.agent ? roleName(step.agent) : '';
+    const depends = step.depends_on?.length ? 'After ' + step.depends_on.map(plain).join(', ') : '';
+    if (!depends && !owner) continue;
+    if (visibleWidth(owner + depends) + 5 <= width && visibleWidth(depends) < width * 0.65) {
+      body.push(`${C.slate}${pair('   ' + owner, depends, width)}${C.reset}`);
+    } else {
+      for (const part of [owner, depends].filter(Boolean)) {
+        for (const line of wrapPlain(part, width - 3)) body.push(`${C.slate}   ${line}${C.reset}`);
+      }
+    }
+  }
+  if (active.omitted_steps > 0) body.push(`${C.amber}+${plural(active.omitted_steps, 'step')} omitted · v Vectl${C.reset}`);
+  else if (!steps.length) body.push(`${C.slate}No open steps reported.${C.reset}`);
+}
+
+function planContent(panel, snapshot, locked, width, { history, nowMs = snapshot.generated_at_ms } = {}) {
+  const pinned = [], body = [], links = [];
   const plan = panel?.plan;
-  body.push(`${C.slate}📋 PHASE PIPELINE${C.reset}`);
   if (plan) {
-    body.push(truncateStyled(`  ${C.white}${plan.project || 'Vectl'}${C.reset} ${C.slate}· ${plan.done_phases ?? '—'}/${plan.total_phases ?? '—'} phases done${C.reset}`, width));
-    const phases = new Map();
-    for (const ph of [...(plan.phases ?? []), ...(plan.pipeline ?? []), ...(plan.active ? [plan.active] : [])]) phases.set(ph.id, ph);
-    for (const ph of phases.values()) {
-      const isActive = ph.id === plan.active?.id;
-      const done = ph.done ?? ph.done_steps ?? 0;
-      const total = ph.total ?? ph.total_steps ?? 0;
-      const bar = renderSegmentedBar(done, ph.claimed ?? 0, total, 6);
-      body.push(truncateStyled(
-        `  ${isActive ? `${C.cyan}▶` : `${C.slate}○`}${C.reset} ${bar} ${isActive ? C.bold + C.white : C.slate}${done}/${total}${C.reset}  ${isActive ? C.white : C.slate}${ph.id}${ph.name ? ` ${ph.name}` : ''}${C.reset}`,
-        width,
-      ));
+    const recent = history?.recent(panel, nowMs) ?? (plan.recent_phases ?? [])
+      .filter((p) => p.ts <= nowMs && p.ts >= nowMs - 900_000).sort((a, b) => b.ts - a.ts);
+    const count = progressCount(planActivity(snapshot, panel, nowMs));
+    const title = `${C.violet}${C.bold}VECTL${C.reset} / ${C.bold}${plain(plan.project) || repoBase(panel)}${C.reset}  ${C.slate}${plain(panel.host_id)}${C.reset}`;
+    const activity = count > 0 ? `${C.green}+${count} in 15m${C.reset}` : '';
+    pinned.push(pair(title, panel.stale ? `${C.amber}STALE${C.reset}` : activity, width));
+    const completed = (row) => phaseLine('Done', row, width, C.green, ` · ${formatAge((nowMs - row.ts) / 1000)} ago`);
+    if (recent.length) pinned.push(completed(recent[0]));
+    if (plan.complete) {
+      pinned.push(`${C.green}Plan complete${C.reset}`);
+    } else {
+      const active = plan.active;
+      const { future, other, extra } = phaseHorizon(plan);
+      if (active) {
+        const claim = active.claimed > 0 ? `  ${C.cyan}${active.claimed} claimed${C.reset}` : '';
+        pinned.push(phaseLine('Current', active, width, C.violet, (width >= 42 ? ' done' : '') + claim));
+        if (width >= 36) {
+          const cells = Math.min(width - 9, 37, Math.max(6, (active.total || 0) * 4 - 1));
+          pinned.push('        ' + renderSegmentedBar(active.done ?? active.done_steps, active.claimed, active.total ?? active.total_steps, cells));
+        }
+      } else pinned.push(`${C.slate}Current phase unavailable${C.reset}`);
+      if (future.length) pinned.push(phaseLine('Next', future[0], width, C.slate));
+      if (active) {
+        if (active.steps?.some((step) => step.locked || step.status === 'locked')) links.push([body.length + 1, 'locked']);
+        appendSteps(body, active, locked, width);
+      }
+      if (future.length > 1 || other.length || extra > 0) {
+        body.push('', sectionDivider('MORE OPEN PHASES', width));
+        for (const row of future.slice(1)) body.push(phaseLine('Later', row, width, C.slate));
+        for (const row of other) body.push(phaseLine('Other', row, width, C.slate));
+        if (extra) body.push(`${C.slate}+${plural(extra, 'phase')} omitted · v Vectl${C.reset}`);
+      }
     }
-    if (plan.more_phases > 0) body.push(`  ${C.slate}+${plan.more_phases} phases omitted · [v] full vectl-top${C.reset}`);
-  } else {
-    body.push(`  ${C.darkSlate}No Vectl plan reported for this agent.${C.reset}`);
-  }
-
-  if (plan?.active) {
-    const a = plan.active;
-    body.push('', `${C.slate}⚡ ACTIVE DAG · ${a.id}${C.reset}`);
-    const steps = a.steps ?? [];
-    for (const step of steps) {
-      if (step.locked && !locked) continue;
-      const active = step.status === 'claimed' || step.status === 'in_progress';
-      const icon = step.locked ? `${C.slate}🔒${C.reset}` : active ? `${C.cyan}⚡${C.reset}` : `${C.slate}· ${C.reset}`;
-      const sid = displayPlanStepId(step.id, a.id);
-      const agent = step.agent ? `${C.slate}${step.agent}${C.reset} · ` : '';
-      const deps = step.depends_on?.length
-        ? ` ${C.darkSlate}← ${step.depends_on.map((d) => displayPlanStepId(d, a.id) || d).join(', ')}${C.reset}`
-        : '';
-      const lockLabel = step.locked ? `${C.slate}Locked · ${C.reset}` : '';
-      body.push(truncateStyled(`  ${icon} ${lockLabel}${active ? C.cyan : C.slate}${sid}${C.reset}${agent ? ` ${agent}` : ''}${step.name ? ` ${active ? C.white : C.slate}${step.name}${C.reset}` : ''}${deps}`, width));
-    }
-    const hidden = locked ? 0 : steps.filter((s) => s.locked).length;
-    const notes = [
-      a.done > 0 && `+${a.done} done`,
-      hidden > 0 && `+${hidden} locked ([l] show)`,
-      a.omitted_steps > 0 && `+${a.omitted_steps} steps omitted`,
-    ].filter(Boolean);
-    if (notes.length) body.push(truncateStyled(`  ${C.slate}${notes.join(' · ')}${C.reset}`, width));
-  }
-
-  const nunc = panel?.nunc;
-  body.push('', `${C.slate}📝 NUNC MEMORY${nunc ? ` · ${nunc.count ?? nunc.slots?.length ?? 0} slots` : ''}${C.reset}`);
-  if (nunc?.slots?.length) {
-    for (const { id, head } of nunc.slots) {
-      body.push(truncateStyled(`  ${C.slate}${id} · ${C.white}${shortenPath(head || '—')}${C.reset}`, width));
-    }
-    if (nunc.omitted > 0) body.push(`  ${C.slate}+${nunc.omitted} slots omitted${C.reset}`);
-  } else {
-    body.push(`  ${C.darkSlate}${nunc ? 'Slot headers unavailable' : 'No memory reported.'}${C.reset}`);
-  }
-
-  body.push('', sectionDivider('📡 FLEET PULSE', width));
-  const evs = [...(snapshot.events ?? [])].reverse().slice(0, 12);
-  if (evs.length) {
-    for (const ev of evs) {
-      const ts = formatTime(ev.ts);
-      body.push(truncateStyled(`  ${ts ? `${C.darkSlate}${ts}${C.reset} ` : ''}${C.white}${ev.text || ev.action || 'Status changed'}${C.reset}`, width));
-    }
-  } else {
-    body.push(`  ${C.darkSlate}No recent transitions.${C.reset}`);
-  }
-
-  return { pinned, body };
+    if (plan.omitted > 0) body.push(`${C.slate}${plural(plan.omitted, 'phase')} missing from history${C.reset}`);
+    if (recent.length > 1) body.push('', sectionDivider('ALSO COMPLETED · 15 MIN', width), ...recent.slice(1).map(completed));
+  } else pinned.push(`${C.slate}No Vectl plan reported for this session.  d Inspect${C.reset}`);
+  if (panel) links.push([body.length + 1, 'tab', 'inspect']);
+  appendSession(body, panel, width);
+  body.push('', sectionDivider('FLEET PULSE · 15 MIN', width));
+  const events = recentEvents(snapshot.events, nowMs).slice(0, 12);
+  if (!events.length) body.push(`${C.slate}No recent transitions observed.${C.reset}`);
+  for (const ev of events) body.push(`${C.slate}${formatTime(ev.ts)}${C.reset}  ${plain(ev.text || ev.action || 'Status changed')}`);
+  return { pinned, body, links };
 }
 
 function citoContent(cito, selectedKey, tick, width) {
   const names = new Map((cito.actors ?? []).map(({ id, label }) => [id, label]));
   const pinned = [
-    truncateStyled(`${C.bold}${C.white}◈ CITO MESH${C.reset} ${C.slate}· ${cito.unread_count ?? 0} unread · ${(cito.routes ?? []).length} routes · ${cito.lifecycle}${C.reset}`, width),
+    truncateStyled(`${C.bold}${C.white}◈ CITO MESH${C.reset} ${C.slate}· ${cito.unread_count ?? '—'} unread · ${(cito.routes ?? []).length} routes · ${cito.lifecycle}${C.reset}`, width),
     `${C.darkSlate}${'─'.repeat(width)}${C.reset}`,
   ];
-  const body = [`${C.slate}CITO ROUTES${C.reset}`];
+  const body = [`${C.slate}CITO ROUTES${C.reset}`], links = [];
+  const panels = new Map((cito.actors ?? []).map(({ id, panel_key }) => [id, panel_key]));
   const pulseGlyph = ['→', '⇢', '⇒', '→'][Math.abs(tick) % 4];
   const biGlyph = ['↔', '⇄', '⇔', '↔'][Math.abs(tick) % 4];
 
@@ -1003,6 +1043,8 @@ function citoContent(cito, selectedKey, tick, width) {
 
   body.push('', `${C.slate}TELEGRAPH LEDGER${C.reset}`);
   for (const sig of cito.signals ?? []) {
+    const target = panels.get(sig.fromActor) || panels.get(sig.toActor);
+    if (target) links.push([body.length, 'inspect_panel', target]);
     const from = names.get(sig.fromActor) || sig.from_label || '—';
     const to = names.get(sig.toActor) || sig.to_label || '—';
     const badge = sig.unread ? `${C.violet}● unread${C.reset}` : sig.acknowledged ? `${C.green}✓ ack${C.reset}` : `${C.slate}sent${C.reset}`;
@@ -1010,15 +1052,17 @@ function citoContent(cito, selectedKey, tick, width) {
     body.push(truncateStyled(`  ${sig.unread ? C.violet : C.white}${from} → ${to}${C.reset}${msg} ${C.darkSlate}·${C.reset} ${badge}`, width));
   }
   if (!(cito.signals ?? []).length) body.push(`  ${C.darkSlate}No signals reported.${C.reset}`);
-  return { pinned, body };
+  return { pinned, body, links };
 }
 
 function renderChips(items, width, row, col, regions, rightAlign = false) {
   const admitted = [];
+  const full = items.reduce((sum, [, label]) => sum + visibleWidth(label), 0);
+  const spacing = full + (items.length - 1) * 2 <= width ? 2 : 1;
   let used = 0;
   for (const [type, label, value, active, customStyle] of items) {
     const w = visibleWidth(label);
-    const gap = admitted.length ? 1 : 0;
+    const gap = admitted.length ? spacing : 0;
     if (used + gap + w > width) continue;
     admitted.push({ type, label: plain(label), value, active, customStyle, w });
     used += gap + w;
@@ -1027,13 +1071,18 @@ function renderChips(items, width, row, col, regions, rightAlign = false) {
   let cursor = startOffset;
   const out = [];
   for (const [i, item] of admitted.entries()) {
-    if (i) cursor += 1;
-    regions.push({ type: item.type, value: item.value, row, col: col + cursor, end: col + cursor + item.w - 1 });
-    const style = item.active ? `${C.bold}${C.bgSelected}${C.white}` : (item.customStyle ?? C.slate);
-    out.push(`${style}${item.label}${C.reset}`);
+    if (i) cursor += spacing;
+    const x = col + cursor;
+    if (item.type === 'move') {
+      regions.push({ type: 'move', value: 1, row, col: x, end: x + 1 },
+        { type: 'move', value: -1, row, col: x + 2, end: x + item.w - 1 });
+    } else regions.push({ type: item.type, value: item.value, row, col: x, end: x + item.w - 1 });
+    const label = item.active ? `${C.bold}${C.activeTab}${item.label}` :
+      item.label.replace(/^(\s*\S+)/, `${C.blue}${C.bold}$1${C.reset}${item.customStyle ?? C.slate}`);
+    out.push(label + C.reset);
     cursor += item.w;
   }
-  return { text: out.join(' '), width: used };
+  return { text: out.join(' '.repeat(spacing)), width: used };
 }
 
 function buildInlineHeader(leftStyled, chipItems, totalW, row, colStart, regions) {
@@ -1045,252 +1094,203 @@ function buildInlineHeader(leftStyled, chipItems, totalW, row, colStart, regions
   return padStyled(`${leftStyled}${' '.repeat(gap)}${right.text}`, totalW);
 }
 
+function helpFrame(layout, panels, selected, hosts, cols, rows, at) {
+  const keys = [
+    ['j/k  ↓/↑', 'Select or scroll by one row'],
+    ['PgUp/Dn', 'Move one page'],
+    ['←  Esc', 'Return to Stage / leave Zen'],
+    ['d  →', 'Inspect selected session'],
+    ['p  l', 'Plan / toggle locked steps'],
+    ['c', 'Cito / previous view'],
+    ['Tab  [ ]', 'Cycle Workbench tabs'],
+    ['1–9', 'Stage: open visible session'],
+    ['1–3', 'Workbench: select tab'],
+    ['s  h', 'Group / filter by host'],
+    ['a  z', 'Shells / Zen (wide only)'],
+    ['Enter', 'Open selected pane in Rex'],
+    ['v', 'Focus or start Vectl monitor'],
+    ['w  r', 'Rex window / refresh'],
+    ['q  Ctrl+C', 'Return to Rex / exit Fleet'],
+  ];
+  const width = Math.min(56, cols), top = Math.max(0, Math.floor((rows - keys.length - 4) / 2));
+  const left = ' '.repeat(Math.max(0, Math.floor((cols - width) / 2)));
+  const lines = Array(rows).fill('');
+  const entries = keys.flatMap(([k, v]) => wrapPlain(v, width - 11).map((text, i) =>
+    `${C.bold}${C.blue}${(i ? '' : k).padEnd(11)}${C.reset}${text}`));
+  const pageSize = Math.max(1, rows - top - 2);
+  const maxScroll = Math.max(0, entries.length - pageSize);
+  const scroll = Math.min(maxScroll, at || 0);
+  const title = maxScroll ? 'HELP · ↑ ↓ Scroll' : 'KEYBOARD SHORTCUTS';
+  const cards = [sectionDivider(title, width), ...entries.slice(scroll, scroll + pageSize)];
+  for (const [i, text] of cards.slice(0, Math.max(0, rows - top - 1)).entries()) {
+    lines[top + i] = left + padStyled(text, width);
+  }
+  if (rows) lines[Math.min(rows - 1, top + cards.length + 1)] = left + padStyled('Esc  Close help     Ctrl+C  Exit', width, C.bgSelected);
+  return { lines, layout, panels, selected, hosts, scroll, maxScroll, pageSize, regions: [], visible: [], kittyPlacements: [] };
+}
+
+function stageSummary(panels, width) {
+  const agents = panels.filter((p) => p.kind !== 'shell');
+  const total = (fn) => agents.reduce((n, p) => n + Number(fn(p) || 0), 0);
+  const count = (...states) => total((p) => states.includes(p.display_state));
+  const n = count('blocked', 'error', 'unattended');
+  const compact = width < 77;
+  const cells = [
+    [n, n === count('blocked') ? 'blocked' : 'urgent', C.amber],
+    [count('working'), compact ? 'work' : 'working', C.cyan],
+    [count('sub_wait', 'rem_wait'), compact ? 'wait' : 'waiting', C.violet],
+    [count('done'), 'done', C.green],
+    [count('idle'), 'idle', C.slate],
+    [total(subagentCount), 'runs', C.slate],
+    [total((p) => p.meta?.rem), compact ? 'rem' : 'reminders', C.slate],
+  ];
+  const entries = cells.map(([value, label, tone]) => `${value ? tone : C.darkSlate}${value} ${value === 1 && ['runs','reminders'].includes(label) ? label.slice(0,-1) : label}${C.reset}`);
+  return entries.join(compact ? ' ' : '  ');
+}
+
+function pulseDock(snapshot, now, panels, width, firstRow, regions) {
+  const keys = new Set(panels.map((p) => p.panel_key));
+  const lines = [sectionDivider('FLEET PULSE · 15 MIN', width)];
+  for (const event of recentEvents(snapshot.events, now).slice(0, 2)) {
+    const tone = urgent(event.to) ? C.amber : event.to === 'done' ? C.green : C.cyan;
+    const time = ageLabel((now - event.ts) / 1000);
+    const who = padStyled(plain(event.actor), 12);
+    const detail = event.reason ? `  ${C.slate}${plain(event.reason)}${C.reset}` : '';
+    if (keys.has(event.panel_key)) {
+      regions.push({ type: 'inspect_panel', value: event.panel_key, row: firstRow + lines.length, col: 1, end: width });
+    }
+    lines.push(padStyled(`${C.slate}${time.padStart(7)}${C.reset}  ${C.bold}${who}${C.reset} ${tone}${plain(event.action || event.text)}${C.reset}${detail}`, width));
+  }
+  return lines;
+}
+
 export function renderCockpit(snapshot, ui, { cols, rows }, notice = '', opts = {}) {
-  const useKitty = Boolean(opts.useKitty);
   const cito = snapshot.cito ?? buildCitoModel();
   const groups = groupRoster({ ...snapshot, cito }, ui);
   const panels = groups.flatMap((group) => group.panels);
   const selected = panels.find((panel) => panel.panel_key === ui.selected) ?? panels[0];
+  const hosts = (snapshot.hosts ?? []).map((host) => host.host_id);
   const layout = layoutFor({ cols, rows }, ui);
+  if (ui.help) return helpFrame(layout, panels, selected, hosts, cols, rows, ui.helpScroll);
   const stageOn = layout.dual || layout.surface === 'stage';
   const workOn = layout.dual || layout.surface === 'workbench';
   const stageWidth = layout.dual ? layout.splitCol - 1 : cols;
   const workWidth = layout.dual ? cols - layout.splitCol : cols;
   const workCol = layout.dual ? layout.splitCol + 1 : 1;
   const regions = [];
-
-  const summary = snapshot.summary ?? {};
-  const disp = snapshot.display_summary ?? {};
-  const urgentN = (disp.blocked || 0) + (disp.error || 0) + (disp.unattended || 0);
-  const workN = (disp.working || 0) + (disp.sub_wait || 0) + (disp.rem_wait || 0);
-  const doneN = disp.done || 0;
-  const idleN = disp.idle || 0;
-  const subN = summary.subagents || 0;
-  const remN = summary.reminders || 0;
-  const pill = (ic, n, col) => `${n ? col : C.darkSlate}${ic}${n}${C.reset}`;
-  const counters = [
-    pill('🛑', urgentN, C.red),
-    pill('⚡', workN, C.cyan),
-    pill('🎉', doneN, C.green),
-    pill('💤', idleN, C.slate),
-    pill('🤖', subN, C.violet),
-    pill('⏰', remN, C.amber),
-  ].join(' ');
-
-  const stageFilters = [
-    ['sort', `[s:${cap(ui.grouping)}]`],
-    ui.host ? ['host_clear', `[${clipText(ui.host, 10)} ×]`, ui.host, true] : ['host', '[h:All]'],
-    ...(ui.shells ? [['shells', '[a:Sh]', null, true]] : []),
+  const now = opts.nowMs ?? snapshot.generated_at_ms;
+  const citoAvailable = cito.source !== 'disabled' && (cito.routes?.length || cito.signals?.length || cito.unread_count || cito.actors?.length);
+  const locked = ['locked', `l Locked ${ui.locked ? 'on' : 'off'}`];
+  const expand = ['help', '? Help', null, false, C.blue];
+  const stageActions = [
+    ...(stageOn && stageWidth >= 74 ? [['move', 'j/k Select']] : []),
+    ['open', 'Enter Open', null, false, C.blue], ['vectl', 'v Vectl'], ['window', 'w Win'],
+    ['refresh', 'r Refresh'], ['shells', 'a Shells', null, ui.shells], ...(layout.wide ? [['zen', 'z Zen', null, Boolean(ui.zen)]] : []),
   ];
-  const workTabs = tabs.map((tab, idx) => ['tab', `[${idx + 1}:${cap(tab)}]`, tab, ui.tab === tab && workOn]);
-  const workTabsCompact = tabs.map((tab, idx) => ['tab', `[${idx + 1}:${cap(tab).slice(0, 3)}]`, tab, ui.tab === tab && workOn]);
-
-  // ── DUAL-COLUMN DESKTOP LAYOUT (continuous vertical divider Row 1..Row H, zero redundant chrome) ──
-  if (layout.dual) {
-    const leftTopLines = [];
-    const stageDot = ui.focus === 'stage' ? `${C.bold}${C.cyan}● STAGE${C.reset}` : `${C.slate}○ STAGE${C.reset}`;
-    const stageMeta = `${C.slate}· ${summary.hosts_reachable ?? 0}/${(snapshot.hosts ?? []).length}h · ${panels.length}ag${snapshot.stale ? ` · ${C.red}STALE` : ''}${C.reset}`;
-    leftTopLines.push(buildInlineHeader(`${stageDot} ${stageMeta}`, stageFilters, stageWidth, 1, 1, regions));
-    leftTopLines.push(padStyled(counters, stageWidth));
-
-    const hostCount = (snapshot.hosts ?? []).length;
-    const hostCompact = rows < 26;
-    const hostDockRows = hostCount === 0 ? 0 : hostCompact ? 1 : Math.min(3, hostCount) + 1;
-    const stageFooterRows = 1;
-    const stageBodyH = Math.max(0, rows - leftTopLines.length - hostDockRows - stageFooterRows);
-
-    const stageArea = stage(groups, selected?.panel_key, stageWidth, stageBodyH, ui, snapshot, cito, useKitty, leftTopLines.length + 1);
-    regions.push(...stageArea.regions);
-
-    const hostDockStartRow = leftTopLines.length + stageBodyH + 1;
-    const hostDockLines = hostDockRows > 0
-      ? renderHostDock(snapshot, stageWidth, ui, hostCompact, hostDockStartRow, 1, regions)
-      : [];
-
-    // Single crisp Stage footer row
-    const stageFooterRow = rows;
-    let stageFooterLine;
-    if (notice) {
-      stageFooterLine = padStyled(`${C.bold}${C.amber}${clipText(notice, stageWidth)}${C.reset}`, stageWidth);
-    } else {
-      const leftBtns = renderChips([
-        ['open', '[⏎ Open]', null, false, C.cyan],
-        ['vectl', '[v Vectl]'],
-        ['window', '[w Win]'],
-        ['refresh', '[r Ref]'],
-      ], stageWidth, stageFooterRow, 1, regions);
-      const hint = `${C.darkSlate}a Shells · z Zen${C.reset}`;
-      const gap = stageWidth - leftBtns.width - visibleWidth(hint);
-      stageFooterLine = gap >= 2
-        ? padStyled(`${leftBtns.text}${' '.repeat(gap)}${hint}`, stageWidth)
-        : padStyled(leftBtns.text, stageWidth);
+  const filters = [
+    ['sort', `s ${cap(ui.grouping)}`, null, false, C.blue],
+    ui.host ? ['host_clear', `h ${clipText(ui.host, 10)} ×`, ui.host, true] : ['host', 'h All hosts', null, false, C.blue],
+  ];
+  const tabButtons = tabs.map((tab, i) => ['tab', ` ${i+1} ${cap(tab)} `, tab, ui.tab === tab && workOn, C.blue]);
+  const compactTabs = tabs.map((tab, i) => ['tab', `${i+1} ${cap(tab).slice(0, 3)}`, tab, ui.tab === tab && workOn]);
+  const zone = (active, label) => `${active ? C.bold + C.violet + '●' : C.slate + '○'} ${label}${ui.zen ? ' · ZEN' : ''}${C.reset}`;
+  const benchLabel = zone(ui.focus === 'workbench', 'WORKBENCH · ' + cap(ui.tab));
+  const stageLabel = zone(ui.focus === 'stage', 'STAGE');
+  const top = [];
+  if (!layout.dual) {
+    const title = stageOn ? stageLabel : benchLabel;
+    const buttons = [['tab', 'Stage', 'stage', stageOn], ...(cols >= 58 ? tabButtons : compactTabs)];
+    if (cols >= 64) top.push(buildInlineHeader(title, buttons, cols, 1, 1, regions));
+    else {
+      top.push(padStyled(title, cols));
+      top.push(padStyled(renderChips(buttons, cols, 2, 1, regions).text, cols));
     }
-
-    const leftCol = [
-      ...leftTopLines,
-      ...Array.from({ length: stageBodyH }, (_, i) => padStyled(stageArea.lines[i] ?? '', stageWidth)),
-      ...hostDockLines,
-      stageFooterLine,
-    ].slice(0, rows);
-
-    // Right Column: Row 1 (WORKBENCH header + inline Tabs) -> Body -> Cito Bus Dock -> 1-row Footer
-    const workDot = ui.focus === 'workbench'
-      ? `${C.bold}${C.cyan}● WORKBENCH · ${cap(ui.tab)}${C.reset}`
-      : `${C.slate}○ WORKBENCH · ${cap(ui.tab)}${C.reset}`;
-    const tabSet = workWidth - visibleWidth(workDot) >= 29 ? workTabs : workTabsCompact;
-    const rightTopLine = buildInlineHeader(workDot, tabSet, workWidth, 1, workCol, regions);
-
-    const showCitoBus = ui.tab !== 'cito';
-    const citoBusRows = !showCitoBus ? 0 : rows >= 34 ? 7 : rows >= 26 ? 5 : 1;
-    const rightFooterRows = 1;
-    const workAreaH = Math.max(0, rows - 1 - citoBusRows - rightFooterRows);
-
-    const workDoc = ui.tab === 'plan'
-      ? planContent(selected, snapshot, ui.locked, workWidth)
-      : ui.tab === 'cito'
-        ? citoContent(cito, selected?.panel_key, ui.tick || 0, workWidth)
-        : inspectContent(selected, cito, workWidth, snapshot.generated_at_ms || Date.now());
-    const pinnedRows = workDoc.pinned.slice(0, workAreaH);
-    const scrollCap = Math.max(0, workAreaH - pinnedRows.length);
-    const maxScroll = Math.max(0, workDoc.body.length - scrollCap);
-    const scroll = Math.max(0, Math.min(maxScroll, ui.scroll[ui.tab] ?? 0));
-    const workBodyLines = [
-      ...pinnedRows,
-      ...workDoc.body.slice(scroll, scroll + scrollCap),
-    ];
-
-    const citoBusStartRow = 1 + workAreaH + 1;
-    const citoBusLines = showCitoBus
-      ? renderCitoBusDock(cito, workWidth, citoBusRows, selected?.panel_key, ui.tick || 0, citoBusStartRow, workCol, regions)
-      : [];
-
-    // Single crisp Workbench footer row
-    const rightFooterRow = rows;
-    const rightHint = `${C.darkSlate}[Tab] Views${maxScroll > 0 ? ' · scroll' : ''}${C.reset}`;
-    const rightFooterLine = buildInlineHeader(rightHint, [
-      ...(ui.tab === 'plan' ? [['locked', `[l Locked:${ui.locked ? 'on' : 'off'}]`]] : []),
-      ...(scroll > 0 ? [['scroll', '[↑]', -1, false, C.cyan]] : []),
-      ...(scroll < maxScroll ? [['scroll', '[↓]', 1, false, C.cyan]] : []),
-      ['back', '[q Back]'],
-    ], workWidth, rightFooterRow, workCol, regions);
-
-    const rightCol = [
-      rightTopLine,
-      ...Array.from({ length: workAreaH }, (_, i) => padStyled(workBodyLines[i] ?? '', workWidth)),
-      ...citoBusLines,
-      rightFooterLine,
-    ].slice(0, rows);
-
-    const lines = Array.from({ length: rows }, (_, i) =>
-      `${padStyled(leftCol[i] ?? '', stageWidth)}${C.darkSlate}│${C.reset}${padStyled(rightCol[i] ?? '', workWidth)}`);
-
-    return {
-      lines,
-      layout,
-      panels,
-      selected,
-      visible: stageArea.visible,
-      hosts: (snapshot.hosts ?? []).map((host) => host.host_id),
-      scroll,
-      maxScroll,
-      pageSize: Math.max(1, scrollCap),
-      regions: regions.filter((region) => region.row <= rows),
-      kittyPlacements: stageArea.kittyPlacements,
-    };
   }
 
-  // ── SINGLE-COLUMN (NARROW OR ZEN) LAYOUT ──
-  const topLines = [];
-  const surfaceLabel = stageOn
-    ? `${C.bold}${C.cyan}● STAGE${ui.zen ? ' · ZEN' : ''}${C.reset}`
-    : `${C.bold}${C.cyan}● WORKBENCH · ${cap(ui.tab)}${ui.zen ? ' · ZEN' : ''}${C.reset}`;
-  const navTabs = [
-    ['tab', '[Stage]', 'stage', stageOn],
-    ...(cols >= 62 ? workTabs : workTabsCompact),
-  ];
-  if (cols >= 66) {
-    topLines.push(buildInlineHeader(surfaceLabel, navTabs, cols, 1, 1, regions));
-  } else {
-    topLines.push(padStyled(surfaceLabel, cols));
-    topLines.push(padStyled(renderChips(navTabs, cols, 2, 1, regions).text, cols));
-  }
+  const left = [], right = [];
+  let stageArea = { visible: [], kittyPlacements: [] };
   if (stageOn) {
-    const filterRow = topLines.length + 1;
-    topLines.push(buildInlineHeader(counters, stageFilters, cols, filterRow, 1, regions));
+    if (layout.dual) {
+      const count = panels.filter((p) => p.kind !== 'shell').length;
+      const meta = `${plural(count, 'agent')} / ${plural(ui.host ? 1 : hosts.length, 'host')}`;
+      const stale = snapshot.stale ? `  ${C.amber}STALE` : '';
+      left.push(buildInlineHeader(`${stageLabel}   ${C.slate}${meta}${stale}${C.reset}`, filters, stageWidth, 1, 1, regions));
+      regions.push({ type: 'tab', value: 'stage', row: 1, col: 1, end: 7 });
+      left.push(padStyled(stageSummary(panels, stageWidth), stageWidth));
+      if (rows >= 34) left.push('');
+    } else {
+      left.push(...top);
+      const short = `${panels.length} shown${snapshot.stale ? ' · STALE' : ''}`;
+      left.push(buildInlineHeader(cols >= 92 ? stageSummary(panels, cols - 28) : short, filters, cols, left.length + 1, 1, regions));
+    }
+    const compact = rows < 26;
+    const charts = rows >= 36 && stageWidth >= 74 && snapshot.hosts?.some((h) => h.history?.some(Boolean));
+    const dockHeight = !hosts.length || rows < 10 ? 0 : compact ? 1 : Math.min(3, hosts.length) * (charts ? 2 : 1) + 1;
+    const pulseHeight = rows >= 34 && stageWidth >= 62 ? Math.min(2, recentEvents(snapshot.events, now).length) : 0;
+    const showCito = !layout.dual && citoAvailable && rows >= 10;
+    const budget = rows - left.length - dockHeight - 1 - (pulseHeight ? pulseHeight + 1 : 0) - (showCito ? 1 : 0);
+    stageArea = stage(groups, selected?.panel_key, stageWidth, Math.max(0, budget), ui, snapshot, cito, opts.useKitty, left.length + 1);
+    regions.push(...stageArea.regions);
+    left.push(...stageArea.lines);
+    if (pulseHeight) left.push(...pulseDock(snapshot, now, panels, stageWidth, left.length + 1, regions));
+    if (dockHeight) left.push(...renderHostDock(snapshot, stageWidth, ui, compact, left.length + 1, 1, regions, charts));
+    if (showCito) left.push(...renderCitoBusDock(cito, stageWidth, 1, selected?.panel_key, ui.tick, left.length + 1, 1, regions, now));
+    const stageButtons = layout.dual ? stageActions : [...stageActions.slice(0, 2), ['back', 'Esc Back'], ...stageActions.slice(2)];
+    const footer = notice ? `${C.bold}${C.amber}${clipText(notice, stageWidth)}${C.reset}`
+      : renderChips([...stageButtons, expand], stageWidth, rows, 1, regions).text;
+    left.push(padStyled(footer, stageWidth, C.bgBar));
   }
 
-  const hostCount = (snapshot.hosts ?? []).length;
-  const showHosts = stageOn && hostCount > 0;
-  const hostCompact = rows < 24;
-  const hostDockRows = !showHosts ? 0 : hostCompact ? 1 : Math.min(3, hostCount) + 1;
-  const showCitoPill = ui.tab !== 'cito' || stageOn;
-  const citoPillRows = showCitoPill ? 1 : 0;
-  const footerRows = 1;
-  const bodyH = Math.max(0, rows - topLines.length - hostDockRows - citoPillRows - footerRows);
-
-  const stageArea = stageOn
-    ? stage(groups, selected?.panel_key, cols, bodyH, ui, snapshot, cito, useKitty, topLines.length + 1)
-    : { lines: [], regions: [], visible: [], kittyPlacements: [] };
-  regions.push(...stageArea.regions);
-
-  const workDoc = !workOn
-    ? { pinned: [], body: [] }
-    : ui.tab === 'plan'
-      ? planContent(selected, snapshot, ui.locked, cols)
-      : ui.tab === 'cito'
-        ? citoContent(cito, selected?.panel_key, ui.tick || 0, cols)
-        : inspectContent(selected, cito, cols, snapshot.generated_at_ms || Date.now());
-  const pinnedRows = workDoc.pinned.slice(0, bodyH);
-  const scrollCap = Math.max(0, bodyH - pinnedRows.length);
-  const maxScroll = Math.max(0, workDoc.body.length - scrollCap);
-  const scroll = Math.max(0, Math.min(maxScroll, ui.scroll[ui.tab] ?? 0));
-  const workBodyLines = [...pinnedRows, ...workDoc.body.slice(scroll, scroll + scrollCap)];
-
-  const hostDockStartRow = topLines.length + bodyH + 1;
-  const hostDockLines = hostDockRows > 0
-    ? renderHostDock(snapshot, cols, ui, hostCompact, hostDockStartRow, 1, regions)
-    : [];
-  const citoRow = hostDockStartRow + hostDockLines.length;
-  const citoLines = showCitoPill
-    ? renderCitoBusDock(cito, cols, 1, selected?.panel_key, ui.tick || 0, citoRow, 1, regions)
-    : [];
-
-  const footerRow = rows;
-  const footerLine = notice
-    ? padStyled(`${C.bold}${C.amber}${clipText(notice, cols)}${C.reset}`, cols)
-    : padStyled(renderChips([
-      ['back', '[Esc Back]'],
-      ['open', '[Enter Open]', null, false, C.cyan],
-      ['vectl', '[v Vectl]'],
-      ...(workOn && ui.tab === 'plan' ? [['locked', `[l Locked:${ui.locked ? 'on' : 'off'}]`]] : []),
-      ...(workOn && scroll > 0 ? [['scroll', '[↑]', -1, false, C.cyan]] : []),
-      ...(workOn && scroll < maxScroll ? [['scroll', '[↓]', 1, false, C.cyan]] : []),
-      ['window', '[w Win]'],
-      ['refresh', '[r Ref]'],
-    ], cols, footerRow, 1, regions).text, cols);
-
-  const bodyLines = Array.from({ length: bodyH }, (_, i) =>
-    padStyled(stageOn ? (stageArea.lines[i] ?? '') : (workBodyLines[i] ?? ''), cols));
-
-  const lines = [
-    ...topLines,
-    ...bodyLines,
-    ...hostDockLines,
-    ...citoLines,
-    footerLine,
-  ].slice(0, rows);
-
-  return {
-    lines,
-    layout,
-    panels,
-    selected,
-    visible: stageArea.visible,
-    hosts: (snapshot.hosts ?? []).map((host) => host.host_id),
-    scroll,
-    maxScroll,
-    pageSize: Math.max(1, scrollCap),
-    regions: regions.filter((region) => region.row <= rows),
-    kittyPlacements: stageArea.kittyPlacements,
-  };
+  let scroll = 0, maxScroll = 0, pageSize = 1;
+  if (workOn) {
+    if (layout.dual) {
+      right.push(buildInlineHeader(benchLabel, workWidth >= 53 ? tabButtons : compactTabs, workWidth, 1, workCol, regions));
+      regions.push({ type: 'tab', value: ui.tab, row: 1, col: workCol, end: workCol + 10 });
+      if (rows >= 34) right.push(`${C.darkSlate}${'─'.repeat(workWidth)}${C.reset}`);
+    } else right.push(...top);
+    const showCito = ui.tab !== 'cito' && citoAvailable && rows >= 10;
+    const citoRows = !showCito ? 0 : !layout.dual ? 1 : rows >= 34 ? 7 : rows >= 26 ? 5 : 1;
+    const height = Math.max(0, rows - right.length - citoRows - 1);
+    const doc = ui.tab === 'plan' ? planContent(selected, snapshot, ui.locked, workWidth, opts)
+      : ui.tab === 'cito' ? citoContent(cito, selected?.panel_key, ui.tick || 0, workWidth)
+        : inspectContent(selected, cito, workWidth, now);
+    // Leave at least one scrollable line in a short window.
+    const fixed = Math.min(doc.pinned.length, Math.max(0, height - 1));
+    const body = doc.pinned.slice(fixed).concat(doc.body);
+    pageSize = Math.max(1, height - fixed);
+    maxScroll = Math.max(0, body.length - pageSize);
+    scroll = Math.max(0, Math.min(maxScroll, ui.scroll[ui.tab] ?? 0));
+    const firstRow = right.length + doc.pinned.length + 1 - scroll;
+    for (const [index, type, value] of doc.links ?? []) {
+      const row = firstRow + index;
+      if (row > right.length + fixed && row <= right.length + height) {
+        regions.push({ type, value, row, col: workCol, end: workCol + workWidth - 1 });
+      }
+    }
+    right.push(...doc.pinned.slice(0, fixed), ...body.slice(scroll, scroll + pageSize));
+    while (right.length < rows - citoRows - 1) right.push('');
+    if (citoRows) {
+      right.push(...renderCitoBusDock(cito, workWidth, citoRows, selected?.panel_key, ui.tick, right.length + 1, workCol, regions, now));
+      while (right.length < rows - 1) right.push('');
+    }
+    const controls = [
+      ['views', 'Tab Views', null, false, C.blue],
+      ...(ui.tab === 'plan' && selected?.plan?.active ? [locked] : []),
+      ...(scroll > 0 ? [['scroll', '↑', -1, false, C.cyan]] : []),
+      ...(scroll < maxScroll ? [['scroll', '↓', 1, false, C.cyan]] : []),
+      ['cito', 'c Cito'],
+      layout.dual ? ['return', 'q Back'] : ['back', 'Esc Back'], expand,
+      ...(!layout.dual ? stageActions : []),
+    ];
+    const footer = notice && !layout.dual ? `${C.amber}${clipText(notice, workWidth)}${C.reset}`
+      : renderChips(controls, workWidth, rows, workCol, regions).text;
+    right.push(padStyled(footer, workWidth, C.bgBar));
+  }
+  const lines = Array.from({ length: rows }, (_, i) => {
+    if (!layout.dual) return padStyled((stageOn ? left : right)[i] ?? '', cols);
+    return `${padStyled(left[i] ?? '', stageWidth)}${C.darkSlate}│${C.reset}${padStyled(right[i] ?? '', workWidth)}`;
+  });
+  return { lines, layout, panels, selected, visible: stageArea.visible, hosts, scroll, maxScroll, pageSize,
+    regions: regions.filter((region) => region.row <= rows && region.end <= cols),
+    kittyPlacements: stageArea.kittyPlacements };
 }

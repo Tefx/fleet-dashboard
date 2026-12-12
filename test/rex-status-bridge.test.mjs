@@ -847,6 +847,47 @@ test('keeps long phase IDs distinct and counts unrepresentable phase rows as omi
   assert.equal(snapshot().last_phase, null);
 });
 
+test('long plans expose a late phase leaving the pipeline without relying on the first eight phases', async (t) => {
+  const plan = (done, total) => 'project: Build\nphases:\n' + Array.from({ length: total }, (_, i) => {
+    const status = i < done ? 'done' : i === done ? 'in_progress' : 'pending';
+    return `- id: v${i + 1}\n  status: ${status}\n  steps:\n  - id: test\n    status: ${status}\n`;
+  }).join('');
+  const h = await harness(t, { plan: plan(19, 22) });
+  const snapshot = () => h.payload('vectl/plan');
+  assert.equal(snapshot().active.id, 'v20');
+  assert.equal(snapshot().pipeline[0].id, 'v20');
+  await writeFile(h.planPath, plan(20, 22));
+  await h.pulse();
+  const next = snapshot();
+  assert.equal(next.active.id, 'v21');
+  assert.equal(next.pipeline[0].id, 'v21');
+  assert.deepEqual(next.phases[0], { id: 'v20', status: 'done', total_steps: 1, done_steps: 1 });
+  assert.deepEqual(next.phases.map(p => p.id), ['v20', 'v19', 'v18', 'v17', 'v16', 'v15', 'v21', 'v22']);
+  assert.equal(next.omitted, 14);
+  assert.equal(next.done_phases, 20);
+  await writeFile(h.planPath, plan(22, 22));
+  await h.pulse();
+  assert.equal(snapshot().complete, true);
+  assert.equal(snapshot().phases[0].id, 'v22');
+  assert.equal(snapshot().phases.length, 8);
+});
+
+test('wire shedding keeps a completion and current work for long plans under pressure', async (t) => {
+  const label = '船'.repeat(40);
+  const done = Array.from({ length: 20 }, (_, i) => `- id: v${i + 1}\n  status: done\n`).join('');
+  const open = Array.from({ length: 8 }, (_, i) => `- id: next${i}\n  status: pending\n  name: ${label}\n  steps:\n` +
+    Array.from({ length: 12 }, (_, j) => `  - id: s${j}\n    name: ${label}\n    status: pending\n`).join('')).join('');
+  const h = await harness(t, { plan: `project: ${label}\nphases:\n${done}${open}` });
+  const next = h.payload('vectl/plan');
+  assert.deepEqual(next.phases.map(p => p.id), ['v20']);
+  assert.equal(next.omitted, 27);
+  assert.equal(next.pipeline[0].id, 'next0');
+  assert.equal(next.more_phases, 8 - next.pipeline.length);
+  assert.equal(next.active.steps[0].id, 's0');
+  assert.ok(next.active.omitted_steps > 0);
+  assert.equal(next.active.omitted_steps, 12 - next.active.steps.length);
+});
+
 test('retains plan aggregates and exact omission counts when extended telemetry exceeds the wire cap', async (t) => {
   const label = '船'.repeat(40);
   const plan = `project: ${label}\nphases:\n` + Array.from({ length: 10 }, (_, phase) =>

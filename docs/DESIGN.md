@@ -416,6 +416,8 @@ components:
 
 # Fleet Dashboard — v0.9.0 "The Frame Passe-Partout" Design System Specification
 
+> This specification covers the classic dashboard at `/classic.html` and `/classic.html?mode=tv`. See [Architecture](ARCHITECTURE.md) for the current dashboard, wallboard and terminal.
+
 ## Overview
 
 ### Aesthetic Direction: "The Frame Passe-Partout" (Architectural Gallery Wallboard)

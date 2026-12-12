@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { createRexCollector, discoverRexServers, parseHostsSpec } from '../src/collectors/rex-collector.mjs';
 import { createCitoCollector, projectCitoForPanels } from '../src/collectors/cito-collector.mjs';
 import { assignAgentCallsigns } from '../src/core/persona.mjs';
+import { createPlanHistory } from '../src/core/plan-history.mjs';
 import { applyKeyEvent, applyMouseEvent, createInitialUiState, parseStdinEvents, selectPanel } from '../src/tui/input.mjs';
 import { buildKittyPlacePayload, buildKittyTransmitPayload, chooseAnimationIntervalMs, encodeKittySpriteRgbaZlib, KITTY_CLEAR } from '../src/tui/kitty.mjs';
 import { renderCockpit } from '../src/tui/render.mjs';
@@ -26,7 +27,8 @@ Single-pane terminal cockpit for Rex agents, Vectl plans, and Cito.
   -h, --help                     Show help
 
 Keys: j/k or arrows move; PgUp/PgDn page; Tab/[ / ] switch views;
-      d or Right inspects; Left selects Stage; 1–9 select and open visible agents;
+      d or Right inspects; p shows Plan; Left selects Stage; ? shows help;
+      1–9 open visible agents on Stage; 1–3 select tabs in the Workbench;
       Enter opens the selection; z toggles Zen; s groups; h filters hosts;
       a toggles shells; c toggles Cito; l toggles locked steps; v opens Vectl;
       w opens a window; r refreshes; Esc backs out; q returns; Ctrl+C exits.
@@ -69,7 +71,7 @@ async function loadNames(path) {
 
 function printOnce(snapshot, json) {
   if (json) { write(`${JSON.stringify(snapshot)}\n`); return; }
-  const frame = renderCockpit(snapshot, createInitialUiState(), { cols: process.stdout.columns || 80, rows: process.stdout.rows || 24 });
+  const frame = renderCockpit(snapshot, createInitialUiState(snapshot.panels), { cols: process.stdout.columns || 80, rows: process.stdout.rows || 24 });
   const escape = /\x1b\[[0-9;:]*m/g;
   write(`${frame.lines.map((line) => line.replace(escape, '').trimEnd()).join('\n')}\n`);
 }
@@ -104,6 +106,8 @@ async function main() {
   const transmittedKitty = new Map();
   let nextKittyImageId = 100;
   const pendingByTarget = new Map();
+  const history = createPlanHistory();
+  let initialView = true, observedAt = performance.now();
   let names, cito, hostMap;
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', terminate);
@@ -136,14 +140,13 @@ async function main() {
     if (sig === lastKittySig) return '';
     lastKittySig = sig;
     let out = hadKitty || placements.length ? KITTY_CLEAR : '';
-    const aspectKey = `${cellW}x${cellH}`;
     for (const p of placements) {
-      const cacheKey = `${p.key}:${aspectKey}`;
+      const cacheKey = `${p.key}:${cellW * p.cols}x${cellH * p.rows}`;
       let imageId = transmittedKitty.get(cacheKey);
       if (!imageId) {
         imageId = nextKittyImageId++;
         transmittedKitty.set(cacheKey, imageId);
-        out += buildKittyTransmitPayload(imageId, encodeKittySpriteRgbaZlib(p.grid, 7, cellW, cellH));
+        out += buildKittyTransmitPayload(imageId, encodeKittySpriteRgbaZlib(p.grid, 7, cellW, cellH, p.cols, p.rows));
       }
       out += buildKittyPlacePayload(imageId, p.row, p.col, p.cols, p.rows);
     }
@@ -156,9 +159,15 @@ async function main() {
     const view = { cols: stdout.columns || 80, rows: stdout.rows || 24 };
     const data = snapshot();
     rescheduleAnim(data);
-    frame = renderCockpit(data, ui, view, notice, { useKitty });
+    if (initialView && data.panels.length && !data.bootstrapping) {
+      initialView = false;
+      ui = createInitialUiState(data.panels);
+    }
+    const nowMs = data.generated_at_ms + (performance.now() - observedAt);
+    const options = { useKitty, history, nowMs };
+    frame = renderCockpit(data, ui, view, notice, options);
     const next = selectPanel(ui, frame.selected);
-    if (next !== ui) { ui = next; frame = renderCockpit(data, ui, view, notice, { useKitty }); }
+    if (next !== ui) { ui = next; frame = renderCockpit(data, ui, view, notice, options); }
     const root = emitFleetRootOsc7501(data.panels);
     let diff = root === osc ? '' : root;
     osc = root;
@@ -246,6 +255,7 @@ async function main() {
         }
         continue;
       }
+      initialView = false;
       const changed = event.type === 'key' ? applyKeyEvent(ui, event, frame) : applyMouseEvent(ui, event, frame);
       ui = changed.state;
       dispatch(changed.effect);
@@ -278,7 +288,12 @@ async function main() {
     stdin.resume();
     stdout.on('resize', redrawOnResize);
     process.on('SIGWINCH', redrawOnResize);
-    subscription = rex.subscribe((data) => { reconcilePendingSplits(pendingByTarget, data.panels); draw(); });
+    subscription = rex.subscribe((data) => {
+      reconcilePendingSplits(pendingByTarget, data.panels);
+      observedAt = performance.now();
+      history.observe(data);
+      draw();
+    });
     pollTimer = setInterval(pollCito, 5000);
     pollCito();
     const initial = rex.start();

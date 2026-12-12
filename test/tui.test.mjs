@@ -146,7 +146,8 @@ test('keyboard dispatch, shortcuts, filters and Escape ladder', () => {
   d.key('3'); assert.equal(d.state().tab, 'cito');
   d.key('1'); assert.equal(d.state().tab, 'inspect');
   d.key('2'); assert.equal(d.state().tab, 'plan');
-  d.key('l'); assert.equal(d.state().locked, true);
+  assert.equal(d.state().locked, true);
+  d.key('l'); assert.equal(d.state().locked, false);
   d.key('c'); assert.equal(d.state().tab, 'cito');
   d.key('c'); assert.equal(d.state().tab, 'plan');
   d.key('z'); assert.equal(d.state().zen, 'workbench');
@@ -155,7 +156,8 @@ test('keyboard dispatch, shortcuts, filters and Escape ladder', () => {
   assert.equal(d.key('esc').type, 'return');
   d.key('z'); d.key('z'); assert.equal(d.state().zen, null);
   d.key('d'); d.key('left'); assert.equal(d.state().focus, 'stage');
-  for (const mode of ['attention', 'host', 'persona', 'mission']) { d.key('s'); assert.equal(d.state().grouping, mode); }
+  assert.equal(d.state().grouping, 'persona');
+  for (const mode of ['mission', 'attention', 'host', 'persona']) { d.key('s'); assert.equal(d.state().grouping, mode); }
   for (const host of ['local', 'workstation', null]) { d.key('h'); assert.equal(d.state().host, host); }
   d.key('a'); assert.equal(d.state().shells, true);
   for (const [key, type] of [['r', 'refresh'], ['v', 'vectl'], ['w', 'window'], ['q', 'return'], ['ctrl+c', 'exit']]) assert.equal(d.key(key).type, type);
@@ -175,11 +177,12 @@ test('workbench and stage show canonical plan, Cito, and idle exceptions', () =>
   assert.match(plain(inspect), /Cito · 1 unread · 1 route/);
   assert.match(plain(inspect), /CPU .*RAM .*Load1/);
   const plan = (locked) => plain(renderCockpit(snapshot, { ...ui, tab: 'plan', locked }, size));
-  assert.match(plan(false), /ACTIVE DAG · build/);
-  assert.match(plan(false), /task-20.*← setup/);
-  assert.doesNotMatch(plan(false), /Locked · locked/);
-  assert.match(plan(true), /Locked · locked.*← build/);
-  assert.match(plan(true), /NUNC MEMORY/);
+  assert.match(plan(false), /Current build.*1\/3 done/);
+  assert.match(plan(false), /task-20.*Pending.*\n.*After setup/);
+  assert.match(plan(false), /1 locked · l Show/);
+  assert.doesNotMatch(plan(false), /locked\s+Locked/);
+  assert.match(plan(true), /locked\s+Locked.*\n.*After build/);
+  assert.doesNotMatch(plan(true), /NUNC MEMORY/);
   assert.match(plan(true), /FLEET PULSE/);
   const mesh = plain(renderCockpit(snapshot, { ...ui, tab: 'cito' }, size));
   assert.match(mesh, /Ada → Bob · 1 unread/);
@@ -188,7 +191,7 @@ test('workbench and stage show canonical plan, Cito, and idle exceptions', () =>
   const orchestrated = normalizeFleetSnapshot({ panels: [panel('orch', { meta: { persona: 'orchestrator', ctx: 50 },
     plan: { done_phases: 1, total_phases: 4, active: { id: 'phase-2', done: 2, total: 5 } } })] });
   const screen = plain(renderCockpit(orchestrated, ui, size));
-  assert.match(screen, /phase-2 .*2\/5 · 2 ahead/);
+  assert.match(screen, /phase-2 2\/5/);
   assert.doesNotMatch(screen.split('\n').map((line) => line.split('│')[0]).join('\n'), /CTX 50%/);
 });
 
@@ -365,7 +368,7 @@ test('Kitty sprites, 4-line intent cap, compact usage, repo disambiguation, hang
   assert.match(text, /Out 4\.94M/);
   assert.match(text, /RECENT TOOL TRAIL/);
   assert.match(text, /GIT & USAGE/);
-  assert.match(text, /cito.*🌐remote-a/);
+  assert.match(text, /cito.*remote-a/);
   assert.match(text, /STANDALONE SHELLS/);
   assert.equal(frame.kittyPlacements.length, 2);
   const spec0 = getKittySpriteSpec(rich.panels[0], 0);

@@ -1,0 +1,1947 @@
+// One selection shared by the desktop inspector and the phone's Inspect view.
+// Navigation retains stable session keys, never stale telemetry objects.
+export function createDashboard({
+  root,
+  params,
+  ui,
+  focus,
+  widgets,
+  graph,
+  markdown,
+  planTools,
+  model,
+  theme,
+  avatar,
+  roleName,
+  recentFor,
+  elapsed,
+  feed,
+  navigate,
+  insights,
+  plans,
+  workbench,
+}) {
+  const {
+    el,
+    div,
+    sp,
+    svg,
+    ico,
+    b,
+    label,
+    iconBtn,
+    press,
+    fill,
+    bar,
+    time,
+    ago,
+    dur,
+    k,
+    money,
+    pct,
+    urgent,
+    status,
+    groupNames,
+    filters,
+    shortStatus,
+    branch,
+    indicator,
+    runCount,
+    memoryCount,
+    readable,
+    countWord,
+    phaseTotals,
+    auxFocus,
+    restoreFocusIn,
+  } = ui;
+  const { planKey, phaseHorizon } = planTools;
+  const { sessionKey, preferredPlan } = model;
+  const prose = (t) => markdown.renderMarkdownInline(String(t || ''));
+  const role = (p) => roleName(p.meta.persona);
+  const overlays = Object.create(null),
+    backStack = [];
+  const state = {
+    snapshot: { panels: [], hosts: [], events: [], summary: {}, cito: {} },
+    panels: [],
+    cito: {},
+    connection: {},
+    selected: null,
+    narrow: innerWidth < 1024,
+    view: params.get('view') || 'plan',
+    route: null,
+    unreadOnly: false,
+    onlyPlan: false,
+    totals: false,
+    lockedProject: false,
+    focusedStep: '',
+    openedSteps: true,
+    windowMinutes: params.get('minutes') === '5' ? 5 : 15,
+    group: Object.prototype.hasOwnProperty.call(groupNames, params.get('group'))
+      ? params.get('group')
+      : 'persona',
+    mobileFilters: false,
+    searching: false,
+    host: 'all',
+    q: '',
+    filter: 'all',
+    shelf: false,
+    collapsed: true,
+  };
+  let dark = theme === 'dark',
+    pinKey = '',
+    hasUserSelection = false,
+    initialView = true,
+    notice = '';
+  const bind = (p) => graph.normalizePanelBindings(state.cito, p.panel_key);
+  const nUnread = (p) => bind(p).reduce((sum, row) => sum + (row.unread_count || 0), 0);
+  const samePlan = (a, b) => !!a?.plan && planKey(a) === planKey(b);
+  const observers = (p) => state.panels.filter((t) => samePlan(p, t));
+  const tracked = () => preferredPlan(state.panels, pinKey) || preferredPlan(state.panels);
+  const reportedPlans = () =>
+    Array.from(new Set(state.panels.filter((p) => p.plan).map(planKey)), (key) =>
+      preferredPlan(state.panels, key),
+    );
+  const planActivity = (p) =>
+    planTools.planActivity(
+      state.snapshot,
+      p,
+      state.snapshot.generated_at_ms + elapsed() * 1000,
+      state.windowMinutes,
+    );
+  const increment = (p) => planTools.progressCount(planActivity(p));
+  const freeze = () => feed.pause(!state.connection.paused);
+  const toggleTheme = () => {
+    dark = !dark;
+    try {
+      localStorage.setItem('fleet.theme', dark ? 'dark' : 'light');
+    } catch {}
+    rerender();
+  };
+  function emptyState() {
+    if (state.connection.authRequired) return 'Access denied. Open the authorized dashboard URL.';
+    if (state.snapshot.omitted_sections?.includes('inventory')) return 'Inventory omitted from this update.';
+    if (!state.snapshot.v || state.snapshot.bootstrapping)
+      return state.connection.lost ? 'Waiting for the hub to reconnect…' : 'Waiting for fleet data…';
+    if (!state.snapshot.summary.complete_inventory) return 'Inventory is incomplete. Waiting for hosts.';
+    return 'No sessions reported.';
+  }
+  function ageTag(seconds, cls = 'mono small muted', full = false) {
+    if (!Number.isFinite(seconds)) return sp(cls, '—');
+    const t = sp(cls, full ? dur(seconds + elapsed()) : ago(seconds + elapsed()));
+    t.dataset.sec = seconds;
+    t.dataset.duration = full ? '1' : '0';
+    return t;
+  }
+  function locationOf(p) {
+    return [
+      p.host_id,
+      p.session_label,
+      p.window_index != null ? '#' + p.window_index : p.window_label || p.block_id,
+    ]
+      .filter(Boolean)
+      .join(' / ');
+  }
+
+  function ticket(p) {
+    const location = locationOf(p);
+    const copy = iconBtn(
+      'Copy',
+      'Copy Rex location',
+      async () => {
+        try {
+          await navigator.clipboard.writeText(location);
+          if (!copy.isConnected) return;
+          fill(copy, ico('Check', 15));
+          copy.title = 'Copied';
+          copy.parentElement.querySelector('.rex-label').textContent = 'Copied';
+          setTimeout(() => {
+            fill(copy, ico('Copy', 16));
+            copy.title = 'Copy Rex location';
+            if (copy.parentElement)
+              copy.parentElement.querySelector('.rex-label').textContent = 'Reply in Rex';
+          }, 1800);
+        } catch {
+          if (!copy.isConnected) return;
+          const text = copy.parentElement.querySelector('.location'),
+            sel = window.getSelection();
+          sel.removeAllRanges();
+          const r = document.createRange();
+          r.selectNodeContents(text);
+          sel.addRange(r);
+          copy.parentElement.querySelector('.rex-label').textContent = 'Copy selection';
+        }
+      },
+      'copy',
+    );
+    return div(
+      'question decision',
+      div(
+        'flex question-cap',
+        ico('MessageCircleQuestion', 17),
+        state.connection.lost || p.stale ? 'Last reported question' : 'Waiting for your input',
+        ageTag(p.age_sec, 'mono small', true),
+      ),
+      sp('ask', prose(p.message || p.meta.blocked_kind || 'Input requested')),
+      div(
+        'rex flex',
+        ico('SquareTerminal', 15),
+        sp('rex-label', state.connection.lost || p.stale ? 'Last location' : 'Reply in Rex'),
+        sp('location mono', location),
+        state.connection.lost || p.stale ? null : copy,
+      ),
+    );
+  }
+  function chooser(name, icon, items, value, onChange) {
+    const sel = el('select', '');
+    sel.setAttribute('aria-label', name);
+    Object.entries(items).forEach(([v, txt]) => {
+      const o = el('option', '', txt);
+      o.value = v;
+      o.selected = v === value;
+      sel.append(o);
+    });
+    sel.onchange = () => {
+      onChange(sel.value);
+      roster.scrollTop = 0;
+      rerender();
+      const target = toolbar.querySelector('[aria-label="' + name + '"]');
+      if (target) target.focus({ preventScroll: true });
+    };
+    const n = el(
+      'label',
+      'chooser' + (value !== Object.keys(items)[0] ? ' filtered' : ''),
+      ico(icon, 15),
+      sp('limit', items[value]),
+      ico('ChevronDown', 14),
+      sel,
+    );
+    n.title = name;
+    return n;
+  }
+  function matches() {
+    return state.panels.filter((p) => {
+      const s = p.display_state;
+      const f =
+        state.filter === 'all' ||
+        state.filter === s ||
+        (state.filter === 'wait' && s.includes('wait')) ||
+        (state.filter === 'urgent' && urgent(p)) ||
+        (state.filter === 'active' && s !== 'idle') ||
+        (state.filter === 'children' && runCount(p)) ||
+        (state.filter === 'reminders' && p.meta.rem) ||
+        (state.filter === 'memory' && memoryCount(p)) ||
+        (state.filter === 'plans' && p.plan);
+      return (
+        f &&
+        (state.host === 'all' || p.host_id === state.host) &&
+        [
+          p.callsign,
+          role(p),
+          p.meta.persona,
+          p.host_id,
+          p.repo_name,
+          p.meta.branch,
+          p.message,
+          p.session_label,
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(state.q.toLowerCase().trim())
+      );
+    });
+  }
+  const reserve = (p) =>
+    Number.isFinite(p.age_sec) &&
+    p.display_state === 'idle' &&
+    p.age_sec - (p.state === 'done' ? 300 : 0) > 900 &&
+    !p.stale &&
+    !p.meta.rem &&
+    !nUnread(p) &&
+    !state.snapshot.omitted_sections?.includes('cito') &&
+    !focus.isCitoUncertain(state.cito) &&
+    !state.connection.lost;
+  function disclosure(name, ic, cap, extra, kids, open = false) {
+    const d = el(
+      'details',
+      'disclosure',
+      el('summary', 'flex', ico(ic, 16, 'muted'), sp('sub', cap), extra, ico('ChevronDown', 15, 'dim caret')),
+      kids,
+    );
+    const key = JSON.stringify([sessionKey(state.selected), name]);
+    d.open = overlays[key] ?? open;
+    d.ontoggle = () => {
+      if (d.isConnected) overlays[key] = d.open;
+    };
+    return d;
+  }
+  function runtimeInfo(p) {
+    const m = p.meta,
+      d = p.detail,
+      u = d.usage,
+      git = d.git,
+      info = div('resources');
+    const spec = (name, value, meter) =>
+      sp('metric stack', sp('muted small', name), sp('flex', el('strong', 'value', value), meter));
+    const numbers = div(
+      'vital-section',
+      div(
+        'vitals',
+        spec('Context', pct(m.ctx), bar(m.ctx, m.ctx >= 65 ? 'warm' : '')),
+        spec('Cache', pct(m.cache), bar(m.cache, 'green')),
+        spec('Turns', u.turns ?? '—'),
+        spec('Cost', money(m.cost)),
+      ),
+    );
+    const usage = [
+      ['Context', k(u.ctx_tok) + ' / ' + k(u.win_tok)],
+      ['Input', k(u.in_tok)],
+      ['Output', k(u.out_tok)],
+      ['Cached', k(u.cache_tok)],
+    ];
+    const diff =
+      git.dirty || git.ins || git.del
+        ? sp(
+            'flex diff',
+            sp('muted', (git.dirty ?? '—') + ' files'),
+            sp('good', '+' + (git.ins ?? '—')),
+            sp('red', '−' + (git.del ?? '—')),
+            git.ins + git.del > 0 ? bar((git.ins / (git.ins + git.del)) * 100, 'diffmeter') : null,
+          )
+        : git.dirty === 0 && git.ins === 0 && git.del === 0
+          ? sp('flex good gap', ico('Check', 15), 'Clean')
+          : sp('muted', 'Unknown');
+    const meta = sp(
+      'flex gap',
+      sp('muted small token-cap', k(u.ctx_tok) + ' / ' + (m.win || k(u.win_tok))),
+      diff,
+    );
+    const trail = d.in_flight.concat(d.tools);
+    const tools = trail.length
+      ? disclosure(
+          'tools',
+          'SquareTerminal',
+          'Tool history',
+          sp('muted small', trail.length),
+          div(
+            'inner',
+            trail.map((x) =>
+              div(
+                'line tool gap',
+                sp('mono', x.name || 'Tool'),
+                sp('fill truncate muted', prose(x.summary)),
+                sp(
+                  'small mono ' + (x.err || x.is_error ? 'red' : 'muted'),
+                  x.ms != null
+                    ? x.ms >= 1000
+                      ? (x.ms / 1000).toFixed(1) + ' s'
+                      : x.ms + ' ms'
+                    : Number.isFinite(x.elapsed_ms)
+                      ? ageTag(Math.floor(x.elapsed_ms / 1000), 'good')
+                      : '—',
+                ),
+              ),
+            ),
+          ),
+        )
+      : null;
+    const usageEl = disclosure(
+      'usage',
+      'ChartNoAxesColumn',
+      'Tokens & Git',
+      meta,
+      div(
+        'inner stack',
+        div(
+          'specs',
+          usage.map(([lbl, x]) => div('stack', sp('small muted', lbl), sp('mono', x))),
+        ),
+        sp('muted mono small', (git.wt ? 'Worktree · ' : '') + (p.cwd || 'Directory unavailable')),
+      ),
+    );
+    const links = bind(p);
+    const bindings = links.length
+      ? disclosure(
+          'peers',
+          'Network',
+          'Cito bindings',
+          sp('muted small', links.length),
+          div(
+            'inner',
+            links.map((l) =>
+              div(
+                'line gap',
+                sp('mono', [l.hub, l.public_id || l.listener_id].filter(Boolean).join(' / ')),
+                b(
+                  'link',
+                  () => {
+                    openCito(
+                      state.cito.actors.find(
+                        (a) => a.panel_key === p.panel_key && (!l.hub || a.hub === l.hub),
+                      )?.id || null,
+                    );
+                  },
+                  (l.unread_count ?? '—') + ' unread',
+                ),
+              ),
+            ),
+          ),
+        )
+      : null;
+    [numbers, usageEl, tools, bindings].forEach((item) => {
+      if (item) info.append(item);
+    });
+    return info;
+  }
+  let painting = false;
+  function paint() {
+    if (painting) return;
+    painting = true;
+    requestAnimationFrame(() => {
+      painting = false;
+      document.querySelectorAll('canvas.spark').forEach(spark);
+      document.querySelectorAll('.map').forEach((n) => n.draw());
+    });
+  }
+
+  function runRow(x, p) {
+    const id = JSON.stringify([sessionKey(p), 'run', x.id]);
+    const act = x.active_tool || (x.thinking ? 'Thinking' : readable(x.status));
+    const props = [
+      ['Run', x.id],
+      ['Persona', x.persona],
+      ['Status', readable(x.status)],
+      ['Phase', x.phase],
+      ['Tool', x.active_tool],
+      ['Thinking', x.thinking == null ? null : x.thinking ? 'Yes' : 'No'],
+      ['Tool calls', x.tool_call_count],
+      ['Model', x.model],
+      ['Reasoning', x.thinking_level],
+      ['Started', x.started_at && time(x.started_at)],
+      ['Updated', x.updated_at && time(x.updated_at)],
+    ];
+    const row = el(
+      'details',
+      'run',
+      el(
+        'summary',
+        'run-line flex',
+        avatar(x, 'child'),
+        sp('run-name', roleName(x.persona)),
+        sp('muted mono run-phase', x.phase || x.id),
+        sp('run-tool flex', ico(x.thinking ? 'Brain' : 'Terminal', 14), act),
+        x.age_s != null ? ageTag(x.age_s, 'mono muted', true) : null,
+        ico('ChevronDown', 14, 'muted caret'),
+      ),
+      div(
+        'run-info',
+        props
+          .filter(([, v]) => v != null && v !== '')
+          .map(([k, v]) => div('spec-pair', sp('muted small', k), sp('mono', v))),
+      ),
+    );
+    row.open = Boolean(overlays[id]);
+    row.ontoggle = () => {
+      if (row.isConnected) overlays[id] = row.open;
+    };
+    return row;
+  }
+  function appendSessions(node, p) {
+    const runs = p.detail.subagents || p.subagents || [],
+      n = runCount(p),
+      r = p.meta.rem;
+    const head = memoryCount(p),
+      slots = p.nunc?.slots || [],
+      unseen = Math.max(p.nunc?.omitted || 0, head - slots.length);
+    const box = div('session-data');
+    if (
+      n ||
+      r ||
+      p.display_state === 'sub_wait' ||
+      p.display_state === 'rem_wait' ||
+      p.display_state === 'unattended'
+    ) {
+      const summary = sp(
+        'runtime-counts flex',
+        sp('muted small', n + ' active'),
+        r != null ? sp('muted flex small', ico('Bell', 13), countWord(r, 'reminder')) : null,
+      );
+      const contents = div(
+        'session-items',
+        runs.map((x) => runRow(x, p)),
+        n > runs.length
+          ? div('cut-info small muted', countWord(n - runs.length, 'run') + ' without details')
+          : null,
+        p.display_state === 'unattended'
+          ? div('cut-info amber small', 'No active subagents or reminders on this orchestrator.')
+          : !n && r
+            ? div('cut-info small muted', 'Only the reminder count was reported.')
+            : null,
+      );
+      const sub = disclosure('larva', 'Workflow', 'Larva', summary, contents, true);
+      sub.classList.add('larva-section');
+      box.append(sub);
+    }
+    if (head || slots.length || p.nunc) {
+      const badge = p.meta.nunc && /^[↻!]/.test(p.meta.nunc) ? p.meta.nunc + ' · ' : '';
+      const items = div(
+        'session-items',
+        slots.map((x) => div('slot-row', sp('mono', x.id), sp('', prose(x.head)))),
+        !slots.length
+          ? div(
+              'cut-info muted small',
+              state.snapshot.omitted_sections?.includes('nunc')
+                ? 'Memory omitted from snapshot'
+                : 'Slot headers unavailable',
+            )
+          : unseen
+            ? div('cut-info muted small', countWord(unseen, 'header') + ' omitted')
+            : null,
+      );
+      const notes = disclosure(
+        'nunc',
+        'NotebookText',
+        'Nunc',
+        sp('muted small', badge + (head ? countWord(head, 'memory slot') : 'Memory')),
+        items,
+        true,
+      );
+      notes.classList.add('nunc-section');
+      box.append(notes);
+    }
+    if (!p.nunc && state.snapshot.omitted_sections?.includes('nunc') && !head)
+      box.append(div('note muted', 'Nunc memory omitted from this update.'));
+    if (box.children.length) node.append(box);
+  }
+
+  const views = {
+    plan: ['Vectl', 'ListTree'],
+    stage: ['Agents', 'UsersRound'],
+    inspect: ['Inspect', 'ScanEye'],
+    cito: ['Cito', 'MessagesSquare'],
+    hosts: ['Hosts', 'Server'],
+    pulse: ['Pulse', 'Activity'],
+  };
+  if (!Object.prototype.hasOwnProperty.call(views, state.view)) state.view = 'plan';
+  const appbar = el('header', 'appbar'),
+    main = el('main', 'workspace'),
+    nav = el('nav', 'topnav'),
+    rail = el('aside', 'rail'),
+    toolbar = div('toolbar'),
+    roster = div('roster'),
+    dock = div('dock'),
+    center = el('section', 'center'),
+    detail = div('detail'),
+    mesh = div('mesh'),
+    side = el('aside', 'side'),
+    foot = el('footer', 'foot'),
+    bottom = el('nav', 'bottom');
+  root.append(appbar, main, foot, bottom);
+  main.append(rail, center, side);
+  rail.append(toolbar, roster, dock);
+  center.append(detail, mesh);
+  for (const [n, name] of [
+    [nav, 'Views'],
+    [rail, 'Agents'],
+    [center, 'Workspace'],
+    [side, 'Inspector'],
+    [bottom, 'Views'],
+    [roster, 'Agent roster'],
+  ])
+    n.setAttribute('aria-label', name);
+  roster.tabIndex = side.tabIndex = detail.tabIndex = 0;
+  const pos = new Map(),
+    detailKey = () => state.view + (state.view === 'plan' ? pinKey : '');
+  function show(next) {
+    pos.set(detailKey(), detail.scrollTop);
+    if (next !== 'pulse') state.onlyPlan = false;
+    if (next !== 'cito') {
+      state.route = null;
+      state.unreadOnly = false;
+    }
+    if (next === 'inspect' && !state.narrow) next = 'plan';
+    state.view = next;
+    rerender();
+    detail.scrollTop = pos.get(detailKey()) || 0;
+  }
+
+  function closeExtra() {
+    const extra = appbar.querySelector('.phone-extra');
+    if (!extra) return;
+    extra.hidden = true;
+    appbar.querySelector('[aria-label="More options"]')?.setAttribute('aria-expanded', 'false');
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.phone-extra,[aria-label="More options"]')) closeExtra();
+  });
+  document.addEventListener('focusin', (e) => {
+    if (!e.target.closest('.phone-extra,[aria-label="More options"]')) closeExtra();
+  });
+
+  const groupingInfo = {
+    persona: ['UsersRound', 'Agents with the same role'],
+    urgency: ['CircleAlert', 'Attention, work and wait states'],
+    session: ['PanelsTopLeft', 'Sessions on each host'],
+    host: ['Server', 'Agents on each machine'],
+    mission: ['FolderGit2', 'Agents working in the same repo'],
+    priority: ['List', 'All agents in priority order'],
+  };
+  const folds = new Set();
+  const bucket = (p) =>
+    urgent(p)
+      ? 0
+      : p.display_state === 'working'
+        ? 1
+        : p.display_state.includes('wait')
+          ? 2
+          : p.display_state === 'done'
+            ? 3
+            : 4;
+  function grouping(p) {
+    const h = p.host_id,
+      r = p.repo_name || 'Unknown repo',
+      s = p.session_label || 'Unknown session',
+      i = bucket(p);
+    switch (state.group) {
+      case 'persona':
+        return [p.meta.persona || 'agent', role(p) || 'Engineering'];
+      case 'session':
+        return [[h, p.session_id ?? s], h + ' · ' + s];
+      case 'host':
+        return [h, h];
+      case 'mission':
+        return [
+          [
+            h,
+            r,
+            ...(p.cwd
+              ? ['cwd', p.cwd]
+              : p.plan?.project
+                ? ['project', p.plan.project]
+                : ['panel', p.panel_key]),
+          ],
+          r,
+        ];
+      case 'urgency':
+        return [i, ['Needs attention', 'Working', 'Waiting', 'Done', 'Idle'][i]];
+      default:
+        return [0, ''];
+    }
+  }
+  const foldKey = (p) => JSON.stringify([state.group, grouping(p)[0]]);
+  const folded = (id) => !state.q.trim() && folds.has(id);
+  function partition(rows) {
+    const m = new Map(),
+      rest = rows.filter(reserve);
+    for (const p of rows.filter((p) => !reserve(p))) {
+      const [key, name] = grouping(p),
+        id = foldKey(p);
+      if (!m.has(id)) m.set(id, [name, [], id, key]);
+      m.get(id)[1].push(p);
+    }
+    const out = [...m.values()];
+    for (const [, items] of out) items.sort((a, b) => bucket(a) - bucket(b));
+    if (state.group === 'mission') {
+      const originals = out.map(([name, items]) => [name, items[0]]);
+      for (const g of out) {
+        const p = g[1][0],
+          peers = originals.filter(([name, other]) => name === g[0] && other !== p);
+        if (peers.length)
+          g[0] +=
+            ' · ' +
+            p.host_id +
+            (peers.some(([, o]) => p.host_id === o.host_id)
+              ? ' · ' + (p.cwd || p.plan?.project || p.panel_key)
+              : '');
+      }
+    }
+    if (state.group === 'urgency') out.sort((a, b) => a[3] - b[3]);
+    else if (state.group !== 'persona') out.sort((a, b) => a[0].localeCompare(b[0]));
+    return [out, rest];
+  }
+  function foldHeading(name, ls, id, inList = false) {
+    const closed = folded(id),
+      flag = ls.filter(urgent).length;
+    const lead =
+      state.group === 'mission' && ls.find((p) => p.roleClass === 'orchestrator' && p.plan?.active);
+    const phase = lead && lead.plan.active;
+    const meta = phase
+      ? phase.id + ' · ' + phase.done + '/' + phase.total
+      : closed && flag
+        ? flag + ' urgent'
+        : closed && ls.includes(state.selected)
+          ? state.selected.callsign
+          : '';
+    const head = b(
+      'group-line line',
+      () => {
+        if (state.q.trim()) return;
+        if (closed) folds.delete(id);
+        else folds.add(id);
+        renderRoster();
+        if (state.view === 'stage' && !state.narrow) renderMain();
+        const region = inList ? detail : roster;
+        [...region.querySelectorAll('.group-line')]
+          .find((h) => h.dataset.groupId === id)
+          ?.focus({ preventScroll: true });
+      },
+      sp(
+        'flex group-name',
+        ico(closed ? 'ChevronRight' : 'ChevronDown', 13),
+        sp('truncate', name),
+        sp('group-count', ls.length),
+      ),
+      sp('rule'),
+      meta ? sp('group-meta ' + (closed && flag ? 'amber' : 'accent'), meta) : null,
+    );
+    head.dataset.groupId = id;
+    head.setAttribute('aria-expanded', String(!closed));
+    head.disabled = !!state.q.trim();
+    head.title = name + ' · ' + countWord(ls.length, 'agent') + (phase ? ' · ' + phase.name : '');
+    return head;
+  }
+  function groupPicker() {
+    const opener = label(
+      b(
+        'group-button flex',
+        () => toggleGroupMenu(),
+        ico('Layers', 14),
+        sp(
+          'truncate',
+          state.group === 'mission'
+            ? 'Mission'
+            : state.group === 'priority'
+              ? 'Flat list'
+              : groupNames[state.group],
+        ),
+        ico('ChevronDown', 13),
+      ),
+      'Group by ' + groupNames[state.group] + ' (G)',
+    );
+    opener.setAttribute('aria-expanded', 'false');
+    opener.setAttribute('aria-haspopup', 'menu');
+    opener.setAttribute('aria-controls', 'group-picker');
+    const menu = div('group-menu');
+    menu.id = 'group-picker';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Group agents by');
+    menu.hidden = true;
+    menu.append(div('line group-caption', 'Group by', el('kbd', '', 'G')));
+    for (const [id, [icon, desc]] of Object.entries(groupingInfo)) {
+      const current = state.group === id;
+      const option = b(
+        'group-choice flex',
+        () => useGroup(id),
+        ico(icon, 17),
+        sp('group-copy', sp('option-title', groupNames[id]), sp('option-sub', desc)),
+        current ? ico('Check', 16) : null,
+      );
+      option.setAttribute('role', 'menuitemradio');
+      option.setAttribute('aria-checked', String(current));
+      option.setAttribute('aria-label', groupNames[id]);
+      option.tabIndex = -1;
+      option.dataset.mode = id;
+      menu.append(option);
+    }
+    const holder = div('group-holder', opener, menu);
+    holder.onfocusout = (e) => {
+      if (e.relatedTarget && !holder.contains(e.relatedTarget)) toggleGroupMenu(false, false);
+    };
+    return holder;
+  }
+  function toggleGroupMenu(state, focus = true) {
+    const menu = toolbar.querySelector('.group-menu'),
+      button = toolbar.querySelector('.group-button');
+    if (!menu) return;
+    const open = state ?? menu.hidden;
+    menu.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+    if (focus) (open ? menu.querySelector('[aria-checked=true]') : button)?.focus({ preventScroll: true });
+  }
+  function useGroup(next) {
+    state.group = next;
+    if (state.selected) folds.delete(foldKey(state.selected));
+    roster.scrollTop = 0;
+    renderToolbar();
+    renderRoster();
+    if (state.view === 'stage' && !state.narrow) {
+      renderMain();
+      detail.scrollTop = 0;
+    }
+    toolbar.querySelector('.group-button')?.focus({ preventScroll: true });
+    roster.querySelector('[data-idx][aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+    if (state.view === 'stage' && !state.narrow)
+      detail.querySelector('.dir-row[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.group-holder')) toggleGroupMenu(false, false);
+  });
+  function groupKeys(e) {
+    const menu = toolbar.querySelector('.group-menu'),
+      key = e.key;
+    if (!menu || rail.hidden || e.ctrlKey || e.altKey || e.metaKey || /INPUT|SELECT/.test(e.target.tagName))
+      return false;
+    if (key.toLowerCase() === 'g') {
+      e.preventDefault();
+      toggleGroupMenu();
+      return true;
+    }
+    if (menu.hidden) return false;
+    if (key === 'Tab') {
+      toggleGroupMenu(false);
+      return true;
+    }
+    if (key === 'Escape') {
+      e.preventDefault();
+      toggleGroupMenu(false);
+      return true;
+    }
+    if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(key)) {
+      e.preventDefault();
+      const choices = [...menu.querySelectorAll('button')],
+        at = choices.indexOf(document.activeElement);
+      choices[
+        key === 'Home'
+          ? 0
+          : key === 'End'
+            ? choices.length - 1
+            : (at + (key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length
+      ].focus();
+    }
+    return true;
+  }
+
+  const navigationKeys = [
+    'view',
+    'focusedStep',
+    'lockedProject',
+    'filter',
+    'host',
+    'q',
+    'searching',
+    'onlyPlan',
+    'openedSteps',
+    'route',
+    'unreadOnly',
+    'shelf',
+  ];
+  function remember() {
+    const values = Object.fromEntries(navigationKeys.map((k) => [k, state[k]]));
+    backStack.push({
+      ...values,
+      key: sessionKey(state.selected),
+      pinKey,
+      top: detail.scrollTop,
+      r: roster.scrollTop,
+      s: side.scrollTop,
+    });
+    if (backStack.length > 14) backStack.shift();
+  }
+  function back() {
+    const old = backStack.pop();
+    if (!old) {
+      if (state.view !== 'plan') show('plan');
+      else if (state.focusedStep) {
+        state.focusedStep = '';
+        rerender();
+      }
+      return;
+    }
+    for (const key of navigationKeys) state[key] = old[key];
+    state.selected = state.panels.find((p) => sessionKey(p) === old.key) || state.selected;
+    pinKey = old.pinKey;
+    if (!state.narrow && state.view === 'inspect') state.view = 'plan';
+    rerender();
+    side.scrollTop = old.s;
+    roster.scrollTop = old.r;
+    detail.scrollTop = old.top;
+    if (state.view === 'stage')
+      restoreFocusIn(state.narrow ? roster : detail, '[aria-pressed=true][data-idx]');
+    else if (state.view === 'inspect') side.focus({ preventScroll: true });
+    else detail.focus({ preventScroll: true });
+  }
+
+  function forward(to, p) {
+    remember();
+    if (p) {
+      state.selected = p;
+      if (p.plan && to === 'plan') pinKey = planKey(p);
+    }
+    show(to);
+    detail.scrollTop = 0;
+  }
+  function progressPulse() {
+    remember();
+    state.onlyPlan = true;
+    show('pulse');
+    detail.scrollTop = 0;
+  }
+  function openCito(next = null, only = false) {
+    remember();
+    state.route = next;
+    state.unreadOnly = only;
+    show('cito');
+    detail.scrollTop = 0;
+  }
+  function goProject(p) {
+    if (!p) return;
+    hasUserSelection = true;
+    notice = '';
+    if (state.view !== 'plan') remember();
+    pinKey = planKey(p);
+    state.selected = p;
+    state.focusedStep = '';
+    state.openedSteps = true;
+    show('plan');
+    side.scrollTop = detail.scrollTop = 0;
+  }
+  function pick(p, auto = false) {
+    if (!p) return;
+    const old = state.selected;
+    if (state.narrow && !auto && state.view !== 'inspect') remember();
+    if (!auto) {
+      hasUserSelection = true;
+      notice = '';
+    }
+    if (!matches().includes(p) && !auto) {
+      state.q = '';
+      state.host = 'all';
+      state.filter = 'all';
+      state.searching = false;
+    }
+    state.selected = p;
+    folds.delete(foldKey(p));
+    if (reserve(p)) state.shelf = true;
+    if (!state.lockedProject && p.plan && pinKey !== planKey(p) && !auto) {
+      pinKey = planKey(p);
+      state.focusedStep = '';
+      state.openedSteps = true;
+      detail.scrollTop = 0;
+    }
+    if (state.narrow) state.view = 'inspect';
+    if (state.view === 'inspect' && !state.narrow) state.view = 'plan';
+    if (old !== p) side.scrollTop = 0;
+    rerender();
+    if (!state.narrow) {
+      const sel = (state.view === 'stage' ? detail : roster).querySelector('[aria-pressed=true][data-idx]');
+      sel?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+  function move(d, auto = false) {
+    const [groups, rest] = partition(matches());
+    let rows = groups
+      .filter((g) => !folded(g[2]))
+      .flatMap((g) => g[1])
+      .concat(state.shelf ? rest : []);
+    if (auto && rows.some((p) => p.display_state !== 'idle'))
+      rows = rows.filter((p) => p.display_state !== 'idle');
+    const i = rows.indexOf(state.selected);
+    if (!rows.length) return;
+    const p =
+      rows[i < 0 ? (d < 0 ? rows.length - 1 : 0) : (((i + d) % rows.length) + rows.length) % rows.length];
+    if (state.narrow && state.view === 'stage') {
+      state.selected = p;
+      if (!state.lockedProject && p.plan && pinKey !== planKey(p)) {
+        pinKey = planKey(p);
+        state.focusedStep = '';
+      }
+      renderRoster();
+      auxFocus(roster.querySelector('[aria-pressed=true][data-idx]'));
+      return;
+    }
+    const inside = side.contains(document.activeElement);
+    pick(p, auto);
+    if (!state.narrow && !inside)
+      auxFocus((state.view === 'stage' ? detail : roster).querySelector('[aria-pressed=true][data-idx]'));
+  }
+  function attend() {
+    const items = state.panels.filter(urgent);
+    if (!items.length || state.connection.lost) return;
+    if (!state.narrow && state.view !== 'plan' && tracked()) remember();
+    const target = items[(items.indexOf(state.selected) + 1) % items.length];
+    if (!state.narrow && tracked()) state.view = 'plan';
+    pick(target);
+    side.scrollTop = 0;
+  }
+  function reset() {
+    state.q = '';
+    state.host = state.filter = 'all';
+    state.searching = state.mobileFilters = false;
+    rerender();
+  }
+  function changeFilter(f) {
+    state.filter = f === state.filter ? 'all' : f;
+    if (state.narrow) state.view = 'stage';
+    roster.scrollTop = 0;
+    rerender();
+  }
+  function search(open) {
+    if (state.narrow && state.view !== 'stage' && open) {
+      remember();
+      state.view = 'stage';
+    }
+    state.searching = open;
+    state.mobileFilters = false;
+    if (!open) state.q = '';
+    rerender();
+    toolbar.querySelector('input')?.focus();
+  }
+  function brandMark() {
+    const n = svg('svg', { viewBox: '0 0 32 32', width: 30, height: 30, 'aria-hidden': 'true' });
+    const add = (d, fill) => n.append(svg('path', { d, fill }));
+    add('M1 16 14.5 3.5 29 3.5 15.5 16Z', 'var(--primary)');
+    add('M2 22.5 8.2 16.7 25.7 8 15.6 22.5Z', 'var(--accent)');
+    add('M4 28.5 10 23.5 18.5 23.5 12.5 28.5Z', 'var(--primary)');
+    return n;
+  }
+  function renderNav(target, small) {
+    const routes = small
+      ? ['plan', 'stage', 'inspect', 'cito', 'hosts']
+      : ['plan', 'stage', 'cito', 'hosts', 'pulse'];
+    fill(
+      target,
+      ...routes.map((id) => {
+        const [title, icon] = views[id];
+        const item = b(
+          'navitem flex',
+          () => {
+            backStack.length = 0;
+            state.route = null;
+            state.onlyPlan = state.unreadOnly = false;
+            if (state.view === id) {
+              pos.delete(detailKey());
+              detail.scrollTop = 0;
+              if (state.view === 'inspect') side.scrollTop = 0;
+              if (state.view === 'stage') roster.scrollTop = 0;
+            }
+            show(id);
+          },
+          ico(icon, small ? 19 : 17),
+          sp('', title),
+          id === 'cito' && state.cito.unread_count ? sp('badge', state.cito.unread_count) : null,
+        );
+        if (state.view === id) item.setAttribute('aria-current', 'page');
+        return item;
+      }),
+    );
+  }
+
+  function renderHeader() {
+    renderNav(nav, false);
+    renderNav(bottom, true);
+    const stat = state.panels.filter(urgent),
+      { paused, connected, lost, authRequired } = state.connection;
+    const name = authRequired
+      ? 'Access denied'
+      : paused
+        ? 'Paused'
+        : lost
+          ? 'Offline'
+          : !connected
+            ? 'Connecting…'
+            : state.snapshot.bootstrapping
+              ? 'Warming up…'
+              : state.snapshot.frame_truncated
+                ? 'Partial update'
+                : state.snapshot.stale
+                  ? 'Stale inventory'
+                  : 'Live';
+    const home = b(
+      'brand',
+      () => {
+        backStack.length = 0;
+        show(tracked() ? 'plan' : 'stage');
+      },
+      brandMark(),
+      'Fleet',
+    );
+    const title =
+      stat.length === 1 && stat[0].display_state === 'blocked'
+        ? '1 needs input'
+        : countWord(stat.length, 'alert');
+    const alert =
+      stat.length && !lost ? b('attention flex', attend, ico('CircleAlert', 15), sp('', title)) : null;
+    const list = sp('connection flex' + (name !== 'Live' ? ' uncertain' : ''), sp('dot'), name);
+    list.id = 'connection';
+    list.setAttribute('role', 'status');
+    const pause = iconBtn(
+      paused ? 'Play' : 'Pause',
+      paused ? 'Resume live updates' : 'Pause live updates',
+      freeze,
+      'freeze',
+    );
+    pause.disabled = lost;
+    const controls = div('controls flex', alert, sp('divide'), list);
+    const guide = () => navigate('crew', state.group);
+    if (!state.narrow)
+      controls.append(
+        pause,
+        iconBtn('UsersRound', 'Persona guide', guide),
+        iconBtn(dark ? 'Sun' : 'Moon', dark ? 'Light theme' : 'Dark theme', toggleTheme),
+        iconBtn('Monitor', 'Wallboard mode', () => navigate('tv', state.group)),
+      );
+    else {
+      const more = iconBtn('Ellipsis', 'More options', () => {
+        extra.hidden = !extra.hidden;
+        more.setAttribute('aria-expanded', String(!extra.hidden));
+      });
+      more.setAttribute('aria-expanded', 'false');
+      const extra = div(
+        'phone-extra',
+        b('flex', guide, ico('UsersRound'), 'Persona guide'),
+        b('flex', freeze, ico(paused ? 'Play' : 'Pause'), paused ? 'Resume updates' : 'Pause updates'),
+        b('flex', toggleTheme, ico(dark ? 'Sun' : 'Moon'), dark ? 'Light theme' : 'Dark theme'),
+        b('flex', () => navigate('tv', state.group), ico('Monitor'), 'Wallboard mode'),
+      );
+      extra.hidden = true;
+      extra.children[1].disabled = lost;
+      controls.append(
+        iconBtn('Activity', 'Fleet Pulse', () => forward('pulse')),
+        more,
+        extra,
+      );
+    }
+    fill(appbar, home, nav, controls);
+    if (lost)
+      appbar.append(
+        div(
+          'disconnect flex',
+          ico('WifiOff', 15),
+          authRequired
+            ? 'Open the authorized dashboard URL.'
+            : state.snapshot.v
+              ? 'Connection lost · Last snapshot ' + time(state.snapshot.generated_at_ms)
+              : 'Connection lost',
+          b('link', feed.retry, 'Reconnect'),
+        ),
+      );
+  }
+
+  function renderFooter() {
+    const actions = [
+      ['working', 'Working'],
+      ['wait', 'Waiting'],
+      ['done', 'Done'],
+      ['idle', 'Idle'],
+    ];
+    const stats = div(
+      'flex summary',
+      actions.map(([key, txt]) =>
+        press(
+          b(
+            'flex stat ' + status[key === 'wait' ? 'sub_wait' : key][2],
+            () => changeFilter(key),
+            ico(status[key === 'wait' ? 'sub_wait' : key][1], 13),
+            sp(
+              '',
+              state.panels.filter((p) =>
+                key === 'wait' ? p.display_state.includes('wait') : p.display_state === key,
+              ).length +
+                ' ' +
+                txt,
+            ),
+          ),
+          state.filter === key,
+        ),
+      ),
+    );
+    const extras =
+      !state.snapshot.summary.subagents && !state.snapshot.summary.reminders && !state.cito.unread_count
+        ? null
+        : div(
+            'flex extras',
+            b(
+              'flex',
+              () => changeFilter('children'),
+              ico('Workflow', 14),
+              (state.snapshot.summary.subagents ?? 0) + ' subagents',
+            ),
+            b(
+              'flex',
+              () => changeFilter('reminders'),
+              ico('Bell', 14),
+              (state.snapshot.summary.reminders ?? 0) + ' reminders',
+            ),
+            b(
+              'flex',
+              () => openCito(null, true),
+              ico('Mail', 14),
+              (state.cito.unread_count ?? '—') + ' unread',
+            ),
+          );
+    const hints = div(
+      'flex shortcuts',
+      sp(
+        'flex',
+        el('kbd', '', '↑'),
+        el('kbd', '', '↓'),
+        'Select',
+        el('kbd', '', 'G'),
+        'Group',
+        el('kbd', '', '/'),
+        'Search',
+        el('kbd', '', 'L'),
+        'Locked',
+      ),
+    );
+    const clock = sp(
+      'flex fine',
+      ico('Eye', 14),
+      'Read-only',
+      sp('mono clock', state.snapshot.v ? time(state.snapshot.generated_at_ms + elapsed() * 1000) : ''),
+    );
+    fill(foot, stats, extras, hints, clock);
+  }
+  function renderToolbar() {
+    const searchBtn = iconBtn('Search', 'Search agents  /', () => search(true));
+    const flt = iconBtn(
+      'ListFilter',
+      'Filter agents',
+      () => {
+        state.mobileFilters = !state.mobileFilters;
+        renderToolbar();
+        restoreFocusIn(toolbar, '[aria-label="Filter agents"]');
+      },
+      state.filter !== 'all' || state.host !== 'all' || state.mobileFilters ? 'current' : '',
+    );
+    flt.setAttribute('aria-expanded', String(state.mobileFilters));
+    let heading = div(
+      'line toolbar-line',
+      div('flex', el('h2', '', 'Agents'), sp('total', matches().length)),
+      div('flex roster-tools', groupPicker(), searchBtn, flt),
+    );
+    if (state.searching) {
+      const input = el('input', '');
+      input.type = 'search';
+      input.placeholder = 'Search agents or projects';
+      input.setAttribute('aria-label', 'Search agents');
+      input.value = state.q;
+      input.oninput = () => {
+        state.q = input.value;
+        roster.scrollTop = 0;
+        renderRoster();
+        if (state.view === 'stage') renderMain();
+      };
+      heading = div(
+        'query flex gap',
+        ico('Search', 16),
+        input,
+        iconBtn('X', 'Close search', () => search(false)),
+      );
+    }
+    const selectors = state.mobileFilters
+      ? div(
+          'filters',
+          chooser(
+            'Filter by host',
+            'Server',
+            Object.fromEntries([
+              ['all', 'All hosts'],
+              ...state.snapshot.hosts.map((h) => [h.host_id, h.host_id]),
+            ]),
+            state.host,
+            (v) => (state.host = v),
+          ),
+          chooser('Filter by state', 'CircleDashed', filters, state.filter, (v) => (state.filter = v)),
+          b('link small', reset, 'Reset'),
+        )
+      : null;
+    fill(
+      toolbar,
+      state.narrow && state.view === 'stage' && backStack.length
+        ? b(
+            'go-back flex link',
+            back,
+            ico('ArrowLeft', 14),
+            'Back to ' + views[backStack[backStack.length - 1].view][0],
+          )
+        : null,
+      heading,
+      selectors,
+      !state.mobileFilters && (state.filter !== 'all' || state.host !== 'all')
+        ? b(
+            'scope-tag flex',
+            reset,
+            [state.host === 'all' ? '' : state.host, state.filter === 'all' ? '' : filters[state.filter]]
+              .filter(Boolean)
+              .join(' · '),
+            ico('X', 13),
+          )
+        : null,
+    );
+  }
+  function person(p, mini = false) {
+    const s = p.display_state,
+      m = p.meta,
+      activity = urgent(p) ? p.message : p.detail.in_flight[0]?.summary || p.message;
+    const sub = runCount(p),
+      plan = p.roleClass === 'orchestrator' && p.plan?.active;
+    const flag = p.stale
+      ? 'Stale'
+      : nUnread(p)
+        ? nUnread(p) + ' unread'
+        : m.rem && s === 'idle'
+          ? m.rem + ' rem'
+          : null;
+    const who = sp(
+      'flex who',
+      sp('truncate', p.callsign),
+      nUnread(p) ? sp('mail-count flex', ico('Mail', 11), nUnread(p)) : null,
+      sub && !nUnread(p) ? sp('agent-trail flex', ico('Workflow', 12), sub) : null,
+    );
+    const cue = plan ? plan.id + ' ' + phaseTotals(plan) : 'CTX ' + pct(m.ctx);
+    const hint = p.stale || (m.rem && s === 'idle' && !nUnread(p)) ? flag : cue;
+    const text = sp(
+      'person-text',
+      sp('line', who, sp('rail-state flex ' + status[s][2], sp('signal-dot'), shortStatus(p))),
+      sp(
+        'line person-sub',
+        sp(
+          'truncate',
+          state.group === 'mission' && !mini ? role(p) : p.repo_name,
+          sp('staff-role' + (p.stale ? ' amber' : plan ? ' accent' : ''), '  ·  ' + hint),
+        ),
+        ageTag(p.age_sec),
+      ),
+    );
+    const item = press(
+      b(
+        'person' + (mini ? ' compact' : ''),
+        () => pick(p),
+        sub
+          ? sp(
+              'avatar-stack',
+              avatar(p, mini ? 'tiny' : 'large'),
+              sp(
+                'subagent-stack',
+                p.detail.subagents.slice(0, 2).map((x) => avatar(x, 'child')),
+              ),
+            )
+          : avatar(p, mini ? 'tiny' : 'large'),
+        text,
+        sp('phone-task truncate', activity),
+      ),
+      state.selected === p,
+    );
+    const desc = [
+      p.callsign,
+      role(p),
+      [p.repo_name, m.branch].filter(Boolean).join('/'),
+      locationOf(p),
+      shortStatus(p),
+      activity,
+      'CTX ' + pct(m.ctx),
+      money(m.cost),
+      runCount(p) + ' runs',
+      m.rem + ' reminders',
+      nUnread(p) + ' unread',
+    ].join(' · ');
+    item.title = desc;
+    item.setAttribute('aria-label', desc);
+    item.dataset.idx = state.panels.indexOf(p);
+    item.dataset.session = sessionKey(p);
+    return item;
+  }
+  function renderRoster() {
+    const [groups, others] = partition(matches()),
+      items = [];
+    roster.dataset.group = state.group;
+    for (const [name, ls, id] of groups) {
+      if (name) items.push(foldHeading(name, ls, id));
+      if (folded(id)) continue;
+      items.push(...ls.map((p) => person(p)));
+    }
+    if (others.length) {
+      const head = b(
+        'shelf flex',
+        () => {
+          state.shelf = !state.shelf;
+          renderRoster();
+          roster.querySelector('.shelf')?.focus({ preventScroll: true });
+          if (state.shelf) roster.lastChild.scrollIntoView({ block: 'nearest' });
+        },
+        ico(state.shelf ? 'ChevronDown' : 'ChevronRight', 14),
+        'Standby',
+        sp('small', others.length),
+        !state.shelf
+          ? sp(
+              'flex docked',
+              others.map((p) => avatar(p, 'tiny', 'sleep')),
+            )
+          : null,
+      );
+      head.setAttribute('aria-expanded', String(state.shelf));
+      items.push(head);
+      if (state.shelf) items.push(...others.map((p) => person(p, true)));
+    }
+    if (!items.length)
+      items.push(
+        state.panels.length
+          ? div('empty', 'No matching agents', b('link', reset, 'Clear filters'))
+          : div('empty', emptyState()),
+      );
+    const prev = roster.scrollTop;
+    fill(roster, ...items);
+    roster.scrollTop = prev;
+  }
+  function renderLeft() {
+    renderToolbar();
+    if (rail.hidden || (!state.narrow && state.view === 'stage')) {
+      roster.textContent = '';
+      return;
+    }
+    renderRoster();
+    if (state.narrow) return;
+    fill(
+      dock,
+      div(
+        'line host-head',
+        b('flex', () => show('hosts'), 'Hosts', ico('ChevronRight', 14)),
+        sp('flex key', sp('cpu', 'CPU'), sp('ram', 'RAM')),
+      ),
+      ...state.snapshot.hosts.map((h) => hostSummary(h, false)),
+    );
+  }
+
+  function inspector(p) {
+    const m = p.meta,
+      d = p.detail;
+    const choose = div(
+      'flex arrows',
+      iconBtn('ChevronUp', 'Previous agent', () => move(-1)),
+      iconBtn('ChevronDown', 'Next agent', () => move(1)),
+    );
+    const header = div(
+      'flex profile',
+      avatar(p, 'hero'),
+      div(
+        'fill',
+        div('line', el('h2', '', p.callsign), choose),
+        div('flex subline', sp('', role(p)), sp('faint-dot'), sp('', p.repo_name), branch(p)),
+      ),
+    );
+    const meta = div(
+      'line agent-meta',
+      sp(
+        'flex',
+        ico('Cpu', 14),
+        [m.provider, m.model, m.think].filter(Boolean).join(' · ') || 'Model unavailable',
+      ),
+      sp(
+        'flex',
+        ico('SquareTerminal', 14),
+        p.host_id + (p.window_index == null ? '' : ' #' + p.window_index),
+      ),
+    );
+    const ask =
+      p.display_state === 'blocked'
+        ? ticket(p)
+        : div(
+            'session-task',
+            div('line', indicator(p), ageTag(p.age_sec)),
+            div('headline', prose(p.message)),
+            sp('mono muted', locationOf(p)),
+          );
+    const pane = div('inspector', header, meta, ask);
+    if (p.companions?.length)
+      pane.append(
+        sp(
+          'small companion flex',
+          ico('Columns2', 13),
+          p.companions.map((c) => c.label || c.kind).join(' · '),
+        ),
+      );
+    if (p.plan && (state.narrow || !samePlan(p, tracked()) || state.view !== 'plan'))
+      pane.append(
+        b(
+          'phase line',
+          () => goProject(p),
+          sp('flex gap', ico('ListTree', 16), 'Vectl · ' + (p.plan.active?.name || p.plan.project)),
+          sp(
+            'flex gap',
+            p.plan.active ? phaseTotals(p.plan.active) : p.plan.complete ? 'Complete' : '',
+            ico('ChevronRight', 15),
+          ),
+        ),
+      );
+    if (p.stale) pane.insertBefore(div('note stale-note', 'Stale session · Last known activity'), meta);
+    if (d.intent) {
+      const { tag, text } = workbench.curateIntent(d.intent);
+      pane.append(
+        disclosure(
+          'intent',
+          'Scroll',
+          tag ? 'Task intent · ' + tag : 'Task intent',
+          null,
+          div('intent', prose(text)),
+          true,
+        ),
+      );
+    }
+    if (p.detail_omitted) pane.append(div('note muted', 'Detail omitted from this update.'));
+    appendSessions(pane, p);
+    const incoming = messagesFor(p);
+    if (incoming) pane.append(incoming);
+    pane.append(runtimeInfo(p));
+    return pane;
+  }
+  function directory() {
+    const rows = matches(),
+      [groups, rest] = partition(rows);
+    const list = div('directory');
+    const row = (p) => {
+      const m = p.meta,
+        d = p.detail,
+        a = p.plan?.active;
+      const name = div(
+        'person-name flex',
+        avatar(p, 'large'),
+        div(
+          '',
+          el('strong', '', p.callsign),
+          div(
+            'small muted',
+            state.group === 'persona'
+              ? p.host_id + (p.window_index == null ? '' : ' #' + p.window_index)
+              : role(p),
+          ),
+        ),
+      );
+      const activity = div(
+        'work-item',
+        div('line', sp('flex gap', el('strong', '', p.repo_name), branch(p)), indicator(p)),
+        div('mini-task', prose(urgent(p) ? p.message : d.in_flight[0]?.summary || p.message)),
+      );
+      const nums = div(
+        'line dir-nums',
+        sp('mono', p.host_id + (p.window_index == null ? '' : ' #' + p.window_index)),
+        sp(
+          'flex gap',
+          a ? sp('accent', a.id + ' · ' + phaseTotals(a)) : null,
+          'CTX ' + pct(m.ctx),
+          sp('', 'Cache ' + pct(m.cache)),
+          money(m.cost),
+        ),
+      );
+      const summary = div(
+        'line dir-nums',
+        sp(
+          'flex gap',
+          runCount(p) ? sp('', countWord(runCount(p), 'run')) : null,
+          m.rem ? sp('', countWord(m.rem, 'reminder')) : null,
+          nUnread(p) ? sp('', nUnread(p) + ' unread') : null,
+          !runCount(p) && !m.rem && !nUnread(p)
+            ? sp('', p.stale ? 'Stale' : p.session_label + ' · ' + ago(p.age_sec))
+            : null,
+        ),
+        ageTag(p.age_sec),
+      );
+      const entry = press(
+        b('dir-row', () => pick(p), name, activity, nums, summary),
+        state.selected === p,
+      );
+      entry.dataset.idx = state.panels.indexOf(p);
+      entry.dataset.session = sessionKey(p);
+      return entry;
+    };
+    for (const [name, ls, id] of groups) {
+      if (name) list.append(foldHeading(name, ls, id, true));
+      if (!folded(id)) list.append(...ls.map(row));
+    }
+    if (rest.length) list.append(el('h3', 'group', 'Standby'), ...rest.map(row));
+    return div(
+      'dir',
+      rows.length
+        ? list
+        : state.panels.length
+          ? div('empty', 'No matching agents', b('link', reset, 'Clear filters'))
+          : div('empty', emptyState()),
+    );
+  }
+  function renderMain() {
+    const t = detail.scrollTop;
+    const goBack = backStack.length
+      ? b(
+          'go-back flex link',
+          back,
+          ico('ArrowLeft', 14),
+          'Back to ' + views[backStack[backStack.length - 1].view][0],
+        )
+      : null;
+    const content =
+      state.view === 'cito'
+        ? citoView()
+        : state.view === 'pulse'
+          ? pulseView()
+          : state.view === 'hosts'
+            ? hostsView()
+            : state.view === 'stage' && !state.narrow
+              ? directory()
+              : state.view === 'plan'
+                ? home()
+                : null;
+    fill(detail, goBack, content);
+    detail.scrollTop = t;
+    mesh.hidden = state.narrow || state.view !== 'plan' || !canDockCito();
+    mesh.classList.toggle('collapsed', state.collapsed);
+    fill(mesh, ...(mesh.hidden ? [] : meshDock()));
+    paint();
+  }
+
+  function rerender() {
+    if (!state.narrow && state.view === 'inspect') state.view = 'plan';
+    const prev = side.scrollTop,
+      scroll = roster.scrollTop,
+      focused = document.activeElement;
+    const region = [toolbar, roster, detail, side, appbar, foot, bottom, mesh].find((r) =>
+      r.contains(focused),
+    );
+    const query = 'button,summary,input,select';
+    const ref = region && [...region.querySelectorAll(query)].indexOf(focused);
+    const selectedId = focused?.dataset?.session;
+    const name = focused?.getAttribute('aria-label');
+    const start = focused?.type === 'search' ? focused.selectionStart : null,
+      end = focused?.type === 'search' ? focused.selectionEnd : null;
+    const html = document.documentElement;
+    for (const [token, enabled] of Object.entries({
+      dark,
+      'theme-dark': dark,
+      paused: state.connection.paused,
+      narrow: state.narrow,
+      lost: state.connection.lost,
+    }))
+      html.classList.toggle(token, Boolean(enabled));
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#161c27' : '#ffffff';
+    root.dataset.view = state.view;
+    rail.hidden = state.narrow && state.view !== 'stage';
+    side.hidden = state.narrow && state.view !== 'inspect';
+    center.hidden = state.narrow && ['stage', 'inspect'].includes(state.view);
+    bottom.hidden = !state.narrow;
+    nav.hidden = state.narrow;
+    renderHeader();
+    renderLeft();
+    renderMain();
+    const toolbarParent = !state.narrow && state.view === 'stage' ? center : rail;
+    if (toolbar.parentElement !== toolbarParent)
+      toolbarParent.insertBefore(toolbar, toolbarParent === center ? detail : roster);
+    const hint =
+      state.selected && !matches().includes(state.selected)
+        ? div('note line', 'Outside current filters', b('link', reset, 'Clear filters'))
+        : null;
+    if (side.hidden) side.textContent = '';
+    else
+      fill(
+        side,
+        state.narrow && backStack.length ? b('go-back flex link', back, ico('ArrowLeft', 14), 'Back') : null,
+        notice ? div('note muted', notice) : null,
+        hint,
+        state.selected ? inspector(state.selected) : div('empty', emptyState()),
+      );
+    side.scrollTop = prev;
+    roster.scrollTop = scroll;
+    renderFooter();
+    paint();
+    if (region && ref >= 0 && !focused.isConnected) {
+      const candidates = [...region.querySelectorAll(query)];
+      const next =
+        (selectedId && candidates.find((x) => x.dataset.session === selectedId)) ||
+        (name && candidates.find((x) => x.getAttribute('aria-label') === name)) ||
+        candidates.find((x) => x.dataset.id && x.dataset.id === focused.dataset.id) ||
+        candidates.find((x) => x.dataset.auxKey && x.dataset.auxKey === focused.dataset.auxKey) ||
+        (candidates[ref]?.tagName === focused.tagName ? candidates[ref] : null);
+      next?.focus({ preventScroll: true });
+      if (start != null && next?.type === 'search') next.setSelectionRange(start, end);
+    }
+  }
+
+  const { canDockCito, messagesFor, meshDock, citoView, hostSummary, hostsView, pulseView, spark } =
+    insights.createInsights({
+      ui,
+      state,
+      widgets,
+      avatar,
+      hasCito: graph.hasCito,
+      uncertain: focus.isCitoUncertain,
+      ageTag,
+      prose,
+      elapsed,
+      side,
+      pick,
+      detail,
+      renderMain,
+      openCito,
+      nUnread,
+      mesh,
+      rerender,
+      remember,
+      reserve,
+      folds,
+      foldKey,
+      roster,
+      show,
+      tracked,
+      planActivity,
+      backStack,
+      back,
+      samePlan,
+      goProject,
+      disclosure,
+      forward,
+    });
+  const { home, toggleLocked } = plans.createPlanView({
+    ui,
+    state,
+    planKey,
+    phaseHorizon,
+    tracked,
+    reportedPlans,
+    samePlan,
+    observers,
+    goProject,
+    progressPulse,
+    increment,
+    recentFor,
+    renderMain,
+    detail,
+    side,
+    ageTag,
+    roleName,
+    avatar,
+    pick,
+    forward,
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (groupKeys(e)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const key = e.key,
+      f = document.activeElement;
+    const extra = appbar.querySelector('.phone-extra');
+    if (extra && !extra.hidden && key === 'Escape') {
+      closeExtra();
+      restoreFocusIn(appbar, '[aria-label="More options"]');
+      e.preventDefault();
+      return;
+    }
+    if (f.tagName === 'INPUT' && f.type === 'range') return;
+    if (f.tagName === 'SELECT' && key === 'Escape') {
+      f.blur();
+      return;
+    }
+    if (key === 'Escape') {
+      if (state.searching && (!state.narrow || state.view === 'stage')) search(false);
+      else if (state.mobileFilters && (!state.narrow || state.view === 'stage')) {
+        state.mobileFilters = false;
+        renderToolbar();
+      } else if (state.view === 'plan' && state.totals) {
+        state.totals = false;
+        renderMain();
+        restoreFocusIn(detail, '.info-btn');
+      } else if (state.view === 'plan' && state.focusedStep) {
+        const id = state.focusedStep;
+        state.focusedStep = '';
+        renderMain();
+        Array.from(detail.querySelectorAll('[data-id]'))
+          .find((n) => n.dataset.id === id)
+          ?.focus();
+      } else if (backStack.length) back();
+      else if (state.filter !== 'all' || state.host !== 'all') reset();
+      else show('plan');
+      e.preventDefault();
+      return;
+    }
+    if (/SELECT|INPUT/.test(f.tagName)) return;
+    if (key === '/') {
+      e.preventDefault();
+      search(true);
+      return;
+    }
+    if (key === 'l' && state.view === 'plan') {
+      toggleLocked();
+      return;
+    }
+    if (
+      key === 'MediaPlayPause' ||
+      (key === ' ' && (!/BUTTON|SUMMARY/.test(f.tagName) || f.dataset.idx != null))
+    ) {
+      e.preventDefault();
+      freeze();
+      return;
+    }
+    if (key === 'ArrowRight' && (rail.contains(f) || f.dataset.idx != null)) {
+      if (state.narrow) pick(state.selected);
+      else (state.view === 'stage' ? side : detail).focus();
+      return;
+    }
+    if (key === 'ArrowLeft' && (center.contains(f) || side.contains(f))) {
+      if (state.narrow && backStack.length) back();
+      else (state.view === 'stage' ? detail : roster).querySelector('[data-idx][aria-pressed=true]')?.focus();
+      return;
+    }
+    if (
+      key === 'j' ||
+      key === 'k' ||
+      (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(key) &&
+        !side.contains(f) &&
+        (!center.contains(f) || state.view === 'stage'))
+    ) {
+      e.preventDefault();
+      const n = key.startsWith('Page') ? Math.max(1, Math.floor(roster.clientHeight / 66)) : 1;
+      move((key === 'j' || key.endsWith('Down') ? 1 : -1) * n);
+    }
+  });
+
+  let lastWidth = innerWidth,
+    resizeId = null,
+    recordBefore = '';
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(resizeId);
+    resizeId = requestAnimationFrame(() => {
+      if (lastWidth === innerWidth) {
+        paint();
+        return;
+      }
+      lastWidth = innerWidth;
+      state.narrow = innerWidth < 1024;
+      rerender();
+    });
+  });
+
+  function tick() {
+    if (document.hidden || !state.connection.connected) return;
+    const sec = elapsed();
+    root.querySelectorAll('[data-sec]').forEach((t) => {
+      const val = (t.dataset.duration === '1' ? dur : ago)(Number(t.dataset.sec) + sec);
+      if (t.textContent !== val) t.textContent = val;
+    });
+    const clock = foot.querySelector('.clock');
+    if (clock) clock.textContent = time(state.snapshot.generated_at_ms + sec * 1000);
+    if (state.view === 'plan' && tracked() && !interacting()) {
+      const now = [recentFor(tracked(), state.windowMinutes).length, increment(tracked())].join('-');
+      if (recordBefore && now !== recordBefore) renderMain();
+      recordBefore = now;
+    }
+  }
+  setInterval(tick, 1000);
+
+  // Postpone live frame replacement through pointer gestures, native menu
+  // selection and text selection. Apply only the latest frame when released.
+  let pending = null,
+    pointer = false,
+    deferred,
+    selecting = null,
+    composing = false,
+    omittedSelection;
+  document.addEventListener('compositionstart', () => {
+    composing = true;
+  });
+  document.addEventListener('compositionend', () => {
+    composing = false;
+  });
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      pointer = true;
+      selecting = e.target.closest('select');
+    },
+    true,
+  );
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.target.tagName === 'SELECT' && ['Enter', ' ', 'F4', 'ArrowDown', 'ArrowUp'].includes(e.key))
+        selecting = e.target;
+      if (e.key === 'Escape') selecting = null;
+    },
+    true,
+  );
+  for (const name of ['focusout', 'change', 'click'])
+    document.addEventListener(
+      name,
+      (e) => {
+        if (e.target === selecting) {
+          selecting = null;
+          pointer = false;
+        }
+      },
+      true,
+    );
+  for (const name of ['pointerup', 'pointercancel', 'blur'])
+    window.addEventListener(
+      name,
+      () => {
+        pointer = false;
+      },
+      true,
+    );
+  function interacting() {
+    return (
+      pointer ||
+      composing ||
+      selecting?.isConnected ||
+      window.getSelection()?.isCollapsed === false ||
+      toolbar.querySelector('.group-menu:not([hidden])') ||
+      appbar.querySelector('.phone-extra:not([hidden])')
+    );
+  }
+  function flush() {
+    clearTimeout(deferred);
+    if (!pending) return;
+    if (!pending.connection.lost && !pending.connection.paused && interacting()) {
+      deferred = setTimeout(flush, 250);
+      return;
+    }
+    const { snapshot, connection } = pending;
+    pending = null;
+    const previous = state.selected,
+      key = omittedSelection || sessionKey(previous);
+    state.connection = connection;
+    if (snapshot && snapshot !== state.snapshot) {
+      state.snapshot = snapshot;
+      state.panels = snapshot.panels;
+      state.cito = snapshot.cito;
+      // A size-capped SSE frame may be followed immediately by the full
+      // observation. Keep selection identity and pinning across that gap.
+      if (snapshot.omitted_sections?.includes('inventory')) {
+        omittedSelection = key;
+        state.selected = null;
+        rerender();
+        return;
+      }
+      omittedSelection = undefined;
+      const reported = preferredPlan(state.panels, pinKey);
+      const selected = state.panels.find((p) => sessionKey(p) === key);
+      if (!selected && previous && hasUserSelection)
+        notice = snapshot.summary.complete_inventory
+          ? 'Selected session departed.'
+          : 'Selected session unavailable.';
+      const first = preferredPlan(state.panels);
+      state.selected = selected || state.panels.find(urgent) || first || state.panels[0] || null;
+      if (!reported || !pinKey) {
+        if (!reported && pinKey && state.lockedProject) notice = 'Pinned project unavailable.';
+        state.lockedProject = false;
+        pinKey = planKey(first);
+        state.focusedStep = '';
+      }
+      if (state.focusedStep && !tracked()?.plan.active?.steps.some((step) => step.id === state.focusedStep))
+        state.focusedStep = '';
+      if (initialView && !snapshot.bootstrapping && state.panels.length) {
+        if (!params.has('view') && !first) state.view = 'stage';
+        if (!hasUserSelection && first && state.view === 'plan') state.selected = first;
+        initialView = false;
+      }
+      if (state.selected && reserve(state.selected)) state.shelf = true;
+    }
+    rerender();
+  }
+  return {
+    update(snapshot, connection) {
+      if (
+        state.snapshot === snapshot &&
+        Object.keys(connection).every((k) => connection[k] === state.connection[k])
+      )
+        return;
+      pending = { snapshot, connection };
+      flush();
+    },
+  };
+}

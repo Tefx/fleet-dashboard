@@ -2,9 +2,38 @@
 
 Fleet Dashboard monitors Pi coding agents in Rex terminal sessions across explicitly configured hosts. The read-only `fleet-hub` serves the same zero-build app on phones, tablets, desktops, and TV wallboards.
 
-## v0.10.0: Terminal cockpit
+## Dashboard
 
-Run `fleet-tui` inside a terminal, or `node bin/fleet-tui.mjs` from this checkout. The cockpit opens Stage and Workbench side by side at 112×24 cells or larger, and uses tabs at smaller sizes. Use `j`/`k` to move, `Tab` to cycle Workbench views, `z` for Zen, and `Esc` to go back. Point at either column to scroll it without changing keyboard focus.
+Run the [native hub](#run-natively) or [Linux container](#single-container-deployment-on-linux), then open <http://localhost:4790/>. The default view shows Vectl when a project reports a plan and opens Agents when no plan is available. On wide screens, select an agent to inspect its session alongside the project. Below 1024 CSS pixels, use the bottom tabs to switch views and the activity button at the top for Pulse.
+
+| Path on the hub | What you can do |
+| --- | --- |
+| `/` or `/?view=plan` | Follow a Vectl project, pin it while inspecting other sessions, and open a step to see its prerequisites and reported direct dependents. The info button reveals totals and the source directory. |
+| `/?view=stage` | Search agents, filter by host or state, and expand Standby. Persona is the default grouping. Other `group` values are `urgency`, `session`, `host`, `mission` and `priority` (flat list). |
+| `/?view=inspect` | Open Inspect on narrow screens. On desktop, the inspector sits beside the central view. |
+| `/?view=cito` | Inspect peer routes and signal previews, including unread messages. |
+| `/?view=hosts` and `/?view=pulse` | Check machine load, CPU and RAM history, or review recent fleet events. |
+| `/?view=crew` | Open the Persona guide, compare portraits at different sizes and try the recognition test. Preview controls affect only the guide. |
+| `/?mode=tv` | Open the [remote-controlled wallboard](#tv-kiosk-and-tailnet-access). |
+| `/classic.html` | Open the classic dashboard. Use `/classic.html?mode=tv` for its wallboard. |
+
+Press `/` to search, `g` to group when the roster is visible, `j` or `k` to move through agents, `l` to show or hide locked steps and `Esc` to back out. Use **Pause** to freeze browser updates. A blocked session shows its question and Rex location. Copy the location and respond in Rex.
+
+The **Recently completed** section lists phase transitions Fleet observed in the last 15 minutes. Switch to five minutes with the window control or `/?minutes=5`. The hub keeps these observations in memory and can share them with newly connected browsers. Times reflect when Fleet saw the change. A phase already complete on first observation has no inferred timestamp. The step increment links to matching Pulse events and counts a shared project once across reporting sessions. Vectl counts skipped steps as done. The current phase shows unfinished steps, including locked steps and their dependencies. Other open phases are identified separately if their order relative to the current phase is unclear.
+
+The dashboard defaults to light and standalone TV to dark. A saved preference or an explicit `?theme=light` or `?theme=dark` overrides the default. Both use system fonts and local assets. The classic view retains the paper and obsidian themes, pixel sprites, companion rows, Stage and Workbench layout, Cito mesh and signal ledger described in [the classic design specification](docs/DESIGN.md).
+
+## Terminal cockpit
+
+Run `fleet-tui` inside a terminal, or `node bin/fleet-tui.mjs` from this checkout. Stage and Workbench appear side by side at 112×24 cells or larger. Smaller terminals show one view at a time. The cockpit starts on a session needing attention when available, then prefers a session with an active plan. Stage groups by Persona. A session with a plan opens on Plan at startup.
+
+| Keys | Action |
+| --- | --- |
+| `j` / `k`, arrows, `PgUp` / `PgDn` | Move the selection on Stage or scroll Workbench. The mouse wheel scrolls the column under the pointer. |
+| `s`, `h`, `a` | Cycle Persona, Mission, Attention and Host grouping, filter hosts or toggle shells. |
+| `d` or Right, `p`, `c` | Inspect the session, view its plan, or toggle Cito. Use `l` in Plan to hide or show locked steps. |
+| `Tab`, `1`–`3` | Cycle views or select a Workbench tab. On Stage, `1`–`9` open the numbered visible sessions in Rex. |
+| `?`, `z`, `Esc` | Open shortcut help, toggle Zen on wide screens or go back. |
 
 ```sh
 fleet-tui --hosts 'workstation=local,buildbox=https://rex.example.com' --cito-host workstation
@@ -12,33 +41,9 @@ fleet-tui --hosts workstation=local --cito-db off --once --json
 fleet-tui --help
 ```
 
-The cockpit collects directly from Rex and Cito; it does not need `fleet-hub`. `--hosts auto` (the default) includes the local server and validated registered Rex hosts. `--names <path>` can override callsigns by block ID, window label, or project name; by default the cockpit quietly checks `$XDG_CONFIG_HOME/rex/fleet-names.json` (or `~/.config/rex/fleet-names.json`). Use `--cito-db`, `--cito-port`, and `--cito-host` to select Cito sources, and `--rex-bin` for a custom Rex executable.
+The cockpit collects directly from Rex and Cito. Its 15-minute history starts when you launch it. `--hosts auto` (the default) includes the local server and validated registered Rex hosts. `--names <path>` can override callsigns by block ID, window label, or project name; by default the cockpit quietly checks `$XDG_CONFIG_HOME/rex/fleet-names.json` (or `~/.config/rex/fleet-names.json`). Use `--cito-db`, `--cito-port`, and `--cito-host` to select Cito sources, and `--rex-bin` for a custom Rex executable.
 
-`Enter` opens the selected pane in the matching connected Rex app. `v` focuses an existing Vectl monitor or starts `uvx vectl top` in a background split on the target host. That host must have `uvx` for a new monitor. `q` and `w` use the optional Rex `fleet_control` action for Back and Window; `Ctrl+C` always exits and restores the terminal. Rex app actions require Remote Control to be enabled in that app. The hub API remains read-only.
-
-## v0.9.0: Canonical Cito, deterministic layouts, and simpler native upgrades
-
-Daylight Cotton Paper (`#F4F1EA`) is the default. Add `?theme=dark` to opt into Gallery Obsidian, or combine it with the wallboard layout using `?mode=tv&theme=dark`. The two-voice typography uses system sans-serif for controls, headings, and prose, and tabular monospace for telemetry and technical identifiers. No webfonts are downloaded.
-
-The zero-build ES2020 browser app renders monochrome SVG instrument icons and uses a single-pass `O(n)` inline Markdown scanner to project prose into DOM nodes, not HTML strings. Full-width CJK punctuation can border emphasis; filenames, globs, prices, and dollar-delimited math stay literal. See `docs/DESIGN.md` in the source checkout for the full layout and interaction specification. Dimensions below are CSS viewports; DPR is the device pixel ratio.
-
-| Device | Reference viewport | Layout |
-| --- | --- | --- |
-| 4K TV | `3840×2160` (native, DPR=1) or `1920×1080` (DPR=2) | Dual-pane `?mode=tv` wallboard, with larger type and sprites at native 4K. |
-| Compact wallboard | `1440×850` | Denser dual-pane `?mode=tv` layout. |
-| Desktop | `1280×800` | Dual-pane interactive layout with independently scrollable roster and workbench. |
-| iPad Pro 11-inch landscape | `1210×834` | Dual-pane layout with touch-sized controls. |
-| iPad mini 8.3-inch landscape | `1133×744` | Compact dual-pane layout with a shorter host strip and mesh. |
-| Tablet portrait | `820×1180` or `744×1133` | Full-width views with bottom navigation. |
-| Mobile portrait | `390×844` | Full-width views with bottom navigation and no horizontal scrolling. |
-
-- **Role-Scoped Plan Runway:** Orchestrators with a plan show active phase progress and what's left; advisors and engineers keep their context meter (`CTX %`). A completed plan can show its final phase during the done window. The web Plan tab is still available for any selected panel with plan telemetry.
-- **Companion Entourage:** Active agents keep their main pixel sprite in the Stage, with smaller sprites for observed subagents and pips or a count for the rest. The entourage fits inside the existing row.
-- **Mission Grouping and Standby Hangar:** Choose Mission to group related agents within a host and see a shared phase ribbon where an orchestrator reports progress. Eligible long-idle agents move to a sleep-sprite shelf; idle rows outside it show at most one exception cue (unread Cito, then reminders, then stale status). On phones, use the disclosure button to open the Hangar.
-- **Host Telemetry:** Frameless four-rung LED meters sit beside host readings and 15-minute sparklines. The RAM trace is dashed so CPU stays visible when the two traces coincide. Missing samples stay gaps. Remote samples must pass clock bounds before they can compete for the host reading.
-- **Workbench and Fleet Pulse:** Inspect stacks full-width sections in one column. Graphical Vitals add context and cache gauges; Git shows a green `✓ clean` for a known-clean tree and an additions/deletions balance bar for nonzero line changes. Recognized skill or persona prompts show a short tag and distilled goal; other prompts are labeled **Prompt preview**. The TV Workbench adds Plan details for orchestrators. Fleet Pulse uses snapshot time, fences subagent and plan deltas by Rex session, and counts shared plan progress once across sibling panels.
-- **Kinetic Constellation Cito:** Deterministic slots place each actor in `O(1)` after admission, and cubic Bézier curves connect them. Label halos and fixed-parameter unread pills use the theme's opaque `--ground` for backing. When the SVG does not fit, `.cito-route-list` shows the same canonical routes in one column. Open the Cito tab for the full Telegraph Ledger.
-- **Quiet Gallery:** TV mode frames the dashboard with an inset Passe-Partout mat and crop marks. After three minutes of verified idle, an unpinned wallboard shows the resting cast; after ten minutes, the palette dims without reducing the opacity of the page.
+`Enter` opens the selected pane in the matching connected Rex app. `v` focuses an existing Vectl monitor or starts `uvx vectl top` in a background split on the target host. That host must have `uvx` for a new monitor. `q` and `w` use the optional Rex `fleet_control` action for Back and Window. `Ctrl+C` always exits and restores the terminal. Rex app actions require Remote Control to be enabled in that app. The hub API remains read-only.
 
 ## Core requirements
 
@@ -54,8 +59,8 @@ These integrations are not imported or required by the hub. Features appear as t
 
 | Integration | What appears when available | When absent |
 | --- | --- | --- |
-| `pi-larva` | Persona sprites and subagent metadata | Default engineer persona and no subagents |
-| `vectl` | Role-scoped Stage progress and Plan details for the selected panel | No plan details |
+| `pi-larva` | Role portraits and subagent details | Generic agent and no subagents |
+| `vectl` | Project progress, phase history and step dependencies | No plan details |
 | `pi-nunc` | Working-memory slot summaries | No memory section |
 | `cito` | Peer topology and signal previews from OSC and, when available, local SQLite state | OSC-only if those records are present; otherwise no topology |
 
@@ -114,7 +119,7 @@ On macOS and Linux, a native hub can replace a verified older-version fleet hub 
 
 ## TV, kiosk, and Tailnet access
 
-`?mode=tv` pages the Stage to fit its available height, including the Standby Hangar. The spotlight rotates automatically and urgent agents can preempt it unless pinned. Both Quiet Gallery stages require a live stream, fresh and complete inventory across reachable hosts, no working, waiting, or urgent agents, and no unread, uncertain, or omitted Cito data. Input or loss of verified idle restores the normal view; at the dim stage the palette preserves text contrast and the focus ring. Separately, the wallboard shifts by up to two pixels every three minutes to reduce burn-in.
+The wallboard rotates through active agents every 12 seconds and gives urgent sessions priority every 10 seconds. Selecting an agent pins it for 90 seconds of inactivity. Pause holds the selection until you resume. After three minutes of verified inactivity, an unpinned wallboard shows resting characters. It dims after ten minutes. Missing inventory, stale telemetry, active or waiting sessions, and unread or uncertain Cito data prevent these idle transitions. A small periodic position shift reduces burn-in.
 
 - **Samsung The Frame (browser):** In Samsung Internet, open `http://workstation.local:4790/?mode=tv` (replace the hostname with the hub's LAN address or name). No app sideload is required.
 - **Samsung The Frame (Tizen app):** The standalone `deploy/tizen/` wrapper targets `tv-samsung` 6.5+. It uses classic scripts and loads the dashboard in an iframe. From a source checkout, use `deploy/tizen/build-wgt.sh` to stage the app or build a signed `.wgt` with a Tizen signing profile. The build generates the PNG launcher icon and splash. See [the sideload guide](deploy/tizen/README.md); the wrapper is not part of the npm package.
@@ -127,13 +132,17 @@ For LAN access, bind to the hub's LAN IP with `--bind`; the default loopback lis
 
 **Scan LAN** checks `/health` on the TV's local IPv4 `/24` without typing an address. Setup distinguishes **Verified Ready Hub** (a valid ready `fleet-hub` response), **Unverified / Auth Required** (`401`, not proof of hub identity), and **No Verified Hub**. The shell auto-connects only when the scan finishes with exactly one verified ready hub and no other candidates. Discovery never sends saved bearer tokens, follows no redirects, and never carries credentials to a new IP after DHCP changes. Authenticated hubs require explicit selection and re-authentication; manual entry remains available.
 
-- **Stage:** Up/Down selects rows and crosses page boundaries; Right opens the Workbench; Up from the first row of the first page opens the Masthead. Enter toggles Pause.
-- **Workbench:** Up/Down scrolls; Left returns to the selected Stage row.
-- **Masthead:** Left/Right moves between inline `[Group]`, `[Show]`, and `[Host]` cycle chips (`Host` at most `14ch`); Enter cycles the focused chip. In `embed=tizen`, `[Setup]` opens Hub & Display Setup. Down returns to Stage.
-- **Shortcuts:** `MediaPlayPause` toggles Pause/Resume. `ChannelUp` goes to the previous page; `ChannelDown` goes to the next. Paging does not wrap and focuses the first row of the destination page.
-- **Back ladder:** Close Setup/Exit without changing Pause or losing prior focus; return from Workbench or Masthead to Stage; release Stage pin/Pause to resume the ambient wallboard; at the Tizen root, open the Stay / Exit to TV confirmation.
+| Remote | Action |
+| --- | --- |
+| Up / Down | Select an agent across page boundaries. Up from the first agent reaches the top controls. |
+| Right | Open Vectl, then cycle Inspect, Cito, Pulse and Hosts. Up / Down scrolls details. Left returns to agents. |
+| OK | On an agent, pause or resume rotation. In Vectl, switch projects when several are available. Otherwise advance to the next detail view. |
+| Channel + / − | Select the first row on the previous or next page without wrapping. A keyboard can use Page Up / Page Down. |
+| Play/Pause | Toggle rotation from any main view. Live telemetry continues. |
+| Top controls | Left / Right selects Group, Show, Host or Setup (Display in a browser). OK changes the value. Down returns to agents. Tools or `F2` opens settings directly. |
+| Back | Close an overlay, return to agents, then release the pin or pause. At the root, Tizen offers Stay or Exit to TV. A standalone browser returns to the dashboard. |
 
-The shell and dashboard exchange `postMessage` events: the shell forwards `fleet:tizen-key` and `fleet:set-theme`; the dashboard reports `fleet:ready`, `fleet:root-back`, `fleet:open-hub-setup`, `fleet:power-state`, and `fleet:hub-lost`. The shell saves its theme in `fleet.tizen.theme` across hub address changes; standalone TV mode uses `fleet.tv.theme`. Setup also offers **Smart**, **Always On**, and **System Default** screen-awake settings via `webapis.appcommon.setScreenSaver`, with a system-default fallback.
+Tizen saves the theme on the TV across hub changes. **Screen Awake** supports **Smart**, **Always On** and **System Default**. Smart lets the system screensaver run once the display dims. In standalone browser TV mode, press `T` to switch themes.
 
 ## Security model
 
@@ -165,6 +174,6 @@ If you only use remote Rex endpoints, omit the socket mount and use an explicit 
 
 ## Deferred scope
 
-The native CLI, single container, and zero-build browser app remain available alongside the optional Tizen wrapper. The systemd kiosk service (`deploy/systemd/`) and standalone terminal HUD CLI (`bin/fleet-tui.mjs`) remain deferred. Rex host auto-discovery, Docker Compose (`docker-compose`), NAS-specific orchestration, a frontend bundler, and a `libghostty` wrapper are out of scope.
+The native CLI, single container, and zero-build browser app remain available alongside the optional Tizen wrapper. A systemd kiosk service remains deferred. Hub-side Rex host auto-discovery, Docker Compose (`docker-compose`), NAS-specific orchestration, a frontend bundler, and a `libghostty` wrapper are out of scope.
 
-The npm tarball contains 28 files: the manifest, CLI, Pi extension, hub source, web assets, and this README. The Tizen wrapper, tests, design documents, and Dockerfile are available separately in the source checkout. Run `node --test` there to verify the project (SQLite-backed Cito tests skip when `sqlite3` is absent, and Tizen archive/manifest tests skip when `xmllint`, `zip`, or `unzip` is absent), and see `docs/ARCHITECTURE.md` for the wire contract and phased design.
+The npm tarball includes the manifest, both CLIs, the Pi extension, hub source, web assets and this README. The Tizen wrapper, tests, design documents, and Dockerfile are available separately in the source checkout. Run `node --test` there to verify the project (SQLite-backed Cito tests skip when `sqlite3` is absent, and Tizen archive/manifest tests skip when `xmllint`, `zip`, or `unzip` is absent), and see `docs/ARCHITECTURE.md` for the wire contract and phased design.

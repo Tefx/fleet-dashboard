@@ -1,0 +1,161 @@
+// Both the hub and its clients can observe phase transitions. Keep producer
+// timestamps across reconnects. A completed phase in a first frame has no age.
+const retention = 15 * 60000;
+const rows = (value) => (Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : []);
+
+export function planKey(panel) {
+  if (!panel?.plan) return '';
+  const project = panel.plan.project;
+  return JSON.stringify(
+    project && panel.cwd
+      ? [panel.host_id, panel.cwd, project]
+      : [panel.panel_key, panel.session_id, panel.meta?.sid, project || ''],
+  );
+}
+
+export function phaseHorizon(plan) {
+  const seen = new Set();
+  const open = rows(plan.pipeline).filter((p) => {
+    if (!p.id || p.status === 'done' || seen.has(p.id)) return false;
+    seen.add(p.id);
+    return true;
+  });
+  const index = open.findIndex((p) => p.id === plan.active?.id);
+  return {
+    future: index < 0 ? [] : open.slice(index + 1),
+    other: index < 0 ? open : open.slice(0, index),
+    extra: Math.max(0, (plan.more_phases || 0) - (plan.active && index < 0 ? 1 : 0)),
+  };
+}
+
+function phases(plan) {
+  const known = new Map();
+  for (const phase of [...rows(plan.phases), ...rows(plan.pipeline), plan.active]) {
+    if (phase?.id && phase.status) known.set(phase.id, phase);
+  }
+  return known;
+}
+
+export function createPlanHistory() {
+  let prior = new Map();
+  let last = -Infinity;
+  // One bounded log per observed project, even with multiple reporting sessions.
+  const logs = new Map();
+  const clear = () => {
+    prior.clear();
+    last = -Infinity;
+  };
+
+  function observe(frame) {
+    const now = frame?.generated_at_ms;
+    if (
+      !Number.isFinite(now) ||
+      frame.bootstrapping ||
+      frame.omitted_sections?.includes('inventory') ||
+      (frame.collector_mode && frame.collector_mode !== 'active')
+    ) {
+      clear();
+      return;
+    }
+    if (now < last) {
+      clear();
+      logs.clear();
+    }
+    const current = new Map();
+    const projects = new Set();
+    const unavailable = new Set(
+      rows(frame.hosts)
+        .filter((h) => h.stale || h.reachable === false)
+        .map((h) => h.host_id),
+    );
+    for (const panel of rows(frame.panels)) {
+      const key = planKey(panel);
+      if (!key) continue;
+      projects.add(key);
+      const plan = panel.plan;
+      const session = panel.session_id || panel.meta?.sid;
+      const log = logs.get(key) || new Map();
+      logs.set(key, log);
+      for (const row of rows(plan.recent_phases)) {
+        if (row.id && Number.isFinite(row.ts) && row.ts <= now && row.ts >= now - retention)
+          log.set(row.id, row);
+      }
+      if (!session || panel.stale || !panel.panel_key || unavailable.has(panel.host_id)) continue;
+      const id = JSON.stringify([key, panel.panel_key, session, panel.meta?.sid]);
+      const previous = prior.get(id);
+      const known = phases(plan);
+      current.set(id, known);
+      if (!previous || now <= last) continue;
+      for (const [phaseId, next] of known) {
+        const before = previous.get(phaseId);
+        if (!before) continue;
+        if (next.status !== 'done') {
+          if (before.status === 'done') log.delete(phaseId);
+          continue;
+        }
+        if (before.status === 'done' || log.has(phaseId)) continue;
+        log.set(phaseId, {
+          id: phaseId,
+          name: next.name || before.name || '',
+          ts: now,
+          done: next.done ?? next.done_steps,
+          total: next.total ?? next.total_steps,
+        });
+      }
+    }
+    for (const [key, log] of logs) {
+      if (!projects.has(key)) {
+        logs.delete(key);
+        continue;
+      }
+      for (const [id, row] of log) if (row.ts < now - retention) log.delete(id);
+      while (log.size > 64) log.delete(log.keys().next().value);
+    }
+    last = now;
+    prior = current;
+  }
+
+  function recent(panel, now, minutes = 15) {
+    const log = logs.get(planKey(panel));
+    if (!log) return [];
+    return Array.from(log.values())
+      .filter((t) => t.ts <= now && t.ts >= now - minutes * 60000)
+      .sort((a, b) => b.ts - a.ts);
+  }
+
+  function project(frame) {
+    observe(frame);
+    let changed = false;
+    const panels = frame.panels.map((panel) => {
+      if (!panel.plan) return panel;
+      const completed = recent(panel, frame.generated_at_ms);
+      if (!completed.length) return panel;
+      changed = true;
+      return { ...panel, plan: { ...panel.plan, recent_phases: completed } };
+    });
+    return changed ? { ...frame, panels } : frame;
+  }
+  return { observe, recent, clear, project };
+}
+
+export function planActivity(snapshot, panel, nowMs, minutes = 15) {
+  const key = planKey(panel);
+  if (!key) return [];
+  const observers = new Set(
+    rows(snapshot.panels)
+      .filter((p) => planKey(p) === key)
+      .map((p) => p.panel_key),
+  );
+  const events = [];
+  for (const e of rows(snapshot.events).reverse()) {
+    if (!Number.isFinite(e.ts)) continue;
+    if (!observers.has(e.panel_key) || e.ts > nowMs || e.ts < nowMs - minutes * 60000) continue;
+    if (e.kind === 'joined' || e.kind === 'left') observers.delete(e.panel_key);
+    if (e.kind === 'vectl_progress') events.push(e);
+  }
+  return events.reverse();
+}
+
+export function progressCount(events) {
+  return events.reduce((n, e) => n + Number(/\+(\d+)/.exec(e.action || '')?.[1] || 0), 0);
+}
