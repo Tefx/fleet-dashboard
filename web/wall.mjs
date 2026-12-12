@@ -112,8 +112,21 @@ function stepStyle(step) {
   return [readable(step.status), 'CircleDot', 'accent'];
 }
 
+function phaseTitle(phase) {
+  const id = String(phase.id || ''), name = String(phase.name || '');
+  if (id && name.toLowerCase().startsWith(id.toLowerCase()) &&
+      !/[a-z0-9]/i.test(name.charAt(id.length))) return name;
+  return join(id, name);
+}
+
+function phaseCount(phase) {
+  const total = phase.total ?? phase.total_steps;
+  return Number.isFinite(total) ? number(phase.done ?? phase.done_steps) + '/' + total : '';
+}
+
 function wallPlan({ p, plan, planTools, owner, projectCount, recent, snapshot, inWorkbench, ico, changeProject, roleName }) {
   const active = plan.active;
+  const { parallel = [], parallelExtra = 0, otherClaims, future, other, extra } = planTools.phaseHorizon(plan);
   const project = div('wline wproject', flex(ico('FolderGit2'), span('wcut', plan.project || repo(p))),
     dim(join(p.stale ? 'Last known' : '', owner ? title(owner) : 'Reported by ' + title(p), p.meta?.branch)));
   const panel = div('wplan', project, section('Recently completed', 'Last 15m'));
@@ -122,6 +135,14 @@ function wallPlan({ p, plan, planTools, owner, projectCount, recent, snapshot, i
     dim(age((snapshot.generated_at_ms - t.ts) / 1000))));
   if (visible.length < recent.length) panel.append(dim('+' + (recent.length - visible.length) + ' more recently completed'));
   if (!recent.length) panel.append(dim(omitted(snapshot, 'plan') ? 'History unavailable' : 'No completion observed'));
+  if (parallel.length || parallelExtra) {
+    panel.append(section(active ? 'Also in progress' : 'In progress', count(parallel.length + parallelExtra, 'phase')));
+    for (const phase of parallel) panel.append(div('wline wphase',
+      flex(ico('Workflow'), span(inWorkbench ? 'wphase-name' : 'wcut', phaseTitle(phase))),
+      dim(join(phaseCount(phase), phase.claimed ? phase.claimed + ' claimed' : ''))));
+    if (parallelExtra) panel.append(dim('+' + count(parallelExtra, 'running phase') + ' without details'));
+  }
+  if (otherClaims) panel.append(flex(ico('Workflow'), count(otherClaims, 'step') + ' claimed in other phases'));
   if (active) {
     const steps = records(active.steps);
     const locked = steps.filter(x => x.locked).length;
@@ -136,12 +157,11 @@ function wallPlan({ p, plan, planTools, owner, projectCount, recent, snapshot, i
       panel.append(div('wline wstep', flex(ico(icon), span(inWorkbench ? '' : 'wcut', step.name || step.id)),
         span('wstate w-' + tone, name)));
     }
-  } else {
+  } else if (!parallel.length && !parallelExtra) {
     panel.append(node('h1', '', plan.complete ? 'Plan complete' : 'Current phase unavailable'));
     if (!plan.complete) panel.append(dim(number(plan.rem_done_steps) + ' / ' + number(plan.rem_total_steps) + ' open-phase steps done'));
   }
   if (!plan.complete) {
-    const { future, other, extra } = planTools.phaseHorizon(plan);
     for (const [label, phases] of [['Up next', future], ['Other open phases', other]]) {
       if (!phases.length) continue;
       panel.append(section(label));
@@ -335,16 +355,16 @@ function pulseView(snapshot, { widgets, markdown }, paint) {
 // A project may be observed by several agents. Its execution is shown once,
 // on the owning orchestrator. Ownership never follows the carousel or filter.
 function execution(entry, at) {
-  const { plan, future, recent, other, extra } = entry;
+  const { plan, future, recent, other, extra, parallelExtra = 0 } = entry;
   const active = plan.active;
-  const phaseTitle = phase => {
-    const id = String(phase.id || ''), name = String(phase.name || '');
-    if (id && name.toLowerCase().startsWith(id.toLowerCase()) &&
-        !/[a-z0-9]/i.test(name.charAt(id.length))) return name;
-    return join(id, name);
-  };
-  const current = plan.complete ? 'Plan complete' : active ? phaseTitle(active) : 'No current phase';
-  const phase = active && { id: active.id, name: active.name, done: active.done, total: active.total, claimed: active.claimed };
+  const concurrent = plan.complete ? [] : entry.parallel || [];
+  const primary = active || concurrent[0];
+  const current = plan.complete ? 'Plan complete' : primary ? phaseTitle(primary) : parallelExtra ? 'In progress' : 'No current phase';
+  const phase = primary && { id: primary.id, name: primary.name, done: primary.done ?? primary.done_steps,
+    total: primary.total ?? primary.total_steps, claimed: primary.claimed };
+  const parallel = concurrent.slice(active ? 0 : 1).map(p => ({
+    id: p.id, title: phaseTitle(p), progress: phaseCount(p),
+  }));
   const upcoming = future[0];
   const steps = records(active?.steps);
   const doing = steps.find(s => ['claimed', 'active', 'in_progress'].includes(s.status));
@@ -352,18 +372,19 @@ function execution(entry, at) {
   const next = !plan.complete && upcoming ? phaseTitle(upcoming) : '';
   const work = plan.complete ? '' : task ? join(doing ? '' : 'Ready', task.name || task.id) :
     !next && other.length + extra ? count(other.length + extra, 'other open phase') :
-      !next && active && plan.total_phases - plan.done_phases === 1 ? 'Final phase' : '';
+      !next && !parallel.length && !parallelExtra && active && plan.total_phases - plan.done_phases === 1 ? 'Final phase' : '';
   const last = recent[0];
   const elapsed = last && join(age((at - last.ts) / 1000), recent.length > 1 ? '+' + (recent.length - 1) : '');
   const finished = last && join(phaseTitle(last), elapsed);
   const shortFinish = last && join(last.id || last.name, elapsed);
   const stats = plan.complete ? join(Number.isFinite(plan.total_phases) ? count(plan.total_phases, 'phase') : '',
     Number.isFinite(plan.total_steps) ? count(plan.total_steps, 'step') : '') : '';
-  return { current, phase, next, work, finished, shortFinish, stats, complete: plan.complete };
+  return { current, phase, parallel, parallelExtra, otherClaims: entry.otherClaims,
+    next, work, finished, shortFinish, stats, complete: plan.complete };
 }
 
-function inlinePlan(data, subject, ico, packed) {
-  const { current, phase, next, work, finished, complete, stats } = data;
+function inlinePlan(data, subject, ico, packed, featured) {
+  const { current, phase, parallel, parallelExtra, next, work, finished, complete, stats } = data;
   const measured = phase && phase.total > 0 && Number.isFinite(phase.done);
   const meter = measured ? span('wmeter wflex', progress(phase),
     span('wnumber', number(phase.done) + '/' + number(phase.total))) : null;
@@ -371,8 +392,25 @@ function inlinePlan(data, subject, ico, packed) {
     next ? span('wflex wnext', ico('ArrowRight'), span('wcut', next)) : null,
     finished ? span('wflex w-good wrecent', ico('CircleCheck'), span('wcut', packed ? data.shortFinish : finished)) : null,
     !finished && stats ? span('wcut', stats) : null);
-  return span('wlinework winline-plan',
-    subject, span('wcurrent wcut' + (complete ? ' w-good' : ''), current), meter,
+  let lanes;
+  if (data.otherClaims) {
+    const label = count(data.otherClaims, 'step') + ' claimed in other phases';
+    lanes = span('wparallel wflex', ico('Workflow'), span('wcut', packed ?
+      '+' + count(data.otherClaims, 'claim') : count(data.otherClaims, 'claim') + ' elsewhere'));
+    lanes.title = label;
+    lanes.setAttribute('aria-label', label);
+  } else if (parallel.length || parallelExtra) {
+    const total = parallel.length + parallelExtra;
+    const visible = parallel.slice(0, featured ? 3 : packed && total > 2 ? 1 : 2);
+    lanes = span('wparallel wflex', ico('Workflow'),
+      visible.map(p => span('wbranch wflex', span('wcut', featured ? p.title : p.id), span('wratio', p.progress))),
+      visible.length < total ? span('wratio', '+' + (total - visible.length)) : null);
+    lanes.title = join('Also in progress', ...parallel.map(p => (p.title + ' ' + p.progress).trim()),
+      parallelExtra ? '+' + count(parallelExtra, 'running phase') + ' without details' : '');
+    lanes.setAttribute('aria-label', lanes.title);
+  }
+  return span('wlinework winline-plan' + (lanes && packed && measured ? ' wsplit-meter' : ''),
+    subject, span('wcurrent wcut' + (complete ? ' w-good' : ''), current), meter, lanes,
     work && span('wstatement', work), sub);
 }
 
@@ -505,6 +543,8 @@ export function createWall(context) {
   let snapshot = null, group = Object.keys(groups).includes(context.group) ? context.group : 'persona';
   let host = '', filter = 'all', page = 0, tab = 0, chip = 0, zone = 'stage';
   let rows = [], projects = [], selected, held = null, workKey = '', stageKey = '', tabsKey = '', chipsKey = '';
+  const stations = [];
+  let mural = null;
   let pinnedSession = '';
   const sessionKey = context.model?.sessionKey || (p => p ? JSON.stringify([p.panel_key, p.session_id, p.meta?.sid]) : '');
   let ambientKey, sideKey, activityKey, mapKey, mapSize, mapView, workshopKey, summaryKey, hostKey;
@@ -945,6 +985,15 @@ export function createWall(context) {
     const prior = wall.querySelector('.wmat .ring');
     if (prior !== target) prior?.classList.remove('ring');
     if (target) target.classList.add('ring');
+    // Only an explicit selection moves a figure. Auto rotation stays still.
+    if (mural) {
+      const index = stations.findIndex(station => station.row === target);
+      if (mural.active !== index) {
+        mural.children[mural.active]?.classList.remove('lifted');
+        mural.children[index]?.classList.add('lifted');
+        mural.active = index;
+      }
+    }
     if (!overlay && !dialog && !document.hidden) {
       if (target && target !== document.activeElement) target.focus({ preventScroll: true });
       if (!target && wall.contains(document.activeElement)) document.activeElement.blur();
@@ -1070,7 +1119,7 @@ export function createWall(context) {
   function agentWork(item, featured, packed) {
     const subject = span('wsubject wflex', item.plan ? symbol(ico, 'FlagTriangleRight', 'Vectl') :
       ico('FolderGit2'), span('wcut', item.subject));
-    if (item.plan) return inlinePlan(item.plan, subject, ico, packed);
+    if (item.plan) return inlinePlan(item.plan, subject, ico, packed, featured);
     let detail;
     if (item.linked) {
       if (featured || !item.follows) detail = span('wfollows wcut w-accent', ico('CornerDownRight'), item.linked);
@@ -1093,9 +1142,17 @@ export function createWall(context) {
     const tray = wide && resting.length > 0;
     const docked = tray && snapshot.hosts.length <= 2 && window.innerWidth > window.innerHeight;
     mat.classList.toggle('wdocked', docked);
-    const next = JSON.stringify([wide, featured, docked, items, rows.length, page, snapshot.bootstrapping, group, filter, host,
-      tray && resting.map(p => [p.panel_key, title(p), p.meta?.persona, p.portraitVariant])], (key, value) => key === 'elapsed' ? Boolean(value) : value);
-    if (next !== stageKey) {
+    // Keep the scene and its neighbours mounted while a session reports new
+    // work. Only the current page is retained. A reused panel is a new seat.
+    const paging = rows.length > countPerPage;
+    const next = JSON.stringify([wide, featured, docked, layout, rows.length, resting.length, page, group, filter, host,
+      !batch.length && snapshot.bootstrapping, !wide && !paging && items.filter(item => item.state === 'working').length,
+      batch.map(p => [sessionKey(p), p.callsign, p.meta?.persona, p.persona, p.portraitId, p.portraitVariant, p.kind, p.human]),
+      tray && resting.slice(0, 8).map(p => [p.panel_key, title(p), p.meta?.persona, p.portraitVariant, repo(p)])]);
+    const reframe = next !== stageKey;
+    let heading;
+    if (reframe) {
+      stations.length = 0;
       measuredScene = null;
       stageKey = next;
       const pageButton = (delta, disabled) => {
@@ -1107,10 +1164,9 @@ export function createWall(context) {
       const navigation = flex(pageButton(-1, !page), (page + 1) + ' / ' + Math.max(1, Math.ceil(rows.length / countPerPage)),
         pageButton(1, start + countPerPage >= rows.length));
       const summary = rows.length > countPerPage ? navigation : dim(items.filter(item => item.state === 'working').length + ' working');
-      const heading = div('wstage-top wline', node('h2', '', 'Agents', dim('  ' + (rows.length + resting.length))), summary);
+      heading = div('wstage-top wline', node('h2', '', 'Agents', dim('  ' + (rows.length + resting.length))), summary);
       const lines = wide ? layout.lines : Math.max(items.length, 7);
       stage.style.gridTemplateColumns = wide ? 'repeat(' + layout.tracks + ', minmax(0, 1fr))' : 'minmax(0, 1fr)';
-      const paging = rows.length > countPerPage;
       const bands = layout.weights.map(w => 'minmax(0, ' + w + 'fr)').join(' ');
       stage.style.gridTemplateRows = wide ? (paging ? '2em ' : '') + bands + (tray ? docked ? ' 2.66em' : ' 2.25em' : '') :
         'var(--wheading) repeat(' + lines + ', minmax(0, 1fr))';
@@ -1123,20 +1179,25 @@ export function createWall(context) {
       stage.classList.toggle('workshop', wide);
       stage.dataset.motion = items.length > 12 ? 'crowd' : items.length > 4 ? 'team' : 'full';
       stage.classList.toggle('wfeatured', featured);
-      // The original guild has a pair of hand-composed panoramic plates.
-      // All other parties share the layered sky, foreground and individual cast.
-      stage.classList.toggle('wguild', featured && batch.length === 3 &&
-        batch.every((p, i) => cast.framePortrait(p) === [4, 0, 5][i]));
+      stage.dataset.print = featured ? cast.composition(batch) : '';
+      stage.classList.toggle('wguild', stage.dataset.print === 'guild');
+      stage.classList.toggle('wtable', stage.dataset.print === 'atelier');
       stage.classList.toggle('wsingle', featured && items.length === 1);
       stage.classList.toggle('wsparse', wide && layout.lines === 2);
       stage.classList.toggle('wcompact', wide && layout.columns >= 4);
       stage.classList.toggle('wpacked', wide && layout.lines >= 4);
       stage.classList.toggle('wcrowded', wide && layout.columns >= 5);
       stage.classList.toggle('wdense', !wide && items.length === countPerPage);
+    }
+    const keys = items.map(item => JSON.stringify({ ...item, elapsed: Boolean(item.elapsed) }));
+    if (reframe || keys.some((key, i) => key !== stations[i].key)) {
+      measuredScene = null;
       let band = 0, first = 0;
       const nodes = items.map((item, local) => {
         const i = start + local;
         if (local >= first + layout.widths[band]) first += layout.widths[band++];
+        const previous = stations[local];
+        if (previous?.key === keys[local]) return previous.row;
         const name = span('wstrong wcut', item.name);
         const badge = wide && group === 'urgency' && item.caption === item.status && item.grouping && context.ui?.groupCaption;
         const glyph = stateGlyph(item.state, item.thinking, item.persona);
@@ -1144,7 +1205,7 @@ export function createWall(context) {
           badge(item.caption, item.grouping.size, item.grouping.id, 'group-state') : item.status);
         const seal = featured && span('wseal w-' + item.tone, ico(glyph));
         if (seal) seal.title = item.status;
-        const art = avatar(rows[i], wide ? 'hero' : 'large');
+        const art = featured ? null : avatar(rows[i], wide ? 'hero' : 'large');
         const mail = wide && item.alerts ? span('station-mail', ico('Mail'), number(item.alerts)) : null;
         if (mail) mail.setAttribute('aria-label', number(item.alerts) + ' unread');
         const crew = wide && item.crew.roles.length ? span('wcompanions', item.crew.roles
@@ -1211,32 +1272,62 @@ export function createWall(context) {
           card.title = join(item.name, item.caption, item.status, item.subject, item.plan?.current || item.message,
             item.plan?.next, item.plan?.finished, item.crew.text, item.ctx, item.alerts ? item.alerts + ' unread' : '');
         }
+        previous?.row.replaceWith(card);
+        stations[local] = { key: keys[local], row: card, elapsed: card.querySelector('.wage'), alerts: item.alerts };
         return card;
       });
       if (!items.length) nodes.push(div('wempty', snapshot.bootstrapping ? 'Connecting to Fleet…' :
         host !== '' || filter !== 'all' ? 'No agents match. Change Show or Host above.' : 'No agents reported.'));
-      if (tray) {
+      if (reframe && tray) {
         const preview = resting.slice(0, 8);
         const trayButton = button('widle wflex', showIdle, ico('Moon'), 'Idle ' + resting.length,
-          preview.map(p => span('idle-agent wflex', avatar(p, 'tiny', 'sleep'),
-            preview.length <= 5 ? span('wcut', title(p)) : null)),
+          preview.map(p => {
+            const occupant = span('idle-agent wflex', avatar(p, 'tiny', 'sleep'),
+              preview.length <= 5 ? span('wcut', title(p)) : null);
+            occupant.title = join(title(p), role(p), repo(p));
+            return occupant;
+          }),
           resting.length > preview.length ? dim('+' + (resting.length - preview.length)) : null, ico('ChevronRight'));
         trayButton.setAttribute('aria-label', 'Show ' + resting.length + ' idle agents');
         nodes.push(trayButton);
       }
-      replace(stage, !wide || paging ? heading : null, ...nodes);
+      if (reframe) {
+        // The picture spans all seats. The buttons still own the hit areas,
+        // mail anchors and accessible names, even when shoulders overlap.
+        const print = stage.dataset.print;
+        mural = featured ? div('wmural', batch.map((p, i) => {
+          const index = cast.framePortrait(p);
+          const facing = !print && cast.facingInward(index, i, batch.length);
+          const figure = span(facing ? 'wfigure turned' : 'wfigure', avatar(p, 'hero', 'portrait'));
+          if (print === 'atelier') cast.placeArtisan(figure, index, i, batch.length);
+          return figure;
+        })) : null;
+        if (mural) {
+          mural.setAttribute('aria-hidden', 'true');
+          if (!print) mural.append(cast.engraving('west'), cast.engraving('east'));
+        }
+        replace(stage, !wide || paging ? heading : null, mural, ...nodes);
+      }
     }
+    const selectedIndex = at();
     let active;
-    stage.querySelectorAll('.wrow').forEach((row, i) => {
-      const elapsed = row.querySelector('.wage');
+    stations.forEach((station, i) => {
+      const { row, elapsed } = station;
+      if (mural && station.stale !== Boolean(batch[i].stale)) {
+        station.stale = Boolean(batch[i].stale);
+        mural.children[i].classList.toggle('stale', station.stale);
+      }
       if (elapsed && elapsed.title !== 'Age ' + items[i].elapsed) {
         elapsed.title = 'Age ' + items[i].elapsed;
         elapsed.setAttribute('aria-label', elapsed.title);
         elapsed.querySelector('.wcut').textContent = items[i].elapsed;
       }
-      const pressed = start + i === at();
-      row.classList.toggle('chosen', pressed);
-      row.setAttribute('aria-pressed', String(pressed));
+      const pressed = start + i === selectedIndex;
+      if (pressed !== station.pressed) {
+        row.classList.toggle('chosen', pressed);
+        row.setAttribute('aria-pressed', String(pressed));
+        station.pressed = pressed;
+      }
       if (pressed) active = row;
     });
     return active;
@@ -1249,12 +1340,13 @@ export function createWall(context) {
     const unavailable = omitted(snapshot, 'cito');
     const stale = !live() || focus.isCitoUncertain(c);
     const hasNetwork = !unavailable && (actors.length || routes.length);
-    const next = hasNetwork ? JSON.stringify([actors, routes, c.panel_bindings, c.unread_count,
-      c.signals?.map(s => [s.fromActor, s.toActor]),
-      c.topology_counts, stale, dark, snapshot.panels.map(p => [p.panel_key, p.meta?.persona, p.callsign,
-        p.portraitVariant, p.display_state, p.stale])]) : null;
     if (!hasNetwork) {
-      mapKey = mapSize = mapView = null;
+      const next = JSON.stringify([unavailable, c?.unread_count, snapshot.summary.complete_inventory,
+        snapshot.hosts.slice(0, 4).map(h => [h.host_id, h.reachable, h.stale]),
+        snapshot.panels.map(p => [p.host_id, state(p)])]);
+      if (!mapView && next === mapKey) return;
+      mapKey = next;
+      mapSize = mapView = null;
       replace(mapHeading, node('h2', '', 'Sessions'), unavailable ? dim('Cito omitted') :
         c?.unread_count ? span('w-violet', c.unread_count + ' unread') : null);
       const sessions = snapshot.hosts.slice(0, 4).map(h => {
@@ -1266,7 +1358,15 @@ export function createWall(context) {
       replace(mapBody, ...(sessions.length ? sessions : [dim('Waiting for host inventory…')]));
       return;
     }
-    if (next !== mapKey) {
+    // Only the Human inbox reads signal previews. Listener bindings, packet
+    // text and telemetry can change independently of the visible rail.
+    const human = actors.find(a => a.kind === 'human');
+    const bound = new Set(actors.map(a => a.panel_key));
+    const next = JSON.stringify([actors, routes, c.unread_count, c.topology_counts?.omitted_active_routes, stale,
+      human && c.signals?.filter(s => s.toActor === human.id).map(s => s.fromActor),
+      snapshot.panels.filter(p => bound.has(p.panel_key)).map(p => [p.panel_key, p.meta?.persona, p.callsign,
+        p.portraitVariant, p.display_state, p.stale, p.repo_name, p.host_id])]);
+    if (!mapView || next !== mapKey) {
       mapKey = next;
       mapSize = null;
       const info = join(count(actors.length, 'actor'), count(routes.length, 'route'),
@@ -1287,18 +1387,19 @@ export function createWall(context) {
   // Long phases, a second row of hosts and the temporary page bar compete
   // for the same space. Size the one shared illustration from the tightest
   // seat, only after a content or geometry change.
-  let measuredScene;
+  let measuredScene, sceneTrim = 0;
   function fitScene() {
     if (!stage.classList.contains('wfeatured') || !stage.clientHeight) return;
     const key = [stageKey, stage.clientHeight, stage.clientWidth];
     if (measuredScene && key.every((value, i) => value === measuredScene[i])) return;
     measuredScene = key;
-    stage.style.setProperty('--trim', '0px');
+    if (sceneTrim) stage.style.setProperty('--trim', '0px');
     let excess = 0;
     for (const work of stage.querySelectorAll('.wlinework')) {
       excess = Math.max(excess, work.scrollHeight - work.clientHeight);
     }
-    if (excess > 1) stage.style.setProperty('--trim', (excess + 2) + 'px');
+    sceneTrim = excess > 1 ? excess + 2 : 0;
+    if (sceneTrim) stage.style.setProperty('--trim', sceneTrim + 'px');
   }
 
   // The host strip can change the floor height. Draw only after it has been
@@ -1309,11 +1410,18 @@ export function createWall(context) {
       workshopKey = null;
       return;
     }
-    const key = [stageKey, mapKey, mapSize, viewportKey, selected?.panel_key];
-    if (workshopKey && key.every((part, i) => part === workshopKey[i])) return;
-    workshopKey = key;
     const c = snapshot.cito;
     const stale = !live() || focus.isCitoUncertain(c);
+    // The rail also shows inbox history and labels. The floor needs only
+    // panel-to-panel routes and clearance for letters under the panorama.
+    const routes = JSON.stringify([
+      c.actors?.map(a => [a.id, a.kind, a.panel_key]),
+      c.routes?.map(r => [r.from, r.to, r.bidirectional, r.recent, Boolean(r.unread)]),
+      stage.classList.contains('wfeatured') && stations.map(station => station.alerts),
+    ]);
+    const key = [stageKey, routes, stale, sceneTrim, mapSize, viewportKey, selected?.panel_key];
+    if (workshopKey && key.every((part, i) => part === workshopKey[i])) return;
+    workshopKey = key;
     context.network.drawWorkshop?.(stage, stale ? { ...c, stale } : c, selected || null);
   }
 
@@ -1524,7 +1632,7 @@ export function createWall(context) {
       mat.classList.remove('wdocked');
       const cast = snapshot.panels.slice(0, 7);
       const key = JSON.stringify([snapshot.panels.length, snapshot.hosts.length,
-        cast.map(p => [p.panel_key, p.meta?.persona, p.portraitVariant])]);
+        cast.map(p => [p.panel_key, p.callsign, p.meta?.persona, p.portraitVariant])]);
       if (key !== ambientKey) {
         ambientKey = key;
         const gallery = div('wambient', flex(...cast.map(p => avatar(p, 'hero', 'sleep'))), node('h1', '', 'All quiet'),

@@ -141,8 +141,8 @@
 }
 .wall .wbookmark > svg.icon { position: relative; width: 65%; height: 45%; margin-top: 23%; stroke-width: 2.2; }
 .wall .wstation .wbookmark { display: none; position: absolute; top: 0; left: .15em; font-size: .7em; z-index: 4; }
-.wall .wfeatured .wstation .wbookmark { left: .76em; font-size: 1.21em; }
-.wall .wfeatured.wcompact .wstation .wbookmark { font-size: 1em; }
+.wall .wfeatured .wstation .wbookmark { left: .76em; font-size: .91em; }
+.wall .wfeatured.wcompact .wstation .wbookmark { font-size: .78em; }
 .wall .wstation.ring .wbookmark, .wall .wstation:focus .wbookmark { display: inline-flex; }
 .wall .wstation.ring, .wall .wstation:focus, .wall .wstation.ring:hover {
   background: transparent;
@@ -199,11 +199,27 @@
 }
 .wall.dark .frame-portrait { --row: var(--night-row); }
 .wall .frame-myth {
-  background-image: var(--figure), var(--frame-landscape);
-  background-size: 520% 208%, auto 205%;
-  background-position: var(--col) var(--half), center top;
+  background-color: var(--tint);
+  background-image: var(--figure);
+  background-size: 500% 200%;
+  background-position: var(--col) var(--half);
 }
-.wall.dark .frame-myth { background-position: var(--col) var(--half), center bottom; }
+.wall .frame-tiny, .wall .frame-child {
+  background-image: var(--frame-mini);
+  background-size: 500% 1400%;
+  background-position: var(--col) var(--mini-day);
+}
+.wall.dark .frame-tiny, .wall.dark .frame-child {
+  background-position: var(--col) var(--mini-night);
+}
+@media (max-width: 2200px) {
+  .wall .wrow .frame-portrait {
+    background-image: var(--frame-mini);
+    background-size: 500% 1400%;
+    background-position: var(--col) var(--mini-day);
+  }
+  .wall.dark .wrow .frame-portrait { background-position: var(--col) var(--mini-night); }
+}
 .wall .wrow .station-pilot > .pilot { width: 100%; height: 100%; }
 .wall .wrow > .frame-portrait { height: 3.65em; }
 .wall .wdense .wrow > .frame-portrait { height: 3.24em; }
@@ -252,6 +268,20 @@
 .wall .whorizon .wflex { gap: .2em; }
 .wall .whorizon .wrecent { order: -1; }
 .wall .whorizon .wnext { font-weight: 600; }
+.wall .wphase-name { overflow-wrap: anywhere; }
+.wall .wparallel { grid-column: 1 / -1; font-size: .95em; gap: .46em; color: var(--accent); }
+.wall .wparallel .wbranch { gap: .3em; }
+.wall .wparallel .wratio { flex: none; font-weight: 700; }
+.wall .wparallel .wbranch + .wbranch { border-left: 1px solid var(--border); padding-left: .46em; }
+.wall .wfeatured .wparallel {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  row-gap: .22em; padding: .08em 0;
+}
+.wall .wfeatured .wparallel > svg { align-self: start; }
+.wall .wfeatured .wparallel > .wratio { grid-column: 3; grid-row: 1; }
+.wall .wfeatured .wparallel .wbranch { grid-column: 2; justify-content: space-between; padding: 0; border: 0; }
+.wall .wsplit-meter .wmeter .wsteps { grid-column-end: 2; }
+.wall .wsplit-meter .wparallel { grid-area: 2 / 2 / 3 / -1; gap: .32em; font-size: .88em; }
 .wall .whorizon:empty, .wall .wmeta:empty, .wall .wresources:empty { display: none; }
 .wall .wstation:not(.plan-owner) .wsubject { display: none; }
 .wall .wmeta { font-size: .92em; color: var(--fg2); grid-column: 1 / -1; }
@@ -271,24 +301,12 @@
 
 /* The foreground is a row of independently addressed cast members. */
 .wall .wfeatured { --scene: max(6em, calc(var(--canvas-height) - var(--trim, 0px))); --canvas-height: 21.45em; --figure-size: 20em; }
-.wall .wfeatured.wpaged:before { top: 2.34em; }
+.wall .wfeatured.wpaged .wmural { top: 2.34em; }
 .wall .wfeatured.wpaged, .wall .wfeatured.has-idle:not(.wcompact) { --canvas-height: 20em; }
 .wall .wdocked .wfeatured.has-idle:not(.wpaged):not(.wcompact) { --canvas-height: 21.45em; }
 .wall .wfeatured .workshop-lines { z-index: 1; }
 .wall .wfeatured .station-pilot { isolation: auto; }
 .wall .wfeatured .station-mail, .wall .wfeatured .wcompanions { z-index: 3; }
-.wall .wfeatured:not(.wguild):after {
-  content: '';
-  pointer-events: none;
-  position: absolute;
-  top: calc(var(--scene) - 3.15em);
-  left: 0; right: 0;
-  height: 3.3em;
-  background: var(--frame-bench) center 68.8% / 100% 440% no-repeat;
-  z-index: 2;
-}
-.wall .wfeatured.wpaged:not(.wguild):after { margin-top: 2.34em; }
-.wall.dark .wfeatured:not(.wguild):after { filter: brightness(.82) saturate(.88); }
 .wall .wstage:not(.wfeatured) .workshop-link { stroke-width: .055em; opacity: .32; }
 .wall .wstage:not(.wfeatured) .workshop-link:not(.past) > path:first-child { stroke-dasharray: 6 5; }
 .wall .wstage:not(.wfeatured) .workshop-link.linked,
@@ -296,8 +314,14 @@
 .wall .wstage:not(.wfeatured) .workshop-arrow { stroke-width: .12em; }
 .wall .wfeatured[data-size="4"] { --canvas-height: 17.9em; --figure-size: 16.1em; }
 .wall .wfeatured[data-size="5"] { --canvas-height: 16em; --figure-size: 12.87em; }
-.wall .wfeatured:before {
-  content: '';
+.wall .wmural {
+  --wood: #173c40;
+  --brass: #ce9754;
+  --edge: #f7d893;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  z-index: 0;
   position: absolute;
   left: 0;
   right: 0;
@@ -307,10 +331,68 @@
   border-bottom: .21em solid var(--gold);
   pointer-events: none;
 }
-.wall.dark .wfeatured:before { background-position: center bottom; }
-.wall .wfeatured.wguild:before { background: var(--frame-guild-day) center / 100% 100% no-repeat; }
-.wall.dark .wfeatured.wguild:before { background-image: var(--frame-guild-night); }
-.wall .wfeatured.wguild .station-pilot > .frame-portrait { background-image: none; }
+.wall.dark .wmural { background-position: center bottom; --wood: #101f30; --brass: #c69853; --edge: #fbd991; }
+.wall .wmural .wcarving {
+  position: absolute; top: 0; left: 0; width: calc(var(--scene) * .64); height: 100%;
+  z-index: 3; pointer-events: none;
+}
+.wall .wmural .east { left: auto; right: 0; transform: scaleX(-1); }
+.wall .wfeatured[data-print=""] .wmural:before,
+.wall .wfeatured[data-print=""] .wmural:after {
+  position: absolute; left: 0; right: 0; content: ''; z-index: 3;
+  display: block; border-bottom: 1px solid var(--edge);
+}
+.wall .wfeatured[data-print=""] .wmural:before { top: 0; height: .18em; background: var(--wood); }
+.wall .wfeatured[data-print=""] .wmural:after {
+  bottom: 0; height: .39em;
+  background: linear-gradient(var(--edge) 14%, var(--brass) 14%, var(--brass) 32%, var(--wood) 32%);
+}
+/* The fixed panorama has no transparent cells. Trace its three figures in
+   place so a lifted layer samples the same plate, including the night sky. */
+.wall .wguild .wmural { --print: var(--frame-guild-day); background: var(--print) center / 100% 100% no-repeat; }
+.wall.dark .wguild .wmural { --print: var(--frame-guild-night); }
+.wall .wguild .wmural .wfigure { height: 100%; margin: 0; transform-origin: 50% 91%; }
+.wall .wguild .wfigure > .frame-portrait { display: none; }
+.wall .wguild .lifted > .frame-portrait {
+  display: block;
+  width: 125%; left: -12.5%;
+  background-image: var(--print);
+  background-position: var(--slice) center;
+  background-size: 240% 100%;
+  clip-path: var(--outline);
+}
+.wall .wguild .wfigure:nth-child(1) {
+  --slice: -7.14286%;
+  --outline: polygon(
+    10% 60.8%, 13.8% 56.8%, 18.8% 46.1%, 26.4% 46%, 34.1% 41.7%, 44.1% 43.9%, 42.7% 41.2%,
+    27.2% 33.8%, 30.3% 30.4%, 40.1% 28.9%, 45.2% 29.1%, 45.1% 23.9%, 39.6% 21%, 30.8% 22.1%,
+    39.4% 16%, 44.4% 16.4%, 50.1% 15.5%, 61% 21.7%, 64.8% 26%, 67.3% 32%, 68.8% 37.7%,
+    83.3% 49.9%, 72.5% 51.9%, 63.7% 51.8%, 63.4% 54%, 59.1% 57.5%, 55.4% 53.6%, 53.4% 53.9%,
+    54.9% 57.5%, 58.5% 59.4%, 59.4% 63.1%, 64% 58.4%, 69.3% 60.5%, 71.1% 64.5%, 70.9% 67.1%,
+    68.6% 66.9%, 63.7% 69.8%, 59.5% 70.7%, 62.8% 75.6%, 66.2% 79.4%, 67.9% 83.4%, 59.6% 83.6%,
+    50.4% 87.8%, 34.6% 93.9%, 33.2% 89.6%, 24.8% 88.1%, 10% 85.6%);
+}
+.wall .wguild .wfigure:nth-child(2) {
+  --slice: 50%;
+  --outline: polygon(
+    -0.2% 72.1%, -3.9% 68.4%, -2.5% 64.1%, 6.5% 63%, 2.7% 58.4%, 6.4% 54%, 12.9% 52.6%,
+    15.5% 47.7%, 21.5% 43.1%, 27.8% 42.1%, 30.4% 41.2%, 28.7% 38.8%, 34.5% 39.2%, 30.1% 35.6%,
+    33.2% 35.2%, 29.6% 26.9%, 37.7% 29.1%, 40.5% 25.4%, 39.4% 23.5%, 43.8% 23.2%, 45% 15.6%,
+    50.6% 21.7%, 53.1% 21.4%, 55.3% 16.3%, 57% 26%, 60.5% 31.5%, 60.4% 34.7%, 63.7% 32.6%,
+    60.9% 39.8%, 62.5% 42.8%, 67.7% 46.1%, 69.2% 48.6%, 76% 53%, 79.5% 62%, 85% 69.8%,
+    90.3% 69.1%, 94% 76.7%, 91.3% 83%, 86.5% 84.3%, 92.2% 88.7%, 95.4% 96.1%, 74.9% 96%,
+    72.7% 96.8%, 58.1% 95.9%, 35.1% 96.3%, 20.8% 96%, 15.1% 89.8%, 15% 73.8%, 5.9% 70.4%);
+}
+.wall .wguild .wfigure:nth-child(3) {
+  --slice: 107.14286%;
+  --outline: polygon(
+    13.1% 96.5%, 12.3% 89.6%, 6.8% 84.3%, 12.5% 76.2%, 12.2% 70.3%, 8.7% 64.6%, 7.3% 57.5%,
+    11.9% 47.4%, 18.6% 42.7%, 21.3% 42.7%, 25.4% 40.1%, 30.2% 41.4%, 36.1% 33%, 43% 38.4%,
+    46.5% 41.9%, 47.7% 36.9%, 43.9% 33%, 44.7% 29.1%, 48.9% 28%, 50.6% 24.2%, 57.7% 23.5%,
+    65% 26.5%, 69.7% 32%, 69.9% 40.9%, 73.6% 42.1%, 79% 47.9%, 83.5% 52.2%, 90% 58.7%,
+    90% 87.2%, 77% 88.1%, 75.1% 94.9%, 62.4% 93.5%, 64.3% 88.8%, 57.4% 84.8%, 33.1% 84.9%,
+    19.9% 86.3%, 15.4% 89.1%, 19.5% 96.1%);
+}
 .wall .wfeatured .wstation {
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: .56em;
@@ -329,10 +411,29 @@
 .wall .wfeatured .wstation.ring, .wall .wfeatured .wstation:hover { background: transparent; }
 .wall .wfeatured .wagent { display: grid; grid-template-columns: minmax(0,1fr); gap: 1.3em; }
 .wall .wfeatured .station-pilot { width: 100%; height: var(--scene); display: flex; align-items: flex-end; justify-content: center; }
-.wall .wfeatured .station-pilot > .frame-portrait {
-  flex: none;
-  width: var(--figure-size); height: var(--figure-size);
-  max-height: calc(100% - 1.6em);
+.wall .wfigure {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: min(var(--figure-size), 88%);
+  margin-bottom: -.24em;
+  transform-origin: 50% 100%;
+}
+.wall .wfigure:nth-child(even) { z-index: 1; height: min(calc(var(--figure-size) - .43em), 82%); }
+.wall .wfeatured[data-print=""][data-size="5"] .wfigure:nth-child(3) { height: 89%; }
+.wall .wfeatured[data-print=""][data-size="5"] .wfigure:nth-child(2) { height: 84%; }
+.wall .wfigure.turned > .frame-portrait { transform: scaleX(-1); }
+.wall .wmural .wfigure.lifted {
+  z-index: 2;
+  transform: translateY(-.21em) scale(1.045);
+  filter: drop-shadow(.23em .32em .19em rgba(20, 15, 10, .48));
+}
+.wall .wmural .wfigure.stale { opacity: .68; }
+.wall .wfigure > .frame-portrait {
+  position: absolute;
+  bottom: 0;
+  width: 116%; left: -8%;
+  height: 100%;
   background-color: transparent;
   background-image: var(--figure);
   background-size: 500% 200%;
@@ -340,17 +441,119 @@
   border-radius: 0;
   border: none;
   outline: 0;
-  clip-path: inset(1% 2% 1% 2%);
-  -webkit-mask-image: linear-gradient(90deg, transparent 2%, #000 9%, #000 91%, transparent 98%);
-  mask-image: linear-gradient(90deg, transparent 2%, #000 9%, #000 91%, transparent 98%);
-  margin-bottom: 1.6em;
+  clip-path: var(--profile, polygon(2% 1%, 98% 1%, 98% 50%, 96% 59%, 97% 66%,
+    95% 72%, 98% 83%, 97% 89%, 91% 99%, 7% 99%, 3% 92%, 2% 84%, 5% 73%, 3% 66%, 2% 58%));
 }
-.wall .wfeatured[data-size="1"] .station-pilot > .frame-portrait,
-.wall .wfeatured[data-size="2"] .station-pilot > .frame-portrait {
-  -webkit-mask-image: radial-gradient(ellipse 52% 84% at 50% 60%, #000 73%, transparent 99%);
-  mask-image: radial-gradient(ellipse 52% 84% at 50% 60%, #000 73%, transparent 99%);
+/* Retain the ink at the cloth, hair and wing edges where a square plate ends.
+   The silhouettes sit on one landscape, including when the focus changes. */
+.wall .wfigure [data-cast="0"] {
+  --profile: polygon(39% 1%, 59% 1%, 61% 14%, 69% 23%, 75% 24%, 69% 34%, 83% 41%,
+    81% 47%, 92% 51%, 98% 67%, 99% 83%, 97% 87%, 99% 98%, 4% 98%, 1.5% 92%, 3% 82%,
+    8% 74%, 2% 75%, 5% 67%, 1.5% 69%, 3% 61%, 2% 59%, 6% 53%, 11% 50%, 9% 47%,
+    14% 41%, 24% 40%, 14% 32%, 23% 30%, 18% 16%, 28% 20%, 36% 15%);
 }
-.wall.dark .wfeatured .station-pilot > .frame-portrait { filter: brightness(.94) saturate(1.15); }
+.wall .wfigure [data-cast="4"] {
+  --profile: polygon(6% 10%, 20% 4%, 40% 1%, 57% 11%, 63% 24%, 74% 32%, 93% 46%, 89% 49%,
+    80% 49%, 84% 65%, 97% 77%, 97% 99%, 6% 99%, 3% 94%, 1.5% 88%, 2% 79%, 6% 73%,
+    2% 74%, 3% 66%, 5% 61%, 2% 62%, 4% 54%, 12% 47%, 18% 46%, 20% 42%, 28% 43%,
+    27% 38%, 4% 28%, 8% 24%, 19% 22%, 35% 21%, 32% 13%, 21% 10%, 5% 13%);
+}
+.wall .wfigure [data-cast="31"] {
+  --profile: polygon(3% 1%, 98% 1%, 98% 50%, 99% 70%, 96% 76%, 98% 98%, 6% 98%,
+    2% 85%, 5% 73%, 2% 76%, 3% 66%, 7% 58%, 2% 60%, 4% 53%, 10% 47%, 2% 49%,
+    4% 44%, 2% 44%, 5% 38%, 13% 33%, 7% 32%, 2% 28%);
+}
+.wall .wfigure [data-cast="38"] {
+  --profile: polygon(4% 1%, 98% 1%, 98% 32%, 96% 43%, 98% 54%, 91% 62%, 96% 72%,
+    98% 88%, 96% 99%, 5% 99%, 4% 90%, 6% 79%, 3% 72%, 3% 63%, 5% 57%,
+    12% 53%, 3% 55%, 8% 49%, 3% 50%, 8% 43%, 15% 42%, 7% 39%, 2% 41%,
+    6% 35%, 14% 33%, 7% 31%, 2% 34%, 4% 29%, 10% 26%, 3% 23%, 2% 18%, 9% 21%, 5% 15%);
+}
+.wall .wfigure [data-cast="39"] {
+  --profile: polygon(2% 2%, 98% 1%, 97% 26%, 94% 44%, 98% 45%, 95% 72%, 98% 82%,
+    96% 99%, 8% 99%, 3% 92%, 5% 81%, 2% 83%, 6% 72%, 2% 73%, 4% 64%, 12% 55%, 5% 44%, 2% 29%);
+}
+.wall .wfeatured[data-size="1"] .wfigure, .wall .wfeatured[data-size="2"] .wfigure { flex: 0 1 calc(var(--scene) * .86); }
+.wall .wfeatured[data-size="1"] .wmural, .wall .wfeatured[data-size="2"] .wmural { justify-content: center; }
+/* The work surface starts 64% down the painting. Hands and instruments
+   land on the paper at different depths, independently of the name row. */
+.wall .wtable .wmural {
+  background: var(--frame-atelier-day) center / 100% 100% no-repeat;
+  justify-content: center;
+}
+.wall.dark .wtable .wmural { background-image: var(--frame-atelier-night); }
+.wall .wtable.wcompact { --canvas-height: 20.2em; }
+.wall .wtable[data-size="5"] { --canvas-height: 18.6em; }
+.wall .wtable .wmural:after {
+  position: absolute;
+  content: '';
+  bottom: 0; left: 0; width: 100%; height: 20%;
+  background: var(--frame-tools) center bottom / 100% 100% no-repeat;
+  z-index: 3;
+}
+.wall .wtable .wmural .wfigure {
+  height: 82%;
+  margin-bottom: calc(var(--scene) * .09);
+  max-width: calc(var(--scene) * .84);
+}
+.wall .wtable .wmural .wfigure[data-artist="1"],
+.wall .wtable .wmural .wfigure[data-artist="35"] {
+  height: 81%;
+  margin-bottom: calc(var(--scene) * .135);
+}
+.wall .wtable .wmural .wfigure[data-artist="4"] {
+  height: 86%;
+  margin-bottom: calc(var(--scene) * .092);
+}
+.wall .wtable .wmural .wfigure[data-artist="5"] {
+  height: 83%;
+  margin-bottom: calc(var(--scene) * .055);
+}
+.wall .wtable .wmural .wfigure:nth-child(even) { z-index: 0; }
+/* Very tall work summaries can reduce illustration height. Each artisan
+   must still sit over the corresponding hit target and callsign. */
+.wall .wtable[data-size="2"] .wmural .wfigure { min-width: 24%; }
+.wall .wtable[data-size="3"] .wmural .wfigure { min-width: 26%; }
+.wall .wtable[data-size="4"] .wmural .wfigure { min-width: 21%; }
+.wall .wtable[data-size="5"] .wmural .wfigure { min-width: 18%; }
+.wall .wtable .wmural .wfigure[data-artist="1"],
+.wall .wtable .wmural .wfigure[data-artist="5"] { z-index: 1; }
+.wall .wtable .wmural .wfigure.lifted {
+  z-index: 2;
+  transform: translateY(-1%);
+  filter: none;
+}
+.wall .wtable .wmural .wfigure:before {
+  content: '';
+  position: absolute;
+  left: -50%; right: -50%; margin: auto; bottom: -1%;
+  width: 118%; max-width: var(--scene); height: 13%;
+  background: radial-gradient(ellipse, rgba(61,25,8,.62), rgba(73,32,8,.24) 53%, transparent 71%);
+}
+.wall .wtable .wmural .wfigure > .frame-portrait {
+  width: 110%; max-width: calc(var(--scene) * .95);
+  left: -50%; right: -50%; margin: auto;
+  filter: drop-shadow(.04em .16em .065em rgba(45,22,9,.59));
+  background: var(--artisan) var(--offset) center / var(--spread) 100% no-repeat;
+  clip-path: none;
+}
+.wall .wtable[data-size="5"] .wmural .wfigure > .frame-portrait { width: 119%; }
+/* Resize the absolute ink layer from the source. Scaling an already
+   shadowed bitmap with a second filter softens faces on TV engines. */
+.wall .wtable .wmural .wfigure.lifted > .frame-portrait {
+  width: 114%; max-width: calc(var(--scene) * .985); height: 103.5%;
+  filter: drop-shadow(.19em .4em .17em rgba(20,15,10,.62));
+}
+.wall .wtable[data-size="5"] .wmural .wfigure.lifted > .frame-portrait { width: 123%; }
+.wall .wstage:not(.wfeatured) .wstation.ring .station-pilot > .frame-portrait {
+  transform: translateY(-.08em) scale(1.06);
+  filter: drop-shadow(.08em .16em .12em rgba(28, 18, 12, .4));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wall:not(.paused) .wfigure, .wall:not(.paused) .wstation .station-pilot > .frame-portrait {
+    transition: transform .17s ease-out;
+  }
+}
 .wall .wfeatured .station-mail { right: 50%; transform: translateX(50%); bottom: -.89em; font-size: 1.12em; }
 .wall .wfeatured .wcompanions { left: .25em; bottom: -.48em; }
 .wall .wfeatured .wcompanions .pilot { width: 1.98em; height: 1.98em; }
@@ -505,6 +708,8 @@
 .wall .wstation.wmini .wsub { font-size: .83em; }
 .wall .wstation.wmini .wstrong { font-size: 1.12em; }
 .wall .wstation.wmini .wresources { font-size: .8em; }
+.wall .wstation.wshort .wsplit-meter { row-gap: .04em; line-height: 1.08; }
+.wall .wstation.wshort .wsplit-meter .wstatement { line-height: 1.12; }
 .wall .wstation.wshort .wrepo, .wall .wstation.wshort .wowner, .wall .wstation.wshort .wrole { max-width: 5.8em; }
 .wall .wstation .wowner { max-width: 6.45em; }
 .wall .wfeatured .wstate { justify-self: end; }
@@ -524,10 +729,10 @@
 .wall .wdocked .wstage { margin-bottom: -3.38em; }
 .wall .wdocked .widle { width: 50%; height: 100%; border-top: 1px solid var(--border); }
 .wall .wdocked .widle, .wall .overview .widle { font-size: .96em; background: transparent; border-radius: 0; padding: 0; gap: .7em; }
-.wall .wdocked .widle .idle-agent { font-family: var(--font-serif); max-width: 16%; }
-.wall .wdocked .widle .idle-agent .pilot:not(:only-child) { display: none; }
-.wall .widle .idle-agent { overflow: hidden; }
-.wall .widle .idle-agent .pilot:only-child { display: block; }
+.wall .widle .idle-agent { font-family: var(--font-serif); overflow: hidden; max-width: none; min-width: 1.75em; }
+.wall .wdocked .widle { gap: .48em; }
+.wall .wdocked .widle .idle-agent { font-size: .91em; }
+.wall .widle .idle-agent .pilot { display: block; opacity: .92; width: 1.75em; height: 1.75em; }
 .wall .wfoot { font-size: .78em; bottom: -.67em; z-index: 5; }
 .wall .wfoot .wkeys { gap: .94em; }
 .wall.wall-dim .frame-portrait, .wall [data-pose="stale"], .wall [data-pose="sleep"] { opacity: .64; }

@@ -7,7 +7,7 @@ export function curateIntent(prompt) {
 }
 
 // Inspect, Plan and Pulse share one Workbench and retain their own render state.
-export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canvasWidgets,
+export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canvasWidgets, phaseHorizon,
   createStatusIcon, normalizePanelBindings, focusAt, viewButton, onChange }) {
   const { personaArchetype, personaRoleClass, formatRoleLabel } = persona;
   const { spriteDataUrl, paintSeismograph } = canvasWidgets;
@@ -84,20 +84,21 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
 
   function forwardHorizon(plan) {
     const active = plan.active;
-    const pipeline = records(plan.pipeline).filter(({ status }) => status !== 'done');
-    const index = pipeline.findIndex(({ id }) => id === active?.id);
-    const unlisted = amount(plan.more_phases);
-    const other = pipeline.length - Number(index >= 0) + unlisted;
+    const { parallel = [], parallelExtra = 0, future, other, extra } = phaseHorizon(plan);
+    const open = future.length + other.length + extra;
+    const running = parallel.length + parallelExtra;
+    const parallelLabel = running && active ? ` · +${running} parallel` : parallelExtra ? ` · ${running} in progress` : '';
+    const summary = { open, parallel, parallelExtra, parallelLabel };
     // The producer limits its pipeline to the first unfinished phases. When the
     // active phase falls outside that slice, those omitted phases are not all ahead.
-    if (active && index < 0 && unlisted > 0) {
+    if (active && extra && !records(plan.pipeline).some(({ id }) => id === active.id)) {
       const trail = records(plan.phases);
       const at = trail.findIndex(({ id }) => id === active.id);
-      if (at < 0) return { upcoming: [], ahead: 0, other: Math.max(0, other - 1) };
-      const prior = trail.slice(0, at).filter(({ status }) => status !== 'done').length;
-      return { upcoming: [], ahead: Math.max(0, other - prior - 1), other: Math.max(0, other - 1) };
+      const prior = trail.slice(0, at).filter(({ id, status }) =>
+        status !== 'done' && status !== 'completed' && !parallel.some((p) => p.id === id)).length;
+      return { ...summary, upcoming: [], ahead: at < 0 ? 0 : Math.min(extra, Math.max(0, open - prior)) };
     }
-    return { upcoming: pipeline.slice(index + 1), ahead: unlisted, other };
+    return { ...summary, upcoming: active ? future : other, ahead: extra };
   }
 
   function planProgress(plan, state) {
@@ -111,8 +112,8 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
     const done = amount(active?.done ?? plan.rem_done_steps ?? plan.done_steps);
     const total = active?.total ?? plan.rem_total_steps ?? plan.total_steps;
     if (!Number.isFinite(total)) return;
-    const { other } = forwardHorizon(plan);
-    const suffix = active ? ` · ${other ? `+${other}p` : 'final'}` : '';
+    const { open, parallelLabel } = forwardHorizon(plan);
+    const suffix = parallelLabel || (active ? ` · ${open ? `+${open}p` : 'final'}` : '');
     return [done, active?.claimed ?? plan.rem_claimed_steps, total, `${active?.id ? `${active.id} · ` : ''}${done}/${total}${suffix}`, false, Boolean(active)];
   }
 
@@ -145,6 +146,12 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
     for (const phase of [...(rich || !legacy.length ? pipeline : []), ...(active ? [active] : [])]) {
       phases.set(phase.id, { ...phases.get(phase.id), ...phase });
     }
+    const horizon = forwardHorizon(plan);
+    const { parallelLabel, parallelExtra } = horizon;
+    // Keep legacy phase labels and prefer the producer's original status.
+    if (rich) for (const phase of horizon.parallel) {
+      phases.set(phase.id, { ...phases.get(phase.id), ...phase, status: phase.status || 'in_progress' });
+    }
     const rows = [...phases.values()];
     const heading = plan.project ? `Plan · ${plan.project}` : 'Plan';
     if (compact) {
@@ -152,10 +159,10 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
       const done = phase?.done ?? phase?.done_steps ?? plan.rem_done_steps;
       const total = phase?.total ?? phase?.total_steps ?? plan.rem_total_steps;
       const name = element('h4', plan.complete ? `${heading} ✓` :
-        `${heading}${phase ? ` · ${phaseLabel(phase)}` : ''}${Number.isFinite(total) ? ` · ${amount(done)}/${total}` : ''}`);
+        `${heading}${parallelLabel}${phase ? ` · ${phaseLabel(phase)}` : ''}${Number.isFinite(total) ? ` · ${amount(done)}/${total}` : ''}`);
       oneLine(name);
       fragment.append(name, meter(done, phase?.claimed ?? plan.rem_claimed_steps, total));
-      if (horizonLimit >= 0) fragment.append(horizonContent(plan, horizonLimit));
+      if (horizonLimit >= 0) fragment.append(horizonContent(plan, horizon, horizonLimit));
       return fragment;
     }
     fragment.append(element('h3', heading), element('p', plan.complete ? 'Plan complete' :
@@ -172,13 +179,14 @@ export function createWorkbench({ tv, workbench, ui, panelLabels, persona, canva
       list.append(row);
     }
     if (rows.length) fragment.append(list);
-    fragment.append(horizonContent(plan));
+    if (parallelExtra) fragment.append(element('p',
+      `+${parallelExtra} in progress · Details omitted from this snapshot`, 'muted'));
+    fragment.append(horizonContent(plan, horizon));
     return fragment;
   }
 
-  function horizonContent(plan, limit = Infinity) {
+  function horizonContent(plan, { upcoming, ahead }, limit = Infinity) {
     const fragment = document.createDocumentFragment();
-    const { upcoming, ahead } = plan.complete ? { upcoming: [], ahead: 0 } : forwardHorizon(plan);
     const shown = upcoming.slice(0, limit);
     const hidden = ahead + upcoming.length - shown.length;
     if (shown.length || hidden > 0) {

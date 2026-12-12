@@ -13,24 +13,60 @@ export function planKey(panel) {
   );
 }
 
+const finished = (phase) => phase.status === 'done' || phase.status === 'completed';
+
+// Partial progress alone cannot distinguish running work from a paused queue.
+export function phaseInProgress(phase) {
+  return !finished(phase) && (phase.status === 'in_progress' || phase.status === 'active' ||
+    phase.status === 'claimed' || (Number.isSafeInteger(phase.claimed) && phase.claimed > 0));
+}
+
 export function phaseHorizon(plan) {
+  const future = [], other = [], parallel = [];
+  if (plan.complete) return { future, other, extra: 0 };
+  const pipeline = rows(plan.pipeline);
   const seen = new Set();
-  const open = rows(plan.pipeline).filter((p) => {
-    if (!p.id || p.status === 'done' || seen.has(p.id)) return false;
-    seen.add(p.id);
-    return true;
-  });
-  const index = open.findIndex((p) => p.id === plan.active?.id);
+  const active = plan.active?.id;
+  let passed = false;
+  for (const phase of pipeline) {
+    if (!phase.id || seen.has(phase.id)) continue;
+    seen.add(phase.id);
+    if (finished(phase)) continue;
+    if (phase.id === active) passed = true;
+    else if (phaseInProgress(phase)) parallel.push(phase);
+    else (passed ? future : other).push(phase);
+  }
+  // The OSC pipeline is a prefix. New producers retain overflow work, and
+  // older ones sometimes expose its status only in the phase history.
+  let outside = plan.active && !passed ? 1 : 0;
+  for (const phase of [...rows(plan.parallel), ...rows(plan.phases)]) {
+    if (!phase.id || phase.id === active || seen.has(phase.id) || !phaseInProgress(phase)) continue;
+    seen.add(phase.id);
+    parallel.push(phase);
+    outside++;
+  }
+  // An omitted concurrent phase is already included in more_phases.
+  // Legacy senders provide no breakdown of that aggregate.
+  const parallelExtra = Number.isSafeInteger(plan.parallel_count)
+    ? Math.max(0, plan.parallel_count - parallel.length) : 0;
+  const extra = Math.max(0, (plan.more_phases || 0) - outside - parallelExtra);
+  // A legacy prefix can stop at the lead. Its remaining-step counter still
+  // proves work elsewhere, but cannot identify or count the running phases.
+  const claimed = plan.active?.claimed;
+  const otherClaims = extra && !parallel.length && plan.parallel_count == null &&
+    Number.isSafeInteger(claimed) && claimed >= 0 && Number.isSafeInteger(plan.rem_claimed_steps) &&
+    plan.rem_claimed_steps > claimed ? plan.rem_claimed_steps - claimed : 0;
   return {
-    future: index < 0 ? [] : open.slice(index + 1),
-    other: index < 0 ? open : open.slice(0, index),
-    extra: Math.max(0, (plan.more_phases || 0) - (plan.active && index < 0 ? 1 : 0)),
+    ...(parallel.length ? { parallel } : {}),
+    ...(parallelExtra ? { parallelExtra } : {}),
+    ...(otherClaims ? { otherClaims } : {}),
+    future, other, extra,
   };
 }
 
 function phases(plan) {
   const known = new Map();
-  for (const phase of [...rows(plan.phases), ...rows(plan.pipeline), plan.active]) {
+  for (const phase of [...rows(plan.phases), ...rows(plan.parallel), ...rows(plan.pipeline), plan.active]) {
     if (phase?.id && phase.status) known.set(phase.id, phase);
   }
   return known;

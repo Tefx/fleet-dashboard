@@ -34,7 +34,7 @@ class Element {
       toggle: (name, value) => value ? this.classes.add(name) : this.classes.delete(name),
     };
   }
-  set textContent(text) { this.children = []; this.text = text; }
+  set textContent(text) { this.children = []; this.text = text; this.writes = (this.writes || 0) + 1; }
   get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
   setAttribute(name, value) {
     if (name === 'class') this.className = value;
@@ -113,6 +113,19 @@ test('all 21 role IDs have distinct drawings, readable labels and safe fallback 
   assert.equal(roleName('orchestrator'), 'Orchestrator');
   assert.equal(roleName('custom-role'), 'custom-role');
   assert.equal(roleName(), 'Agent');
+});
+
+test('Delegated personas use the final filename for both the role label and drawing', () => {
+  for (const [input, id, title] of [
+    ['agent -> roles/VECTL-ORCHESTRATOR.md', 'vectl-orchestrator', 'Orchestrator'],
+    ['vectl-orchestrator -> roles/architect.md', 'software-architect', 'Architect'],
+    ['roles\\FORGEMASTER.MD', 'forgemaster', 'Forgemaster'],
+    ['roles/agent -> roles/general.md', 'general', 'General'],
+  ]) {
+    assert.equal(portraitId({ meta: { persona: input } }), id);
+    assert.equal(roleName(input), title);
+  }
+  assert.equal(portraitId({ persona: 'roles/architect.md.backup' }), 'unassigned');
 });
 
 test('portraits follow display state, legacy state, subagent thinking, staleness and explicit previews', t => {
@@ -223,6 +236,56 @@ test('session variants are independent of sort, status, callsign changes and mut
   assert.ok(avatar(original[0]).querySelector('.agent-face'));
   assert.ok(avatar(original[1]).querySelector('[fill="#f44136"]'));
   assert.ok(avatar(original[2]).querySelector('.bust').children[0].getAttribute('fill').startsWith('hsl('));
+});
+
+test('a guide alias opens the canonical profile and refreshes live names without replacing controls', t => {
+  const root = setup(t);
+  const location = new URL('https://rex.example.com/?view=crew&portrait=architect&pose=working&token=sample%2Btoken');
+  document.defaultView = {
+    location,
+    history: { replaceState(_state, _title, href) { location.href = href; } },
+  };
+  let panels = [];
+  const cleanup = mountGuide({ root, personas, panels: () => panels, ico: () => new Element('svg') });
+  const dialog = root.querySelector('.role-sheet5');
+  assert.equal(dialog.getAttribute('aria-label'), 'Architect');
+  assert.equal(location.searchParams.get('portrait'), 'software-architect');
+  assert.equal(location.searchParams.get('token'), 'sample+token');
+  assert.equal(location.searchParams.get('pose'), 'working');
+  const list = dialog.querySelector('.guide-sessions');
+  assert.equal(list.textContent, '');
+  const pose = dialog.querySelector('[data-pose-choice="thinking"]');
+  pose.click();
+  const portrait = dialog.querySelector('.pilot');
+  panels = [
+    { callsign: 'Sira', meta: { persona: 'roles/software-architect.md' } },
+    { callsign: 'Daedalus', meta: { persona: 'architect' } },
+    { callsign: 'Cyrus', meta: { persona: 'orchestrator' } },
+  ];
+  cleanup.update();
+  assert.equal(list.textContent, 'Fleet sessions · Daedalus, Sira');
+  panels.reverse();
+  cleanup.update();
+  assert.equal(list.writes, 1);
+  panels[1].callsign = '<alice>';
+  cleanup.update();
+  assert.equal(list.textContent, 'Fleet sessions · <alice>, Sira');
+  assert.equal(list.children.length, 0);
+  assert.equal(root.querySelector('.role-sheet5'), dialog);
+  assert.equal(dialog.querySelector('.pilot'), portrait);
+  assert.equal(document.activeElement, pose);
+  assert.equal(location.searchParams.get('pose'), 'thinking');
+  panels = [];
+  cleanup.update();
+  assert.equal(list.textContent, '');
+  root.querySelector('[aria-label="Close profile"]').click();
+  panels = [{ callsign: 'Sira', persona: 'architect' }];
+  cleanup.update();
+  assert.equal(list.textContent, '');
+  assert.equal(document.activeElement.dataset.portrait, 'software-architect');
+  assert.equal(location.searchParams.has('portrait'), false);
+  cleanup();
+  assert.equal(root.children.length, 0);
 });
 
 test('guide filters, dialog navigation, state changes, size comparisons and quiz work without a hub', t => {

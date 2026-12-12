@@ -6,14 +6,19 @@ import { promisify, stripVTControlCharacters } from 'node:util';
 import { clipUtf8, preview as c7Preview, previewIdentity, stripLegacyToolEmoji } from '../src/core/c7-redact.mjs';
 import { normalizeCitoReceipt } from '../src/core/cito-model.mjs';
 import { validHostSys } from '../src/core/host-sys.mjs';
+import { phaseInProgress } from '../src/core/plan-history.mjs';
 import { personaIcon } from '../src/core/persona.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
 
-export const BRIDGE_BUILD = '0.11.0';
+export const BRIDGE_BUILD = '0.12.1';
 const MAX_RECORD_BYTES = 1_800;
 const MAX_PLAN_BYTES = 16 * 1024 * 1024;
 const PULSE_MS = 5_000;
 const TRAIL_LIMIT = 8;
+const PIPELINE_LIMIT = 6;
+// Bound sanitization and wire fitting even for plans with thousands of
+// phases. Still count every distinct running ID before fitting the record.
+const PARALLEL_LIMIT = 16;
 const GIT_COOLDOWN_MS = 10_000;
 const GIT_PULSE_MS = 30_000;
 const gitExec = promisify(execFile);
@@ -49,8 +54,10 @@ function structured(id, app, payload, reductions = [], title, progress) {
     if (bytes(out) <= MAX_RECORD_BYTES) break;
     const key = typeof reduction === 'string' ? reduction : reduction.key;
     if (key) {
-      if (!payload[key]) continue;
-      payload[key] = typeof reduction === 'string' ? '' : clipUtf8(payload[key], reduction.limit);
+      const target = reduction.target ?? payload;
+      if (target[key] == null) continue;
+      target[key] = typeof reduction === 'string' ? '' :
+        reduction.limit === 0 ? undefined : clipUtf8(target[key], reduction.limit);
       out = encode();
     } else {
       const { rows = reduction, min = 0 } = reduction;
@@ -185,9 +192,11 @@ function projectPlan(source, claims = new Map()) {
     if (p.status === 'pending' && p.claimed) p.status = 'in_progress';
   }
   const remaining = phases.filter((p) => p.status !== 'done');
-  const selected = remaining.find((p) => p.status === 'in_progress' || p.claimed) ??
+  const selected = remaining.find(phaseInProgress) ??
     remaining.find((p) => p.status === 'pending') ?? remaining[0];
   const pipeline = [];
+  const parallel = [];
+  const running = new Set();
   const trail = [];
   const longPlan = phases.length > TRAIL_LIMIT;
   // The hub observes open → done transitions by ID. A finished phase drops
@@ -206,18 +215,22 @@ function projectPlan(source, claims = new Map()) {
   let activePhase;
   let last_phase = null;
   for (const p of phases) {
-    const inPipeline = p.status !== 'done' && pipeline.length < 6;
+    const inPipeline = p.status !== 'done' && pipeline.length < PIPELINE_LIMIT;
+    const executing = phaseInProgress(p);
+    const concurrent = executing && p !== selected && !running.has(p.id) && parallel.length < PARALLEL_LIMIT;
+    if (executing) running.add(p.id);
     const inTrail = trail.length < TRAIL_LIMIT && (!longPlan || p.status !== 'done');
-    if (!inTrail && !inPipeline && p !== selected && p !== tail) continue;
+    if (!inTrail && !inPipeline && !concurrent && p !== selected && p !== tail) continue;
     const id = previewIdentity(p.id, 128);
     if (!id) continue;
     const status = preview(p.status, 24);
     if (inTrail) trail.push({ id, status, total_steps: p.steps.length, done_steps: p.done });
-    if (inPipeline || p === selected || p === tail) {
+    if (inPipeline || concurrent || p === selected || p === tail) {
       const name = preview(p.name, 48);
       const total = p.steps.length;
       const row = { id, name, status, done: p.done, claimed: p.claimed, total };
       if (inPipeline) pipeline.push(row);
+      if (concurrent) parallel.push(row);
       if (p === selected) activePhase = row;
       if (p === tail) last_phase = { id, name, done: p.done, total };
     }
@@ -249,7 +262,8 @@ function projectPlan(source, claims = new Map()) {
     total_steps: sum(phases, countSteps), done_steps: sum(phases, (p) => p.done),
     rem_total_steps: sum(remaining, countSteps), rem_done_steps: sum(remaining, (p) => p.done),
     rem_claimed_steps: sum(remaining, (p) => p.claimed), more_phases: remaining.length - pipeline.length,
-    pipeline, active, last_phase, phases: trail,
+    parallel_count: running.size - Number(Boolean(active && running.has(active.id))),
+    pipeline, parallel, active, last_phase, phases: trail,
   };
 }
 
@@ -568,18 +582,35 @@ async function sampleGit(cwd, run, signal) {
 
 function planFrame(plan) {
   const phases = [...plan.phases];
-  const pipeline = [...plan.pipeline];
+  // Label reductions must never modify the cached plan. A summary present
+  // in both selections shares a private copy until the prefix is shortened.
+  const pipeline = plan.pipeline.map((p) => ({ ...p }));
+  const parallel = plan.parallel.map((p) => pipeline.find((row) => row.id === p.id) ?? { ...p });
   const steps = [...(plan.active?.steps ?? [])];
   // Keep one completion alongside the first unfinished phase and step when
   // possible. Even that row is expendable before the last step or phase.
   const keepDone = plan.total_phases > TRAIL_LIMIT && phases[0]?.status === 'done' ? 1 : 0;
+  // Keep the prefix ordered for older clients. An execution summary only
+  // needs a separate slot after it falls outside the transmitted prefix.
+  const anchor = pipeline.findIndex((p) => p.id === plan.active?.id);
+  const next = parallel.length && anchor >= 0
+    ? pipeline.findIndex((p, i) => i > anchor && !phaseInProgress(p)) : -1;
+  const labels = parallel.slice().reverse();
+  const shrink = (limit) => labels.map((target) => ({ target, key: 'name', limit }));
   const active = plan.active && { ...plan.active, steps,
     get omitted_steps() { return plan.active.omitted_steps + plan.active.steps.length - steps.length; } };
   return structured('vectl/plan', 'vectl', { ...plan, phases, pipeline, active,
+    get parallel() {
+      const overflow = parallel.filter((phase) => !pipeline.includes(phase));
+      return overflow.length ? overflow : undefined;
+    },
     get more_phases() { return plan.more_phases + plan.pipeline.length - pipeline.length; },
     get omitted() { return plan.total_phases - phases.length; },
-  }, [{ rows: phases, min: keepDone }, { rows: pipeline, min: 1 }, { rows: steps, min: keepDone },
-    phases, steps, pipeline, 'project'], 'Plan',
+  }, [{ rows: phases, min: keepDone }, { rows: pipeline, min: Math.max(1, next + 1) },
+    { rows: steps, min: parallel.length ? 1 : keepDone },
+    ...(parallel.length && anchor >= 0 ? [{ target: pipeline[anchor], key: 'name', limit: 0 }] : []),
+    ...shrink(16), ...shrink(0), { rows: pipeline, min: 1 }, { rows: parallel, min: 1 },
+    phases, parallel, steps, pipeline, 'project'], 'Plan',
     plan.complete ? 100 : Math.round(100 * plan.rem_done_steps / (plan.rem_total_steps || 1)));
 }
 

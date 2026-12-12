@@ -246,6 +246,135 @@ test('TV station badges and routes follow canonical bindings, selection and Cito
   assert.ok(!view('.station-mail'));
 });
 
+test('twenty TV seats retain independent rows and Cito geometry during live task updates', t => {
+  const { controller, key, view, draws, workshops, doc } = setup(t);
+  const data = fleet();
+  while (data.panels.length < 20) data.panels.push(panel('agent-' + data.panels.length));
+  data.panels.forEach(p => { p.age_sec = 1; });
+  data.cito = {
+    lifecycle: 'running', unread_count: 0,
+    actors: [{ id: 'a', panel_key: 'agent-0' }, { id: 'b', panel_key: 'agent-1' }, { id: 'h', kind: 'human' }],
+    routes: [{ from: 'a', to: 'b' }, { from: 'a', to: 'h' }], signals: [],
+  };
+  controller.update(data);
+  key('ArrowRight');
+  const selected = view('.chosen'), stage = view('.wstage');
+  const rows = () => stage.querySelectorAll('.wrow');
+  const initialDraws = draws.length, initialLines = workshops.length;
+  let replacements = 0;
+  for (let i = 1; i <= 10; i++) {
+    const before = rows();
+    data.panels.forEach(p => { p.age_sec++; });
+    data.panels[15].message = 'Current task ' + i;
+    data.cito.signals.push({ fromActor: 'a', toActor: 'b', text: 'Progress ' + i });
+    controller.update(data);
+    const after = rows();
+    replacements += after.filter((row, index) => row !== before[index]).length;
+    assert.equal(after.length, 20);
+    assert.match(after.find(row => row.dataset.panelKey === 'agent-15').textContent, new RegExp('Current task ' + i));
+    assert.equal(view('.wage').textContent, (i + 1) + 's');
+  }
+  t.diagnostic('Changed rows ' + replacements + '/200, rail draws ' + (draws.length - initialDraws) +
+    ', route draws ' + (workshops.length - initialLines));
+  assert.ok(replacements <= 10);
+  assert.equal(draws.length, initialDraws);
+  assert.equal(workshops.length, initialLines);
+  assert.equal(view('.chosen'), selected);
+  assert.equal(doc.activeElement, selected);
+
+  data.cito.signals.push({ fromActor: 'a', toActor: 'h', text: 'Please review' });
+  controller.update(data);
+  assert.equal(draws.length, initialDraws + 1);
+  assert.equal(workshops.length, initialLines);
+  data.cito.routes[0].bidirectional = true;
+  controller.update(data);
+  assert.equal(workshops.length, initialLines + 1);
+  data.cito.lifecycle = 'stale';
+  controller.update(data);
+  assert.equal(workshops.length, initialLines + 2);
+  assert.equal(workshops[workshops.length - 1].model.stale, true);
+});
+
+test('changes in letter width and measured panorama height invalidate route clearance without remounting the scene', t => {
+  const { controller, view, workshops, key, doc } = setup(t);
+  const data = fleet();
+  data.panels = data.panels.slice(0, 3);
+  data.cito = {
+    lifecycle: 'running',
+    actors: [{ id: 'a', panel_key: 'agent-0' }, { id: 'b', panel_key: 'agent-1' }],
+    routes: [{ from: 'a', to: 'b', unread: 1 }], panel_bindings: { 'agent-1': { unread_count: 1 } },
+  };
+  controller.update(data);
+  assert.equal(view('.station-mail').textContent, '1');
+  key('ArrowRight');
+  const first = workshops.length;
+  const scene = view('.wmural'), selected = view('.lifted');
+  assert.ok(scene && selected);
+  data.cito.panel_bindings['agent-1'].unread_count = 12;
+  controller.update(data);
+  assert.equal(view('.station-mail').textContent, '12');
+  assert.equal(workshops.length, first + 1);
+  view('.wfeatured').querySelector('.wlinework').scrollHeight += 100;
+  data.panels[2].message = 'Updated task';
+  controller.update(data);
+  assert.equal(workshops.length, first + 2);
+  assert.equal(view('.wmural'), scene);
+  assert.equal(view('.lifted'), selected);
+  assert.equal(view('.chosen'), doc.activeElement);
+});
+
+test('the owner shows concurrent phases once and keeps the actual next phase separate', t => {
+  const { controller, key, view } = setup(t);
+  const data = fleet();
+  data.panels = data.panels.slice(0, 3);
+  data.panels[0].plan.pipeline = [
+    { id: 'P3', status: 'active' },
+    { id: 'P4', name: 'Release', status: 'pending' },
+    { id: 'P5', name: 'Package', status: 'active', done: 1, total: 6 },
+    { id: 'P6', name: 'Migrate', claimed: 1, done: 3, total: 7 },
+    { id: 'P6', name: 'Migrate', claimed: 1, done: 3, total: 7 },
+  ];
+  controller.update(data);
+  const owner = view('.chosen');
+  assert.equal(owner.querySelectorAll('.wbranch').length, 2);
+  assert.match(owner.querySelector('.wparallel').textContent, /P5.*Package.*1\/6.*P6.*Migrate.*3\/7/);
+  assert.match(owner.querySelector('.wnext').textContent, /P4.*Release/);
+  key('Enter');
+  assert.match(view('.wplan').textContent, /Also in progress.*Package.*Migrate.*Validate.*Up next.*Release/);
+});
+
+test('the TV distinguishes missing parallel details from queued phases and a missing lead', t => {
+  const { controller, key, view } = setup(t);
+  const data = fleet();
+  data.panels = data.panels.slice(0, 2);
+  data.panels[0].plan = {
+    project: 'Service', parallel_count: 4, more_phases: 4,
+    parallel: [
+      { id: 'P1', status: 'active', name: 'Review', done: 2, total: 3 },
+      { id: 'P2', status: 'in_progress', name: 'Audit', done: 3, total: 4 },
+    ],
+  };
+  controller.update(data);
+  assert.match(view('.chosen').textContent, /P1.*Review.*2\/3.*P2.*Audit.*3\/4.*\+2/);
+  key('Enter');
+  assert.match(view('.wplan').textContent, /In progress.*4 phases.*Review.*Audit.*\+2 running phases without details/);
+  assert.doesNotMatch(view('.wplan').textContent, /unavailable|Up next|other open phase/i);
+});
+
+test('a legacy counter reports steps outside the lead without claiming a phase count', t => {
+  const { controller, key, view } = setup(t);
+  const data = fleet();
+  data.panels = data.panels.slice(0, 2);
+  const plan = data.panels[0].plan;
+  Object.assign(plan, { total_phases: 3, pipeline: [plan.active], more_phases: 2, rem_claimed_steps: 4 });
+  controller.update(data);
+  assert.match(view('.chosen').textContent, /3 claims elsewhere/);
+  key('Enter');
+  assert.match(view('.wplan').textContent, /3 steps claimed in other phases/);
+  assert.match(view('.wplan').textContent, /\+2 open phases not shown/);
+  assert.doesNotMatch(view('.wplan').textContent, /Also in progress|3 running phases/);
+});
+
 test('compact overview keeps nine projects on screen, with scoped names and detailed plans on OK', t => {
   const { controller, view, key, advance } = setup(t);
   const data = fleet();
@@ -656,6 +785,12 @@ test('quiet and dim require confirmed idle, tolerate absent Cito, and wake on re
   advance(181000);
   controller.update(data);
   assert.ok(view('.wambient'));
+  data.panels[0].callsign = 'Daedalus';
+  controller.update(data);
+  assert.equal(view('.wambient .frame-portrait').dataset.cast, '4');
+  data.panels[0].callsign = 'Sira';
+  controller.update(data);
+  assert.equal(view('.wambient .frame-portrait').dataset.cast, '35');
   advance(420000);
   controller.update(data);
   assert.match(view('.wall').className, /wall-dim/);

@@ -925,15 +925,27 @@ function featuredRoute(group, link, seats, tracks) {
 export function drawWorkshop(stage, cito, selected) {
   if (!stage.getBoundingClientRect) return;
   const old = stage.querySelector('.workshop-lines');
+  const cards = stage.querySelectorAll('.station[data-panel-key]');
+  const tv = stage.classList.contains('wstage');
+  // TV portraits and mail use CSS positioning. Skip the entire geometry pass
+  // for a human-only feed or when every other endpoint is off this page.
+  const visible = tv && new Set(Array.from(cards, card => card.dataset.panelKey));
+  const routes = tv && workshopLinks(cito, visible, selected?.panel_key);
+  if (tv && !routes.length) {
+    old?.remove();
+    return;
+  }
   const base = stage.getBoundingClientRect();
   const featured = stage.classList.contains('wfeatured');
   const seats = new Map(),
     rows = new Map();
-  for (const card of stage.querySelectorAll('.station[data-panel-key]')) {
+  for (const card of cards) {
     const pilot = card.querySelector('.station-pilot');
     if (!pilot) continue;
-    const beat = pilot.querySelector('.pilot')?.style.getPropertyValue('--portrait-beat');
-    if (beat) pilot.style.setProperty('--portrait-beat', beat);
+    if (!tv) {
+      const beat = pilot.querySelector('.pilot')?.style.getPropertyValue('--portrait-beat');
+      if (beat) pilot.style.setProperty('--portrait-beat', beat);
+    }
     const r = pilot.getBoundingClientRect(),
       c = card.getBoundingClientRect();
     const left = c.left - base.left + stage.scrollLeft,
@@ -952,13 +964,13 @@ export function drawWorkshop(stage, cito, selected) {
       seat.mailBottom = badge ? badge.bottom - base.top + stage.scrollTop : seat.bottom;
     }
     seats.set(card.dataset.panelKey, seat);
-    const mail = card.querySelector('.ov-mail');
+    const mail = !tv && card.querySelector('.ov-mail');
     if (mail) {
       mail.style.left = px(x - left + Math.min(r.width, r.height) * 0.44);
       mail.style.top = px(Math.max(12, y - top - r.height * 0.32));
     }
   }
-  const links = workshopLinks(cito, seats, selected?.panel_key);
+  const links = tv && seats.size === visible.size ? routes : workshopLinks(cito, seats, selected?.panel_key);
   if (!links.length) {
     old?.remove();
     return;

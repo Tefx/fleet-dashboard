@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { hostname, tmpdir } from 'node:os';
@@ -271,6 +271,57 @@ test('closed static routes and content ETags; sprites enforce their own cache po
   assert.equal(unchanged.status, 304);
   assert.equal(unchanged.body, '');
   assert.equal(unchanged.headers['cache-control'], sprites.headers['cache-control']);
+});
+
+test('stable artwork validates HEAD and conditional GET without rereading a payload', async (t) => {
+  const webDir = await mkdtemp(join(tmpdir(), 'fleet-web-'));
+  t.after(() => rm(webDir, { recursive: true, force: true }));
+  const { call } = await fixture(t, source(), { webDir, authToken: 'example-token' });
+  const name = join(webDir, 'frame-day.webp');
+  const route = '/frame-day.webp?token=example-token';
+  const stamp = new Date('2022-01-01T00:00:00Z');
+  await writeFile(name, 'first');
+  await utimes(name, stamp, stamp);
+  const handle = await open(name);
+  const { ino, ctimeNs } = await handle.stat({ bigint: true });
+  await handle.close();
+  const reads = t.mock.method(Object.getPrototypeOf(handle), 'readFile');
+  await delay(120);
+  const first = await call(route);
+  const headers = { 'if-none-match': `"other", W/${first.headers.etag}` };
+  assert.equal(first.body, 'first');
+  assert.equal(first.headers['content-type'], 'image/webp');
+  const head = await call(route, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.deepEqual(head.headers, { ...first.headers, date: head.headers.date });
+  for (const method of ['GET', 'HEAD']) {
+    assert.equal((await call('/frame-day.webp', { method, headers })).status, 401);
+    const cached = await call(route + '&theme=light', { method, headers });
+    assert.equal(cached.status, 304);
+    assert.equal(cached.headers['cache-control'], 'private, no-cache');
+    assert.equal(cached.headers.etag, first.headers.etag);
+    assert.equal(cached.body, '');
+  }
+  if (process.platform !== 'win32' && ino && ctimeNs % 1_000_000n) {
+    assert.equal(reads.mock.callCount(), 1);
+  }
+  // Preserve size and mtime through both an in-place edit and an atomic replacement.
+  await writeFile(name, 'other');
+  await utimes(name, stamp, stamp);
+  const updated = await call(route, { headers });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body, 'other');
+  assert.notEqual(updated.headers.etag, first.headers.etag);
+  await writeFile(name + '.new', 'third');
+  await utimes(name + '.new', stamp, stamp);
+  await rename(name + '.new', name);
+  const replaced = await call(route, { method: 'HEAD', headers: { 'if-none-match': updated.headers.etag } });
+  assert.equal(replaced.status, 200);
+  assert.notEqual(replaced.headers.etag, first.headers.etag);
+  assert.notEqual(replaced.headers.etag, updated.headers.etag);
+  assert.equal((await call(route)).headers.etag, replaced.headers.etag);
+  await rm(name);
+  assert.equal((await call(route, { headers })).status, 404);
 });
 
 test('app icons serve exact PNG and ICO bytes with cache validators and token gating', async (t) => {

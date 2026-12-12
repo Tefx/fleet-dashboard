@@ -255,6 +255,8 @@ const projectPlan = rowOf({ project: clean, complete: bool, done_steps: number, 
   done_phases: number, total_phases: number, more_phases: number, omitted: number,
   rem_done_steps: number, rem_total_steps: number, rem_claimed_steps: number,
   phases: rowsOf(rowOf(phaseFields)), pipeline: rowsOf(rowOf(phaseFields)), last_phase: rowOf(phaseFields),
+  parallel: rowsOf(rowOf(phaseFields)),
+  parallel_count: (value) => Number.isSafeInteger(value) && value >= 0 ? value : undefined,
   active: rowOf({ ...phaseFields, steps: rowsOf((value) => value?.depends_on === null ? undefined : step(value)) }),
 });
 const projectNunc = rowOf({ count: number, omitted: number, slots: rowsOf(rowOf({ id: identity, head: clean })) });

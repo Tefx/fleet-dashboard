@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assignAgentCallsigns, CALLSIGN_POOLS, personaCallsign } from '../src/core/persona.mjs';
-import { framePortrait } from '../web/frame-cast.mjs';
+import { composition, framePortrait } from '../web/frame-cast.mjs';
 import { portraits } from '../web/personas.mjs';
 
 const names = [
@@ -35,8 +35,28 @@ test('Unknown names use the exact profession, including a delegated persona or s
   assert.equal(framePortrait({ persona: 'commander' }), 0);
   assert.equal(framePortrait({ portraitId: 'uiux-auditor' }), 18);
   assert.equal(framePortrait({ callsign: '__proto__', persona: 'tester' }), 22);
+  assert.equal(fallback('vectl-orchestrator -> roles/software-architect.md'), 4);
+  assert.equal(fallback('roles\\architect.md'), 4);
   assert.equal(framePortrait(null), 24);
   assert.equal(framePortrait({ callsign: 3, meta: { persona: {} } }), 24);
+});
+
+test('Working poses compose by identity across repeats and any seat order, never by default fallback', () => {
+  const crew = ['orchestrator', 'orchestrator', 'architect', 'architect', 'forgemaster', 'general']
+    .map((persona, i) => ({ persona, block_id: 'agent-' + i, repo_name: 'service' }));
+  assignAgentCallsigns(crew);
+  assert.deepEqual(crew.map(framePortrait), [0, 1, 4, 35, 5, 24]);
+  for (let n = 1; n <= 5; n++) {
+    assert.equal(composition(crew.slice(0, n)), 'atelier');
+    assert.equal(composition(crew.slice(0, n).reverse()), 'atelier');
+  }
+  assert.equal(composition([crew[2], crew[0], crew[4]]), 'guild');
+  assert.equal(composition([crew[5], { ...crew[5], callsign: 'Altair II' }]), 'atelier');
+  assert.equal(composition(crew), '');
+  for (const guest of [null, { human: true, persona: 'general' }, { kind: 'shell', persona: 'general' },
+    { persona: 'unknown' }, { persona: 'tester' }, { persona: 'architect', callsign: 'Euclid' }]) {
+    assert.equal(composition([crew[0], guest]), '');
+  }
 });
 
 test('All named pools have explicit portraits and the hub chooses role-compatible identities', () => {
@@ -51,8 +71,8 @@ test('All named pools have explicit portraits and the hub chooses role-compatibl
     }
   }
   const multiple = {
-    'vectl-orchestrator': allowed.orchestrator, 'vectl-planner': [6, 31], 'software-architect': [4, 25, 35],
-    'senior-engineer': [15, 20, 27], forgemaster: [5, 38], executor: [13, 33], 'software-engineer': [8, 32],
+    'vectl-orchestrator': [0, 1], 'vectl-planner': [6, 31], 'software-architect': [4, 35],
+    'senior-engineer': [15, 20, 27], forgemaster: [5], executor: [13, 33], 'software-engineer': [8, 32],
     'frontend-engineer': [7, 39], 'embedded-firmware-engineer': [14, 34], 'structural-auditor': [21, 36],
     'integration-verifier': [19, 37],
   };
@@ -75,12 +95,12 @@ test('Independent plans keep distinct commander portraits and reserve configured
   const panel = repo_name => ({ repo_name, meta: { persona: 'vectl-orchestrator' } });
   const projects = ['cito', 'nunc', 'agent', 'fleet', 'platform', 'ledger', 'workstation'];
   const cast = entries => assignAgentCallsigns(entries.map(panel)).map(framePortrait);
-  assert.deepEqual(cast(projects), [0, 1, 2, 3, 26, 29, 30]);
+  assert.deepEqual(cast(projects), [1, 0, 0, 0, 1, 1, 0]);
   assert.deepEqual(cast(projects.slice().reverse()).reverse(), cast(projects));
   const collisions = ['agent', 'alice', 'beacon', 'buildbox', 'cito', 'nunc'];
   const addresses = cast(collisions);
-  assert.equal(new Set(addresses).size, 6);
-  assert.equal(addresses[4], 0, 'an earlier collision cannot displace the preferred owner of Cyrus');
+  assert.deepEqual(new Set(addresses), new Set([0, 1]));
+  assert.equal(addresses[4], 0, 'reuse both silhouettes in a large inventory');
   const labels = { first: '  Cyrus III  ', second: 'Private label' };
   const roster = assignAgentCallsigns([panel('cito'), panel('first'), panel('second')], labels);
   assert.deepEqual(roster.slice(1).map(p => p.callsign), Object.values(labels));
@@ -96,7 +116,7 @@ test('Fantasy members appear as first choices without manual labels or crowded g
     ['frontend-engineer', 'workstation'],
   ];
   const roster = pairs.map(([persona, repo_name]) => ({ persona, repo_name }));
-  assert.deepEqual(assignAgentCallsigns(roster).map(p => p.callsign), names.slice(30));
+  assert.deepEqual(assignAgentCallsigns(roster).map(p => p.callsign), [0, 31, 32, 33, 34, 4, 36, 37, 5, 39].map(i => names[i]));
   assert.equal(personaCallsign('software-architect', 'delivery'), 'Daedalus');
   assert.equal(personaCallsign('forgemaster', 'agent'), 'Kagu');
   for (const [project, expected] of [['service', 'Serpens'], ['release-checks', 'Ophidia'], ['project-alpha', 'Pythia']]) {

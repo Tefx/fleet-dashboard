@@ -33,6 +33,12 @@ const ASSETS = new Map([
   ['/wall.mjs', 'wall.mjs'],
   ['/frame-layout.mjs', 'frame-layout.mjs'],
   ['/frame-cast.mjs', 'frame-cast.mjs'],
+  ['/frame-mini.webp', 'frame-mini.webp'],
+  ['/frame-tools.webp', 'frame-tools.webp'],
+  ['/frame-atelier-day.webp', 'frame-atelier-day.webp'],
+  ['/frame-atelier-night.webp', 'frame-atelier-night.webp'],
+  ['/frame-makers.webp', 'frame-makers.webp'],
+  ['/frame-builders.webp', 'frame-builders.webp'],
   ['/frame.css', 'frame.css'],
   ['/frame-rail.css', 'frame-rail.css'],
   ['/frame-companions.webp', 'frame-companions.webp'],
@@ -137,15 +143,39 @@ function cached(req, res, body, etag, cacheControl, contentType) {
   }
 }
 
-async function serveAsset(req, res, path, asset, auth) {
+function assetVersion({ dev, ino, size, mtimeNs, ctimeNs }) {
+  // Rehash on coarse clocks, during edits, and where ctime can mean creation time.
+  if (process.platform === 'win32' || !ino || ctimeNs % 1_000_000n === 0n ||
+      ctimeNs / 1_000_000n >= BigInt(Date.now() - 100)) return null;
+  return [dev, ino, size, mtimeNs, ctimeNs].join(':');
+}
+
+async function serveAsset(req, res, path, asset, auth, tags) {
   let file;
   try {
-    file = await open(join(path, asset), constants.O_RDONLY | constants.O_NONBLOCK);
-    if (!(await file.stat()).isFile()) return send(req, res, 404, NO_STORE);
+    const name = join(path, asset);
+    file = await open(name, constants.O_RDONLY | constants.O_NONBLOCK);
+    const stat = await file.stat({ bigint: true });
+    if (res.destroyed) return;
+    if (!stat.isFile()) return send(req, res, 404, NO_STORE);
+    const version = assetVersion(stat);
+    const saved = tags.get(name);
+    const type = MIME[asset.split('.').pop()];
+    const policy = auth ? 'private, no-cache' : 'no-cache';
+    if (version && saved?.version === version) {
+      const headers = { ETag: saved.etag, 'Cache-Control': policy };
+      if (hasTag(req.headers['if-none-match'], saved.etag)) return res.writeHead(304, headers).end();
+      if (req.method === 'HEAD') return send(req, res, 200, {
+        ...headers, 'Content-Type': type, 'Content-Length': String(stat.size),
+      });
+    }
     const body = await file.readFile();
     const etag = `"${digest(body).toString('hex')}"`;
-    const type = MIME[asset.split('.').pop()];
-    if (!res.destroyed) cached(req, res, body, etag, auth ? 'private, no-cache' : 'no-cache', type);
+    // Only publish a validator when the same open file stayed stable throughout the read.
+    if (version && BigInt(body.length) === stat.size && assetVersion(await file.stat({ bigint: true })) === version) {
+      tags.set(name, { version, etag });
+    }
+    if (!res.destroyed) cached(req, res, body, etag, policy, type);
   } catch (error) {
     if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
     // Older custom static directories do not contain an ICO file.
@@ -221,6 +251,8 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   if (!Number.isInteger(maxClients) || maxClients < 1 || maxClients > 64) throw new RangeError('Invalid max clients');
   const allowedHostsForRequest = hostAllowlist(bind, hosts, allowedHosts, getNetworkInterfaces, now, hostRefreshMs);
   const auth = authToken === undefined ? null : digest(authToken);
+  // One validator per allowlisted file, independent of query parameters and client count.
+  const assetTags = new Map();
   const clients = new Set();
   const history = createPlanHistory();
   let snapshot = history.project(rexCollector.getSnapshot());
@@ -355,9 +387,9 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
         return send(req, res, 200, { ...NO_STORE, 'Content-Type': JSON_TYPE }, body);
       }
       case '/api/plan-history.mjs':
-        return serveAsset(req, res, CORE_DIR, 'plan-history.mjs', auth);
+        return serveAsset(req, res, CORE_DIR, 'plan-history.mjs', auth, assetTags);
       case '/api/persona.mjs':
-        return serveAsset(req, res, CORE_DIR, 'persona.mjs', auth);
+        return serveAsset(req, res, CORE_DIR, 'persona.mjs', auth, assetTags);
       case '/api/sprites':
         return cached(req, res, spriteBody, `"${sprites.etag}"`, 'public, max-age=86400, must-revalidate', JSON_TYPE);
       case '/api/snapshot': {
@@ -368,7 +400,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
       case '/api/stream': return stream(req, res);
       default: {
         const asset = ASSETS.get(path);
-        return asset ? serveAsset(req, res, webDir, asset, auth) : send(req, res, 404, NO_STORE);
+        return asset ? serveAsset(req, res, webDir, asset, auth, assetTags) : send(req, res, 404, NO_STORE);
       }
     }
   }

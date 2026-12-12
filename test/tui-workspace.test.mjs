@@ -80,6 +80,28 @@ test('Plan shows only observed completions, a shared project increment, active d
   assert.match(frameText(render(hidden)), /2 locked · l Show/);
 });
 
+test('The terminal lists concurrent phases once and keeps the first queued phase next', () => {
+  const s = observe(false);
+  const ui = createInitialUiState(s.panels);
+  const text = frameText(renderCockpit(s, ui, screen));
+  assert.match(text, /Current\s+P2\s+Dry run/);
+  assert.match(text, /Parallel\s+P3\s+Migration preview.*5\/8.*1 claimed/);
+  assert.match(text, /Next\s+P4\s+Verification/);
+  assert.doesNotMatch(text, /(?:Next|Other|Later)\s+P3/);
+  assert.equal(text.match(/Parallel\s+P3/g).length, 1);
+  s.panels[1].plan.parallel_count = 4;
+  s.panels[1].plan.more_phases = 5;
+  const clipped = frameText(renderCockpit(s, ui, screen));
+  assert.match(clipped, /\+3 running phases · details omitted/);
+  assert.match(clipped, /\+2 phases omitted/);
+  assert.match(clipped, /Next\s+P4/);
+  s.panels[1].plan.active = null;
+  const sparse = frameText(renderCockpit(s, ui, screen));
+  assert.match(sparse, /Current\s+P2\s+Dry run/);
+  assert.match(sparse, /Parallel\s+P3\s+Migration preview/);
+  assert.doesNotMatch(sparse, /Current phase unavailable|Next\s+P4/);
+});
+
 test('Partial telemetry keeps missing phases separate from steps and avoids inferring a next phase', () => {
   const s = observe(true);
   const ui = createInitialUiState(s.panels);

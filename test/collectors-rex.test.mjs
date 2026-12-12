@@ -1040,6 +1040,8 @@ phases:
       git: { branch: 'TOKEN=fixture-secret', extra: 'fixture-extra' }, usage: { turns: 2, extra: 'fixture-extra' } }),
     malformed('vectl/plan', { total_phases: 1, done_phases: 0, rem_total_steps: 1, rem_done_steps: 1,
       phases: [{ id: 'build', extra: 'fixture-extra' }], pipeline: [{ id: 'build', extra: 'fixture-extra' }],
+      parallel_count: 2, parallel: [{ id: 'check', name: 'Check', status: 'in_progress', done: 1, total: 2, claimed: 1,
+        steps: [{ name: 'fixture-extra' }], extra: 'fixture-extra' }],
       last_phase: { id: 'build', extra: 'fixture-extra' }, active: { id: 'build', extra: 'fixture-extra',
         steps: [{ id: 'test', name: '📖 TOKEN=fixture-secret', extra: 'fixture-extra' }] } }),
     malformed('pi/nunc', { slots: [{ id: 'slot', head: '📖 TOKEN=fixture-secret', extra: 'fixture-extra' }] }),
@@ -1057,6 +1059,7 @@ phases:
     cito_tx: [{ to: 'alice', preview: '📖 [redacted]' }], git: { branch: '[redacted]' }, usage: { turns: 2 } });
   assert.deepEqual(admitted.plan, { v: 1, complete: false, total_phases: 1, done_phases: 0, rem_total_steps: 1,
     rem_done_steps: 1, phases: [{ id: 'build' }], pipeline: [{ id: 'build' }], last_phase: { id: 'build' },
+    parallel_count: 2, parallel: [{ id: 'check', name: 'Check', status: 'in_progress', done: 1, total: 2, claimed: 1 }],
     active: { id: 'build', steps: [{ id: 'test', name: '📖 [redacted]' }] } });
   assert.deepEqual(admitted.nunc, { v: 1, slots: [{ id: 'slot', head: '📖 [redacted]' }] });
   assert.doesNotMatch(JSON.stringify(native), /fixture-secret|fixture-extra/);
@@ -1090,6 +1093,8 @@ test('optional OSC records are admitted independently and in-flight times use th
     ['plan', [detail, nunc, { active: { steps: [{ depends_on: ['earlier', 42] }] } }]],
     ['plan', [detail, nunc, { active: { steps: [{ depends_on: null }] } }]],
     ['plan', [detail, nunc, { active: [] }]],
+    ['plan', [detail, nunc, { ...plan, parallel: [{ id: 'check', claimed: 'invalid' }] }]],
+    ['plan', [detail, nunc, { ...plan, parallel_count: -1 }]],
     ['plan', [detail, nunc, { ...plan, last_phase: [] }]],
     ['plan', [detail, nunc, { ...plan, last_phase: { ...last_phase, id: 42 } }]],
     ['plan', [detail, nunc, { ...plan, last_phase: { ...last_phase, total: '2' } }]],

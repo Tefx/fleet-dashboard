@@ -38,6 +38,8 @@ export function stageGrid(count, width, height) {
     tile,
     cell,
     density,
+    // Reserve space for identity and telemetry even when many plans run at once.
+    parallelRows: tile < 140 ? 0 : tile < (density === 'solo' ? 475 : 260) ? 1 : 2,
     tracks,
     span: (i) => tracks / (i < full ? columns : short),
   };
@@ -94,6 +96,7 @@ export function createOverview({
     time,
   } = ui;
   const join = (...values) => values.filter(Boolean).join(' · ');
+  const claimLabel = (count) => countWord(count, 'step') + ' claimed in other phases';
   const recent = (p) => recentFor(p, state.windowMinutes);
 
   let preview,
@@ -134,9 +137,8 @@ export function createOverview({
     }
     network.drawWorkshop(roster, graph, state.selected);
   }
-  function arrange(items) {
+  function arrange(items, grid = geometry(items.length)) {
     alignStations = items.length > 1;
-    const grid = geometry(items.length);
     roster.style.setProperty('--bands', String(grid.rows));
     roster.style.setProperty('--tracks', String(grid.tracks));
     roster.style.setProperty('--gutter', grid.gap + 'px');
@@ -191,15 +193,22 @@ export function createOverview({
     return b('flex ov-link', fn, name, ico('ChevronRight', 14));
   }
   function stepPreview(row) {
-    const { plan, panel, name, scope, future, other, extra, recent } = row;
+    const { plan, panel, name, scope, parallel = [], parallelExtra = 0, future, other, extra, recent } = row;
     const active = plan.active;
     const todo = (active?.steps || []).filter((s) => !['done', 'completed', 'skipped'].includes(s.status));
-    function upcoming(title, list) {
-      if (!list.length) return null;
+    function phaseList(title, list, withCounts = false) {
+      const hidden = withCounts && parallelExtra;
+      if (!list.length && !hidden) return null;
       return div(
         'ov-upcoming',
         sp('small muted', title),
-        list.map((item) => div('flex', sp('mono', item.id), sp('', item.name || readable(item.status)))),
+        list.map((item) => div(
+          'flex',
+          sp('mono', item.id),
+          sp('', item.name || readable(item.status)),
+          withCounts ? sp('ov-total', phaseTotals(item)) : null,
+        )),
+        hidden ? div('muted small', '+' + hidden + ' in progress · Details omitted from this snapshot') : null,
       );
     }
     const section = el(
@@ -222,7 +231,7 @@ export function createOverview({
             ? join(active.id, active.name, phaseTotals(active))
             : plan.complete
               ? 'All phases complete'
-              : 'No current phase',
+              : parallel.length || parallelExtra ? 'Phase steps unavailable' : 'No current phase',
         ),
         todo.map((s) => {
           const [text, icon, tone] = ui.stepStyle(s);
@@ -231,10 +240,14 @@ export function createOverview({
         active?.omitted_steps
           ? div('muted small', countWord(active.omitted_steps, 'step') + ' omitted')
           : null,
-        upcoming('Up next', future),
-        upcoming('Other open phases', other),
+        phaseList(active ? 'In parallel' : 'In progress', parallel, true),
+        row.otherClaims
+          ? div('ov-other-claims flex', ico('Workflow', 13, 'accent'), claimLabel(row.otherClaims))
+          : null,
+        phaseList('Up next', future),
+        phaseList('Other open phases', other),
         extra ? div('muted small', countWord(extra, 'open phase') + ' outside the reported pipeline') : null,
-        upcoming('Completed in the last ' + state.windowMinutes + 'm', recent),
+        phaseList('Completed in the last ' + state.windowMinutes + 'm', recent),
       ),
     );
     section.id = 'project-preview';
@@ -265,8 +278,8 @@ export function createOverview({
     pick(row.owner, false, key, true);
     if (key) roster.querySelector('#project-preview')?.scrollIntoView({ block: 'nearest' });
   }
-  function progress(row) {
-    const { plan, owner, name, scope, recent, future, other, extra } = row;
+  function progress(row, parallelRows) {
+    const { plan, owner, name, scope, recent, parallel = [], parallelExtra = 0, future, other, extra } = row;
     const a = plan.active,
       next = future[0];
     const todo = a?.steps || [];
@@ -274,8 +287,16 @@ export function createOverview({
     const ready = !doing && todo.find((s) => s.status === 'pending' && !s.locked);
     const complete = plan.complete;
     const shown = !complete && a && a.total > 0 && Number.isFinite(a.done);
-    const phase = complete ? 'Complete' : a?.name || a?.id || 'No current phase';
+    const running = parallel.length + parallelExtra;
+    // Older bridges can report claims outside the lead phase without identifying those phases.
+    const claims = row.otherClaims;
+    const phase = complete ? 'Complete' : a?.name || a?.id ||
+      (running ? running + ' in progress' : 'No current phase');
     const phaseTitle = a?.name && !complete ? join(a.id, phase) : phase;
+    const parallelLabel = a ? 'In parallel' : 'In progress';
+    const concurrent = parallel.slice(0, parallelRows);
+    const more = running - concurrent.length;
+    const overflow = more ? sp('ov-parallel-more', '+' + more) : null;
     const rest = other.length + extra + future.length;
     const after = complete ? '' : next ? join(next.id, next.name) : rest ? countWord(rest, 'open phase') : '';
     const last = recent[0];
@@ -306,9 +327,22 @@ export function createOverview({
           phaseTitle,
         ),
         shown ? sp('ov-total', phaseTotals(a)) : null,
+        !concurrent.length && a && more ? sp('ov-parallel-summary flex', ico('Workflow', 13), overflow) : null,
+        !parallelRows && claims ? sp('ov-claims-compact accent', '+' + countWord(claims, 'claim')) : null,
         ico(preview === row ? 'ChevronUp' : 'ChevronDown', 14, 'muted'),
       ),
       shown ? steps(a) : null,
+      parallelRows && claims
+        ? sp('ov-other-claims flex', ico('Workflow', 13, 'accent'), countWord(claims, 'claim') + ' elsewhere')
+        : null,
+      concurrent.map((t, i) => sp(
+        'ov-parallel flex',
+        ico('Workflow', 13, 'accent'),
+        sp('ov-parallel-label', parallelLabel),
+        sp('truncate', join(t.id, t.name)),
+        sp('ov-total', phaseTotals(t)),
+        i === concurrent.length - 1 ? overflow : null,
+      )),
       sp(
         'ov-project-next flex',
         recentTag,
@@ -316,7 +350,8 @@ export function createOverview({
           ? sp('truncate ov-task', ready ? 'Ready · ' : doing ? sp('ov-now', 'Now · ') : null, prose(trail))
           : null,
         after
-          ? sp('flex ov-next', ico('ArrowRight', 12), sp('truncate', sp('ov-next-prefix', 'Next · '), after))
+          ? sp('flex ov-next', ico(next ? 'ArrowRight' : 'ListTree', 12),
+              sp('truncate', next ? sp('ov-next-prefix', 'Next · ') : null, after))
           : null,
       ),
     );
@@ -329,10 +364,14 @@ export function createOverview({
       owner.callsign,
       phaseTitle,
       shown && phaseTotals(a),
+      running && join(parallelLabel, parallel.map((t) => join(t.id, t.name, phaseTotals(t))).join(', '),
+        parallelExtra && '+' + parallelExtra + ' omitted from this snapshot'),
+      claims && claimLabel(claims),
       trail,
-      after && 'Next · ' + after,
+      next ? 'Next · ' + after : after,
       last && 'Finished · ' + recentLabel,
     );
+    if (running || claims) btn.setAttribute('aria-label', 'Vectl · ' + btn.title);
     return div(
       'ov-assignment flex',
       btn,
@@ -467,7 +506,7 @@ export function createOverview({
     return notes.length ? b('ov-notes', () => inspect(p), notes.slice(0, 3)) : null;
   }
 
-  function agent(p, stage, groupName, small, groupSize, groupId) {
+  function agent(p, stage, groupName, small, groupSize, groupId, parallelRows = 2) {
     const row = projectOf(p),
       isOwner = row?.owner === p;
     const badge = stage && state.group === 'urgency' && !p.stale && groupName === shortStatus(p);
@@ -567,7 +606,7 @@ export function createOverview({
       'ov-agent-row' + (isOwner ? ' ov-owner' : '') + (state.selected === p ? ' ov-selected' : ''),
       ident,
       mail,
-      isOwner ? progress(row) : workload(p, row),
+      isOwner ? progress(row, parallelRows) : workload(p, row),
       stage && small ? notes(p, isOwner && row) : null,
       resources(p, stage),
       !stage && isOwner && preview === row ? stepPreview(row) : null,

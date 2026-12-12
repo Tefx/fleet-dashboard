@@ -223,8 +223,8 @@ const aliases = new Map(
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 function resolveRole(value) {
-  // Delegated runs can include a chain or a filename extension.
-  const id = text(value).toLowerCase().split('->').pop().trim().split('.')[0];
+  // Match the active role in delegated runs and persona file paths.
+  const id = text(value).toLowerCase().split('->').pop().trim().split(/[\\/]/).pop().replace(/\.md$/, '');
   return byId.get(aliases.get(id) || id);
 }
 

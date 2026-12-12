@@ -108,6 +108,7 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
     mode = 'cast',
     chosen = poseName(params.get('pose')),
     profile = null,
+    sessionList = null,
     alternates = [];
   let quizSize = 32,
     order,
@@ -237,6 +238,7 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
   function closeProfile() {
     const id = profile.id;
     profile = null;
+    sessionList = null;
     updateLink();
     cover.hidden = true;
     cover.textContent = '';
@@ -281,20 +283,32 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
     options.classList.add('pose-samples');
     return options;
   }
+  function updateSessions() {
+    if (!sessionList) return;
+    const names = (typeof panels === 'function' ? panels() : panels)
+      .filter((panel) => panel.callsign && portraitId(panel) === profile.id)
+      .map((panel) => panel.callsign)
+      .sort();
+    const text = names.length ? 'Fleet sessions · ' + names.join(', ') : '';
+    if (sessionList.textContent !== text) sessionList.textContent = text;
+  }
   function renderProfile() {
     const role = profile;
     const portrait = div('role-pic5', avatar({ persona: role.id }, 'hero', stateFor(role)));
     const caption = span('role-state', stateLabel(stateFor(role)));
-    const sessions = (typeof panels === 'function' ? panels() : panels)
-      .filter((panel) => portraitId(panel) === role.id && panel.callsign)
-      .map((panel) => panel.callsign);
+    // Keep the controls in place when the initial snapshot or a rename arrives.
+    sessionList = div('guide-sessions muted small');
+    sessionList.style.lineHeight = '1.35';
+    sessionList.style.height = '2.7em';
+    sessionList.style.overflowY = 'auto';
+    updateSessions();
     const content = div(
       'role-note5',
       node('h2', '', role.title),
       node('code', '', role.id),
       node('p', '', role.description),
       node('p', 'muted', role.insignia),
-      sessions.length ? span('muted small', 'Fleet sessions · ' + sessions.join(', ')) : null
+      sessionList
     );
     const dialog = div(
       'role-sheet5',
@@ -515,15 +529,18 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
   root.append(top, main, cover, live);
   root.addEventListener('keydown', onKey);
   renderSheet();
-  const linked = portraits.find((role) => role.id === params.get('portrait'));
+  const linkedId = portraitId({ persona: params.get('portrait') });
+  const linked = portraits.find((role) => role.id === linkedId);
   if (linked) openProfile(linked);
   else heading.focus({ preventScroll: true });
-  return () => {
+  function cleanup() {
+    sessionList = null;
     root.removeEventListener('keydown', onKey);
     for (const [key, enabled] of saved) html.classList.toggle(key, enabled);
     top.remove();
     main.remove();
     cover.remove();
     live.remove();
-  };
+  }
+  return Object.assign(cleanup, { update: updateSessions });
 }

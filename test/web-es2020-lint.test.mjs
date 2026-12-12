@@ -220,6 +220,12 @@ test('every zero-build web asset passes the ES2020 / TV compatibility policy', a
   const pngSizes = new Map([['apple-touch-icon.png', 180], ['favicon.png', 64],
     ['app-icon-192.png', 192], ['app-icon-512.png', 512]]);
   const sheets = [
+    'frame-mini.webp',
+    'frame-tools.webp',
+    'frame-atelier-day.webp',
+    'frame-atelier-night.webp',
+    'frame-makers.webp',
+    'frame-builders.webp',
     'frame-companions.webp',
     'frame-day.webp',
     'frame-guild-day.webp',

@@ -8,6 +8,7 @@ export const ready = Promise.all([
   import('./markdown-inline.mjs' + query),
   import('./roster.mjs' + query),
   import('./workbench.mjs' + query),
+  import('/api/plan-history.mjs' + query),
 ]).then((modules) => start(...modules));
 
 const states = { idle: 'Idle', working: 'Work', sub_wait: 'Sub', rem_wait: 'Wait', done: 'Done',
@@ -64,7 +65,7 @@ function replace(node, ...children) {
 
 function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCitoUncertain }, canvasWidgets,
   { hasCito, renderCito, normalizePanelBindings, updateCitoAges }, persona,
-  { createStatusIcon }, markdown, { createRoster }, { createWorkbench }) {
+  { createStatusIcon }, markdown, { createRoster }, { createWorkbench }, { phaseHorizon }) {
   const { bakeSprites, spriteDataUrl, paintSprite, paintCompanionStrip, paintHostRack, paintHistory, spritePose } = canvasWidgets;
   const { personaArchetype, personaCallsign, personaMonogram, formatRoleLabel } = persona;
   const { renderMarkdownInline, stripMarkdown } = markdown;
@@ -437,7 +438,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
   const ui = { get, element, replace, setText, amount, numeric, cost, age, duration, displayState, string, states,
     records, record, cleanStatus, wasOmitted, unavailable, subagents, blockers, marked, prose, renderMarkdownInline, stripMarkdown };
   const panelLabels = { repo, session, titleLabel, roleLabel, repoCellFor };
-  const bench = createWorkbench({ tv, workbench, ui, panelLabels, persona, canvasWidgets,
+  const bench = createWorkbench({ tv, workbench, ui, panelLabels, persona, canvasWidgets, phaseHorizon,
     createStatusIcon, normalizePanelBindings, focusAt, viewButton, onChange: () => refresh() });
   const roster = createRoster({ tv, phone, stage, roster: rosterNode, hostStrip, pagination, previousPage, nextPage, gallery, banner,
     hostControl, filterControl, groupControl, isUrgentState, normalizePanelBindings, persona, ui, panelLabels, progress: bench,

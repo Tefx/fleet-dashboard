@@ -4,10 +4,16 @@ export const SPRITE_ARCHETYPES = Object.freeze([
   'commander', 'architect', 'forgemaster', 'crab', 'detective', 'engineer',
 ]);
 
+// Reserve a small, ordered cast for these exact personas. Other professions
+// and aliases keep their existing project affinity and full name catalog.
+const primary = new Map([
+  ['orchestrator', ['Cyrus', 'Nzinga']], ['architect', ['Daedalus', 'Sira']],
+  ['forgemaster', ['Kagu']], ['general', ['Altair']],
+]);
+
 // A shared sprite family can include several different professions. Keep
 // their callsigns distinct so a planner cannot take a builder's identity.
 const roles = {
-  commander: ['Octavia', 'Zhou Yu', 'Vaelor', 'Augustus', 'Cyrus', 'Nzinga', 'Leonidas'],
   architect: ['Sira', 'Daedalus', 'Euclid'],
   planner: ['Sylva', 'Imhotep'],
   designer: ['Artemisia'],
@@ -55,7 +61,19 @@ export function toRoman(n) {
 }
 
 const string = (value) => typeof value === 'string' ? value : '';
-const roleId = (persona) => string(persona).trim().toLowerCase() || 'agent';
+
+// Larva leases are reported as origin -> active. Artwork and callsigns
+// follow the active role, even when it is a persona file path.
+function activeRole(persona) {
+  return string(persona).split('->').pop().trim().split(/[\\/]/).pop().replace(/\.md$/i, '') || 'agent';
+}
+
+function roleId(persona) {
+  const id = activeRole(persona).toLowerCase();
+  if (id === 'vectl-orchestrator') return 'orchestrator';
+  if (id === 'software-architect') return 'architect';
+  return id;
+}
 
 /** @typedef {'orchestrator'|'advisor'|'engineer'} RoleClass */
 /** @typedef {[RegExp, keyof typeof CALLSIGN_POOLS, RoleClass, SpriteArchetype, string, string, string, string[]?]} RoleStrategy */
@@ -63,7 +81,6 @@ const roleId = (persona) => string(persona).trim().toLowerCase() || 'agent';
 // First match wins. Pool, class, sprite, terminal icon and web labels share this precedence.
 /** @type {RoleStrategy[]} */
 const strategies = [
-  [/^vectl-orchestrator$/, 'orchestrator', 'orchestrator', 'commander', '👑', '◈', 'orch', roles.commander],
   [/orchestrator|^commander$/, 'orchestrator', 'orchestrator', 'commander', '👑', '◈', 'orch'],
   [/forgemaster/, 'forgemaster', 'engineer', 'forgemaster', '🔨', '❖', 'forge'],
   [/planner/, 'architect', 'advisor', 'architect', '📐', '△', 'plan', roles.planner],
@@ -105,7 +122,8 @@ function callsignPool(id) {
 
 /** @param {string|null} [persona] @returns {RoleClass} */
 export function personaRoleClass(persona) {
-  return strategy(roleId(persona))[2];
+  // Ownership and wait-state precedence still apply to the full lease.
+  return strategy(string(persona).trim().toLowerCase() || 'agent')[2];
 }
 
 /** @param {string|null} [persona] Larva persona ID. @returns {SpriteArchetype} */
@@ -146,6 +164,7 @@ function poolCallsign(project, id, pool) {
 /** @param {string|null} [persona] @param {string} [identity] Stable project or panel identity. */
 export function personaCallsign(persona, identity = '') {
   const id = roleId(persona);
+  if (primary.has(id)) return primary.get(id)[0];
   return poolCallsign(string(identity).trim().toLowerCase() || 'workspace', id, callsignPool(id));
 }
 
@@ -157,7 +176,7 @@ const abbreviatedRole = new RegExp(`\\b(${Object.keys(roleAbbreviations).join('|
 export function personaBadge(persona, identity) {
   const role = string(persona).trim() || 'agent';
   const [, , , archetype, icon] = strategy(roleId(role));
-  const base = role.replace(/^vectl-/i, '');
+  const base = activeRole(role).replace(/^vectl-/i, '');
   const short = base.length <= 12 ? base : base.replace(/\bembedded-firmware\b/gi, 'emb-fw')
     .replace(abbreviatedRole, (name) => roleAbbreviations[name.toLowerCase()])
     .slice(0, 12).replace(/[-_\s]+$/, '') || base.slice(0, 12);
@@ -180,15 +199,23 @@ const uniform = new Map([
 ].flatMap(group => group.map(name => [name.toLowerCase(), group[0]])));
 
 function allocateNames(groups, assigned) {
-  const names = new Set(), uniforms = new Set();
+  const names = new Map(), uniforms = new Set();
   const silhouette = key => uniform.get(key) || key;
+  const uses = name => names.get(name.toLowerCase()) || 0;
   const reserve = name => {
     const base = name.toLowerCase().replace(/\s+[ivxlcdm]+$/, '');
-    names.add(base);
+    names.set(base, uses(base) + 1);
     uniforms.add(silhouette(base));
   };
   assigned.forEach(reserve);
   for (const group of groups) {
+    const cast = primary.get(group.id);
+    if (cast) {
+      // Reuse the least occupied face. Ties follow the cast order.
+      group.name = cast.reduce((best, name) => uses(name) < uses(best) ? name : best);
+      reserve(group.name);
+      continue;
+    }
     const pool = callsignPool(group.id);
     const start = pool.indexOf(poolCallsign(group.project, group.id, pool));
     group.choices = pool.slice(start).concat(pool.slice(0, start));
@@ -210,8 +237,9 @@ function allocateNames(groups, assigned) {
   place(choices => choices.find(freeName) || choices[0]);
 }
 
-/** Assign callsigns in place without reordering the inventory. Shells are not agents. */
-export function assignAgentCallsigns(panels, customNames = null) {
+/** Assign callsigns in place without reordering the inventory. Shells are not agents.
+ * A sparse client snapshot can reserve all names already supplied by the hub. */
+export function assignAgentCallsigns(panels, customNames = null, { preserveExisting = false } = {}) {
   const list = Array.isArray(panels) ? panels : [];
   const prototype = customNames && typeof customNames === 'object' ? Object.getPrototypeOf(customNames) : undefined;
   const names = prototype === Object.prototype || prototype === null ? customNames : null;
@@ -220,9 +248,10 @@ export function assignAgentCallsigns(panels, customNames = null) {
   const assigned = new Set();
   for (const panel of list) {
     if (!panel || typeof panel !== 'object' || panel.kind === 'shell') continue;
-    const override = names && [panel.block_id, panel.window_label, panel.repo_name]
+    let override = names && [panel.block_id, panel.window_label, panel.repo_name]
       .filter((key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(names, key))
       .map((key) => names[key]).find((value) => string(value).trim());
+    if (!override && preserveExisting && string(panel.callsign).trim()) override = panel.callsign;
     if (override) {
       overrides.add(panel);
       panel.callsign = override;
@@ -237,13 +266,21 @@ export function assignAgentCallsigns(panels, customNames = null) {
     groups.get(key).members.push(panel);
   }
 
-  const ordered = [...groups.values()].filter(group => group.members.some(panel => !overrides.has(panel)))
-    .sort((a, b) => compare(a.project, b.project) || compare(a.id, b.id));
+  const ordered = [...groups.values()]
+    .sort((a, b) => compare(a.project, b.project) || compare(a.id, b.id))
+    .flatMap(group => {
+      group.members.sort((a, b) => compare(string(a.block_id), string(b.block_id)) ||
+        compare(string(a.host_id), string(b.host_id)) || compare(string(a.session_id), string(b.session_id)) ||
+        compare(string(a.panel_key), string(b.panel_key)));
+      const automatic = group.members.filter(panel => !overrides.has(panel));
+      if (!automatic.length) return [];
+      // Two-face casts distinguish simultaneous sessions within a project.
+      if (primary.get(group.id)?.length > 1) return automatic.map(panel => ({ ...group, members: [panel] }));
+      return group;
+    });
   allocateNames(ordered, assigned);
   const nextOrdinal = new Map();
   for (const { name, members } of ordered) {
-    members.sort((a, b) => compare(string(a.block_id), string(b.block_id)) ||
-      compare(string(a.host_id), string(b.host_id)) || compare(string(a.session_id), string(b.session_id)));
     let ordinal = nextOrdinal.get(name) || 0;
     for (const [index, panel] of members.entries()) {
       if (overrides.has(panel)) continue;

@@ -25,7 +25,7 @@ Use **Display → Theme** or **T** in a standalone TV browser. In the Tizen app,
 
 One to three active agents share a continuous landscape. Four or five can share it on a wide display when the names, group labels, active phases and companion lists fit. Longer content falls back to two balanced rows. Larger groups use a portrait roster with extra height for plan owners. Ten seats typically use rows of four, three and three. Twenty seats use five rows of four. The remote follows the actual row breaks. The stage pages above 24 seats.
 
-Automatic focus accents the name. A manual selection adds a hanging bookmark that matches the mark beside the name in the detail pane. The bookmark identifies the selected session independently of its status or pinned project. Press **OK** to open details. **Back** returns to the stage.
+Automatic focus accents the name. With manual focus, the character moves in front of its neighbors and casts a small shadow. The bench, status seals, labels and hit areas remain fixed. A small bookmark matches the mark in the detail pane and stays visible with motion reduced. Press **OK** to open details. **Back** returns to the stage.
 
 The panorama places a seal near the lower right of each figure, companions at the left and inbound mail on the shared workbench. The roster moves the status symbol next to its text. Both views keep a readable status when motion is paused or reduced.
 
@@ -38,7 +38,20 @@ The panorama places a seal near the lower right of each figure, companions at th
 | Done | A blue check stays visible during the five-minute completion window. |
 | Idle or Stale | A moon marks rest. A disconnected signal marks stale data and supersedes the last reported activity. |
 
-The TV uses the callsign to match a portrait across the stage, network and details. Unknown names use the reported profession. Automatic names can change when a role's pool changes. An ordinal distinguishes repeated names that share a portrait.
+The TV uses the callsign to match a portrait across the stage, network and details. Unknown names use the reported profession. Fleet reserves explicit names and assigns the rest across the full inventory before grouping, filtering or moving idle agents offstage. The first two orchestrators or architects can have different silhouettes even in a single project. Larger groups reuse the least occupied character with a Roman ordinal. Adding or removing sessions can change automatic names.
+
+| Primary role | First choice | Second choice |
+| --- | --- | --- |
+| Orchestrator | Cyrus, the crowned map reader | Nzinga, the commander with the armillary sphere |
+| Architect | Daedalus, the drafter in a pointed hat | Sira, the architect holding a luminous model |
+| Forgemaster | Kagu, the smith at the anvil | |
+| General | Altair, the hooded navigator | |
+
+The worktable has one landscape and drafting surface per theme. Two transparent sheets supply six working poses. Each pose includes the hands and the object they touch. A separate strip of instruments overlaps the sleeves. The original Daedalus, Cyrus and Kagu composition retains its illustrated group scene in that seat order. Other professions and legacy characters share an engraved gallery overlooking the same mountains. The composition follows the roster and never removes a session to complete a picture.
+
+The idle strip shows up to eight portraits and a remainder count. Up to five portraits also have names. Choose the strip to see the full roster. A sleeping agent can return to the stage without changing its character.
+
+Small faces share `frame-mini.webp`. To reproduce its atlas, resize the day, night and companion plates to 600 × 480 and party D to 600 × 240. Stack them in that order and encode once as WebP with alpha. The 14 rows contain five 120-pixel cells each. Keep the row mapping in `frame-cast.mjs` synchronized with the full plates. Changes to elapsed time, task text or mail counts do not require replacing the panorama.
 
 ## Desktop character motion
 
@@ -83,6 +96,8 @@ On TV, use Up to reach Group, then OK to choose. From the bottom row, Down and O
 - The shared Human recipient has a dedicated row and outer branches. The center is reserved for peer traffic. Each branch has a direction control. Received and sender counts describe incoming previews in the current feed of up to 30 signals. When there are no incoming previews, the header shows the Human route count and explains the empty inbox. Total unread is independent.
 - Only a proven panel binding can link a character to a listener. A pair with unknown unread direction stays ambiguous. The complete network retains peers that have no visible station.
 - Vectl progress appears once at the owning orchestrator. Observers link to the owner. Open Vectl for an unowned plan, older totals, dependencies and locked steps. The recent window defaults to 15 minutes. Previously completed phases never acquire a fabricated completion time.
+- When several phases run together, the branching symbol groups additional phases and their individual progress under the same project. A remainder count includes any running phases omitted by the producer. Open the project to read every reported phase and see how many lack details. Step-level information belongs to the lead phase. The forward arrow skips all running phases.
+- Older sessions sometimes supply only the lead and a total count of claimed steps. In that case, **claims elsewhere** counts steps outside the lead. Their phase IDs and the number of phases are unknown. Reload the Pi extension or start a fresh session for the expanded report.
 - Larva companions show roles and multiplicities. Nunc shows the available memory count and a short preview where space permits. Open Inspect for the full reported information.
 - Hosts and Pulse retain their full histories and filters. A host shortcut opens the corresponding host. The guide has independent role filters and a recognition exercise.
 

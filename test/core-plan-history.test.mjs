@@ -97,6 +97,73 @@ test('The horizon hides old phases and separates pre-existing parallel work from
   });
 });
 
+test('The horizon separates evidenced concurrent phases on both sides of the active phase from the queue', () => {
+  const prior = { id: 'review', status: 'in_progress', done: 2, total: 2 };
+  const first = { id: 'first', status: 'pending', done: 1, total: 2 };
+  const active = { id: 'ship', status: 'in_progress' };
+  const second = { id: 'second', status: 'pending', done: 0, total: 8 };
+  const parallel = { id: 'verify', status: 'pending', claimed: 1 };
+  const spill = { id: 'observe', status: 'active', done: 0, total: 8 };
+  const legacy = { id: 'test', status: 'in_progress', done_steps: 0, total_steps: 2 };
+  const plan = {
+    active, more_phases: 3, rem_claimed_steps: 8,
+    pipeline: [first, prior, active, second, parallel, second, prior, { id: 'old', status: 'done', claimed: 1 }],
+    parallel: [spill, parallel, active, { id: 'future', status: 'pending' }],
+    phases: [active, { ...prior, total_steps: 2 }, legacy, { id: 'old', status: 'done' }],
+  };
+  assert.deepEqual(phaseHorizon(plan), {
+    parallel: [prior, parallel, spill, legacy], future: [second], other: [first], extra: 1,
+  });
+  assert.deepEqual(phaseHorizon({ ...plan, complete: true }), { future: [], other: [], extra: 0 });
+  const clipped = phaseHorizon({ ...plan, pipeline: [first, prior, second], more_phases: 5 });
+  assert.deepEqual(clipped, {
+    parallel: [prior, spill, parallel, legacy], future: [], other: [first, second], extra: 1,
+  });
+});
+
+test('a legacy aggregate can confirm claimed steps elsewhere without guessing the number of phases', () => {
+  const active = { id: 'ship', status: 'in_progress', claimed: 1 };
+  const plan = { active, pipeline: [active], more_phases: 2, rem_claimed_steps: 4 };
+  assert.deepEqual(phaseHorizon(plan), { future: [], other: [], extra: 2, otherClaims: 3 });
+  for (const patch of [{ active: { id: 'ship' } }, { more_phases: 0 }, { parallel_count: 0 },
+    { parallel_count: 2 }, { rem_claimed_steps: 1 }, { complete: true },
+    { pipeline: [active, { id: 'test', status: 'active' }] }]) {
+    assert.equal(phaseHorizon({ ...plan, ...patch }).otherClaims, undefined);
+  }
+});
+
+test('A concurrent phase can finish and reopen beyond the visible pipeline without inventing past completions', () => {
+  const history = createPlanHistory();
+  const open = session();
+  const other = { id: 'v9', status: 'in_progress', name: 'Checks', done: 0, total: 1 };
+  open.plan.parallel = [other];
+  history.observe(frame(1000, open));
+  const closed = session();
+  closed.plan.phases.push({ id: 'v9', status: 'done', done_steps: 1, total_steps: 1 });
+  history.observe(frame(2000, closed));
+  assert.deepEqual(history.recent(closed, 2000), [{ id: 'v9', name: 'Checks', done: 1, total: 1, ts: 2000 }]);
+  history.observe(frame(3000, open));
+  assert.deepEqual(history.recent(open, 3000), []);
+});
+
+test('Only confirmed hidden concurrent phases are split out of the omitted open count', () => {
+  const active = { id: 'a', status: 'in_progress' };
+  const other = { id: 'b', status: 'claimed' };
+  const spill = { id: 'c', status: 'active' };
+  const queued = { id: 'q', status: 'pending' };
+  const plan = {
+    active, pipeline: [active, other, queued], more_phases: 5,
+    parallel: [other, spill], phases: [active, spill],
+  };
+  const known = { parallel: [other, spill], future: [queued], other: [] };
+  assert.deepEqual(phaseHorizon({ ...plan, parallel_count: 5 }), { ...known, parallelExtra: 3, extra: 1 });
+  assert.deepEqual(phaseHorizon(plan), { ...known, extra: 4 });
+  assert.deepEqual(phaseHorizon({ ...plan, parallel_count: 2.5 }), { ...known, extra: 4 });
+  assert.deepEqual(phaseHorizon({ ...plan, parallel_count: 1 }), { ...known, extra: 4 });
+  assert.deepEqual(phaseHorizon({ active, parallel_count: 2, more_phases: 3 }),
+    { future: [], other: [], parallelExtra: 2, extra: 0 });
+});
+
 test('Progress counts stop at rejoined sessions and exclude unrelated or old events', () => {
   const progress = (ts, panel_key = 'p1') => ({
     ts,

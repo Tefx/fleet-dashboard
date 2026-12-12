@@ -3,6 +3,7 @@ export function createPlanView({
   state,
   planKey,
   phaseHorizon,
+  phaseInProgress,
   tracked,
   reportedPlans,
   projectOf,
@@ -53,7 +54,7 @@ export function createPlanView({
       const duplicate = list.some(
         (q) => q !== t && q.host_id === t.host_id && (q.plan.project || q.repo_name) === title,
       );
-      const owner = projectOf(t)?.owner;
+      const { owner, parallel = [], parallelExtra = 0, otherClaims } = projectOf(t) || {};
       const source = [owner?.callsign || 'Unassigned', duplicate && (t.cwd || t.block_id)]
         .filter(Boolean)
         .join(' · ');
@@ -61,8 +62,13 @@ export function createPlanView({
         ? [a.id, a.name].filter(Boolean).join(' ')
         : t.plan.complete
           ? 'Complete'
-          : 'No phase detail';
-      const opt = el('option', '', [title, t.host_id, source, phase].filter(Boolean).join(' · '));
+          : parallel.length || parallelExtra ? '' : 'No phase detail';
+      const linked = parallel.map((item) => item.id);
+      if (parallelExtra) linked.push('+' + parallelExtra);
+      const alongside = linked.length
+        ? (a ? 'In parallel ' : 'In progress ') + linked.join(', ')
+        : otherClaims && countWord(otherClaims, 'claim') + ' elsewhere';
+      const opt = el('option', '', [title, t.host_id, source, phase, alongside].filter(Boolean).join(' · '));
       opt.value = planKey(t);
       opt.selected = planKey(p) === opt.value;
       picker.append(opt);
@@ -227,7 +233,34 @@ export function createPlanView({
       );
     return div('moment before', head, records);
   }
-  function taskList(p) {
+  function parallelBlock({ parallel = [], parallelExtra = 0, otherClaims }, active) {
+    if (!parallel.length && !parallelExtra)
+      return otherClaims
+        ? div('phase-claims flex gap small accent', ico('Workflow', 15),
+            countWord(otherClaims, 'step') + ' claimed in other phases')
+        : null;
+    return div(
+      'parallel-phases',
+      el('h2', 'flex gap', ico('Workflow', 15), active ? 'In parallel' : 'In progress'),
+      parallel.map((t) => div(
+        'parallel-row',
+        div(
+          'line',
+          sp('phase-name flex', sp('id mono', t.id), t.name ? sp('', t.name) : null),
+          sp(
+            'parallel-count',
+            t.claimed > 0 ? sp('muted small', t.claimed + ' claimed') : null,
+            sp('accent', phaseTotals(t)),
+          ),
+        ),
+        steps(t),
+      )),
+      parallelExtra
+        ? div('muted small cut-info', '+' + parallelExtra + ' in progress · Details omitted from this snapshot')
+        : null,
+    );
+  }
+  function taskList(p, alongside) {
     const a = p.plan.active,
       rows = a.steps || [];
     const locked = rows.filter((r) => r.locked).length,
@@ -251,7 +284,7 @@ export function createPlanView({
       toggle.setAttribute('aria-expanded', String(state.openedSteps));
       toggle.setAttribute('aria-controls', 'step-list');
     }
-    const progress = div('measure', steps(a), div('line key-line', counts, toggle));
+    const progress = div('measure', steps(a));
     const list = div('step-list');
     list.id = 'step-list';
     const highlighted = rows.find((x) => x.id === state.focusedStep);
@@ -349,7 +382,14 @@ export function createPlanView({
           countWord(a.omitted_steps, 'step') + ' omitted from the snapshot',
         ),
       );
-    return div('activity-list', progress, list);
+    return div(
+      'activity-list',
+      progress,
+      alongside,
+      alongside ? el('h2', 'step-heading', 'Steps · ' + (a.id || a.name || 'Current phase')) : null,
+      div('line key-line', counts, toggle),
+      list,
+    );
   }
   function toggleLocked() {
     const prev = detail.scrollTop;
@@ -360,8 +400,10 @@ export function createPlanView({
     detail.scrollTop = prev;
     detail.querySelector('.plain-link')?.focus({ preventScroll: true });
   }
-  function currentBlock(p) {
+  function currentBlock(p, horizon) {
     const a = p.plan.active;
+    const alongside = parallelBlock(horizon, a);
+    if (!a && alongside) return div('moment now', alongside);
     if (!a)
       return div(
         'moment now',
@@ -378,9 +420,8 @@ export function createPlanView({
             : 'The latest snapshot has no active phase details.',
         ),
       );
-    const isRunning = ['active', 'in_progress'].includes(a.status);
-    const { future } = phaseHorizon(p.plan);
-    const next = future[0];
+    const isRunning = phaseInProgress(a);
+    const next = horizon.future[0];
     const jump = next
       ? b(
           'phase-jump flex',
@@ -404,13 +445,10 @@ export function createPlanView({
       el('h1', '', a.name || a.id),
       sp('ratio', sp('', a.done ?? '—'), sp('faint', ' / ' + (a.total ?? '—'))),
     );
-    return div('moment now', heading, title, taskList(p));
+    return div('moment now', heading, title, taskList(p, alongside));
   }
-  function nextBlock(p) {
-    const z = p.plan;
-    if (z.complete) return null;
-    const { future, other, extra } = phaseHorizon(z),
-      others = future.concat(other);
+  function nextBlock({ future, other, extra }) {
+    const others = future.concat(other);
     if (!others.length && !extra) return null;
     const group = div(
       'moment next',
@@ -475,11 +513,12 @@ export function createPlanView({
         ),
         b('link flex gap', () => forward('stage'), 'View agents', ico('ArrowRight', 15)),
       );
+    const horizon = projectOf(p) || phaseHorizon(p.plan);
     return div(
       'sheet',
       projectHead(p),
       p.stale ? div('note stale-note', 'Last known plan · Session is stale') : null,
-      div('flow', recentBlock(p), currentBlock(p), nextBlock(p)),
+      div('flow', recentBlock(p), currentBlock(p, horizon), nextBlock(horizon)),
       reporterLine(p),
     );
   }

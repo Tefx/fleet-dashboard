@@ -50,6 +50,16 @@
 .ov-title.good{color:var(--good)}
 .ov-title .icon{margin-right:4px}
 .ov-total{font-variant-numeric:tabular-nums;font-size:13px;color:var(--accent);font-weight:645}
+.ov-parallel,.ov-other-claims{font-size:clamp(12px,.93vw,16px);gap:6px;line-height:1.25;color:var(--fg2)}
+.ov-claims-compact{flex:none;font-size:11px;white-space:nowrap}
+.ov-step-preview .ov-other-claims{margin-top:8px}
+.ov-parallel-label{flex:none;color:var(--muted);font-size:.92em}
+.ov-parallel-summary{gap:2px;flex:none;color:var(--accent)}
+.ov-parallel-more{flex:none;color:var(--accent);font-size:12px;font-weight:600}
+.ov-parallel>.truncate{flex:1}
+.ov-parallel .ov-total,.ov-upcoming .ov-total{margin-left:auto;flex:none;white-space:nowrap}
+.ov-stage[data-slim=true] .ov-parallel-label,.ov-stage[data-slim=true] .ov-parallel-summary .icon{display:none}
+@media(max-width:374px){.ov-parallel-label{display:none}}
 .ov-project .steps{flex:none;height:5px;gap:2px}
 .ov-project .steps>span:not(.current):not(.complete){background:var(--track)}
 .ov-selected .steps>span:not(.current):not(.complete){background:var(--stroke)}

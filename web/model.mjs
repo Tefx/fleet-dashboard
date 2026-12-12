@@ -42,10 +42,19 @@ function normalizePlan(plan) {
         })),
       }
     : null;
-  return { ...plan, phases: rows(plan.phases), pipeline: rows(plan.pipeline).map(normalizePhase), active };
+  return {
+    ...plan,
+    phases: rows(plan.phases).map(normalizePhase),
+    pipeline: rows(plan.pipeline).map(normalizePhase),
+    parallel: rows(plan.parallel).map(normalizePhase),
+    parallel_count: Number.isSafeInteger(plan.parallel_count) && plan.parallel_count >= 0
+      ? plan.parallel_count : undefined,
+    active,
+  };
 }
 
 export function projectSnapshot(frame, { persona, personas }) {
+  let missingCallsign = false;
   const panels = frame.panels.map((p) => {
     const d = p.detail || {},
       m = p.meta || {},
@@ -74,8 +83,15 @@ export function projectSnapshot(frame, { persona, personas }) {
     };
     const runs = rows(d.subagents ?? p.subagents).map((x) => ({ ...x }));
     personas.assignPortraitVariants(runs);
+    const callsign = typeof p.callsign === 'string' && p.callsign.trim()
+      ? p.callsign
+      : p.kind === 'shell' ? p.block_label || p.title || 'Shell' : '';
+    if (!callsign) missingCallsign = true;
     return {
       ...p,
+      // On old frames, a generic top-level persona may coexist with a
+      // more specific metadata role. Use the same role for its name and art.
+      ...(p.persona && !callsign ? { persona: id } : {}),
       meta,
       repo_name: repo,
       session_label: session,
@@ -90,9 +106,7 @@ export function projectSnapshot(frame, { persona, personas }) {
       },
       detail_omitted: Boolean(p.detail_omitted || (!p.detail && frame.omitted_sections?.includes('detail'))),
       nunc: record(p.nunc) ? { ...p.nunc, slots: rows(p.nunc.slots) } : null,
-      callsign:
-        p.callsign ||
-        (p.kind === 'shell' ? p.block_label || p.title || 'Shell' : persona.personaCallsign(id, repo)),
+      callsign,
       display_state: states.includes(state) ? state : 'idle',
       portraitId: personas.portraitId?.(p),
       roleClass: persona.personaRoleClass(id),
@@ -102,6 +116,9 @@ export function projectSnapshot(frame, { persona, personas }) {
       message: p.message || m.tool || m.last || p.title || p.block_label || '',
     };
   });
+  // Legacy frames can omit just some names. Reserve the others across the
+  // entire inventory before sorting, filtering or joining Cito listeners.
+  if (missingCallsign) persona.assignAgentCallsigns(panels, null, { preserveExisting: true });
   panels.sort(
     (a, b) =>
       rank.indexOf(a.display_state) - rank.indexOf(b.display_state) ||

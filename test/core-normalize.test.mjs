@@ -242,7 +242,7 @@ test('display waits use counts and detail without reclassifying legacy summary b
   assert.deepEqual(panels.map((p) => [p.effective_state, p.display_state]), [
     ['working', 'working'], ['idle', 'rem_wait'], ['idle', 'sub_wait'], ['idle', 'idle'], ['blocked', 'blocked'],
   ]);
-  assert.deepEqual(panels.slice(0, 2).map((p) => p.callsign), ['Augustus II', 'Augustus I']);
+  assert.deepEqual(panels.slice(0, 2).map((p) => p.callsign), ['Nzinga', 'Cyrus']);
   assert.equal(input[0].callsign, 'ignored');
   assert.equal(input[0].display_state, 'blocked');
   assert.deepEqual(summary, { total_panels: 5, working: 1, sub_wait: 1, blocked: 1, error: 0, unattended: 0,

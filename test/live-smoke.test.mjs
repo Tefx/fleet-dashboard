@@ -1429,7 +1429,7 @@ async function assertStationAlignment(stage, count) {
       if (!inside(frame, agent) || overlaps(frame, work) || label.scrollHeight > label.clientHeight + 1)
         errors.push('agent label clipped or behind task: ' + id);
       const regions = Array.from(card.querySelectorAll(
-        '.wagent-label, .wsubject, .wcurrent, .wstatement, .wsteps, .whorizon, .wcrew, .wcontext, .wresources'
+        '.wagent-label, .wsubject, .wcurrent, .wstatement, .wsteps, .wparallel, .whorizon, .wcrew, .wcontext, .wresources'
       )).filter(el => el.clientHeight > 0);
       for (const [i, el] of regions.entries()) {
         const rect = el.getBoundingClientRect();
@@ -1515,6 +1515,10 @@ test('Chromium Fleet TV keeps role and status visible above tasks with three wor
         await openFleet(page, base, '?mode=tv&theme=light');
         const stage = page.locator('.wall:not(.dark) .wstage.wfeatured');
         await stage.locator('.widle[aria-label="Show 5 idle agents"]').waitFor();
+        assert.equal(await stage.locator('.widle .pilot:visible').count(), 5);
+        const mural = stage.locator('.wmural');
+        assert.equal(await mural.locator('.wfigure').count(), 3);
+        assert.equal(await mural.locator('.lifted').count(), 0);
         assert.equal(await stage.locator('.wstation[data-state="working"]').count(), 3);
         assert.equal(await stage.locator('.wagent-label .station-group').count(), 3);
         const context = stage.locator('.wstation').filter({ hasText: 'Service rollout' }).locator('.wcontext > .wflex:visible');
@@ -1533,6 +1537,11 @@ test('Chromium Fleet TV keeps role and status visible above tasks with three wor
         await focused.locator('.wbookmark').waitFor();
         assert.equal(await focused.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
         assert.equal(await stage.locator('.wbookmark:visible').count(), 1);
+        assert.equal(await mural.locator('.wfigure.lifted:visible').count(), 1);
+        assert.equal(await mural.locator('.lifted .frame-portrait').evaluate(el => getComputedStyle(el).webkitMaskImage), 'none');
+        assert.equal(await stage.evaluate(el =>
+          [...el.querySelectorAll('.wfigure')].indexOf(el.querySelector('.lifted')) ===
+          [...el.querySelectorAll('.wstation')].indexOf(el.querySelector('.wstation:focus'))), true);
         assert.equal(await stage.locator('.wseal:visible').count(), 3);
         const guide = await keys.boundingBox();
         assert.ok(guide.y >= before.y + before.height && guide.y + guide.height < height);
@@ -1547,12 +1556,71 @@ test('Chromium Fleet TV keeps role and status visible above tasks with three wor
   }));
 });
 
+test('Chromium Fleet TV layers a five-person party in remote order and loads only the current edition', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => {
+  const initialInventory = {
+    spotlightPlan: plan, panelState: 'working', blockedKind: null, panelRem: 0, panelSub: 0,
+    editInventory({ panels }, host) {
+      const roles = ['orchestrator', 'vectl-orchestrator', 'software-architect', 'architect', 'forgemaster'];
+      const worker = panels['agent-0'];
+      for (const id of Object.keys(panels)) delete panels[id];
+      if (host !== 'buildbox') return;
+      for (const [i, persona] of roles.entries()) {
+        const sid = 'worker-' + i;
+        panels[sid] = { ...worker, window_id: sid, window_index: i + 1,
+          records: worker.records.filter(r => r.id !== 'vectl/plan' || !i).map(r =>
+            r.id === 'pi/meta' ? { ...r, msg: JSON.stringify({ ...JSON.parse(r.msg), sid, persona }) } : r),
+        };
+      }
+    },
+  };
+  return withHub({ rich: true, initialInventory }, ({ base }) => withChromium(async browser => {
+    for (const [width, height, edition] of [[1280, 720, 'light'], [1920, 1080, 'dark']]) {
+      await withPage(browser, [width, height, true, 1, false], async page => {
+        const images = new Set();
+        page.on('response', r => {
+          const file = new URL(r.url()).pathname;
+          if (r.ok() && file.startsWith('/frame-') && file.endsWith('.webp')) images.add(file);
+        });
+        await openFleet(page, base, '?mode=tv&theme=' + edition);
+        const stage = page.locator('.wstage.wtable');
+        await stage.locator('.wfigure').nth(4).waitFor();
+        assert.deepEqual((await stage.locator('.wstrong').allTextContents()).sort(),
+          ['Cyrus', 'Daedalus', 'Kagu', 'Nzinga', 'Sira']);
+        await assertStationAlignment(stage, 5);
+        await page.keyboard.press('ArrowRight');
+        await stage.locator('.wfigure.lifted').waitFor();
+        assert.equal(await stage.evaluate(node => {
+          const seats = [...node.querySelectorAll('.wstation')];
+          return [...node.querySelectorAll('.wfigure')].every((el, i) => {
+            const box = el.querySelector('.frame-portrait').getBoundingClientRect();
+            const seat = seats[i].getBoundingClientRect();
+            return box.x + box.width / 2 > seat.left && box.x + box.width / 2 < seat.right &&
+              el.classList.contains('lifted') === seats[i].matches(':focus');
+          });
+        }), true);
+        const active = edition === 'light' ? 'day' : 'night';
+        assert.deepEqual([...images].filter(file => !file.includes('mini')).sort(),
+          ['/frame-atelier-' + active + '.webp', '/frame-builders.webp', '/frame-makers.webp', '/frame-tools.webp']);
+      });
+    }
+  }));
+});
+
 test('Chromium Fleet stage fits live changes from two to 24 agents and back without losing the selected owner', {
   skip: !playwrightModule, timeout: 35_000,
 }, () => {
   const longTitle = 'Verify service rollout and rollback readiness';
   const inventory = count => ({
-    spotlightPlan: { ...plan, project: 'Release handoff', active: { ...active, name: longTitle } },
+    spotlightPlan: { ...plan, project: 'Release handoff', active: { ...active, name: longTitle },
+      total_phases: 5, total_steps: 17, done_steps: 7, rem_total_steps: 16, rem_done_steps: 6, rem_claimed_steps: 3,
+      pipeline: [
+        { id: 'v2', status: 'active', done: 1, claimed: 1, total: 3 },
+        { id: 'v3', name: 'Release', status: 'pending', total: 1 },
+        { id: 'v4', name: 'Review', status: 'in_progress', claimed: 1, done: 1, total: 5 },
+        { id: 'v5', name: 'Integration', status: 'active', claimed: 1, done: 4, total: 7 },
+      ] },
     editInventory({ panels }, host) {
       const worker = panels['agent-1'];
       for (const id of Object.keys(panels)) {
@@ -1585,6 +1653,7 @@ test('Chromium Fleet stage fits live changes from two to 24 agents and back with
         await page.waitForFunction(n => document.querySelectorAll('.ov-stage .ov-agent-row').length === n, count);
         assert.ok(await page.locator('.ov-idle').isHidden());
         assert.equal(await stage.locator('.ov-owner .ov-ident[aria-pressed="true"]').getAttribute('data-session'), selected);
+        assert.ok(await stage.locator('.ov-project .ov-parallel:visible, .ov-project .ov-parallel-more:visible').count());
         await assertStationAlignment(stage, count);
         await assertOverviewHosts(page);
         await assertFleetWidth(page);
@@ -1595,6 +1664,9 @@ test('Chromium Fleet stage fits live changes from two to 24 agents and back with
         if (count !== 2) await updateInventory(inventory(count));
         await page.waitForFunction(n => document.querySelectorAll('.wstage .wstation').length === n, count);
         assert.ok(await page.locator('.wstage .widle').isHidden());
+        assert.equal(await page.locator('.wstage .wparallel .wbranch:visible').count(), 2);
+        assert.match(await page.locator('.wstage .wparallel').textContent(), /v4.*1\/5.*v5.*4\/7/);
+        assert.match(await page.locator('.wstage .wnext').first().textContent(), /v3.*Release/);
         await assertStationAlignment(page.locator('.wstage'), count);
       }
       for (const [width, height] of [[1194, 694], [1280, 750]]) {

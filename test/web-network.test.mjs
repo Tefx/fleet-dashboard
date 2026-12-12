@@ -87,6 +87,20 @@ function fixture() {
   return buildCitoModel({ nodes, sqliteSignals });
 }
 
+test('TV removes obsolete lines without measuring any seats for off-page and Human routes', t => {
+  const stage = graph(t, {});
+  stage.classList.add('wstage');
+  stage.getBoundingClientRect = () => assert.fail('No local routes need a layout measurement');
+  let removed = false;
+  stage.querySelector = () => ({ remove() { removed = true; } });
+  stage.querySelectorAll = () => [{ dataset: { panelKey: 'first' } }, { dataset: { panelKey: 'second' } }];
+  drawWorkshop(stage, {
+    actors: [{ id: 'a', panel_key: 'first' }, { id: 'b', panel_key: 'elsewhere' }, { id: 'h', kind: 'human' }],
+    routes: [{ from: 'a', to: 'b' }, { from: 'a', to: 'h' }],
+  });
+  assert.equal(removed, true);
+});
+
 test('featured TV routes clear a centered letter and keep opposite deliveries on distinct tracks', t => {
   const actors = ['a', 'b', 'c'].map(id => ({ id, panel_key: id }));
   const routes = [{ from: 'a', to: 'b' }, { from: 'c', to: 'b' }, { from: 'a', to: 'c', bidirectional: true }];
@@ -97,6 +111,7 @@ test('featured TV routes clear a centered letter and keep opposite deliveries on
   stage.scrollTop = stage.scrollLeft = 0;
   stage.querySelector = () => null;
   stage.classList.add('wfeatured');
+  stage.classList.add('wstage');
   stage.querySelectorAll = () => actors.map(({ id }, i) => {
     const card = box({ left: i * 300, top: 0 });
     const pilot = box({ left: i * 300, width: 300, height: 200, top: 0, bottom: 200 });

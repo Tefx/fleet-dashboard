@@ -57,7 +57,7 @@ export function createDashboard({
     auxFocus,
     restoreFocusIn,
   } = ui;
-  const { phaseHorizon } = planTools;
+  const { phaseHorizon, phaseInProgress } = planTools;
   const { sessionKey } = model;
   const prose = (t) => markdown.renderMarkdownInline(String(t || ''));
   const role = (p) => roleName(p.meta.persona);
@@ -240,6 +240,7 @@ export function createDashboard({
     return n;
   }
   function matches() {
+    const query = state.q.toLowerCase().trim();
     return state.panels.filter((p) => {
       const s = p.display_state;
       const f =
@@ -252,26 +253,27 @@ export function createDashboard({
         (state.filter === 'reminders' && p.meta.rem) ||
         (state.filter === 'memory' && memoryCount(p)) ||
         (state.filter === 'plans' && (state.view === 'overview' ? projectOf(p)?.owner === p : p.plan));
-      return (
-        f &&
-        (state.host === '' || p.host_id === state.host) &&
-        [
-          p.callsign,
-          role(p),
-          p.meta.persona,
-          p.host_id,
-          p.repo_name,
-          projectOf(p)?.name,
-          projectOf(p)?.owner?.callsign,
-          projectOf(p)?.plan.active?.name,
-          p.meta.branch,
-          p.message,
-          p.session_label,
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(state.q.toLowerCase().trim())
-      );
+      if (!f || (state.host && p.host_id !== state.host)) return false;
+      if (!query) return true;
+      const project = projectOf(p);
+      return [
+        p.callsign,
+        role(p),
+        p.meta.persona,
+        p.host_id,
+        p.repo_name,
+        project?.name,
+        project?.owner?.callsign,
+        project?.plan.active?.id,
+        project?.plan.active?.name,
+        ...(project?.parallel || []).flatMap((t) => [t.id, t.name]),
+        p.meta.branch,
+        p.message,
+        p.session_label,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(query);
     });
   }
   const reserve = (p) =>
@@ -668,11 +670,10 @@ export function createDashboard({
   function foldHeading(name, ls, id, inList = false) {
     const closed = folded(id),
       flag = ls.filter(urgent).length;
-    const lead =
-      state.group === 'mission' && ls.find((p) => p.roleClass === 'orchestrator' && p.plan?.active);
-    const phase = state.view !== 'overview' && lead && lead.plan.active;
-    const meta = phase
-      ? phase.id + ' · ' + phase.done + '/' + phase.total
+    const lead = state.group === 'mission' && state.view !== 'overview' &&
+      ls.find((p) => projectOf(p)?.owner === p && projectCue(projectOf(p)));
+    const meta = lead
+      ? projectCue(projectOf(lead), ' · ')
       : closed && flag
         ? flag + ' urgent'
         : closed && ls.includes(state.selected)
@@ -703,7 +704,8 @@ export function createDashboard({
     head.dataset.groupId = id;
     head.setAttribute('aria-expanded', String(!closed));
     head.disabled = !!state.q.trim();
-    head.title = name + ' · ' + countWord(ls.length, 'agent') + (phase ? ' · ' + phase.name : '');
+    head.title = [name, countWord(ls.length, 'agent'), lead && (projectOf(lead).plan.active?.name || meta)]
+      .filter(Boolean).join(' · ');
     return head;
   }
   function groupPicker() {
@@ -1326,12 +1328,39 @@ export function createDashboard({
         : null,
     );
   }
+  function projectCue(project, gap = ' ') {
+    const count = project.parallel.length + project.parallelExtra;
+    const active = project.plan.active;
+    if (!active) return count ? count + ' in progress' : '';
+    const others = count ? ' +' + count : project.otherClaims ? ' · ' + countWord(project.otherClaims, 'other claim') : '';
+    return active.id + gap + phaseTotals(active) + others;
+  }
+  function parallelPhases(project) {
+    if (!project.parallel.length && !project.parallelExtra)
+      return project.otherClaims
+        ? sp('phase-peers flex accent', countWord(project.otherClaims, 'step') + ' claimed in other phases')
+        : null;
+    return sp(
+      'phase-peers flex',
+      sp('muted', project.plan.active ? 'In parallel' : 'In progress'),
+      project.parallel.map((t) => {
+        const item = sp('accent', t.id + ' ' + phaseTotals(t));
+        if (t.name) item.title = t.name;
+        return item;
+      }),
+      project.parallelExtra
+        ? label(sp('accent', '+' + project.parallelExtra), project.parallelExtra + ' in progress · Details omitted from this snapshot')
+        : null,
+    );
+  }
   function person(p, mini = false) {
     const s = p.display_state,
       m = p.meta,
       activity = urgent(p) ? p.message : p.detail.in_flight[0]?.summary || p.message;
     const sub = runCount(p),
-      plan = projectOf(p)?.owner === p && p.plan?.active;
+      project = projectOf(p),
+      owner = project?.owner === p,
+      plan = owner && p.plan?.active;
     const flag = p.stale
       ? 'Stale'
       : nUnread(p)
@@ -1345,7 +1374,8 @@ export function createDashboard({
       nUnread(p) ? sp('mail-count flex', ico('Mail', 11), nUnread(p)) : null,
       sub && !nUnread(p) ? sp('agent-trail flex', ico('Workflow', 12), sub) : null,
     );
-    const cue = plan ? plan.id + ' ' + phaseTotals(plan) : 'CTX ' + pct(m.ctx);
+    const progress = owner && projectCue(project);
+    const cue = progress || 'CTX ' + pct(m.ctx);
     const hint = p.stale || (m.rem && s === 'idle' && !nUnread(p)) ? flag : cue;
     const text = sp(
       'person-text',
@@ -1355,7 +1385,7 @@ export function createDashboard({
         sp(
           'truncate',
           state.group === 'mission' && !mini ? role(p) : p.repo_name,
-          sp('staff-role' + (p.stale ? ' amber' : plan ? ' accent' : ''), '  ·  ' + hint),
+          sp('staff-role' + (p.stale ? ' amber' : progress ? ' accent' : ''), '  ·  ' + hint),
         ),
         ageTag(p.age_sec),
       ),
@@ -1391,7 +1421,12 @@ export function createDashboard({
       runCount(p) + ' runs',
       m.rem + ' reminders',
       nUnread(p) + ' unread',
-    ].join(' · ');
+      plan && 'Vectl ' + plan.id + ' ' + phaseTotals(plan),
+      owner && project.parallel.length && (plan ? 'In parallel ' : 'In progress ') +
+        project.parallel.map((t) => t.id + ' ' + phaseTotals(t)).join(', '),
+      owner && project.parallelExtra && '+' + project.parallelExtra + ' in progress · Details omitted from this snapshot',
+      owner && project.otherClaims && countWord(project.otherClaims, 'step') + ' claimed in other phases',
+    ].filter(Boolean).join(' · ');
     item.title = desc;
     item.setAttribute('aria-label', desc);
     item.dataset.idx = state.panels.indexOf(p);
@@ -1406,17 +1441,6 @@ export function createDashboard({
     const stage = onStage();
     roster.classList.toggle('ov-stage', stage);
     roster.classList.toggle('workshop', stage);
-    for (const [name, ls, id] of groups) {
-      if (!stage && name) items.push(foldHeading(name, ls, id));
-      if (!stage && folded(id)) continue;
-      items.push(
-        ...ls.map((p) =>
-          state.view === 'overview'
-            ? overviewPage.agent(p, stage, name, visible.length - others.length <= 3, ls.length, id)
-            : person(p),
-        ),
-      );
-    }
     idle.hidden = !stage || !others.length;
     if (!idle.hidden) {
       const left = idle.scrollLeft;
@@ -1438,7 +1462,20 @@ export function createDashboard({
       fill(idle, sp('idle-title flex', ico('Moon', 15), 'Idle ' + others.length), ...chips);
       idle.scrollLeft = left;
     } else idle.textContent = '';
-    if (stage) overviewPage.arrange(items);
+    const count = visible.length - others.length;
+    const grid = stage ? overviewPage.geometry(count) : null;
+    for (const [name, ls, id] of groups) {
+      if (!stage && name) items.push(foldHeading(name, ls, id));
+      if (!stage && folded(id)) continue;
+      items.push(
+        ...ls.map((p) =>
+          state.view === 'overview'
+            ? overviewPage.agent(p, stage, name, count <= 3, ls.length, id, grid?.parallelRows)
+            : person(p),
+        ),
+      );
+    }
+    if (stage) overviewPage.arrange(items, grid);
     if (!stage && others.length) {
       const head = b(
         'shelf flex',
@@ -1551,7 +1588,7 @@ export function createDashboard({
     if (assigned && (state.narrow || !samePlan(p, tracked()) || state.view !== 'plan'))
       pane.append(
         b(
-          'phase line',
+          'phase line' + (assigned.parallel.length || assigned.parallelExtra || assigned.otherClaims ? ' with-peers' : ''),
           () => goProject(p),
           sp(
             'flex gap',
@@ -1569,6 +1606,7 @@ export function createDashboard({
                 : '',
             ico('ChevronRight', 15),
           ),
+          parallelPhases(assigned),
         ),
       );
     if (p.stale) pane.insertBefore(div('note stale-note', 'Stale session · Last known activity'), meta);
@@ -1599,7 +1637,9 @@ export function createDashboard({
     const row = (p) => {
       const m = p.meta,
         d = p.detail,
-        a = projectOf(p)?.owner === p && p.plan?.active;
+        project = projectOf(p),
+        owner = project?.owner === p,
+        a = owner && p.plan?.active;
       const name = div(
         'person-name flex',
         avatar(p, 'large'),
@@ -1618,6 +1658,7 @@ export function createDashboard({
         'work-item',
         div('line', sp('flex gap', el('strong', '', p.repo_name), branch(p)), indicator(p)),
         div('mini-task', prose(urgent(p) ? p.message : d.in_flight[0]?.summary || p.message)),
+        owner ? parallelPhases(project) : null,
       );
       const nums = div(
         'line dir-nums',
@@ -1867,6 +1908,7 @@ export function createDashboard({
     state,
     planKey,
     phaseHorizon,
+    phaseInProgress,
     tracked,
     reportedPlans,
     projectOf,

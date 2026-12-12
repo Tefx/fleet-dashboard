@@ -6,6 +6,8 @@ import * as personas from '../web/personas.mjs';
 import { projectSnapshot, sessionKey, preferredPlan, validSnapshot } from '../web/model.mjs';
 import { createFeed } from '../web/feed.mjs';
 import { stepStyle } from '../web/ui.mjs';
+import { actorNames } from '../web/network.mjs';
+import { framePortrait } from '../web/frame-cast.mjs';
 
 const base = { v: 1, summary: {}, hosts: [{ host_id: 'workstation' }], panels: [], generated_at_ms: 1000 };
 const agent = { host_id: 'workstation', panel_key: 'agent', session_id: 'a', block_id: 'b' };
@@ -29,6 +31,43 @@ test('Desktop normalizes sparse telemetry without mutating its source or fabrica
   assert.notEqual(sessionKey(panel), sessionKey({ ...panel, session_id: 'b' }));
 });
 
+test('Sparse legacy names are allocated once across the inventory, consistently for cards, TV and Cito', () => {
+  const panels = ['c', 'b', 'a'].map((panel_key) => Object.freeze({
+    host_id: 'workstation', panel_key, repo_name: 'service', persona: 'agent',
+    meta: { persona: 'agent -> roles/SOFTWARE-ARCHITECT.md' },
+    display_state: panel_key === 'a' ? 'idle' : 'working',
+  }));
+  const actors = panels.map(({ panel_key }) => ({ id: 'listener-' + panel_key, panel_key, kind: 'agent' }));
+  for (const source of [panels, [...panels].reverse()]) {
+    const frame = project({ ...base, panels: source, cito: { actors } });
+    const names = actorNames(frame.cito.actors, frame.panels);
+    for (const [key, label, cast] of [['a', 'Daedalus', 4], ['b', 'Sira', 35], ['c', 'Daedalus I', 4]]) {
+      const panel = frame.panels.find((p) => p.panel_key === key);
+      assert.equal(panel.callsign, label);
+      assert.equal(panel.portraitId, 'software-architect');
+      assert.equal(framePortrait(panel), cast);
+      assert.equal(names.get('listener-' + key), label);
+    }
+  }
+  assert.ok(panels.every((panel) => panel.callsign === undefined));
+});
+
+test('Partially named frames reserve supplied names and keep shell titles and delegated plan ownership', () => {
+  const panel = (panel_key, callsign) => ({
+    host_id: 'workstation', panel_key, repo_name: 'service', callsign,
+    meta: { persona: 'vectl-orchestrator -> roles/architect.md' },
+  });
+  const panels = [panel('a', 'Daedalus'), panel('b', '  '), panel('c', null), panel('d', '  Alice  '),
+    { host_id: 'workstation', panel_key: 'shell', kind: 'shell', block_label: 'Console' }];
+  const snapshot = project({ ...base, panels });
+  const names = new Map(snapshot.panels.map((p) => [p.panel_key, p.callsign]));
+  assert.deepEqual(panels.map((p) => names.get(p.panel_key)), ['Daedalus', 'Sira', 'Daedalus I', '  Alice  ', 'Console']);
+  const delegated = snapshot.panels.find((p) => p.panel_key === 'b');
+  assert.equal(delegated.roleClass, 'orchestrator');
+  assert.equal(delegated.portraitId, 'software-architect');
+  assert.equal(delegated.meta.persona, panels[1].meta.persona);
+});
+
 test('Desktop keeps Larva, Nunc and Vectl data and differentiates completed, claimed and locked steps', () => {
   const session = {
     ...agent,
@@ -37,6 +76,8 @@ test('Desktop keeps Larva, Nunc and Vectl data and differentiates completed, cla
     detail: { usage: { ctx: 150, win: 1000 }, subagents: [{ persona: 'frontend', id: 'sub' }] },
     nunc: { count: 1, slots: [{ id: 'mem', head: 'Build' }] },
     plan: {
+      parallel_count: 3, parallel: [null, { id: 'check', status: 'in_progress', done_steps: 2, total_steps: 5 }],
+      phases: [{ id: 'review', status: 'in_progress', done_steps: 0, total_steps: 4 }],
       active: {
         total_steps: 4,
         done_steps: 1,
@@ -60,6 +101,10 @@ test('Desktop keeps Larva, Nunc and Vectl data and differentiates completed, cla
   assert.equal(panel.nunc.slots[0].head, 'Build');
   assert.equal(panel.plan.active.done, 1);
   assert.equal(panel.plan.active.total, 4);
+  assert.deepEqual(panel.plan.parallel.map((p) => [p.id, p.done, p.total]), [['check', 2, 5]]);
+  assert.equal(panel.plan.parallel_count, 3);
+  assert.deepEqual(panel.plan.phases.map((p) => [p.id, p.done, p.total]), [['review', 0, 4]]);
+  assert.equal(session.plan.parallel[1].done, undefined);
   assert.deepEqual(
     panel.plan.active.steps.map((s) => stepStyle(s)[0]),
     ['Done', 'Claimed', 'Locked', 'Ready'],

@@ -12,6 +12,7 @@ import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
 import { decodeMesh } from '../src/core/cito-model.mjs';
 import { validHostSys } from '../src/core/host-sys.mjs';
 import { personaIcon } from '../src/core/persona.mjs';
+import { phaseHorizon } from '../src/core/plan-history.mjs';
 
 const START = '\x1b]7501;';
 const STOP = '\x1b\\';
@@ -422,7 +423,7 @@ test('observes all four optional integrations, then clears stale optional projec
     { id: 's1', head: '## Test evidence · [redacted] Keep receipt' }, { id: 's2', head: 'Keep test evidence No heading here' },
   ]);
   assert.deepEqual(h.payload('vectl/plan'), {
-    v: 1, project: 'Build pipeline', total_phases: 2, done_phases: 1, complete: false, more_phases: 0,
+    v: 1, project: 'Build pipeline', total_phases: 2, done_phases: 1, complete: false, more_phases: 0, parallel_count: 0,
     total_steps: 4, done_steps: 2, rem_total_steps: 3, rem_done_steps: 1, rem_claimed_steps: 1,
     pipeline: [{ id: 'v1', name: 'Deploy to buildbox', status: 'in_progress', done: 1, claimed: 1, total: 3 }],
     phases: [{ id: 'v0', status: 'done', total_steps: 1, done_steps: 1 }, { id: 'v1', status: 'in_progress', total_steps: 3, done_steps: 1 }],
@@ -872,6 +873,65 @@ test('long plans expose a late phase leaving the pipeline without relying on the
   assert.equal(snapshot().phases.length, 8);
 });
 
+test('concurrent work survives an OSC prefix shorter than the queue without duplicating active steps', async (t) => {
+  const queue = Array.from({ length: 6 }, (_, i) => `- id: q${i}\n  status: pending\n`).join('');
+  const plan = `project: Build
+phases:
+- id: first
+  status: active
+  steps:
+  - id: a
+    status: claimed
+- id: second
+  status: in_progress
+${queue}- id: third
+  name: Check
+  status: pending
+  steps:
+  - id: b
+    status: done
+  - id: c
+    status: claimed
+- id: fourth
+  status: pending
+  steps:
+  - id: d
+    status: done
+  - id: e
+    status: pending
+`;
+  const h = await harness(t, { plan });
+  const record = h.payload('vectl/plan');
+  assert.equal(record.active.id, 'first');
+  assert.equal(record.parallel_count, 2);
+  assert.equal(record.active.steps[0].id, 'a');
+  assert.deepEqual(record.parallel, [{ id: 'third', name: 'Check', status: 'in_progress', done: 1, claimed: 1, total: 2 }]);
+  const { parallel, future, other, extra } = phaseHorizon(record);
+  assert.deepEqual(parallel.map((p) => p.id), ['second', 'third']);
+  assert.equal(future[0].id, 'q0');
+  assert.deepEqual(other, []);
+  assert.equal(extra + future.length, 7);
+});
+
+test('the OSC budget drops secondary labels before any of six running IDs and progress counts', async (t) => {
+  const name = 'a'.repeat(48);
+  const running = Array.from({ length: 6 }, (_, i) =>
+    `- id: v${101 + i}\n  name: ${name}\n  status: in_progress\n  steps:\n` +
+    `  - id: step${i}\n    name: ${name}\n    status: claimed\n`).join('');
+  const h = await harness(t, { plan: `project: Build\nphases:\n${running}` });
+  const record = h.payload('vectl/plan');
+  const { parallel, parallelExtra, extra, future } = phaseHorizon(record);
+  assert.equal(record.parallel_count, 5);
+  assert.equal(record.active.name, name);
+  assert.equal(record.active.steps[0].id, 'step0');
+  assert.deepEqual([record.active, ...parallel].map((row) => [row.id, row.done, row.claimed, row.total]),
+    Array.from({ length: 6 }, (_, i) => ['v' + (101 + i), 0, 1, 1]));
+  assert.equal(parallelExtra, undefined);
+  assert.equal(extra, 0);
+  assert.deepEqual(future, []);
+  assert.ok(parallel.some((p) => !p.name || p.name.length < name.length));
+});
+
 test('wire shedding keeps a completion and current work for long plans under pressure', async (t) => {
   const label = '船'.repeat(40);
   const done = Array.from({ length: 20 }, (_, i) => `- id: v${i + 1}\n  status: done\n`).join('');
@@ -905,6 +965,24 @@ test('retains plan aggregates and exact omission counts when extended telemetry 
   assert.equal(record.active.steps[0].id, 'v0.17');
   assert.ok(record.active.steps.length < 12);
   assert.ok(record.pipeline.length < 6);
+  const { parallel, future, extra, parallelExtra = 0 } = phaseHorizon(record);
+  assert.equal(parallel[0].id, 'v1');
+  assert.equal(record.parallel_count, 9);
+  assert.equal(parallel.length + parallelExtra, 9);
+  assert.equal(extra, 0);
+  assert.deepEqual(future, []);
+});
+
+test('a large batch reports exact concurrent omissions separately from the remaining queue', async (t) => {
+  const phases = Array.from({ length: 24 }, (_, i) =>
+    `- id: run-${i}\n  name: Build module ${i}\n  status: in_progress\n`).join('');
+  const h = await harness(t, { plan: `project: Build\nphases:\n${phases}- id: deploy\n  status: pending\n` });
+  const record = h.payload('vectl/plan');
+  const { parallel, parallelExtra, extra } = phaseHorizon(record);
+  assert.equal(record.parallel_count, 23);
+  assert.ok(parallelExtra > 0);
+  assert.equal(parallel.length + parallelExtra, 23);
+  assert.equal(extra, 1);
 });
 
 test('intent retains human goals across transient turns and excludes attachments before redaction and clipping', async (t) => {

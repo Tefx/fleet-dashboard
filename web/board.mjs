@@ -42,32 +42,57 @@ function compatiblePrefix(before, after, removals) {
   return true;
 }
 
-function samePlan(a, b) {
-  // Unfinished steps can be inserted between the two snapshots. Allow the
-  // count to change only when the change is explained by a shared named phase.
+// With only a queue prefix, a completed lead can disappear from both lists.
+// Attribute an edit to that one phase only when its original size explains
+// the drop in open steps and the revised size explains all completed steps.
+function editedAtHandoff(before, after) {
+  const lead = before.active;
+  if (!lead?.id || !after.active?.id || lead.id === after.active.id ||
+      after.done_phases !== before.done_phases + 1 || !Number.isSafeInteger(before.done_phases) ||
+      !before.more_phases || before.pipeline?.[0]?.id !== lead.id ||
+      after.pipeline?.[0]?.id !== after.active.id) return false;
+  if (![before, after].every(p => [p.done_steps, p.rem_done_steps, p.total_steps, p.rem_total_steps]
+    .every(n => Number.isSafeInteger(n) && n >= 0) &&
+    p.total_steps - p.rem_total_steps === p.done_steps - p.rem_done_steps)) return false;
+  const original = before.rem_total_steps - after.rem_total_steps;
+  const revised = original + after.total_steps - before.total_steps;
+  return original > 0 && original === lead.total && revised > 0 &&
+    revised === (after.done_steps - after.rem_done_steps) - (before.done_steps - before.rem_done_steps);
+}
+
+function samePlan(owner, observer, phaseHorizon) {
+  const a = owner.plan, b = observer.plan;
+  // An edit must explain the entire difference in one phase.
   const deltaSteps = a.total_steps - b.total_steps;
-  const namedPhase = (x, y) => !!x?.id && x.id === y?.id && !!x.name && x.name === y.name;
-  const edited =
-    Number.isFinite(deltaSteps) &&
-    deltaSteps !== 0 &&
-    namedPhase(a.last_phase, b.last_phase) &&
-    namedPhase(a.active, b.active) &&
-    a.active.total - b.active.total === deltaSteps
-      ? a.active.id
-      : null;
-  if (a.total_steps != null && b.total_steps != null && a.total_steps !== b.total_steps && !edited)
-    return false;
+  const total = (phase) => phase.total ?? phase.total_steps;
+  let edited;
+  if (a.total_steps != null && b.total_steps != null && a.total_steps !== b.total_steps) {
+    const named = (x, y) => !!x?.id && x.id === y?.id && !!x.name && x.name === y.name;
+    if (!Number.isFinite(deltaSteps) || !named(a.last_phase, b.last_phase)) return false;
+    if (named(a.active, b.active)) {
+      const explainsEdit = (x, y) =>
+        named(x, y) && Number.isFinite(total(x)) && Number.isFinite(total(y)) && total(x) - total(y) === deltaSteps;
+      const candidates = (plan) => [plan.active, ...(phaseHorizon(plan).parallel || [])];
+      const peers = candidates(b);
+      edited = candidates(a).find((x) => peers.some((y) => explainsEdit(x, y)))?.id;
+      if (!edited) return false;
+    } else {
+      const branch = p => p.meta?.branch || p.branch;
+      if (!branch(owner) || branch(owner) !== branch(observer) ||
+          !(editedAtHandoff(a, b) || editedAtHandoff(b, a))) return false;
+    }
+  }
   if (a.last_phase?.id && b.last_phase?.id && a.last_phase.id !== b.last_phase.id) return false;
   const phases = (p) =>
-    [...(p.phases || []), ...(p.pipeline || []), p.active, p.last_phase].filter((row) => row?.id);
+    [...(p.phases || []), ...(p.pipeline || []), ...(p.parallel || []), p.active, p.last_phase]
+      .filter((row) => row?.id);
   const right = phases(b);
   let shared = false;
   for (const left of phases(a)) {
     for (const other of right) {
       if (left.id !== other.id) continue;
       shared = true;
-      const x = left.total ?? left.total_steps,
-        y = other.total ?? other.total_steps;
+      const x = total(left), y = total(other);
       if (x != null && y != null && x !== y && (left.id !== edited || x - y !== deltaSteps)) return false;
     }
   }
@@ -77,14 +102,16 @@ function samePlan(a, b) {
   const [before, after] = delta < 0 ? [b, a] : [a, b];
   const moved = Math.abs(delta);
   // If both pipelines were shed, equal tail IDs alone cannot reconcile
-  // conflicting reports of the active phase at the same completion count.
+  // conflicting lead phases. Two reporters can focus different phases
+  // when each explicitly lists the other's phase as running in parallel.
   if (
     !moved &&
     !a.pipeline?.length &&
     !b.pipeline?.length &&
     a.active?.id &&
     b.active?.id &&
-    a.active.id !== b.active.id
+    a.active.id !== b.active.id &&
+    !(a.parallel?.some((p) => p.id === b.active.id) && b.parallel?.some((p) => p.id === a.active.id))
   )
     return false;
   const completed = (p) => (p.phases || []).filter((row) => row.status === 'done');
@@ -96,7 +123,8 @@ function samePlan(a, b) {
   );
 }
 
-const rank = (row) => (running(row.plan) ? 0 : row.recent.length ? 1 : row.plan.complete ? 3 : 2);
+const rank = (row) =>
+  row.parallel.length || row.parallelExtra || running(row.plan) ? 0 : row.recent.length ? 1 : row.plan.complete ? 3 : 2;
 const latest = (row) => row.recent[0]?.ts ?? 0;
 const folder = (panel, depth) => panel.cwd?.split(/[\\/]/).filter(Boolean).slice(-depth).join('/');
 
@@ -157,7 +185,7 @@ export function projects(panels, planTools, recentFor) {
   for (const [key, observers] of byKey) {
     if (orchestrator(observers[0])) continue;
     const candidates = owners.get(checkout(observers[0])) || [];
-    const matches = candidates.filter((group) => samePlan(group[0].plan, observers[0].plan));
+    const matches = candidates.filter((group) => samePlan(group[0], observers[0], planTools.phaseHorizon));
     if (matches.length !== 1) continue;
     matches[0].push(...observers);
     byKey.delete(key);
@@ -175,6 +203,8 @@ export function projects(panels, planTools, recentFor) {
       name,
       scope: '',
       recent: recentFor(panel),
+      parallel: [],
+      parallelExtra: 0,
       ...planTools.phaseHorizon(plan),
     };
     rows.push(row);

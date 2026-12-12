@@ -67,6 +67,25 @@ test('Three orchestrators own six reports, including an observer on a different 
   assert.equal(JSON.stringify(source.reverse()), original);
 });
 
+test('Concurrent phases share one owner when two hosts focus different phases of a trimmed plan', () => {
+  const owner = report('owner', 'vectl-orchestrator', 'service', 646);
+  const peer = report('peer', 'software-architect', 'service', 647, 'runner');
+  const second = { id: 'v101', name: 'Release', status: 'in_progress', done: 2, total: 25 };
+  const observed = peer.plan.active;
+  Object.assign(owner.plan, { pipeline: [], parallel: [second] });
+  Object.assign(peer.plan, { pipeline: [], active: { ...second, done: 3 }, parallel: [observed] });
+  const rows = board([peer, owner]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].owner, owner);
+  assert.deepEqual(rows[0].observers, [owner, peer]);
+  assert.deepEqual(rows[0].parallel, [second]);
+  assert.deepEqual(rows[0].future, []);
+  peer.plan.parallel = [{ ...observed, total: 9 }];
+  assert.equal(board([peer, owner]).length, 2);
+  peer.plan.parallel = [];
+  assert.equal(board([peer, owner]).length, 2);
+});
+
 test('Only orchestrators supply project progress, phase history and the horizon, even when stale', () => {
   const owner = panel('owner', 'Service', { done_steps: 1, active, recent_phases: [{ id: 'P2', ts: 2 }] },
     { roleClass: 'orchestrator', stale: true });
@@ -151,6 +170,33 @@ test('inserting a step in the same named active phase does not create a duplicat
   assert.equal(board([owner, peer]).length, 2);
 });
 
+test('a step added to one shared running phase matches across a trimmed observer pipeline', () => {
+  const owner = report('owner', 'vectl-orchestrator', 'service', 647);
+  const peer = report('peer', 'software-architect', 'service', 644, 'runner');
+  const tail = { id: 'v101', name: 'Release', total: 7 };
+  const verify = { id: 'v100.1', name: 'Verify', status: 'in_progress', total: 4 };
+  const prior = { ...verify, total: 3 };
+  Object.assign(owner.plan, { done_phases: 98, total_steps: 674, last_phase: tail,
+    pipeline: [owner.plan.active, verify, { ...tail, status: 'pending' }] });
+  Object.assign(peer.plan, { done_phases: 98, last_phase: tail, pipeline: [peer.plan.active],
+    more_phases: 2, parallel: [prior] });
+  const rows = board([peer, owner]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].observers, [owner, peer]);
+  assert.deepEqual(rows[0].parallel, [verify]);
+  const reversed = board([{ ...owner, plan: peer.plan }, { ...peer, plan: owner.plan }]);
+  assert.deepEqual(reversed.map((row) => row.parallel), [[prior]]);
+  const reports = (changes) => board([owner, { ...peer, plan: { ...peer.plan, ...changes } }]);
+  assert.equal(reports({ pipeline: [peer.plan.active, prior], parallel: [] }).length, 1);
+  for (const phase of [
+    { ...prior, name: 'Independent work' }, { ...prior, id: 'other' }, { ...prior, name: '' },
+    { ...prior, status: 'pending' }, { ...prior, status: 'done' }, { ...prior, total: 2 },
+  ]) assert.equal(reports({ parallel: [phase] }).length, 2);
+  assert.equal(reports({ last_phase: { ...tail, name: 'Other' } }).length, 2);
+  assert.equal(reports({ active: { ...peer.plan.active, name: 'Other' } }).length, 2);
+  assert.equal(reports({ last_phase: { ...tail, total: 6 } }).length, 2);
+});
+
 test('a phase change can shift both the open pipeline and the reverse-order completion trail', () => {
   const owner = report('owner', 'vectl-orchestrator', 'service', 648);
   const peer = report('peer', 'software-architect', 'service', 646, 'runner');
@@ -165,6 +211,25 @@ test('a phase change can shift both the open pipeline and the reverse-order comp
   assert.deepEqual(board([owner, peer]).map(r => r.panel), [owner]);
   const conflicting = { ...peer.plan, active: { id: 'other' }, pipeline: [{ id: 'other' }] };
   assert.equal(board([owner, { ...peer, plan: conflicting }]).length, 2);
+});
+
+test('a handoff can reconcile an edit to a now completed phase across two truncated reports', () => {
+  const owner = report('owner', 'vectl-orchestrator', 'service', 25);
+  const peer = report('peer', 'architect', 'service', 12, 'runner');
+  const release = { id: 'z', name: 'Release', total: 7 };
+  const lead = { id: 'b', status: 'in_progress', total: 8, done: 3, claimed: 1 };
+  const prior = { id: 'a', status: 'pending', total: 5, done: 0, claimed: 0 };
+  owner.meta.branch = peer.meta.branch = 'release';
+  Object.assign(owner.plan, { done_phases: 98, total_steps: 43, rem_total_steps: 24, rem_done_steps: 6,
+    active: lead, pipeline: [lead], more_phases: 2, last_phase: release });
+  Object.assign(peer.plan, { done_phases: 97, total_steps: 41, rem_total_steps: 29, rem_done_steps: 0,
+    active: prior, pipeline: [prior], more_phases: 3, last_phase: release });
+  assert.deepEqual(board([peer, owner]).map(r => r.observers), [[owner, peer]]);
+  assert.equal(board([owner, { ...peer, meta: { ...peer.meta, branch: 'preview' } }]).length, 2);
+  for (const patch of [{ total_steps: 40 }, { done_steps: 13 }, { rem_total_steps: 28 },
+    { done_phases: 96 }, { pipeline: [] }, { last_phase: { ...release, name: 'Another release' } }]) {
+    assert.equal(board([owner, { ...peer, plan: { ...peer.plan, ...patch } }]).length, 2);
+  }
 });
 
 test('a shared fragment cannot override contradictions in a remote plan or disambiguate two suitable owners', () => {

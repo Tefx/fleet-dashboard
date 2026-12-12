@@ -585,12 +585,14 @@ function renderStagePanel(panel, columns, width, number, selected, ui, cito, rep
   const contextTone = usage >= 85 ? C.red : usage >= 70 ? C.amber : C.white;
   const unread = unreadCount(cito, panel);
   const runs = subagentCount(panel);
-  const plan = panel.plan?.active;
+  const { primary: plan, additional, omitted } = runningPhases(panel.plan);
+  const concurrent = additional.length + omitted;
   const companions = (panel.companions ?? []).filter((c) => ui.shells || c.kind === 'vectl-top');
   const badges = [
     panel.stale && `${C.red}STALE${C.reset}`,
     unread > 0 && `${C.violet}${unread} new${C.reset}`,
-    plan && `${C.violet}${plain(plan.id)} ${phaseCount(plan)}${C.reset}`,
+    plan ? `${C.violet}${plain(plan.id)} ${phaseCount(plan)}${concurrent ? ' +' + concurrent : ''}${C.reset}` :
+      omitted && `${C.violet}${omitted} in progress${C.reset}`,
     runs && `${C.cyan}${plural(runs, 'run')}${C.reset}`,
     meta.rem > 0 && `${C.amber}${meta.rem} rem${C.reset}`,
     ...companions.map((c) => `${C.cyan}${plain(c.label || c.kind)}${c.stale ? '?' : ''}${C.reset}`),
@@ -755,13 +757,18 @@ function inspectContent(panel, cito, width, nowMs) {
     body.push(`  ${C.darkSlate}(no task intent reported)${C.reset}`);
   }
 
-  if (panel.plan?.active) {
-    const a = panel.plan.active;
-    pushSection('VECTL · CURRENT');
+  const { primary: a, additional, omitted } = runningPhases(panel.plan);
+  if (a || omitted) pushSection('VECTL · CURRENT');
+  if (a) {
     for (let i = -1; i <= 1; i++) links.push([body.length + i, 'tab', 'plan']);
     body.push(truncateStyled(`  ${C.white}${phaseName(a)}${C.reset}`, width));
     body.push(truncateStyled(`  ${renderSegmentedBar(a.done ?? a.done_steps, a.claimed, a.total ?? a.total_steps, 8)} ${C.bold}${C.white}${phaseCount(a)}${C.reset} ${C.slate}steps · p Plan${C.reset}`, width));
+    for (const phase of additional) {
+      links.push([body.length, 'tab', 'plan']);
+      body.push(phaseLine('Parallel', phase, width, C.violet));
+    }
   }
+  if (omitted) body.push(omittedWork(omitted));
 
   const subCount = subagentCount(panel);
   const remCount = meta.rem || 0;
@@ -856,13 +863,20 @@ function inspectContent(panel, cito, width, nowMs) {
   return { pinned, body, links };
 }
 
+function runningPhases(plan) {
+  const { parallel = [], parallelExtra = 0 } = plan ? phaseHorizon(plan) : {};
+  const active = plan && !plan.complete && plan.active;
+  return { primary: active || parallel[0], additional: active ? parallel : parallel.slice(1), omitted: parallelExtra };
+}
+
+const omittedWork = (n) => `${C.amber}+${plural(n, 'running phase')} · details omitted${C.reset}`;
 const phaseCount = (phase) => `${phase.done ?? phase.done_steps ?? '—'}/${phase.total ?? phase.total_steps ?? '—'}`;
 const phaseName = (phase) => [plain(phase.id), plain(phase.name)].filter(Boolean).join('  ');
 const recentEvents = (events, now) => (events ?? []).filter((event) => event.ts <= now && event.ts >= now - 900_000).reverse();
 
 function phaseLine(label, phase, width, tone, extra = '') {
-  const isCurrent = label === 'Current';
-  const left = `${tone}${label.padEnd(8)}${C.reset}${isCurrent ? C.bold + C.white : C.slate}${phaseName(phase)}${C.reset}`;
+  const isCurrent = label === 'Current' || label === 'Parallel';
+  const left = `${tone}${label.padEnd(7)} ${C.reset}${isCurrent ? C.bold + C.white : C.slate}${phaseName(phase)}${C.reset}`;
   const right = `${isCurrent ? C.green : tone}${phaseCount(phase)}${C.reset}${extra}`;
   return pair(left, right, width);
 }
@@ -978,7 +992,7 @@ function planContent(panel, snapshot, locked, width, { history, nowMs = snapshot
       pinned.push(`${C.green}Plan complete${C.reset}`);
     } else {
       const active = plan.active;
-      const { future, other, extra } = phaseHorizon(plan);
+      const { parallel = [], parallelExtra = 0, otherClaims, future, other, extra } = phaseHorizon(plan);
       if (active) {
         const claim = active.claimed > 0 ? `  ${C.cyan}${active.claimed} claimed${C.reset}` : '';
         pinned.push(phaseLine('Current', active, width, C.violet, (width >= 42 ? ' done' : '') + claim));
@@ -986,7 +1000,13 @@ function planContent(panel, snapshot, locked, width, { history, nowMs = snapshot
           const cells = Math.min(width - 9, 37, Math.max(6, (active.total || 0) * 4 - 1));
           pinned.push('        ' + renderSegmentedBar(active.done ?? active.done_steps, active.claimed, active.total ?? active.total_steps, cells));
         }
-      } else pinned.push(`${C.slate}Current phase unavailable${C.reset}`);
+      } else if (!parallel.length && !parallelExtra) pinned.push(`${C.slate}Current phase unavailable${C.reset}`);
+      for (const phase of parallel) {
+        const claim = phase.claimed > 0 ? `  ${C.cyan}${phase.claimed} claimed${C.reset}` : '';
+        pinned.push(phaseLine(!active && phase === parallel[0] ? 'Current' : 'Parallel', phase, width, C.violet, claim));
+      }
+      if (parallelExtra) pinned.push(omittedWork(parallelExtra));
+      if (otherClaims) pinned.push(`${C.cyan}${plural(otherClaims, 'step')} claimed in other phases${C.reset}`);
       if (future.length) pinned.push(phaseLine('Next', future[0], width, C.slate));
       if (active) {
         if (active.steps?.some((step) => step.locked || step.status === 'locked')) links.push([body.length + 1, 'locked']);

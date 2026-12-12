@@ -137,7 +137,7 @@ async function boot() {
   if (tv) surface = view.createWall({ ...common, layout, cast, query });
   else if (guide) {
     const cleanup = view.mountGuide({ ...common, panels: () => snapshot?.panels || [] });
-    surface = { update() {}, destroy: cleanup };
+    surface = { update: cleanup.update, destroy: cleanup };
   } else surface = view.createDashboard({ ...common, feed, navigate, overview, insights, plans, workbench });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) history.clear();
