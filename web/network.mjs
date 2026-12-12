@@ -50,7 +50,9 @@ function banks(actors, routes) {
         const peers = Array.from(neighbors.get(id));
         mean.set(
           id,
-          peers.length ? peers.reduce((total, peer) => total + rank.get(peer), 0) / peers.length : rank.get(id)
+          peers.length
+            ? peers.reduce((total, peer) => total + rank.get(peer), 0) / peers.length
+            : rank.get(id),
         );
       }
       row.sort((a, b) => mean.get(a) - mean.get(b));
@@ -72,19 +74,24 @@ function svg(tag, attrs) {
   return n;
 }
 
-function curve(a, b, radius, channel) {
-  const start = a.x + a.sign * radius,
-    end = b.x + b.sign * radius;
+function curve(a, b, radius, channel, offsetA, offsetB) {
+  // Fan the connections out along the circle instead of stacking all paths
+  // on one horizontal tangent. A self-loop needs two distinct ports, too.
+  const arc = a === b ? radius * 0.56 : 0;
+  const dyA = arc ? -arc : offsetA,
+    dyB = arc || offsetB;
+  const start = a.x + a.sign * Math.sqrt(radius * radius - dyA * dyA),
+    end = b.x + b.sign * Math.sqrt(radius * radius - dyB * dyB);
   const reach =
     a.sign !== b.sign
       ? Math.abs(end - start) * 0.46
       : Math.min(channel * 0.55, radius * 3 + Math.abs(a.y - b.y) * 0.35);
-  const loop = a === b ? radius * 1.25 : 0;
+  const loop = a === b ? radius * 0.8 : 0;
   return [
-    [start, a.y - loop * 0.35],
-    [start + a.sign * reach, a.y - loop],
-    [end + b.sign * reach, b.y + loop],
-    [end, b.y + loop * 0.35],
+    [start, a.y + dyA],
+    [start + a.sign * reach, a.y + dyA - loop],
+    [end + b.sign * reach, b.y + dyB + loop],
+    [end, b.y + dyB],
   ];
 }
 
@@ -97,13 +104,35 @@ function along([a, b, c, d], t) {
   return { x: coord(0), y: coord(1), angle: Math.atan2(slope(1), slope(0)) };
 }
 
-function markRoute(path, previous, size) {
+// Shared by marker placement and pointer hit testing. SVG's topmost hit
+// region can belong to a different curve than the nearest visible stroke.
+function distanceTo(p, line) {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1],
+      b = line[i];
+    const dx = b.x - a.x,
+      dy = b.y - a.y;
+    const x = p.x - a.x,
+      y = p.y - a.y;
+    const t = Math.max(0, Math.min(1, (x * dx + y * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, (x - dx * t) ** 2 + (y - dy * t) ** 2);
+  }
+  return Math.sqrt(best);
+}
+
+function markRoute(link, links, previous, size) {
+  const { path } = link;
   let best,
     clearance = -1;
   for (const t of [0.5, 0.65, 0.35, 0.76, 0.24, 0.58, 0.42]) {
     const p = along(path, t);
     let space = Math.min(Math.abs(p.x - path[0][0]), Math.abs(p.x - path[3][0])) * 1.65;
     for (const q of previous) space = Math.min(space, Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)));
+    // Leave room for the entire arrow, not just its center, at crossings.
+    for (const other of links) {
+      if (other !== link) space = Math.min(space, distanceTo(p, other.line) * 2);
+    }
     if (space > clearance) {
       clearance = space;
       best = p;
@@ -116,15 +145,65 @@ function markRoute(path, previous, size) {
 function routeLabel(r, name) {
   const a = name(r.from),
     b = name(r.to);
-  if (r.bidirectional && r.unread && !r.pairUnread && r.laneUnread?.length === 2) {
-    return (
-      a + ' to ' + b + ', ' + r.laneUnread[0] + ' unread. ' + b + ' to ' + a + ', ' + r.laneUnread[1] + ' unread.'
-    );
+  if (r.bidirectional && r.unread && r.laneUnread?.length === 2 && r.laneUnread.some(Boolean)) {
+    const forward = `${a} to ${b}, ${r.laneUnread[0]} unread.`;
+    const reverse = `${b} to ${a}, ${r.laneUnread[1]} unread.`;
+    const unknown = r.pairUnread ? ` ${r.pairUnread} more unread with unknown direction.` : '';
+    return forward + ' ' + reverse + unknown;
   }
   return (
     (r.bidirectional ? a + ' and ' + b + ' in both directions' : a + ' to ' + b) +
     (Number.isFinite(r.unread) ? ', ' + r.unread + ' unread' : '')
   );
+}
+
+// Keep the distinguishing suffix on long listener names. The accessible name,
+// tooltip and ledger still receive the complete identity. Estimate in em to
+// avoid forcing layout for every node on each resize.
+function displayName(name, width, twoLines) {
+  const chars = Array.from(name.replace(/^◇ peer · (?=#)/, ''));
+  const size = (ch) => (/[MW@]|[^\x00-\xff]/.test(ch) ? 1 : 0.62);
+  if (chars.reduce((sum, ch) => sum + size(ch), 0) <= width * (twoLines ? 1.75 : 1)) return chars.join('');
+  const fit = (text) => {
+    let room = (width - 1.1) / 2;
+    const limit = text.findIndex((ch) => (room -= size(ch)) < 0);
+    return limit < 0 ? text : text.slice(0, limit);
+  };
+  const head = fit(chars).join('').trimEnd();
+  const tail = fit(chars.reverse()).reverse().join('').trimStart();
+  return head + '…' + tail;
+}
+
+function duplicateGroups(names) {
+  const groups = new Map();
+  for (const [id, label] of names) {
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(id);
+  }
+  return Array.from(groups.values()).filter((ids) => ids.length > 1);
+}
+
+function captions(names, width, twoLines) {
+  const result = new Map();
+  for (const [id, name] of names) result.set(id, displayName(name, width, twoLines));
+  // Sessions with identical prefixes and suffixes can collapse to the same
+  // abbreviation. Show the part of their labels where they actually differ.
+  for (const ids of duplicateGroups(result)) {
+    const labels = ids.map((id) => Array.from(names.get(id)));
+    let start = 0;
+    while (start < labels[0].length && labels.every((chars) => chars[start] === labels[0][start])) start++;
+    const offset = Math.max(0, start - 2);
+    const take = Math.max(3, Math.floor(width - 2));
+    labels.forEach((chars, i) =>
+      result.set(
+        ids[i],
+        (offset ? '…' : '') +
+          chars.slice(offset, offset + take).join('') +
+          (chars.length > offset + take ? '…' : ''),
+      ),
+    );
+  }
+  return result;
 }
 
 function navigate(e, points) {
@@ -150,12 +229,37 @@ function navigate(e, points) {
   }
 }
 
+function panelLookup(panels) {
+  const bound = new Map(panels.filter((p) => p.panel_key).map((p) => [p.panel_key, p]));
+  return (actor) => (actor.kind === 'human' ? null : bound.get(actor.panel_key));
+}
+
+// Share one name per canonical actor between the graph, filters and ledger.
+// Two listeners can share a callsign, hub and panel without being the same actor.
+export function actorNames(actors, panels = []) {
+  const panel = panelLookup(panels);
+  const byId = new Map(actors.map((a) => [a.id, a]));
+  const names = new Map(
+    actors.map((a) => [a.id, panel(a)?.callsign || a.label || (a.kind === 'human' ? '@Human' : 'Peer')]),
+  );
+  for (const ids of duplicateGroups(names)) {
+    const label = names.get(ids[0]);
+    const hubs = new Set(ids.map((id) => byId.get(id).hub));
+    const uniqueHubs = hubs.size === ids.length && Array.from(hubs).every(Boolean);
+    ids
+      .sort()
+      .forEach((id, index) => names.set(id, label + ' · ' + (uniqueHubs ? byId.get(id).hub : index + 1)));
+  }
+  return names;
+}
+
 export function createNetwork({
   cito,
   panels = [],
   avatar,
   compact = false,
   tv = false,
+  focusPanel = null,
   select,
   selected = [],
   controlsId = compact ? '' : 'aux-ledger',
@@ -164,33 +268,17 @@ export function createNetwork({
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', 'Cito peers and routes');
   root.draw = () => {};
+  root.focusPanel = () => {};
   root.nameFor = () => undefined;
-  const actors = cito?.actors || [];
+  const byId = new Map((cito?.actors || []).map((a) => [a.id, a]));
+  const actors = Array.from(byId.values());
   if (!actors.length) return root;
-  const byId = new Map(actors.map((a) => [a.id, a]));
   const routes = (cito.routes || []).filter((r) => byId.has(r.from) && byId.has(r.to));
   const rows = banks(actors, routes);
-  const bound = new Map(panels.filter((p) => p.panel_key).map((p) => [p.panel_key, p]));
-  const panel = (a) => (a.kind === 'human' ? null : bound.get(a.panel_key));
-  const names = new Map(
-    actors.map((a) => [
-      a.id,
-      cito.name?.(a.id) || panel(a)?.callsign || a.label || (a.kind === 'human' ? '@Human' : 'Peer'),
-    ])
-  );
+  const panel = panelLookup(panels);
+  const names = actorNames(actors, panels);
   const name = (id) => names.get(id);
   root.nameFor = name;
-  const matching = new Map();
-  for (const [id, label] of names) {
-    if (!matching.has(label)) matching.set(label, []);
-    matching.get(label).push(id);
-  }
-  for (const [label, ids] of matching) {
-    if (ids.length < 2) continue;
-    const hubs = new Set(ids.map((id) => byId.get(id).hub));
-    const uniqueHubs = hubs.size === ids.length && Array.from(hubs).every(Boolean);
-    ids.sort().forEach((id, index) => names.set(id, label + ' · ' + (uniqueHubs ? byId.get(id).hub : index + 1)));
-  }
 
   const field = node('div', 'network-field');
   const wires = svg('svg', { class: 'network-wires', 'aria-hidden': true, width: '100%', height: '100%' });
@@ -200,6 +288,7 @@ export function createNetwork({
   root.append(field);
   field.append(wires);
   const nodes = new Map(),
+    labels = new Map(),
     links = [],
     positions = new Map();
   const filters = selected || [];
@@ -238,12 +327,18 @@ export function createNetwork({
     const actor = byId.get(id),
       p = panel(actor);
     const info = [name(id), p?.repo_name, p?.host_id || actor.hub].filter(Boolean).join(' · ');
-    const button = target('network-actor', [id], (interactive ? 'Filter signals for ' : '') + info, 'actor' + id);
+    const button = target(
+      'network-actor',
+      [id],
+      (interactive ? 'Filter signals for ' : '') + info,
+      'actor' + id,
+    );
     if (filters.includes(id)) button.classList.add('chosen');
     const icon = node('span', 'network-icon');
     icon.setAttribute('aria-hidden', 'true');
     const label = node('span', 'network-name');
     label.textContent = name(id).replace(/^◇ peer · (?=#)/, '');
+    labels.set(id, label);
     if (avatar && (p || actor.kind === 'human')) icon.append(avatar(p || { human: true }, 'tiny'));
     else if (label.textContent.startsWith('#')) icon.classList.add('unbound');
     else icon.textContent = Array.from(label.textContent.replace(/^@/, ''))[0]?.toUpperCase() || '';
@@ -256,37 +351,99 @@ export function createNetwork({
   // when the hub re-ranks edges by activity.
   const pairKey = (r) => JSON.stringify([r.from, r.to].sort());
   routes.sort((a, b) => (pairKey(a) < pairKey(b) ? -1 : pairKey(a) > pairKey(b) ? 1 : 0));
+  const ports = new Map(actors.map((a) => [a.id, []]));
+  for (const { from, to } of routes) {
+    if (from === to) continue;
+    ports.get(from).push(to);
+    ports.get(to).push(from);
+  }
+  function nearest(event, fallback) {
+    if (!Number.isFinite(event?.clientX) || !fallback.line) return fallback;
+    const bounds = wires.getBoundingClientRect();
+    const p = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+    let best = fallback,
+      distance = distanceTo(p, fallback.line);
+    for (const link of links) {
+      const d = distanceTo(p, link.line);
+      if (d < distance) {
+        best = link;
+        distance = d;
+      }
+    }
+    return best;
+  }
   for (const r of routes) {
     const ids = [r.from, r.to];
     const cls = (r.unread ? ' unread' : '') + (connected(filters, ids) ? ' chosen' : '');
     const label = routeLabel(r, name);
     const button = target('network-route' + cls, ids, label, JSON.stringify(['network', ...ids]));
     const arrow = svg('svg', { viewBox: '0 0 20 20', 'aria-hidden': true });
-    arrow.append(svg('path', { d: r.bidirectional ? 'M7 5 1 10 7 15M13 5 19 10 13 15' : 'M6 4 14 10 6 16' }));
+    const lane = (i, d) => {
+      const known = !r.pairUnread && r.unread && r.laneUnread?.length === 2;
+      const state = known ? (r.laneUnread[i] ? ' pending' : ' clear') : '';
+      arrow.append(svg('path', { class: 'network-direction' + state, d }));
+    };
+    lane(0, r.bidirectional ? 'M13 5 19 10 13 15' : 'M6 4 14 10 6 16');
+    if (r.bidirectional) lane(1, 'M7 5 1 10 7 15');
     button.append(arrow);
     controls.append(button);
     const stroke = svg('path', { class: 'network-edge' + cls });
     wires.append(stroke);
+    const link = { ids, button, arrow, stroke };
+    links.push(link);
     if (interactive) {
       const hit = svg('path', { class: 'network-hit' });
+      link.hit = hit;
       const title = svg('title', {});
       title.textContent = label;
       hit.append(title);
-      hit.onclick = button.onclick;
-      hit.onmouseenter = button.onmouseenter;
-      hit.onmouseleave = button.onmouseleave;
+      hit.onclick = (event) => nearest(event, link).button.onclick();
+      let hovered;
+      hit.onmouseenter = hit.onmousemove = (event) => {
+        const match = nearest(event, link);
+        if (match === hovered) return;
+        hovered = match;
+        title.textContent = match.button.title;
+        match.button.onmouseenter();
+      };
+      hit.onmouseleave = () => {
+        hovered = null;
+        button.onmouseleave();
+      };
       wires.append(hit);
-      links.push({ ids, button, arrow, stroke, hit });
-    } else links.push({ ids, button, arrow, stroke });
+    }
   }
   field.append(controls);
   if (interactive) root.onkeydown = (e) => navigate(e, positions);
+
+  // Panel focus follows the roster independently of hover and signal filters.
+  // Only an explicit binding establishes identity, never a matching label.
+  let focusKey = null;
+  root.focusPanel = (next) => {
+    const key = typeof next?.panel_key === 'string' && next.panel_key.trim() ? next.panel_key : null;
+    if (key === focusKey) return;
+    focusKey = key;
+    const current = new Set();
+    for (const [id, button] of nodes) {
+      const actor = byId.get(id);
+      const match = key !== null && actor.kind !== 'human' && actor.panel_key === key;
+      if (match) current.add(id);
+      button.classList.toggle('network-current', match);
+      button.setAttribute('aria-label', button.title + (match ? ' · Current agent' : ''));
+    }
+    for (const link of links) {
+      const match = link.ids.some((id) => current.has(id));
+      link.stroke.classList.toggle('network-current', match);
+      link.button.classList.toggle('network-current', match);
+    }
+  };
+  root.focusPanel(focusPanel);
 
   root.draw = () => {
     const height = root.clientHeight;
     if (!height || !root.clientWidth) return;
     const count = Math.max(...rows.map((row) => row.length));
-    const scale = tv ? Math.max(0.8, Math.min(root.clientWidth / 700, height / 340)) : 1;
+    const scale = tv ? Math.max(0.8, Math.min(root.clientWidth / 640, height / 340)) : 1;
     const h = tv ? height : Math.max(height, count * 26);
     field.style.height = px(h);
     const w = field.clientWidth || root.clientWidth;
@@ -294,10 +451,13 @@ export function createNetwork({
     const unit = tv ? Math.min(scale, rowHeight / 27) : 1;
     const diameter = Math.min((tv ? 34 : compact ? 26 : 32) * unit, rowHeight - 7 * unit, w / 11);
     const font = tv ? 17 * unit : compact || w < 440 || rowHeight < 31 ? 11.5 : 13;
-    const inset = Math.min(w * 0.334, Math.max(w * 0.244, 8 * font + diameter * 0.5));
+    const inset = Math.min(w * 0.325, Math.max(w * 0.244, 9.25 * font + diameter * 0.5));
     const size = (compact && !tv ? 22 : 26) * unit;
+    const twoLines = Math.min(rowHeight, diameter + 7 * unit) >= font * 2.4;
+    const labelWidth = (inset - diameter * 0.5) / font - 0.6;
+    const visibleNames = captions(names, labelWidth, twoLines);
     field.style.setProperty('--network-font', px(font));
-    field.classList.toggle('two-lines', Math.min(rowHeight, diameter + 7 * unit) >= font * 2.4);
+    field.classList.toggle('two-lines', twoLines);
     field.style.setProperty('--network-node', px(diameter));
     field.style.setProperty('--network-unit', String(unit));
     field.style.setProperty('--network-hit', px(size));
@@ -305,9 +465,12 @@ export function createNetwork({
       const pitch = Math.min(h / row.length, rowHeight * 1.5);
       row.forEach((id, i) => {
         const button = nodes.get(id);
+        const label = labels.get(id);
+        const text = visibleNames.get(id);
+        if (label.textContent !== text) label.textContent = text;
         const p = {
           x: side ? w - inset : inset,
-          y: h / 2 + (i - (row.length - 1) / 2) * pitch,
+          y: Math.max(0, h - row.length * pitch) / 2 + (i + 0.5) * pitch,
           sign: side ? -1 : 1,
         };
         button.classList.toggle('west', !side);
@@ -318,18 +481,27 @@ export function createNetwork({
         positions.set(button, p);
       });
     });
-    const markers = [];
+    const placement = (id) => positions.get(nodes.get(id));
+    for (const peers of ports.values()) peers.sort((a, b) => placement(a).y - placement(b).y);
+    const offset = (id, peer) => {
+      const peers = ports.get(id);
+      return peers.length < 2 || id === peer
+        ? 0
+        : (peers.indexOf(peer) / (peers.length - 1) - 0.5) * diameter * 0.62;
+    };
     for (const link of links) {
-      const reverse = link.ids[0] > link.ids[1];
-      const [a, b] = link.ids
-        .slice()
-        .sort()
-        .map((id) => positions.get(nodes.get(id)));
-      const path = curve(a, b, diameter / 2, w - inset * 2);
+      const [a, b] = link.ids.slice().sort();
+      const path = curve(placement(a), placement(b), diameter / 2, w - inset * 2, offset(a, b), offset(b, a));
+      link.path = path;
+      link.line = Array.from({ length: 21 }, (_, i) => along(path, i / 20));
       const d = 'M' + path[0] + ' C' + path.slice(1).join(' ');
       link.stroke.setAttribute('d', d);
       if (link.hit) link.hit.setAttribute('d', d);
-      const point = markRoute(path, markers, size);
+    }
+    const markers = [];
+    for (const link of links) {
+      const reverse = link.ids[0] > link.ids[1];
+      const point = markRoute(link, links, markers, size);
       markers.push(point);
       link.button.style.left = px(point.x);
       link.button.style.top = px(point.y);
@@ -338,4 +510,146 @@ export function createNetwork({
     }
   };
   return root;
+}
+
+// A character can represent multiple listeners. Only draw routes with two
+// proven, distinct, visible endpoints. The full graph retains every listener.
+export function workshopLinks(cito, keys, selected) {
+  const actors = new Map(
+    (cito?.actors || [])
+      .filter((a) => a.kind !== 'human' && a.panel_key && keys.has(a.panel_key))
+      .map((a) => [a.id, a.panel_key]),
+  );
+  const lanes = new Map();
+  for (const route of cito?.routes || []) {
+    const a = actors.get(route.from),
+      b = actors.get(route.to);
+    if (!a || !b || a === b) continue;
+    const key = JSON.stringify([a, b].sort());
+    const focused = a === selected || b === selected;
+    if (keys.size > 12 && !focused && !route.unread) continue;
+    const lane = lanes.get(key) || { a, b, focused, key };
+    lane.both = Boolean(lane.both || route.bidirectional || lane.a !== a);
+    lane.recent = Boolean(lane.recent || route.recent);
+    lane.unread = Boolean(lane.unread || route.unread);
+    lanes.set(key, lane);
+  }
+  const priority = (x) => 4 * Number(x.focused) + 2 * Number(x.unread) + Number(x.recent);
+  return [...lanes.values()]
+    .sort((a, b) => priority(b) - priority(a) || a.key.localeCompare(b.key))
+    .slice(0, 10)
+    .reverse();
+}
+
+// Run along the aisles above workbenches and down the space between columns.
+// The final bend points at the receiving portrait, never at the text beneath it.
+function aisle(start, end, offset, rows) {
+  const bend = 13;
+  function corner(from, to) {
+    const dx = to.x - from.x,
+      dy = to.y - from.y;
+    const t = Math.min(0.45, bend / (Math.hypot(dx, dy) || 1));
+    return [from.x + t * dx, from.y + t * dy];
+  }
+  const a = start.top <= end.top ? start : end;
+  const b = a === start ? end : start;
+  const points = [a];
+  if (Math.abs(a.top - b.top) < 3) {
+    const y = Math.max(4, a.top - 3 + offset);
+    points.push({ x: a.x, y }, { x: b.x, y });
+  } else {
+    // A short final row may not share a column boundary with earlier rows.
+    // Stay in the sender's aisle until the next row, then change lanes in
+    // the row gap. Avoid crossing any name, task line or work surface.
+    let x = a.left - 3 + offset;
+    points.push({ x, y: a.y });
+    for (const [top, aisles] of rows) {
+      if (top <= a.top || top > b.top) continue;
+      const y = top - 4 + offset;
+      const next =
+        top === b.top
+          ? b.x
+          : aisles.reduce((near, v) => (Math.abs(v - b.x) < Math.abs(near - b.x) ? v : near)) - 3 + offset;
+      if (Math.abs(x - next) > 2) {
+        points.push({ x, y }, { x: next, y });
+        x = next;
+      }
+    }
+  }
+  points.push(b);
+  if (start !== a) points.reverse();
+  let d = 'M' + start.x + ',' + start.y;
+  for (let i = 1; i < points.length - 1; i++) {
+    const p = points[i];
+    d += ' L' + corner(p, points[i - 1]) + ' Q' + p.x + ',' + p.y + ' ' + corner(p, points[i + 1]);
+  }
+  return d + ' L' + end.x + ',' + end.y;
+}
+export function drawWorkshop(stage, cito, selected) {
+  if (!stage.getBoundingClientRect) return;
+  const old = stage.querySelector('.workshop-lines');
+  const base = stage.getBoundingClientRect();
+  const seats = new Map(),
+    rows = new Map();
+  for (const card of stage.querySelectorAll('.station[data-panel-key]')) {
+    const pilot = card.querySelector('.station-pilot');
+    if (!pilot) continue;
+    const r = pilot.getBoundingClientRect(),
+      c = card.getBoundingClientRect();
+    const left = c.left - base.left + stage.scrollLeft,
+      top = c.top - base.top + stage.scrollTop;
+    if (!r.width || !r.height) continue;
+    const x = r.left - base.left + stage.scrollLeft + r.width / 2;
+    const y = r.top - base.top + stage.scrollTop + r.height / 2;
+    if (!rows.has(top)) rows.set(top, []);
+    rows.get(top).push(left);
+    seats.set(card.dataset.panelKey, { x, y, left, top, radius: Math.min(r.width, r.height) / 2 });
+    const mail = card.querySelector('.ov-mail');
+    if (mail) {
+      mail.style.left = px(x - left + Math.min(r.width, r.height) * 0.44);
+      mail.style.top = px(Math.max(12, y - top - r.height * 0.32));
+    }
+  }
+  const links = workshopLinks(cito, seats, selected?.panel_key);
+  if (!links.length) {
+    old?.remove();
+    return;
+  }
+  const width = stage.clientWidth,
+    height = Math.max(stage.clientHeight, ...Array.from(seats.values(), (s) => s.y + s.radius));
+  const lines = svg('svg', { class: 'workshop-lines', width, height, 'aria-hidden': 'true' });
+  const stale = !!cito?.stale;
+  for (const [i, link] of links.entries()) {
+    const from = seats.get(link.a),
+      to = seats.get(link.b);
+    const d = aisle(from, to, (i % 3) * 2.4 - 2.4, rows);
+    const group = svg('g', {
+      class:
+        'workshop-link' +
+        (link.focused ? ' linked' : '') +
+        (!stale && link.unread ? ' incoming' : '') +
+        (stale || !(link.recent || link.unread) ? ' past' : ''),
+    });
+    const path = svg('path', { d });
+    group.append(path);
+    lines.append(group);
+    const length = path.getTotalLength();
+    const arrow = (point, sign) => {
+      const a = path.getPointAtLength(point),
+        b = path.getPointAtLength(point + sign * 2);
+      const rotation = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+      group.append(
+        svg('path', {
+          class: 'workshop-arrow',
+          d: 'M-4 -4 L1 0 -4 4',
+          transform: 'translate(' + a.x + ' ' + a.y + ') rotate(' + rotation + ')',
+        }),
+      );
+    };
+    const port = (p) => Math.min(length * 0.4, p.radius + 14);
+    arrow(length - port(to), 1);
+    if (link.both) arrow(port(from), -1);
+  }
+  if (old) old.replaceWith(lines);
+  else stage.append(lines);
 }

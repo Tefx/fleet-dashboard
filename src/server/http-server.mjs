@@ -41,9 +41,11 @@ const ASSETS = new Map([
   ['/canvas-widgets.mjs', 'canvas-widgets.mjs'], ['/cito-graph.mjs', 'cito-graph.mjs'],
   ['/markdown-inline.mjs', 'markdown-inline.mjs'], ['/icons.mjs', 'icons.mjs'],
   ['/apple-touch-icon.png', 'apple-touch-icon.png'], ['/favicon.png', 'favicon.png'],
+  ['/app-icon-192.png', 'app-icon-192.png'], ['/app-icon-512.png', 'app-icon-512.png'],
+  ['/favicon.ico', 'favicon.ico'],
 ]);
 const MIME = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
-  mjs: 'text/javascript; charset=utf-8', png: 'image/png' };
+  mjs: 'text/javascript; charset=utf-8', png: 'image/png', ico: 'image/x-icon' };
 const FRAME_BYTES = 262_144;
 const FRAME_MS = 1_000;
 const JSON_TYPE = 'application/json; charset=utf-8';
@@ -131,7 +133,8 @@ async function serveAsset(req, res, path, asset, auth) {
     if (!res.destroyed) cached(req, res, body, etag, auth ? 'private, no-cache' : 'no-cache', type);
   } catch (error) {
     if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
-    if (!res.destroyed) send(req, res, 404, NO_STORE);
+    // Older custom static directories do not contain an ICO file.
+    if (!res.destroyed) send(req, res, asset === 'favicon.ico' ? 204 : 404, NO_STORE);
   } finally {
     await file?.close();
   }
@@ -348,7 +351,6 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
         return;
       }
       case '/api/stream': return stream(req, res);
-      case '/favicon.ico': return res.writeHead(204).end();
       default: {
         const asset = ASSETS.get(path);
         return asset ? serveAsset(req, res, webDir, asset, auth) : send(req, res, 404, NO_STORE);

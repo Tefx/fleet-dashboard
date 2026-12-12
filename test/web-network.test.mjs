@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildCitoModel } from '../src/core/cito-model.mjs';
-import { createNetwork } from '../web/network.mjs';
+import { actorNames, createNetwork } from '../web/network.mjs';
 
 class Element {
   constructor(tag) {
@@ -92,9 +92,13 @@ test('all actors, named endpoints and directions fit in compact, full, TV and 4K
   assert.equal(root.all('network-edge').filter((e) => e.classes.has('unread')).length, 1);
   for (const [w, h, tv] of [
     [360, 230, false],
+    [380, 200, false],
+    [500, 250, false],
     [632, 195, false],
     [640, 360, false],
+    [610, 340, true],
     [710, 342, true],
+    [1220, 680, true],
     [1420, 684, true],
   ]) {
     const view = graph(t, { cito, compact: w === 360 || tv, tv, select: tv ? undefined : () => {} }, w, h);
@@ -119,7 +123,7 @@ test('all actors, named endpoints and directions fit in compact, full, TV and 4K
       assert.ok(marks.every((p) => Math.hypot(x - p.x, y - p.y) > 12));
       marks.push({ x, y });
     }
-    if (tv) assert.ok(parseFloat(field.style['--network-font']) >= (w === 710 ? 17 : 34));
+    if (tv) assert.ok(parseFloat(field.style['--network-font']) >= (h / 340) * 16);
   }
 });
 
@@ -225,5 +229,156 @@ test('a single busy hub keeps every spoke reachable without recycling labels or 
   const points = buttons.map((b) => [parseFloat(b.style.left), parseFloat(b.style.top)]);
   for (const [x, y] of points) {
     assert.equal(points.filter(([u, v]) => Math.abs(u - x) < 12 && Math.abs(v - y) < 12).length, 1);
+  }
+});
+
+test('roster focus follows exact panel bindings independently of hover and the selected filter', (t) => {
+  const panels = [
+    { panel_key: 'p', callsign: 'Atlas' },
+    { panel_key: 'q', callsign: 'Relay' },
+  ];
+  const cito = {
+    actors: [
+      { id: 'a', hub: 'work', panel_key: 'p', label: 'former alias' },
+      { id: 'b', hub: 'work', panel_key: 'p', label: 'another listener' },
+      { id: 'c', panel_key: 'q' },
+      { id: 'd', label: 'Atlas' },
+      { id: 'e', kind: 'human', panel_key: 'p' },
+    ],
+    routes: [
+      { from: 'a', to: 'c' },
+      { from: 'd', to: 'b' },
+      { from: 'c', to: 'e' },
+    ],
+  };
+  const select = () => assert.fail('focus must never change the filter');
+  const root = graph(t, { cito, panels, select, selected: ['e'], focusPanel: panels[0] });
+  const actors = root.all('network-actor');
+  const edges = root.all('network-edge');
+  const current = (group) => group.filter((n) => n.classes.has('network-current'));
+  const keys = () =>
+    current(actors)
+      .map((a) => a.dataset.auxKey)
+      .sort();
+  assert.deepEqual(keys(), ['actora', 'actorb']);
+  assert.equal(current(edges).length, 2);
+  assert.equal(current(root.all('network-route')).length, 2);
+  assert.ok(current(actors).every((a) => a.attrs['aria-label'].includes('Current agent')));
+  assert.notEqual(root.nameFor('a'), root.nameFor('b'));
+  assert.match(root.nameFor('a'), /^Atlas · /);
+  const chosen = actors.find((a) => a.dataset.auxKey === 'actore');
+  chosen.onmouseenter();
+  root.focusPanel(panels[1]);
+  assert.deepEqual(keys(), ['actorc']);
+  assert.equal(chosen.attrs['aria-pressed'], 'true');
+  assert.ok(chosen.classes.has('chosen') && chosen.classes.has('linked'));
+  chosen.onmouseleave();
+  for (const p of [null, {}, { panel_key: 'missing', callsign: 'Atlas' }, { panel_key: '' }]) {
+    root.focusPanel(p);
+    assert.equal(root.all('network-current').length, 0);
+  }
+  assert.equal(root.all('network-edge')[0], edges[0]);
+  assert.equal(root.all('network-actor').length, 5);
+  const tv = graph(t, { cito, panels, tv: true });
+  tv.focusPanel(panels[0]);
+  assert.equal(current(tv.all('network-actor')).length, 2);
+  graph(t, {}).focusPanel(panels[1]);
+});
+
+test('route arrow points from the canonical sender to receiver even when lexical and rail order disagree', (t) => {
+  for (const rail of ['local', 'remote']) {
+    for (const [from, to] of [
+      ['a', 'z'],
+      ['z', 'a'],
+    ]) {
+      const cito = {
+        actors: [
+          { id: 'a', rail, label: 'Alice' },
+          { id: 'z', label: 'Zoe' },
+        ],
+        routes: [{ from, to }],
+      };
+      const selections = [];
+      const root = graph(t, { cito, select: (ids) => selections.push(ids) });
+      const sender = root.all('network-actor').find((n) => n.dataset.auxKey === 'actor' + from);
+      const arrow = root.all('network-route')[0];
+      const angle = parseFloat(arrow.children[0].style.transform.slice('rotate('.length));
+      assert.equal(Math.sign(Math.cos(angle)), sender.classes.has('west') ? 1 : -1);
+      assert.equal(arrow.all('network-direction').length, 1);
+      arrow.onclick();
+      assert.deepEqual(selections, [[from, to]]);
+    }
+  }
+});
+
+test('reciprocal signals keep a separate arrowhead per lane and never assign pair-only counts to a direction', (t) => {
+  const nodes = [
+    { id: 'a', rail: 'local', label: 'Alice' },
+    { id: 'b', rail: 'remote', label: 'Bob' },
+  ];
+  const edges = [
+    { from: 'b', to: 'a', unread_count: 0 },
+    { from: 'a', to: 'b', unread_count: 2 },
+  ];
+  const view = () => graph(t, { cito: buildCitoModel({ nodes, edges }) });
+  const root = view();
+  const [forward, reverse] = root.all('network-direction');
+  assert.ok(forward.classes.has('clear'));
+  assert.ok(reverse.classes.has('pending'));
+  assert.equal(root.all('network-route')[0].title, 'Bob to Alice, 0 unread. Alice to Bob, 2 unread.');
+  edges.push({ from: 'a', to: 'b', bidirectional: true, unread_count: 4 });
+  const mixed = view();
+  assert.equal(mixed.all('pending').length + mixed.all('clear').length, 0);
+  assert.match(
+    mixed.all('network-route')[0].title,
+    /Alice to Bob, 2 unread\. 4 more unread with unknown direction/
+  );
+});
+
+test('overlapping stroke hit regions follow the nearest curve, independent of paint order', (t) => {
+  const actors = Array.from({ length: 10 }, (_, i) => ({ id: String(i), label: 'Agent ' + i }));
+  const routes = actors.slice(1).map((a) => ({ from: '0', to: a.id }));
+  const selection = [];
+  const root = graph(t, { cito: { actors, routes }, select: (ids) => selection.push(ids) }, 380, 230);
+  const hits = root.all('network-hit');
+  const paths = hits.map((hit) => hit.attrs.d.match(/-?[\d.]+/g).map(Number));
+  assert.equal(new Set(paths.map((p) => p[1])).size, routes.length);
+  const sample = (path, i) =>
+    0.95 ** 3 * path[i] +
+    3 * 0.95 ** 2 * 0.05 * path[i + 2] +
+    3 * 0.95 * 0.05 ** 2 * path[i + 4] +
+    0.05 ** 3 * path[i + 6];
+  const x = sample(paths[0], 0),
+    y = sample(paths[0], 1);
+  const overlap = paths.findIndex((p, i) => i && Math.hypot(x - sample(p, 0), y - sample(p, 1)) < 7);
+  assert.ok(overlap > 0);
+  root.all('network-wires')[0].getBoundingClientRect = () => ({ left: 25, top: 31 });
+  const event = { clientX: x + 25, clientY: y + 31 };
+  hits[overlap].onmouseenter(event);
+  assert.ok(root.all('network-edge')[0].classes.has('linked'));
+  hits[overlap].onclick(event);
+  assert.deepEqual(selection, [['0', '1']]);
+});
+
+test('wide listener labels remain distinct on a narrow chart while matching the ledger and route filters', (t) => {
+  const cito = fixture();
+  cito.actors.forEach((a, i) => {
+    a.label = 'release/'.repeat(7) + String(i).padStart(2, '0') + '/worker'.repeat(8);
+  });
+  const panels = [{ panel_key: 'panel', callsign: 'Atlas' }];
+  const names = actorNames(cito.actors, panels);
+  const chosen = [];
+  cito.actors.push({ ...cito.actors[0] });
+  const view = graph(t, { cito, panels, select: (ids) => chosen.push(ids) }, 380, 200);
+  const actors = view.all('network-actor');
+  assert.equal(actors.length, 14);
+  assert.equal(new Set(view.all('network-name').map((e) => e.textContent)).size, 14);
+  assert.ok(view.all('network-name').some((e) => e.textContent === 'Atlas'));
+  for (const actor of actors) {
+    const id = actor.dataset.auxKey.slice('actor'.length);
+    assert.equal(view.nameFor(id), names.get(id));
+    assert.ok(actor.title.includes(names.get(id)));
+    actor.onclick();
+    assert.deepEqual(chosen.pop(), [id]);
   }
 });

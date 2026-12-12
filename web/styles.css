@@ -231,6 +231,8 @@ canvas, svg { max-width: 100%; }
   font-variant-numeric: tabular-nums;
 }
 .masthead h1, #pause, #focus-mode { flex: none; white-space: nowrap; }
+#classic-mark { width: 1.08em; height: 1.08em; vertical-align: -.16em; margin-right: .35em; }
+@media (max-width: 1199px) { #classic-mark { display: none; } }
 .masthead select { max-width: 17ch; text-overflow: ellipsis; }
 .fleet-counts {
   display: flex;

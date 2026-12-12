@@ -59,24 +59,6 @@ function group(label, ...controls) {
   container.setAttribute('aria-label', label);
   return container;
 }
-function brandMark() {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 32 32');
-  svg.setAttribute('width', '30');
-  svg.setAttribute('height', '30');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const [d, color] of [
-    ['M1 16 14.5 3.5 29 3.5 15.5 16Z', 'primary'],
-    ['M2 22.5 8.2 16.7 25.7 8 15.6 22.5Z', 'accent'],
-    ['M4 28.5 10 23.5 18.5 23.5 12.5 28.5Z', 'primary'],
-  ]) {
-    const path = document.createElementNS(svg.namespaceURI, 'path');
-    path.setAttribute('d', d);
-    path.setAttribute('fill', 'var(--' + color + ')');
-    svg.append(path);
-  }
-  return svg;
-}
 function shuffled(team) {
   const items = team.slice();
   for (let i = items.length - 1; i > 0; i--) {
@@ -149,7 +131,7 @@ export function mountGuide({ root, ico, theme, paused, exit, panels = [], person
     });
     themeControl.classList.add('guide-theme');
     top.append(
-      span('brand', brandMark(), 'Fleet'),
+      span('brand', ico('Fleet', 30), 'Fleet'),
       div(
         'flex gap',
         motion,

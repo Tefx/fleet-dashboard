@@ -73,17 +73,7 @@ export function createInsights({
     const actors = model.actors || [],
       routes = model.routes || [],
       signals = model.signals || [];
-    const names = new Map(
-      actors.map((a) => [
-        a.id,
-        (a.kind !== 'human' && state.panels.find((p) => p.panel_key === a.panel_key)?.callsign) ||
-          a.label ||
-          (a.kind === 'human' ? '@Human' : 'Peer'),
-      ]),
-    );
-    const duplicates = new Set([...names.values()].filter((v, i, all) => all.indexOf(v) !== i));
-    for (const a of actors)
-      if (duplicates.has(names.get(a.id))) names.set(a.id, names.get(a.id) + ' · ' + (a.hub || a.id));
+    const names = network.actorNames(actors, state.panels);
     const name = (id) => names.get(id) || id || 'Unattributed';
     const toId = (key) => {
       if (!key || names.has(key)) return key;
@@ -100,7 +90,12 @@ export function createInsights({
     };
     const pair = (s) => [s.fromActor || s.from_label || s.from, s.toActor || s.to_label || s.to];
     const selection = state.route ? [].concat(state.route).map(toId) : [];
-    const same = (ids) => ids.length === selection.length && ids.every((id) => selection.includes(id));
+    const same = (ids) =>
+      ids.length === selection.length &&
+      ids.every((id) => selection.includes(id)) &&
+      selection.every((id) => ids.includes(id));
+    const matchesRoute = (s) =>
+      selection.length === 2 ? same(pair(s)) : selection.every((id) => pair(s).includes(id));
     const stale = !empty && (state.connection.lost || uncertain(state.cito));
     const count = Number.isFinite(model.unread_count) ? model.unread_count : null;
     const partial = state.snapshot.frame_truncated;
@@ -123,6 +118,7 @@ export function createInsights({
       pair,
       selection,
       same,
+      matchesRoute,
       stale,
       omitted,
       count,
@@ -310,9 +306,7 @@ export function createInsights({
     if (z.topology.omitted_active_routes)
       extra.push(countWord(z.topology.omitted_active_routes, 'active route') + ' omitted');
     if (extra.length) box.append(auxNote(extra.join(' · ')));
-    const rows = z.signals.filter(
-      (s) => (!state.unreadOnly || s.unread) && z.selection.every((id) => z.pair(s).includes(id)),
-    );
+    const rows = z.signals.filter((s) => (!state.unreadOnly || s.unread) && z.matchesRoute(s));
     const toggle = press(
       b(
         'link small aux-unread',
@@ -587,6 +581,9 @@ export function createInsights({
           }
         },
         sp('stack', name, caption),
+        state.view === 'overview' && !noLive && Number.isFinite(load)
+          ? sp('ov-load small muted', 'Load ', el('strong', '', load.toFixed(1)))
+          : null,
         hostTrend(h, false),
       );
       return label(

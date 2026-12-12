@@ -216,11 +216,32 @@ test('every zero-build web asset passes the ES2020 / TV compatibility policy', a
     'board.mjs', 'network.mjs', 'network.css', 'overview.mjs', 'overview.css',
     'classic.html', 'fleet.css', 'fleet.mjs', 'feed.mjs', 'dashboard.mjs', 'insights.mjs', 'plan-view.mjs', 'ui.mjs',
     'model.mjs', 'wall.mjs', 'wall.css', 'personas.mjs', 'personas.css', 'guide.mjs', 'guide.css'];
-  const pngSizes = new Map([['apple-touch-icon.png', 180], ['favicon.png', 64]]);
-  const canonical = [...required, 'icons.mjs', 'markdown-inline.mjs', ...pngSizes.keys()].sort();
+  const pngSizes = new Map([['apple-touch-icon.png', 180], ['favicon.png', 64],
+    ['app-icon-192.png', 192], ['app-icon-512.png', 512]]);
+  const canonical = [...required, 'icons.mjs', 'markdown-inline.mjs', 'favicon.ico', ...pngSizes.keys()].sort();
   assert.deepEqual(names, canonical, 'unexpected or missing web assets');
   for (const name of names) {
     const url = new URL(name, web);
+    if (name === 'favicon.ico') {
+      const ico = await readFile(url);
+      const sizes = [16, 24, 32, 48, 64, 128, 256];
+      assert.deepEqual([...ico.subarray(0, 6)], [0, 0, 1, 0, sizes.length, 0]);
+      let start = 6 + sizes.length * 16;
+      for (const [i, size] of sizes.entries()) {
+        const pos = 6 + 16 * i;
+        assert.deepEqual([ico[pos] || 256, ico[pos + 1] || 256, ico.readUInt16LE(pos + 6)], [size, size, 32]);
+        assert.equal(ico.readUInt32LE(pos + 12), start);
+        const end = start + ico.readUInt32LE(pos + 8);
+        const png = ico.subarray(start, end);
+        assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+        assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20), png[24], png[25]], [size, size, 8, 6]);
+        assert.equal(png.subarray(-12).toString('hex'), '0000000049454e44ae426082');
+        if (size === 64) assert.deepEqual(png, await readFile(new URL('favicon.png', web)));
+        start = end;
+      }
+      assert.equal(start, ico.length);
+      continue;
+    }
     if (pngSizes.has(name)) {
       const size = pngSizes.get(name);
       const png = await readFile(url);

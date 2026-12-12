@@ -137,6 +137,16 @@ test('CLI values override JSON config, which overrides validated defaults', asyn
   }
 });
 
+test('one named identity directory is opt-in and can be overridden on the CLI', async (t) => {
+  const config = join(await dir(t), 'config.json');
+  await writeFile(config, JSON.stringify({ citoHub: 'work' }));
+  assert.equal((await loadConfig(['--config', config])).citoHub, 'work');
+  assert.equal((await loadConfig(['--config', config, '--cito-hub', 'work-2'])).citoHub, 'work-2');
+  for (const value of ['', 'work:alice', 'a'.repeat(33), 'work\n', '--help']) {
+    await assert.rejects(loadConfig(['--cito-hub=' + value]), /Invalid citoHub/);
+  }
+});
+
 test('config admits only a single RFC 6750 bearer token and does not echo invalid values', async (t) => {
   const valid = 'Az09-._~+/===';
   assert.equal((await loadConfig(['--auth-token', valid])).authToken, valid);

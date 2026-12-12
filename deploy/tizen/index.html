@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
   <title>Fleet Dashboard</title>
+  <link rel="icon" type="image/png" sizes="512x512" href="assets/icon.png">
   <link rel="stylesheet" href="tizen-shell.css">
   <script defer src="$WEBAPIS/webapis/webapis.js"></script>
   <script defer src="seed.js"></script>
@@ -14,13 +15,16 @@
 </head>
 <body>
   <div id="dashboard"></div>
-  <div id="launch" aria-hidden="true"><strong>Fleet</strong><span>Connecting to hub…</span></div>
+  <div id="launch" aria-hidden="true">
+    <img src="assets/icon.png" alt="">
+    <strong>Fleet</strong><span>Connecting to hub…</span>
+  </div>
   <main id="shell-controls">
     <button id="shell-setup" type="button" aria-haspopup="dialog" hidden>Setup</button>
     <div class="scrim" id="setup" hidden>
       <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="setup-title">
         <div class="intro">
-          <span class="wordmark">Fleet</span>
+          <span class="wordmark"><img src="assets/icon.png" alt="">Fleet</span>
           <h1 id="setup-title">Hub &amp; display</h1>
           <p id="status" role="status">Looking for Fleet Hub.</p>
           <p id="current-hub" hidden></p>

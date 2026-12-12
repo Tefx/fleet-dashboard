@@ -20,7 +20,7 @@ const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 const runFile = promisify(execFile);
 const flags = {
   bind: 'bind', port: 'port', hosts: 'hosts', 'cito-db': 'citoDb', 'cito-port': 'citoPort',
-  'cito-host': 'citoHost', 'rex-bin': 'rexBin', 'max-clients': 'maxClients',
+  'cito-host': 'citoHost', 'cito-hub': 'citoHub', 'rex-bin': 'rexBin', 'max-clients': 'maxClients',
   'allowed-hosts': 'allowedHosts', 'auth-token': 'authToken',
 };
 const options = { ...Object.fromEntries([...Object.keys(flags), 'config'].map((key) => [key, { type: 'string' }])),
@@ -47,6 +47,10 @@ export async function loadConfig(args) {
     if (Object.hasOwn(config, key) && (typeof value !== 'string' || !value.trim() || /[\x00-\x1f\x7f]/.test(value))) {
       throw new TypeError(`Invalid ${key}: expected non-empty text`);
     }
+  }
+  if (Object.hasOwn(config, 'citoHub') && (typeof config.citoHub !== 'string' ||
+      !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(config.citoHub))) {
+    throw new TypeError('Invalid citoHub: expected a Cito hub name');
   }
   // RFC 6750 b64token; the negative lookahead matches the true end of input.
   if (Object.hasOwn(config, 'authToken') && (typeof config.authToken !== 'string' ||

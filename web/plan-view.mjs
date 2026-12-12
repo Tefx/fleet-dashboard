@@ -5,6 +5,7 @@ export function createPlanView({
   phaseHorizon,
   tracked,
   reportedPlans,
+  projectOf,
   samePlan,
   observers,
   goProject,
@@ -52,7 +53,10 @@ export function createPlanView({
       const duplicate = list.some(
         (q) => q !== t && q.host_id === t.host_id && (q.plan.project || q.repo_name) === title,
       );
-      const source = duplicate ? [t.callsign, t.cwd || t.block_id].filter(Boolean).join(' · ') : '';
+      const owner = projectOf(t)?.owner;
+      const source = [owner?.callsign || 'Unassigned', duplicate && (t.cwd || t.block_id)]
+        .filter(Boolean)
+        .join(' · ');
       const phase = a
         ? [a.id, a.name].filter(Boolean).join(' ')
         : t.plan.complete
@@ -150,10 +154,18 @@ export function createPlanView({
             sp(
               'flex gap',
               ico(state.lockedProject ? 'Pin' : 'ListTree', 14),
-              state.lockedProject ? 'Pinned to ' + name : 'Following ' + p.callsign + ' on ' + name,
+              state.lockedProject
+                ? 'Pinned to ' + name
+                : projectOf(p)?.owner
+                  ? 'Following ' + p.callsign + ' on ' + name
+                  : 'Unassigned · ' + name,
             ),
             !match && state.selected?.plan
-              ? b('link', () => goProject(state.selected), 'Follow ' + state.selected.callsign)
+              ? b(
+                  'link',
+                  () => goProject(state.selected),
+                  'Follow ' + (projectOf(state.selected)?.owner?.callsign || projectOf(state.selected)?.name),
+                )
               : !match
                 ? sp(
                     'muted',

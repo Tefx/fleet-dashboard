@@ -1,202 +1,429 @@
-/* The roster and activity rail keep their positions as projects and signals change. */
-[data-view=overview] {
-  --ov-pad:clamp(14px,1.6vw,32px);
-  --ov-head:clamp(43px,5.9vh,64px);
-  --ov-fields:minmax(0,1.02fr) minmax(0,1.35fr) minmax(0,1fr);
-  --ov-gap:clamp(10px,1.4vw,30px);
+/* One row per session, a contextual inspector and a persistent host strip. */
+#app[data-view=overview] .workspace{
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(348px,32vw,570px);
+  grid-template-rows:minmax(0,1fr) auto;
+  --ov-pad:clamp(14px,1.45vw,32px);
+  --ov-gap:clamp(10px,1.25vw,28px);
+  --ov-row:clamp(45px,6.35vh,82px);
 }
-.ov-scroll{min-height:0;overflow:auto;overscroll-behavior:contain}
-.ov-heading{min-height:var(--ov-head);flex:none;gap:12px}
-.ov-heading h2{font-size:clamp(16px,1.27vw,21px);font-weight:655;letter-spacing:-.035em;gap:7px}
-.ov-count{font-size:13px;font-weight:540;letter-spacing:0;color:var(--muted);padding:1px 6px;border-radius:5px;background:var(--soft)}
-.ov-link,.ov-unread{gap:4px;min-height:32px;font-size:13px;font-weight:510;color:var(--muted)}
-.ov-unread,.ov-clear{color:var(--accent)}
-.ov-link:hover,.ov-unread:hover{text-decoration:underline}
-.ov-empty{padding:6px 0 16px}
-.ov-main,.ov-network,.ov-board,.ov-pulse,.ov-mail,.ov-resources,.ov-side{display:flex;flex-direction:column;min-width:0;min-height:0}
-.ov-main{height:100%}
-.ov-board{flex:0 1 auto;min-height:0}
-.ov-board .ov-heading h2{font-size:clamp(20px,1.68vw,28px)}
-.ov-labels,.ov-project{display:grid;align-items:center;grid-template-columns:var(--ov-fields);column-gap:var(--ov-gap)}
-.ov-labels{padding-right:31px;font-size:12px;color:var(--muted);font-weight:550;height:25px;flex:none}
-.ov-projects{border-top:1px solid var(--border)}
-.ov-project-row{display:flex;align-items:center;position:relative}
-.ov-project-row+.ov-project-row{border-top:1px solid var(--line)}
-.ov-project-row:hover,.ov-signal:hover,.ov-resource:hover,.ov-event:hover,.ov-profile:hover{background:var(--hover)}
-.ov-project{min-width:0;flex:1;min-height:clamp(62px,8.1vh,88px);padding:6px 0}
-.ov-open.icon-btn{width:31px;flex:none;color:var(--muted)}
-.ov-open:hover{background:var(--tint);color:var(--accent)}
-.ov-cell{display:flex;flex-direction:column;min-width:0;gap:3px}
-.ov-name{font-weight:625;letter-spacing:-.02em;font-size:clamp(14px,1.1vw,18px)}
-.ov-project[aria-pressed=true] .ov-name{color:var(--accent)}
-.ov-phase{font-weight:570;gap:5px;font-size:clamp(13.5px,1vw,17px)}
-.ov-phase .icon{margin-right:5px}
-.ov-total{font-size:13px;color:var(--accent);font-weight:640}
-.ov-project .steps{height:6px;gap:2px;flex:none}
-.ov-task{font-size:12px;color:var(--muted)}
-.ov-next{color:var(--fg2);font-size:clamp(13px,.98vw,16px)}
-.ov-recent{gap:14px;min-height:35px;flex:none;font-size:12px;border-top:1px solid var(--line)}
-.ov-recent .good,.ov-completions button{gap:6px;white-space:nowrap;flex:none}
-.ov-completions{overflow:auto;gap:15px}
-.ov-recent .good{font-weight:590}
-.ov-network,.ov-main>.ov-pulse{border-top:1px solid var(--border);flex:1 0 38%}
-.ov-network:first-child,.ov-main>.ov-pulse:first-child{border:0}
-.ov-network .fleet-network,.signals .fleet-network,.mesh .fleet-network{
-  background-image:radial-gradient(circle,var(--dots) .75px,transparent 1px);background-size:16px 16px;
-}
-.ov-network .fleet-network{flex:1;margin-bottom:12px}
-.signals .fleet-network{height:clamp(260px,43vh,620px)}
-.mesh .fleet-network{flex:1;min-height:80px}
-.ov-side{min-height:100%;height:100%;gap:0}
-.ov-profile{width:100%;gap:10px;min-height:clamp(56px,7.5vh,74px)}
-.ov-profile strong{font-size:17px;font-weight:640;letter-spacing:-.03em}
-.ov-profile .pilot{width:38px;height:38px;flex:none}
-.ov-profile .flex{gap:10px}
+[data-view=overview] .workspace>.rail{border-right:0;background:var(--bg)}
+[data-view=overview] .workspace>.side{padding:0 var(--ov-pad);border-left:1px solid var(--border)}
+[data-view=overview] .roster{padding:0 calc(var(--ov-pad) - 8px) 8px}
+[data-view=overview] .toolbar{padding:0 var(--ov-pad)}
+[data-view=overview] .toolbar-line,[data-view=overview] .query{height:clamp(46px,6vh,70px)}
+[data-view=overview] .toolbar-line h2{font-size:clamp(19px,1.58vw,26px)}
+[data-view=overview] .group-button{height:32px;gap:6px;padding:0 10px;font-size:13px}
+[data-view=overview] .roster-tools .icon-btn{width:36px}
+[data-view=overview] .group-menu{width:min(310px,calc(100% - 24px));left:auto;right:calc(var(--ov-pad) + 60px);top:calc(100% - 4px)}
+[data-view=overview] .roster[data-group] .group-line{min-height:0;height:clamp(19px,2.85vh,36px);font-size:12px;padding:0 7px;letter-spacing:0}
+.ov-plan-count{margin-left:13px;border-left:1px solid var(--border);padding-left:12px;gap:5px;color:var(--accent);font-size:13px;font-weight:550}
+.ov-agent-row{display:grid;align-items:center;position:relative;border-radius:9px;min-width:0;
+  grid-template-columns:minmax(205px,28%) minmax(0,1fr) clamp(132px,12.3vw,216px);
+  gap:0 var(--ov-gap);min-height:var(--ov-row);padding:0 8px}
+.ov-agent-row+.ov-agent-row:not(.ov-selected):before{content:'';height:1px;background:var(--line);position:absolute;left:8px;right:8px;top:0}
+.ov-agent-row:hover{background:var(--hover)}
+.ov-agent-row.ov-selected{background:var(--tint)}
+.ov-agent-row.ov-selected:after{position:absolute;left:0;top:17%;bottom:17%;width:3px;background:var(--primary);border-radius:2px;content:''}
+.ov-agent-row.ov-selected+.ov-agent-row:not(.ov-selected):before{display:none}
+.ov-owner{min-height:calc(var(--ov-row) + 12px)}
+.ov-ident,.ov-resources,.ov-project,.ov-task-text{min-width:0;align-self:stretch}
+.ov-ident{gap:clamp(8px,.8vw,15px)}
+.ov-ident .pilot{width:clamp(36px,5.05vh,64px);height:auto;flex:none}
+.ov-cell,.ov-task-text,.ov-id-text,.ov-resources,.ov-project{display:flex;flex-direction:column;justify-content:center;gap:3px;min-width:0}
+.ov-id-text{flex:1}
+.ov-agent-cap{gap:9px}
+.ov-agent-cap strong{font-size:clamp(14px,1.1vw,18px);font-weight:645;letter-spacing:-.023em}
+.ov-selected .ov-agent-cap strong{color:var(--focus)}
+.ov-agent-cap .rail-state{font-size:clamp(11.5px,.88vw,14px)}
+.ov-sub,.ov-device,.ov-project-next,.ov-info{font-size:clamp(12px,.87vw,15px);color:var(--muted)}
+.ov-sub .icon{margin-right:5px}
+.ov-assignment,.ov-workload{align-self:stretch;gap:5px}
+.ov-project,.ov-task-text{flex:1;padding:5px 0}
+.ov-task-text{font-size:clamp(13px,1vw,17px);font-weight:525}
+.ov-task-text .ov-sub{font-weight:400}
+.ov-lead{color:var(--accent);font-size:12px;max-width:34%;gap:3px;margin-left:6px;min-height:34px}
+.ov-lead:hover,.ov-link:hover,.ov-plan-count:hover{text-decoration:underline}
+.ov-phase{gap:8px;line-height:1.28;letter-spacing:-.016em;font-size:clamp(13.5px,1vw,17px);font-weight:560}
+.ov-vectl{color:var(--accent);font-size:.86em;gap:4px;flex:none}
+.ov-name{font-weight:645;max-width:35%;flex-shrink:0}
+.ov-title{font-weight:485;color:var(--fg2);flex:1}
+.ov-title.good{color:var(--good)}
+.ov-title .icon{margin-right:4px}
+.ov-total{font-variant-numeric:tabular-nums;font-size:13px;color:var(--accent);font-weight:645}
+.ov-project .steps{flex:none;height:5px;gap:2px}
+.ov-project .steps>span:not(.current):not(.complete){background:var(--track)}
+.ov-selected .steps>span:not(.current):not(.complete){background:var(--stroke)}
+.ov-project-next{gap:12px}
+.ov-project-next:empty,.ov-metrics:empty{display:none}
+.ov-next,.ov-recent{min-width:0;gap:4px;flex-shrink:1}
+.ov-next{margin-left:auto}
+.ov-next:first-child{margin-left:0}
+.ov-recent .small{white-space:nowrap}
+.ov-task{flex-shrink:1.5}
+.ov-open.icon-btn{color:var(--muted);width:25px;flex:none}
+.ov-open:hover{color:var(--accent)}
+.ov-resources{align-items:flex-end;gap:4px;position:relative}
+.ov-metrics,.ov-device{gap:9px;max-width:100%;font-size:clamp(12px,.9vw,15px);font-variant-numeric:tabular-nums}
+.ov-stat{gap:4px;white-space:nowrap;flex:none}
+.ov-stat-name{display:none}
+.ov-stat:only-child .ov-stat-name,.ov-metrics .ov-stat:first-child:nth-last-child(2) .ov-stat-name,.ov-metrics .ov-stat:nth-child(2):last-child .ov-stat-name{display:inline}
+.ov-device{gap:6px}
+.ov-age{min-width:3em;text-align:right}
+.ov-resources:hover .ov-device{color:var(--accent)}
+.ov-step-preview{grid-column:1/-1;overflow-wrap:anywhere;padding:0 14px 12px;margin:0 0 8px;background:var(--bg);border-radius:7px}
+.ov-step-preview .ov-heading h2{display:block}
+.ov-step-preview .ov-heading>div{flex:none}
+.ov-step-preview .ov-scroll{max-height:32vh}
+.ov-step-preview .ov-phase{display:block;padding-bottom:5px}
+.ov-step-preview .ov-step{display:grid;grid-template-columns:90px 1fr;align-items:baseline;padding:5px 0;font-size:13px}
+.ov-step .flex{gap:6px;font-size:12px;font-weight:540}
+.ov-step-preview .ov-upcoming{margin-top:8px}
+.ov-upcoming .flex{gap:9px;padding:3px 0;font-size:13px}
+
+/* The selected agent, its links and the activity stream share a single column. */
+.ov-side,.ov-network,.ov-activity{display:flex;flex-direction:column;min-height:0;min-width:0}
+.ov-side{height:100%;gap:0}
+.ov-profile{width:100%;gap:10px;min-height:clamp(52px,7.2vh,76px)}
+.ov-profile .pilot{width:clamp(34px,4.4vh,48px);height:auto;flex:none}
+.ov-profile strong{font-size:clamp(17px,1.27vw,22px);letter-spacing:-.03em;font-weight:645}
 .ov-profile .ov-cell{gap:0}
-.ov-focus{padding-bottom:12px;flex:none}
-.ov-work{color:var(--fg2);font-size:13px;line-height:1.5;overflow:auto;max-height:4.5em;overflow-wrap:anywhere}
-.ov-focus .decision{padding:9px 12px 0}
-.ov-focus .ask{font-size:15px;letter-spacing:-.015em;margin:5px 0 8px;max-height:5.4em;overflow:auto;overflow-wrap:anywhere}
+.ov-focus{padding-bottom:10px;flex:none}
+.ov-focus .decision{padding:8px 12px 0}
+.ov-focus .ask{font-size:15px;letter-spacing:-.015em;margin:4px 0 7px;max-height:4.1em;overflow:auto;overflow-wrap:anywhere}
 .ov-focus .rex{padding:2px 0;min-height:32px;white-space:nowrap}
 .ov-focus .location{overflow:hidden;text-overflow:ellipsis}
 .ov-focus .rex-label{flex:none}
+.ov-intent{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:13px;color:var(--fg2);margin-bottom:3px}
+.ov-info{width:100%;min-height:23px;gap:7px;font-weight:575}
+.ov-info .truncate{font-weight:400}
+.ov-scroll{min-height:0;overflow:auto;overscroll-behavior:contain}
+.ov-heading{min-height:clamp(38px,5vh,52px);flex:none;gap:10px}
+.ov-heading h2{font-size:clamp(15px,1.15vw,20px);font-weight:650;letter-spacing:-.025em;gap:7px;overflow:hidden;white-space:nowrap}
+.ov-link,.ov-unread,.ov-scope{gap:4px;min-height:32px;font-size:12.5px;font-weight:510;color:var(--muted)}
+.ov-scope{max-width:120px}
+.ov-unread,.ov-clear,.ov-scope{color:var(--accent)}
 .ov-side>section+section{border-top:1px solid var(--border)}
-.ov-side .ov-heading{min-height:clamp(37px,4.8vh,53px)}
-.ov-side h2,.ov-resources h2{font-size:clamp(14px,1.1vw,18px);letter-spacing:-.02em}
-.ov-side .ov-count{background:var(--line);font-size:12px}
-.ov-side .ov-resources{flex:0 1 auto;max-height:24%;min-height:90px;padding-bottom:7px}
-.ov-resources .ov-heading{gap:22px}
-.ov-resource,.ov-signal{display:grid;gap:2px;width:100%;min-width:0;grid-template-columns:minmax(0,1fr);padding:4px 0;font-size:13px}
-.ov-resource .line,.ov-signal .line{gap:9px;font-weight:560}
-.ov-resource .small,.ov-signal .mono{font-weight:420}
-.ov-side .ov-mail{flex:1.3 1 0;min-height:134px;padding-bottom:7px}
-.ov-side .ov-pulse{flex:1 1 0;min-height:101px}
-.ov-clear{max-width:100%;align-self:flex-start;gap:6px;background:var(--tint);padding:4px 8px;border-radius:6px;font-size:13px;margin-bottom:5px}
-.ov-signal{padding:6px 0}
-.ov-signal+.ov-signal{border-top:1px solid var(--line)}
-.ov-signal>.truncate{color:var(--fg2)}
-.ov-endpoints{gap:6px;font-size:13px}
-.ov-signal .mono{font-family:inherit;flex:none}
-.ov-event{width:100%;gap:8px;min-height:30px;font-size:13px}
-.ov-event .mono{font-size:11px}
-.ov-inspecting>.go-back{padding:12px 0 0}
-@media(min-width:1024px){
-  #app[data-view=overview] .workspace{grid-template-columns:clamp(244px,22vw,372px) minmax(0,1fr) clamp(286px,25.5vw,456px)}
-  [data-view=overview] .detail{padding:0 var(--ov-pad)}
-  [data-view=overview] .side{padding:0 var(--ov-pad) 0}
-  [data-view=overview] .ov-inspecting{padding-bottom:24px}
-  [data-view=overview] .roster{padding-bottom:4px}
-  [data-view=overview] .toolbar-line{height:var(--ov-head)}
-  [data-view=overview] .roster .group-line{height:clamp(17px,2.45vh,26px);font-size:11.5px}
-  [data-view=overview] .roster .person{padding-top:2px;padding-bottom:2px;min-height:clamp(42px,5.9vh,63px)}
-  [data-view=overview] .person-text{gap:0}
-  [data-view=overview] .person .pilot{width:clamp(32px,4.6vh,47px)}
-  [data-view=overview] .dock{max-height:22%;overflow:auto;padding-bottom:4px}
-  [data-view=overview] .host-head{height:29px}
-  [data-view=overview] .host-card{padding:3px 0;gap:8px}
-  [data-view=overview] .host-card>.stack{flex:1 1 auto;flex-direction:row;align-items:center;justify-content:space-between;max-width:none;gap:8px}
-  [data-view=overview] .host-card canvas{height:clamp(22px,3vh,35px);max-width:24%}
-  [data-view=overview] .host-card .telemetry{gap:6px;font-size:0}
-  [data-view=overview] .host-card .telemetry.muted{font-size:11.5px}
-  [data-view=overview] .host-card .telemetry .mono{font-size:11.5px}
-  [data-view=overview] .host-head .key{margin-right:27%}
+.ov-network{flex:1.18 1 0;min-height:207px;padding-bottom:9px}
+.ov-network .fleet-network,.signals .fleet-network,.mesh .fleet-network{
+  background-image:radial-gradient(circle,var(--dots) .7px,transparent 1px);background-size:16px 16px;
 }
+.ov-network .fleet-network{flex:1}
+.signals .fleet-network{height:clamp(260px,43vh,620px)}
+.mesh .fleet-network{flex:1;min-height:80px}
+.ov-activity{flex:1 1 0;min-height:110px}
+.ov-clear{max-width:100%;align-self:flex-start;gap:6px;background:var(--tint);padding:4px 8px;border-radius:6px;font-size:13px;margin-bottom:5px}
+.ov-signal,.ov-event{width:100%;font-size:13px;padding:7px 0}
+.ov-signal{display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
+.ov-event,.ov-endpoints{gap:7px}
+.ov-event .small,.ov-signal .mono{flex:none;font-family:inherit}
+.ov-event+.ov-event,.ov-signal+.ov-signal,.ov-signal+.ov-event,.ov-event+.ov-signal{border-top:1px solid var(--line)}
+.ov-endpoints{font-weight:570}
+.ov-body{overflow-wrap:anywhere;color:var(--fg2)}
+.ov-signal:hover,.ov-event:hover,.ov-profile:hover{background:var(--hover)}
+.ov-signal[aria-expanded=true]{background:var(--tint)}
+.ov-inspecting{padding-bottom:20px}
+.ov-inspecting>.go-back{padding:10px 0 0}
+.ov-empty{padding:6px 0 16px}
+
+/* Host readings remain visible even while the roster or the inspector scrolls. */
+.ov-hosts{grid-column:1/-1;display:flex;align-items:stretch;overflow-x:auto;border-top:1px solid var(--border);background:var(--bg)}
+.ov-hosts .host-card{padding:7px var(--ov-pad);min-height:clamp(50px,6.65vh,78px);flex:1 0 265px;gap:14px;justify-content:flex-start}
+.ov-hosts .host-card+.host-card{border-left:1px solid var(--border)}
+.ov-hosts .host-card .stack{flex-direction:row;align-items:center;gap:clamp(10px,1.4vw,23px);max-width:none;flex:0 1 auto}
+.ov-hosts .host-name{font-size:14px;min-width:65px}
+.ov-hosts .host-card .telemetry{gap:12px;flex:none;font-size:12px}
+.ov-load{white-space:nowrap}
+.ov-hosts .host-card canvas{margin-left:auto;min-width:38px;max-width:220px;height:clamp(26px,3.75vh,46px)}
+.ov-hosts .host-card .mono,.ov-load strong{font:600 13px var(--font)}
 @media(min-width:1024px) and (max-width:1260px){
   .appbar{gap:20px}
   .topnav{gap:12px}
   .topnav .navitem{font-size:13px;gap:5px}
-  [data-view=overview]{--ov-pad:12px;--ov-gap:10px}
-  .ov-open.icon-btn{width:24px}
-  .ov-labels{padding-right:24px}
-  .ov-focus .rex-label{display:none}
+  #app[data-view=overview] .workspace{--ov-pad:12px;--ov-gap:10px}
+  .ov-agent-row{grid-template-columns:minmax(180px,30%) minmax(0,1fr) 116px}
+  .ov-agent-cap{gap:5px}
+  .ov-agent-cap .rail-state{font-size:11px}
+  .ov-ident .pilot{width:34px}
+  .ov-stat-name,.ov-metrics .ov-stat:first-child:nth-last-child(2) .ov-stat-name,.ov-metrics .ov-stat:nth-child(2):last-child .ov-stat-name{display:none}
+  .ov-hosts .host-card{gap:8px}
+  .ov-hosts .host-card .stack{flex-direction:column;align-items:flex-start;gap:3px}
 }
 @media(min-width:1024px) and (max-width:1130px){
   .topnav .icon{display:none}
 }
 @media(max-width:1023px){
-  .ov-main{height:auto}
-  .ov-main>section+section{border-top:1px solid var(--line)}
-  .ov-main .ov-scroll{max-height:340px}
-  .ov-board .ov-projects{max-height:none}
-  .ov-main .ov-network{flex:auto}
-  .ov-network .fleet-network{flex:none;height:clamp(250px,42vh,400px)}
-  .ov-main>section{padding:4px 0 12px}
-  .ov-main .ov-heading{min-height:44px}
-  .ov-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:5px 12px}
-  .ov-grid button{min-height:46px;gap:8px}
-  .ov-grid .pilot.tiny{width:30px;height:30px}
-  .ov-main .ov-task{display:none}
-  .ov-labels{padding-right:32px}
-  .ov-open.icon-btn{width:32px;height:44px}
-  .ov-main .ov-link,.ov-main .ov-unread{min-height:44px}
+  #app[data-view=overview] .workspace{grid-template-columns:minmax(0,1fr);--ov-pad:16px;--ov-row:56px}
+  [data-view=overview] .roster[data-group] .group-line{height:27px}
+  [data-view=overview] .group-menu{right:10px}
+  .ov-side{height:auto;margin:6px 8px;border-top:1px solid var(--line)}
+  .ov-network{height:330px;flex:none}
+  .ov-activity{max-height:450px;flex:auto}
+  .ov-heading{min-height:44px}
+  .ov-hosts .host-card{min-width:190px;flex-basis:0;gap:8px}
+  .ov-hosts .host-card .stack{flex-direction:column;align-items:flex-start;gap:3px}
+  .ov-hosts .host-card .telemetry{font-size:11px;gap:8px}
+  .ov-hosts .host-card .mono{font-size:11.5px}
+  .ov-hosts .host-card canvas{width:44px}
+  .ov-load{display:none}
 }
-@media(max-width:580px){
-  .ov-project,.ov-labels{grid-template-columns:minmax(0,.88fr) minmax(0,1.25fr)}
-  .ov-labels>span:last-child{display:none}
-  .ov-project>.ov-cell:first-child{grid-row:1/3}
-  .ov-next{margin-top:3px;grid-column:2;display:block}
-  .ov-next>.small{display:none}
-  .ov-next>span:first-child{display:block;font-size:12px;color:var(--muted)}
-  .ov-next>span:first-child:before{content:'Next · '}
-  .ov-main .ov-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .ov-focus .decision{margin-bottom:0}
-  .ov-phase{font-size:13px}
-  .ov-next>span:first-child:empty{display:none}
+@media(max-width:760px){
+  .ov-agent-row{grid-template-columns:minmax(0,1fr) auto;min-height:0;gap:0 6px;padding:5px 8px}
+  .ov-ident{min-height:40px}
+  .ov-agent-cap{gap:7px}
+  .ov-ident .pilot{width:34px}
+  .ov-agent-cap strong{font-size:14px}
+  .ov-resources{grid-area:1/2;align-self:center;gap:1px}
+  .ov-stat,.ov-device{font-size:11px}
+  .ov-open.icon-btn{width:31px;height:44px}
+  .ov-workload,.ov-assignment{grid-column:1/-1;padding-left:42px}
+  .ov-workload{min-height:23px}
+  .ov-task-text{padding:0}
+  .ov-task-text .ov-sub,.ov-vectl,.ov-project-next .ov-task{display:none}
+  .ov-project-next{font-size:11px}
+  .ov-project .ov-name{max-width:42%}
+  .ov-project .ov-title{font-size:12px}
+  .ov-project .ov-total{font-size:12px}
+  .ov-step-preview{margin:2px;padding:0 8px 8px}
+  .ov-project .steps{height:4px}
+  .ov-plan-count{display:none}
+  .ov-hosts .host-card{min-width:142px;gap:5px;padding:5px 10px}
+  .ov-hosts .host-card .host-name{font-size:12px}
+  .ov-hosts .host-card .telemetry{font-size:10.5px;gap:6px}
+  .ov-hosts .host-card canvas{min-width:23px}
+}
+@media(max-width:530px){
+  .ov-hosts .host-card{min-width:148px}
+  .ov-hosts .host-card .telemetry{font-size:10px}
+  .ov-hosts .host-card .stack{max-width:calc(100% - 28px)}
+  [data-view=overview] .roster-tools .icon-btn{width:32px}
+  [data-view=overview] .group-button{font-size:12px;padding:0 6px}
 }
 @media(max-width:374px){.bottom .navitem{font-size:10.5px;min-width:0;padding:0}}
-.ov-phase-name,.ov-next-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:1.27}
-.ov-next-name:empty{display:none}
-.ov-resource>.small .icon{margin-right:6px}
-.ov-signal .ov-body{overflow-wrap:anywhere;color:var(--fg2)}
-.ov-signal[aria-expanded=true]{background:var(--tint)}
-.ov-signal[aria-expanded=true] .ov-body{padding:4px 0}
-.ov-attention{margin-top:10px;padding:9px 10px;gap:8px;color:var(--amberink);background:var(--amberbg);border:1px solid var(--amberline);border-radius:8px;min-height:44px}
-.ov-attention .icon:last-child{margin-left:auto}
-.ov-session{gap:16px;width:100%;padding:10px 0;border-top:1px solid var(--line)}
-.ov-session strong{width:22%}
+
+/* The primary stage uses the available height before adding more rows. */
 @media(min-width:1024px){
-  .ov-side .ov-resources{max-height:26%}
-  .ov-project-row.ov-complete .ov-project{min-height:clamp(49px,6.5vh,70px)}
-  .ov-board.ov-dense .ov-project{min-height:clamp(45px,6.25vh,68px);padding:4px 0}
-  .ov-board.ov-dense .ov-task{display:none}
-  .ov-board.ov-dense .ov-cell{gap:2px}
-  .ov-side .ov-resources .ov-heading{justify-content:space-between}
-  .ov-board.ov-dense .ov-labels{height:20px}
-  .ov-board.ov-dense .ov-project-row.ov-complete .ov-cell{flex-direction:row;align-items:center;gap:6px}
-  .ov-board.ov-dense .ov-project-row.ov-complete .ov-cell:first-child>.small{display:none}
-  .ov-board.ov-dense .ov-project-row.ov-complete .ov-project{min-height:34px}
+  [data-view=overview] .workspace>.rail{background:var(--ground)}
+  [data-view=overview] .workspace>.side{background:var(--bg)}
+  [data-view=overview] .roster.ov-stage{
+    display:grid;align-content:start;gap:var(--gutter);
+    padding:8px var(--ov-pad) 10px;
+    grid-template-columns:repeat(var(--tracks),minmax(0,1fr));
+    grid-template-rows:repeat(var(--bands),minmax(78px,1fr))
+  }
+  .ov-stage>.empty{grid-column:1/-1}
+  .ov-stage .ov-agent-row{
+    display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;
+    min-width:0;min-height:0;padding:0 clamp(11px,1vw,21px);gap:0;border:1px solid transparent;
+    border-radius:15px;background:transparent;overflow:hidden
+  }
+  .ov-stage .ov-agent-row:before,.ov-stage .ov-selected:after{display:none}
+  .ov-stage .ov-agent-row:hover{background:var(--floor-light)}
+  .ov-stage .ov-selected{border-color:var(--primary);background:var(--floor-light)}
+  .ov-stage .ov-selected .steps>span:not(.current):not(.complete){background:var(--track)}
+  .ov-stage .ov-ident{gap:clamp(10px,.8vw,18px);flex:1;min-height:0;padding:3px 0}
+  .ov-stage .ov-ident .station-pilot{width:var(--portrait);height:100%;max-height:var(--portrait)}
+  .ov-stage .ov-ident .pilot{width:100%;height:100%}
+  .ov-stage .ov-id-text{gap:2px}
+  .ov-stage .ov-agent-cap{gap:4px;justify-content:space-between}
+  .ov-stage .ov-agent-cap strong{font-size:clamp(16px,1.27vw,24px);letter-spacing:-.03em}
+  .ov-stage .rail-state{font-size:clamp(11px,.86vw,15px);gap:4px}
+  .ov-stage .ov-persona{font-size:clamp(12px,.98vw,17px);font-weight:520;color:var(--fg2)}
+  .ov-stage .ov-sub{font-size:clamp(11.5px,.91vw,15px)}
+  .ov-stage .ov-workload,.ov-stage .ov-assignment{flex:0 0 auto;gap:1px;min-height:30%}
+  .ov-stage .ov-task-text,.ov-stage .ov-project{gap:4px;padding:3px 0 7px}
+  .ov-stage .ov-vectl{font-size:0;gap:0}
+  .ov-stage .ov-phase{gap:5px;font-size:clamp(13px,.99vw,17px)}
+  .ov-stage .ov-name{max-width:39%}
+  .ov-stage .ov-title{font-size:.94em}
+  .ov-stage .ov-total{font-size:12px}
+  .ov-stage .ov-phase>.icon{display:none}
+  .ov-stage .ov-project-next{gap:8px;font-size:clamp(11px,.85vw,14px)}
+  .ov-stage .ov-project .steps{height:5px}
+  .ov-stage .ov-task-text{font-size:clamp(13px,.99vw,18px);color:var(--fg2)}
+  .ov-stage .ov-open.icon-btn{width:18px;height:32px;align-self:flex-start;margin-top:0}
+  .ov-stage .ov-open .icon{width:16px;height:16px}
+  .ov-stage .ov-resources{border-top:1px solid var(--line);flex:none;flex-direction:row;align-items:center;justify-content:space-between;min-height:clamp(28px,3.8vh,46px)}
+  .ov-stage .ov-metrics{gap:8px;color:var(--fg2)}
+  .ov-stage .ov-device{margin-left:auto;font-size:clamp(11px,.88vw,15px);gap:4px;flex:none}
+  .ov-stage .ov-age{min-width:2.3em}
+  .ov-stage .ov-lead{font-size:12px}
+  .ov-side>.ov-step-preview{flex:none;padding:0 0 10px;max-height:40%;overflow:auto;margin:0}
+  .ov-side>.ov-step-preview .ov-scroll{max-height:none}
 }
-@media(max-width:580px){
-  .ov-labels,.ov-project{--ov-gap:7px}
-  .ov-main .ov-grid button{min-height:44px}
-  .ov-main .ov-project{min-height:58px}
-  .ov-main .ov-next-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ov-main .ov-project .ov-cell{gap:2px}
-  .ov-main .ov-project .ov-name{font-size:13.5px}
-  .ov-main .ov-board .ov-heading{min-height:44px}
+@media(min-width:1024px) and (max-width:1240px){
+  .ov-stage .ov-ident{gap:6px}
+  .ov-stage .ov-agent-cap{flex-wrap:wrap;row-gap:1px}
+  .ov-stage .ov-agent-row{padding:0 9px}
+  .ov-stage .ov-agent-cap strong{font-size:15px}
+  .ov-stage .rail-state{font-size:10.5px}
+  .ov-stage .ov-device .icon,.ov-stage .ov-vectl{display:none}
+  .ov-stage .ov-metrics{gap:4px}
+  .ov-stage .ov-stat{gap:2px;font-size:11px}
+  .ov-stage .ov-phase{font-size:12px}
 }
-.ov-step-preview{display:flex;flex-direction:column;overflow-wrap:anywhere;padding-bottom:12px}
-.ov-step-preview .ov-heading h2{display:block}
-.ov-step-preview .ov-heading>div{flex:none}
-.ov-step-preview .ov-heading{gap:4px}
-.ov-step-preview .ov-scroll{max-height:32vh}
-.ov-step-preview .ov-phase{display:block;padding-bottom:5px}
-.ov-step-preview .ov-step{display:grid;grid-template-columns:82px 1fr;align-items:baseline;padding:4px 0;font-size:13px}
-.ov-step .flex{gap:6px;font-size:12px;font-weight:540}
-.ov-step-preview .ov-upcoming{margin-top:8px}
-.ov-upcoming .flex{gap:9px;padding:3px 0;font-size:13px}
-.ov-side .ov-step-preview{flex:1.3 1 auto;max-height:42%;min-height:134px}
-.ov-project[aria-expanded=true] .ov-name{color:var(--accent)}
-@media(min-width:1024px){
-  .ov-board.ov-final{--ov-fields: minmax(0,1fr) minmax(0,1.8fr) minmax(0,.5fr)}
-  .ov-board.ov-packed .ov-project-row .ov-project{min-height:clamp(31px,4.2vh,48px)}
-  .ov-packed .ov-phase-name,.ov-packed .ov-next-name{-webkit-line-clamp:1}
-  .ov-packed .ov-cell:first-child .muted,.ov-packed .ov-next .small,.ov-packed .ov-complete .ov-cell>.small{display:none}
-  .ov-packed .ov-project .steps{height:4px}
-  .ov-board.ov-packed .ov-project-row.ov-complete .ov-project{min-height:31px}
-  .ov-board.ov-packed .ov-open{height:30px}
+
+/* More space buys detail. Small groups keep phase names and next steps on separate lines. */
+.ov-notes{display:none}
+.ov-stage .ov-ident .pilot{max-height:100%}
+
+.ov-stage .ov-ident:focus-visible{outline-offset:-1px}
+.ov-stage .ov-stat{font-size:12px}
+.ov-stage .ov-project-next>*{min-width:0}
+.ov-repo{display:none}
+.ov-stage[data-density=dense] .ov-repo,.ov-stage[data-density=mini] .ov-repo{display:inline;color:var(--muted);font-size:11px}
+.ov-stage:not([data-density=solo]) .ov-recent-title{display:none}
+.ov-stage .ov-project-next .ov-recent{flex:none}
+.ov-stage:not([data-density=solo]) .ov-project-next .ov-recent .small{display:none}
+.ov-stage:not([data-density=solo]) .ov-recent .truncate{max-width:4em}
+.ov-stage:not([data-density=solo]) .ov-recent + .ov-task{flex:1}
+.ov-stage:not([data-density=solo]) .ov-recent ~ .ov-next{max-width:36%}
+.ov-stage .ov-agent-cap .rail-state{flex:none}
+.ov-stage .ov-next-prefix{display:none}
+.ov-stage[data-density=roomy] .ov-project,
+.ov-stage[data-density=solo] .ov-project{gap:6px;padding:4px 0 10px}
+.ov-stage[data-density=roomy] .ov-phase,
+.ov-stage[data-density=solo] .ov-phase{flex-wrap:wrap;gap:2px 6px}
+.ov-stage[data-density=roomy] .ov-title,
+.ov-stage[data-density=solo] .ov-title{order:1;flex:1 0 100%;font-weight:500}
+.ov-stage[data-density=roomy] .ov-name,
+.ov-stage[data-density=solo] .ov-name{max-width:70%;font-size:1.08em}
+.ov-stage[data-density=roomy] .ov-total,
+.ov-stage[data-density=solo] .ov-total{margin-left:auto;font-size:1em}
+.ov-stage[data-density=roomy] .ov-project-next,
+.ov-stage[data-density=solo] .ov-project-next{font-size:clamp(12px,.91vw,16px)}
+.ov-stage[data-density=roomy] .ov-task-text>span:first-child,
+.ov-stage[data-density=solo] .ov-task-text>span:first-child{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.ov-stage[data-density=solo] .ov-agent-row{padding:0 clamp(14px,1.5vw,32px)}
+.ov-stage[data-density=solo] .ov-ident{flex-direction:column;justify-content:center;gap:8px}
+.ov-stage[data-density=solo] .ov-ident .station-pilot{width:min(68%,24vh,250px);height:min(24vh,250px);max-height:59%}
+.ov-stage[data-density=solo] .ov-ident .pilot{max-height:25vh}
+.ov-stage[data-density=solo] .ov-ident .ov-id-text{flex:none;max-width:100%;align-items:center;gap:4px}
+.ov-stage[data-density=solo] .ov-agent-cap{justify-content:center;gap:10px;max-width:100%}
+.ov-stage[data-density=solo] .ov-agent-cap strong{font-size:clamp(19px,1.8vw,34px)}
+.ov-stage[data-density=solo] .ov-persona{font-size:clamp(15px,1.2vw,22px);max-width:100%}
+.ov-stage[data-density=solo] .ov-sub{max-width:100%;font-size:clamp(13px,1vw,18px)}
+.ov-stage[data-density=solo] .ov-workload,.ov-stage[data-density=solo] .ov-assignment{min-height:0;padding-top:10px}
+.ov-stage[data-density=solo] .ov-phase,.ov-stage[data-density=solo] .ov-task-text{font-size:clamp(16px,1.2vw,23px)}
+.ov-stage[data-density=solo] .ov-project-next{display:grid;gap:4px}
+.ov-stage[data-density=solo] .ov-next{margin:0}
+.ov-stage[data-density=solo] .ov-next-prefix{display:inline}
+.ov-stage[data-density=solo] .ov-notes{display:grid;gap:5px;padding-bottom:12px;font-size:clamp(12px,.95vw,17px)}
+.ov-stage .ov-note{display:grid;grid-template-columns:auto 4em minmax(0,1fr);gap:7px;align-items:center}
+.ov-stage .ov-note .icon{color:var(--muted)}
+.ov-stage[data-density=solo] .ov-resources{min-height:44px}
+
+/* At higher counts keep the callsign, state and current work at reading size. */
+.ov-stage[data-slim=true] .ov-agent-row,
+.ov-stage[data-density=dense] .ov-agent-row,
+.ov-stage[data-density=mini] .ov-agent-row{padding:0 8px;border-radius:9px}
+.ov-stage[data-slim=true] .ov-ident,
+.ov-stage[data-density=dense] .ov-ident,
+.ov-stage[data-density=mini] .ov-ident{gap:6px}
+.ov-stage[data-slim=true] .ov-agent-cap strong,
+.ov-stage[data-density=dense] .ov-agent-cap strong,
+.ov-stage[data-density=mini] .ov-agent-cap strong{font-size:14px}
+.ov-stage[data-slim=true] .rail-state,
+.ov-stage[data-density=dense] .rail-state,
+.ov-stage[data-density=mini] .rail-state{font-size:10.5px}
+.ov-stage[data-slim=true] .ov-metrics{gap:5px}
+.ov-stage[data-slim=true] .ov-metrics .ov-stat{gap:2px;font-size:11px}
+.ov-stage[data-slim=true] .ov-metrics .ov-stat-name,
+.ov-stage[data-slim=true] .ov-device .icon,
+.ov-stage[data-slim=true] .ov-vectl,
+.ov-stage[data-density=mini] .ov-sub,
+.ov-stage[data-density=mini] .ov-project-next,
+.ov-stage[data-density=mini] .ov-vectl,
+.ov-stage[data-density=dense] .ov-workload .ov-sub,
+.ov-stage[data-density=dense] .ov-ident .ov-sub{display:none}
+.ov-stage[data-slim=true] .ov-phase,
+.ov-stage[data-density=dense] .ov-phase,
+.ov-stage[data-density=mini] .ov-phase{font-size:12px}
+.ov-stage[data-density=dense] .ov-project,
+.ov-stage[data-density=mini] .ov-project{gap:2px;padding:1px 0 4px}
+.ov-stage[data-density=dense] .ov-resources,
+.ov-stage[data-density=mini] .ov-resources{min-height:21px}
+.ov-stage[data-density=dense] .ov-device,
+.ov-stage[data-density=mini] .ov-device{font-size:11px}
+.ov-stage[data-density=dense] .ov-project-next{font-size:11px}
+.ov-stage[data-density=dense] .ov-task-text,
+.ov-stage[data-density=mini] .ov-task-text{font-size:12px;padding:0 0 3px}
+.ov-stage[data-density=mini] .ov-id-text,
+.ov-stage[data-density=dense] .ov-id-text{gap:0}
+.ov-stage[data-density=mini] .ov-ident{padding:1px 0}
+.ov-stage[data-density=mini] .ov-workload,.ov-stage[data-density=mini] .ov-assignment{min-height:0}
+.ov-stage[data-density=mini] .ov-project .steps{height:3px}
+.ov-stage[data-density=mini] .ov-lead,.ov-stage[data-density=mini] .ov-open.icon-btn{min-height:0;height:22px}
+.ov-stage[data-density=mini] .ov-persona,.ov-stage[data-density=dense] .ov-persona{font-size:11.5px}
+.ov-stage[data-density=mini] .ov-agent-cap,.ov-stage[data-density=dense] .ov-agent-cap{flex-wrap:nowrap}
+@media(max-width:530px){
+  .ov-hosts .host-card:first-child:nth-last-child(n+3),
+  .ov-hosts .host-card:first-child:nth-last-child(n+3)~.host-card{min-width:113px;padding:4px 6px;gap:0}
+  .ov-hosts .host-card:first-child:nth-last-child(n+3) .stack,
+  .ov-hosts .host-card:first-child:nth-last-child(n+3)~.host-card .stack{max-width:100%}
+  .ov-hosts .host-card:first-child:nth-last-child(n+3) canvas,
+  .ov-hosts .host-card:first-child:nth-last-child(n+3)~.host-card canvas{display:none}
 }
-@media(max-width:1023px){
-  .ov-main .ov-step-preview{background:var(--ground);padding:4px 10px 12px}
-  .ov-main .ov-step-preview .ov-step{font-size:14px}
+
+
+.ov-stage .ov-ident{padding:6px 5px 8px;gap:clamp(9px,1vw,22px)}
+.ov-stage .ov-agent-row{padding:0 4px 4px}
+.ov-stage .ov-workload,.ov-stage .ov-assignment,.ov-stage .ov-resources,.ov-stage .ov-notes{
+  background:var(--bg);padding-left:10px;padding-right:10px;border-left:1px solid var(--border);border-right:1px solid var(--border)
 }
+.ov-stage .ov-assignment,.ov-stage .ov-workload{border-top:1px solid var(--border);border-radius:11px 11px 0 0;padding-top:2px}
+.ov-stage .ov-resources{border-bottom:3px solid var(--stroke);border-radius:0 0 11px 11px}
+.ov-stage .ov-selected .ov-resources{border-bottom-color:var(--primary)}
+.ov-stage .ov-mail{transform:translate(-50%,-50%);right:auto;font-size:12px;min-height:23px}
+.ov-stage .ov-mail:not(.incoming){color:var(--accent);background:var(--bg);border-color:var(--stroke)}
+.ov-stage .ov-mail:hover,.ov-stage .ov-mail:focus-visible{background:var(--ink);color:var(--bg)}
+.ov-stage[data-density=solo] .ov-agent-row{padding:0 6px 8px}
+.ov-stage[data-density=solo] .ov-ident{padding-top:4px;gap:15px}
+.ov-stage[data-density=solo] .ov-mail{font-size:15px}
+.ov-stage[data-density=solo] .ov-workload,.ov-stage[data-density=solo] .ov-assignment{margin-bottom:0}
+.ov-stage[data-density=dense] .ov-agent-row,.ov-stage[data-density=mini] .ov-agent-row,
+.ov-stage[data-slim=true] .ov-agent-row{padding:0 2px 1px}
+.ov-stage[data-density=mini] .ov-ident,.ov-stage[data-density=dense] .ov-ident{padding:2px 4px 4px;gap:9px}
+.ov-stage[data-density=mini] .ov-mail,.ov-stage[data-density=dense] .ov-mail{font-size:10px;padding:1px 3px;min-height:17px}
+.ov-stage[data-density=mini] .ov-resources,.ov-stage[data-density=dense] .ov-resources{border-bottom-width:1px}
+.ov-stage[data-slim=true] .ov-assignment,.ov-stage[data-slim=true] .ov-workload,.ov-stage[data-slim=true] .ov-resources{padding-left:5px;padding-right:5px}
+.ov-stage[data-density=mini] .ov-assignment,.ov-stage[data-density=mini] .ov-workload{padding-top:0}
+
+.ov-team-label{align-items:baseline;flex-wrap:wrap;gap:0 6px;line-height:1.45}
+.ov-roles{font-weight:400;flex:1;min-width:50%;overflow-wrap:anywhere}
+.ov-stage .ov-crew{gap:4px;color:var(--fg2)}
+.ov-stage .ov-cast{flex:none}
+.ov-cast .pilot.child{width:clamp(20px,2.95vh,32px);height:auto}
+.ov-cast .pilot+.pilot{margin-left:-5px}
+.ov-crew-name{display:none;font-size:12px}
+.ov-stage[data-density=roomy] .ov-crew:only-child .ov-crew-name{display:inline}
+.ov-stage .ov-crew-count{font-weight:650;color:var(--accent)}
+.ov-stage[data-density=mini] .ov-cast .pilot.child,
+.ov-stage[data-density=dense] .ov-cast .pilot.child{width:17px}
+.ov-stage[data-slim=true] .ov-cast .pilot+.pilot{margin-left:-7px}
+.ov-stage[data-density=mini] .ov-metrics:not(:empty)+.ov-device .ov-age,
+.ov-stage[data-density=dense] .ov-metrics:not(:empty)+.ov-device .ov-age{display:none}
+
+.ov-larva,.ov-companions{display:none}
+.ov-stage[data-density=roomy] .ov-companions,
+.ov-stage[data-density=regular] .ov-companions,
+.ov-stage[data-density=solo] .ov-companions{
+  display:flex;position:absolute;bottom:-4%;right:-4%;pointer-events:none
+}
+.ov-stage .ov-companions .pilot.child{width:clamp(20px,2.8vh,36px);height:auto;margin-left:-6px}
+.ov-stage[data-density=solo] .ov-companions .pilot.child{width:clamp(32px,4.5vh,56px);margin-left:-8px}
+.ov-stage[data-density=roomy] .ov-cast,.ov-stage[data-density=regular] .ov-cast,.ov-stage[data-density=solo] .ov-cast{display:none}
+.ov-stage[data-density=roomy] .ov-larva,.ov-stage[data-density=regular] .ov-larva,.ov-stage[data-density=solo] .ov-larva{display:inline}
+.ov-stage[data-slim=true] .ov-larva{display:none}
+.ov-stage[data-slim=true] .ov-cast{display:flex}
+.ov-stage[data-slim=true] .ov-companions{display:none}
+.ov-stage[data-density=solo] .ov-ident{flex:1 1 52%}
+.ov-stage[data-density=solo] .ov-assignment,.ov-stage[data-density=solo] .ov-workload{flex:1 0 auto}
+.ov-stage[data-density=solo] .ov-project{justify-content:flex-start}
+.ov-stage[data-density=solo] .ov-title{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ov-stage[data-density=solo] .ov-notes{min-height:5.4em;align-content:start}
+.ov-stage[data-density=mini] .ov-mail{transform:translate(-44%,-62%)}
+.ov-stage[data-density=mini] .ov-age{display:none}
+.ov-stage[data-density=mini] .ov-ident{gap:10px}
+.ov-stage[data-density=mini] .ov-mail.incoming .icon{display:none}
+.ov-stage[data-density=mini] .ov-mail.incoming{min-width:17px}
+.ov-stage[data-density=mini] .ov-mail:not(.incoming){padding:1px;font-size:9px;min-height:14px}

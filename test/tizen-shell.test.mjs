@@ -99,7 +99,7 @@ function dom() {
     if (tag === 'html') document.documentElement = el;
     el.hidden = /\bhidden\b/.test(attrs);
     stack[stack.length - 1]?.appendChild(el);
-    if (!['meta', 'link', 'input'].includes(tag)) stack.push(el);
+    if (!['meta', 'link', 'input', 'img'].includes(tag)) stack.push(el);
   }
   return document;
 }
@@ -647,7 +647,7 @@ test('401 on current health returns to manual setup without scanning; missing Sa
   assertAnonymous(hub.calls);
 });
 
-test('asset generation preserves the approved icon and reproduces the opaque paper splash', t => {
+test('asset generation reproduces the Fleet tab, touch and launcher icons and opaque centered TV splash', t => {
   const temp = mkdtempSync(join(tmpdir(), 'fleet-assets-test-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   execFileSync(process.execPath, [join(root, 'gen-assets.mjs'), temp]);
@@ -655,6 +655,17 @@ test('asset generation preserves the approved icon and reproduces the opaque pap
   assert.deepEqual(icon, readFileSync(join(root, 'assets', 'icon.png')));
   assert.equal(icon.subarray(0, 16).toString('hex'), '89504e470d0a1a0a0000000d49484452');
   assert.deepEqual([icon.readUInt32BE(16), icon.readUInt32BE(20), icon[24], icon[25]], [512, 512, 8, 6]);
+  const web = fileURLToPath(new URL('../web/', import.meta.url));
+  for (const file of ['favicon.ico', 'favicon.png', 'apple-touch-icon.png', 'app-icon-192.png', 'app-icon-512.png']) {
+    assert.deepEqual(readFileSync(join(temp, file)), readFileSync(join(web, file)), file);
+  }
+  assert.deepEqual(icon, readFileSync(join(web, 'app-icon-512.png')));
+  const rgba = image => inflateSync(image.subarray(41, 41 + image.readUInt32BE(33)));
+  const touch = rgba(readFileSync(join(temp, 'apple-touch-icon.png')));
+  for (let y = 0; y < 180; y++) {
+    for (let x = 0; x < 180; x++) assert.equal(touch[y * (180 * 4 + 1) + x * 4 + 4], 255);
+  }
+  assert.equal(rgba(icon)[4], 0);
   const png = readFileSync(join(temp, 'splash.png'));
   const [width, height] = [1920, 1080];
   assert.equal(png.subarray(0, 16).toString('hex'), '89504e470d0a1a0a0000000d49484452');
@@ -665,10 +676,19 @@ test('asset generation preserves the approved icon and reproduces the opaque pap
   const shipped = readFileSync(join(root, 'assets', 'splash.png'));
   assert.deepEqual(rows, inflateSync(shipped.subarray(41, 41 + shipped.readUInt32BE(33))));
   const stride = width * 4 + 1;
-  const expected = Buffer.alloc(stride);
-  expected.fill(Buffer.from('f4f1eaff', 'hex'), 1);
   assert.equal(rows.length, height * stride);
-  for (let y = 0; y < height; y++) assert.ok(rows.subarray(y * stride, (y + 1) * stride).equals(expected));
+  let markPixels = 0;
+  for (let y = 0; y < height; y++) {
+    assert.equal(rows[y * stride], 0);
+    for (let x = 0; x < width; x++) {
+      const pixel = rows.readUInt32BE(y * stride + x * 4 + 1);
+      if (pixel === 0xf8f9fcff) continue;
+      assert.equal(pixel & 0xff, 255);
+      assert.ok(x >= 888 && x < 1032 && y >= 468 && y < 612);
+      markPixels++;
+    }
+  }
+  assert.ok(markPixels > 19000);
 });
 
 const archiveTools = [['xmllint', '--version'], ['zip', '-v'], ['unzip', '-v']];
@@ -726,6 +746,10 @@ test('Tizen keyboard aliases reach the mounted TV and the connection label exclu
     ['ChannelDown', 'ChannelUp', 'MediaPlayPause']);
   hub.document.emit('keydown', { key: 'MediaPlay', keyCode: 415, repeat: true });
   assert.equal(frame.contentWindow.messages.length, 4);
+  for (const code of [37, 38, 39, 40, 13, 10009]) assert.equal(hub.key(code).prevented, true);
+  hub.document.emit('keydown', { key: 'Enter', keyCode: 13, repeat: true });
+  assert.deepEqual(frame.contentWindow.messages.slice(4).map(event => event.key),
+    ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Enter', 'Back']);
   hub.key(10135, 'Tools');
   assert.equal(hub.document.activeElement, hub.$('scan'));
   hub.key(40);

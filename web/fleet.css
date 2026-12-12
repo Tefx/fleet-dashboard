@@ -185,7 +185,7 @@ button:hover{color:var(--accent)}button:disabled{opacity:.55}
 .appbar,.topnav,.workspace,.brand,.rail,.topnav,.bottom,.profile,.toolbar-line>div,.project-menu,.head-actions,.footer-links{display:flex;align-items:center}
 .appbar{border-bottom:1px solid var(--border);gap:clamp(32px,4.6vw,90px);padding:0 var(--hp);min-width:0;justify-content:space-between}
 .brand{font-size:25px;letter-spacing:-.055em;font-weight:710;gap:7px}
-.brand svg{transform:skew(-6deg);margin-top:3px}
+.brand svg{display:block;flex:none;height:auto}
 .topnav{height:100%;gap:clamp(14px,2.18vw,42px);margin-right:auto}
 .navitem{height:100%;font-size:14px;gap:7px;color:var(--muted);font-weight:525;padding:0 3px;position:relative}
 .navitem[aria-current]{color:var(--accent);font-weight:635}

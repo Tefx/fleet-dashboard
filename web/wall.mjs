@@ -46,7 +46,6 @@ const children = p => records(p.detail?.subagents ?? p.subagents);
 const runs = p => Math.max(p.meta?.sub || 0, children(p).length, records(p.subagents).length);
 const memory = p => p.nunc?.count ?? p.meta?.nunc_count ?? (Number(String(p.meta?.nunc || '').replace(/^[↻!]/, '')) || records(p.nunc?.slots).length);
 const locationOf = p => [p.host_id, session(p), p.window_index != null ? '#' + p.window_index : ''].filter(Boolean).join(' / ');
-const cycle = (choices, current) => choices[(choices.indexOf(current) + 1) % choices.length];
 
 // The standby cohort remains reachable via ordinary paging and the directional pad.
 export function wallRows(snapshot, group, filter, host, unread = () => 0, uncertain = false) {
@@ -79,6 +78,10 @@ export function wallRows(snapshot, group, filter, host, unread = () => 0, uncert
   }
   const ordered = [...buckets.values()];
   for (const list of ordered) list.sort((a, b) => rank(a) - rank(b));
+  if (group === 'persona') {
+    const owns = p => p.roleClass === 'orchestrator' || ['orchestrator', 'vectl-orchestrator', 'commander'].includes(p.meta?.persona);
+    ordered.sort((a, b) => Number(owns(b[0])) - Number(owns(a[0])));
+  }
   if (group === 'urgency') ordered.sort((a, b) => rank(a[0]) - rank(b[0]));
   return ordered.flat().concat(standby);
 }
@@ -148,10 +151,10 @@ function stepStyle(step) {
   return [readable(step.status), 'CircleDot', 'accent'];
 }
 
-function wallPlan({ p, plan, planTools, selectedKey, projectCount, recent, snapshot, inWorkbench, ico, changeProject, roleName }) {
+function wallPlan({ p, plan, planTools, owner, projectCount, recent, snapshot, inWorkbench, ico, changeProject, roleName }) {
   const active = plan.active;
   const project = div('wline wproject', flex(ico('FolderGit2'), span('wcut', plan.project || repo(p))),
-    dim(p.stale ? 'Last known' : selectedKey === planTools.planKey(p) ? p.meta?.branch : 'Following ' + title(p)));
+    dim(join(p.stale ? 'Last known' : '', owner ? title(owner) : 'Reported by ' + title(p), p.meta?.branch)));
   const panel = div('wplan', project, section('Recently completed', 'Last 15m'));
   const visible = inWorkbench ? recent : recent.slice(0, 1);
   for (const t of visible) panel.append(div('wline wphase', flex(ico('CircleCheck'), span('wcut', join(t.id, t.name))),
@@ -219,7 +222,15 @@ function signalRoute(signal, snapshot, nameFor) {
   return label(signal.fromActor, signal.from_label) + ' → ' + label(signal.toActor, signal.to_label);
 }
 
-function agentPreview(p, snapshot, { avatar, roleName, ico, markdown, focus }) {
+function team(p, { board, roleName }) {
+  const group = board.companions(p);
+  const names = group.roles.map(r => (r.count > 1 ? r.count + '× ' : '') + roleName(r.persona));
+  if (group.unknown && names.length) names.push('+' + group.unknown);
+  return { ...group, text: group.count ? join('Larva ' + group.count, ...names) : '' };
+}
+
+function agentPreview(p, snapshot, context) {
+  const { avatar, roleName, ico, markdown, focus } = context;
   const card = node('aside', 'wside');
   if (!p) return card;
   const m = p.meta || {}, r = runs(p), n = memory(p), c = snapshot.cito;
@@ -231,10 +242,10 @@ function agentPreview(p, snapshot, { avatar, roleName, ico, markdown, focus }) {
     detail ? div('wquestion', markdown.renderMarkdownInline(detail)) : null));
   if (r || m.rem) {
     card.append(section('Larva', join(count(r, 'run'), m.rem != null ? count(m.rem, 'reminder') : '')));
-    const items = children(p).slice(0, 2);
+    const items = team(p, context).roles.slice(0, 2);
     for (const x of items) card.append(div('wline wrun',
-      flex(avatar(x, 'tiny'), span('wcut', roleName(x.persona))), span('wcut wdim', x.active_tool || x.phase || readable(x.status))));
-    if (!items.length && r) card.append(dim('Run details unavailable'));
+      flex(avatar(x, 'tiny'), span('wcut', roleName(x.persona))), dim(number(x.count))));
+    if (!items.length && r) card.append(dim('Roles unavailable'));
   }
   if (n) {
     const slot = p.nunc?.slots?.[0];
@@ -358,56 +369,51 @@ function pulseView(snapshot, { widgets, markdown }, paint) {
   return view;
 }
 
-// A completion has a timestamp only if it was observed. A completed project
-// stays visible even when none of its phases finished during the time window.
-function projectRow(entry, showRecent, at, open, ico, compact) {
-  const { panel, plan, name, scope, recent, future, other, extra } = entry;
-  const { active, complete } = plan;
-  const issue = entry.observers.find(p => !p.stale && urgent(p));
-  const status = panel.stale ? 'Last known' : issue ? describe(issue)[0] :
-    complete ? 'Complete' : active?.status ? readable(active.status) : 'Open';
-  const owner = issue?.callsign || panel.callsign;
-  const tone = panel.stale ? 'warning' : issue ? describe(issue)[1] : complete ? 'good' : 'accent';
-  const tag = span('wstate w-' + tone,
-    ico(panel.stale ? 'WifiOff' : issue ? 'CircleAlert' : complete ? 'CircleCheck' : 'CircleDot'),
-    span('wcut', join(status, scope || owner)));
-  const identity = div('wcell', span('wstrong wcut', name || repo(panel)), tag);
-  const phase = active ? join(active.id, active.name) : complete ? 'All phases complete' : 'No current phase reported';
-  const done = active?.done ?? (complete ? plan.done_steps : plan.rem_done_steps);
-  const total = active?.total ?? (complete ? plan.total_steps : plan.rem_total_steps);
-  const counts = number(done) + ' / ' + number(total);
-  const metric = active && total > 0 && Number.isFinite(done) ?
-    div('wmeter wflex', progress(active), span('wnumber', counts)) :
-    dim(complete ? join(Number.isFinite(plan.total_phases) ? count(plan.total_phases, 'phase') : '',
-      Number.isFinite(total) ? count(total, 'step') : '') : Number.isFinite(total) ? counts + ' open steps' : '—');
-  const execution = div('wcell wcurrent', span('wcut', phase), metric);
-  let next;
-  if (complete) next = dim('—');
-  else if (future.length) {
-    const first = future[0];
-    next = div('wcell wnext', span('wcut', join(first.id, first.name)),
-      dim(join(Number.isFinite(first.total) ? count(first.total, 'step') : '', future.length > 1 ? '+' + (future.length - 1) + ' more' : '')));
-  } else if (other.length || extra) next = dim(count(other.length + extra, 'other open phase'));
-  else next = dim(active && plan.total_phases - plan.done_phases === 1 ? 'Final phase' : '—');
+// A project may be observed by several agents. Its execution is shown once,
+// on the owning orchestrator. Ownership never follows the carousel or filter.
+function execution(entry, at) {
+  const { plan, future, recent, other, extra } = entry;
+  const active = plan.active;
+  const current = plan.complete ? 'Plan complete' : active ? join(active.id, active.name) : 'No current phase';
+  const phase = active && { id: active.id, name: active.name, done: active.done, total: active.total, claimed: active.claimed };
+  const upcoming = future[0];
+  const steps = records(active?.steps);
+  const doing = steps.find(s => ['claimed', 'active', 'in_progress'].includes(s.status));
+  const task = doing || steps.find(s => !s.locked && s.status === 'pending');
+  const next = !plan.complete && upcoming ? join(upcoming.id, upcoming.name) : '';
+  const work = plan.complete ? '' : task ? join(doing ? '' : 'Ready', task.name || task.id) :
+    !next && other.length + extra ? count(other.length + extra, 'other open phase') :
+      !next && active && plan.total_phases - plan.done_phases === 1 ? 'Final phase' : '';
   const last = recent[0];
-  const completed = last ? div('wcell', span('wcut w-good', join(last.id, last.name)),
-    dim(join(age((at - last.ts) / 1000), recent.length > 1 ? '+' + (recent.length - 1) + ' more' : ''))) : dim('—');
-  const item = button('wproject-row', () => open(entry), identity, execution,
-    compact ? null : next, showRecent ? completed : null);
-  item.setAttribute('aria-label', join(name, scope, owner, status, phase, active && counts,
-    future.length ? 'Next ' + join(future[0].id, future[0].name) : '', last && 'Recently completed ' + last.id));
-  return item;
+  const finished = last && join(last.id, last.name, age((at - last.ts) / 1000),
+    recent.length > 1 ? '+' + (recent.length - 1) : '');
+  const stats = plan.complete ? join(Number.isFinite(plan.total_phases) ? count(plan.total_phases, 'phase') : '',
+    Number.isFinite(plan.total_steps) ? count(plan.total_steps, 'step') : '') : '';
+  return { current, phase, next, work, finished, stats, complete: plan.complete };
+}
+
+function inlinePlan(data, subject, ico) {
+  const { current, phase, next, work, finished, complete, stats } = data;
+  const meter = phase && phase.total > 0 && Number.isFinite(phase.done) ?
+    span('wmeter wflex', progress(phase), span('wnumber', number(phase.done) + '/' + number(phase.total))) : null;
+  const sub = span('whorizon wflex',
+    work && !(finished && next) ? span('wcut', work) : null,
+    next ? span('wflex wnext', ico('ArrowRight'), span('wcut', next)) : null,
+    finished ? span('wflex w-good wrecent', ico('CircleCheck'), span('wcut', finished)) : null,
+    !finished && stats ? span('wcut', stats) : null);
+  return span('wlinework winline-plan',
+    subject, span('wcurrent wcut' + (complete ? ' w-good' : ''), current), meter, sub);
 }
 
 // Keep urgent work, unread messages and fresh telemetry visible together.
 // The detailed views retain the complete observed signal and event feeds.
-function activityItems(snapshot, nameFor) {
+function activityItems(snapshot, nameFor, selected, context) {
   const now = snapshot.generated_at_ms;
   const alerts = [], updates = [];
   const roster = new Map();
   for (const p of snapshot.panels) {
     roster.set(p.panel_key, p);
-    if (urgent(p) && !p.stale) {
+    if (p !== selected && urgent(p) && !p.stale) {
       const [status, tone] = describe(p);
       alerts.push({ icon: 'CircleAlert', tone, name: join(title(p), status),
         text: p.message || p.meta?.blocked_kind || p.detail?.intent || repo(p), age: age(p.age_sec) });
@@ -425,44 +431,43 @@ function activityItems(snapshot, nameFor) {
     for (const e of records(snapshot.events)) {
       if (!Number.isFinite(e.ts) || e.ts < now - 900000 || e.ts > now) continue;
       const p = roster.get(e.panel_key);
-      updates.push({ icon: 'Activity', tone: 'accent', name: e.actor || (p && title(p)) || 'Fleet',
+      updates.push({ icon: 'Activity', tone: 'accent', name: (p && title(p)) || e.actor || 'Fleet',
         text: join(e.action || e.text || readable(e.kind), e.reason), ts: e.ts });
     }
   }
   updates.sort((a, b) => Number(Boolean(b.unread)) - Number(Boolean(a.unread)) || (b.ts || 0) - (a.ts || 0));
-  const shown = alerts.slice(0, 2).concat(updates.slice(0, 4), alerts.slice(2)).slice(0, 4);
+  const shown = alerts.slice(0, 1).concat(updates.slice(0, 3), alerts.slice(1)).slice(0, 3);
   const pulse = updates.find(item => item.icon === 'Activity');
   if (pulse && !shown.includes(pulse)) shown[shown.length - 1] = pulse;
   for (const p of snapshot.panels) {
-    if (shown.length >= 4) break;
+    if (shown.length >= 3) break;
     if (p.stale) continue;
-    const child = children(p)[0], note = p.nunc?.slots?.[0]?.head;
-    if (child) shown.push({ icon: 'Workflow', tone: 'muted', name: join(title(p), 'Larva'),
-      text: join(child.persona, child.active_tool || child.phase || readable(child.status)), age: age(child.age_s) });
-    if (shown.length < 4 && note) shown.push({
+    const crew = team(p, context), note = p.nunc?.slots?.[0]?.head;
+    if (p !== selected && crew.count) shown.push({ icon: 'Workflow', tone: 'muted', name: title(p), text: crew.text });
+    if (shown.length < 3 && note) shown.push({
       icon: 'NotebookText', tone: 'muted', name: join(title(p), 'Nunc'), text: note });
-    if (shown.length < 4 && !child && !note && state(p) === 'working' && p.message) shown.push({
+    if (shown.length < 3 && !crew.count && !note && p !== selected && state(p) === 'working' && p.message) shown.push({
       icon: 'CircleDot', tone: 'good', name: join(title(p), 'Working'), text: p.message, age: age(p.age_sec) });
   }
   return shown.map(item => ({ ...item, age: item.age || (Number.isFinite(item.ts) ? age((now - item.ts) / 1000) : '') }));
 }
 
-function brand() {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 32 32');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const [shape, color] of [['M1 16 14.5 3.5 29 3.5 15.5 16Z', 'primary'],
-    ['M2 22.5 8.2 16.7 25.7 8 15.6 22.5Z', 'accent'], ['M4 28.5 10 23.5 18.5 23.5 12.5 28.5Z', 'primary']]) {
-    const path = document.createElementNS(svg.namespaceURI, 'path');
-    path.setAttribute('d', shape);
-    path.setAttribute('fill', 'var(--' + color + ')');
-    svg.append(path);
+// Balance lines before stretching the last stations to fill their width.
+export function stageLayout(count) {
+  const lines = count <= 3 ? 1 : count <= 6 ? 2 : count <= 12 ? 3 : 4;
+  const columns = Math.ceil(count / lines);
+  const tracks = columns <= 3 ? 6 : columns * (columns - 1);
+  const spans = [], widths = [];
+  for (let line = 0; line < lines; line++) {
+    const cells = Math.floor(count / lines) + Number(line < count % lines);
+    widths.push(cells);
+    for (let i = 0; i < cells; i++) spans.push(tracks / cells);
   }
-  return svg;
+  return { lines, columns, tracks, spans, widths };
 }
 
 export function createWall(context) {
-  const { root, ico, avatar, roleName, planFor, recentFor, planTools, focus, widgets, graph, persona, markdown } = context;
+  const { root, ico, avatar, roleName, recentFor, planTools, focus, widgets, graph, persona, markdown } = context;
   const params = new URLSearchParams(location.search);
   const mountId = params.get('embed') === 'tizen' && params.get('mount');
   const embedded = Boolean(mountId && window.parent !== window);
@@ -479,20 +484,23 @@ export function createWall(context) {
   const scroll = div('wscroll');
   const bar = div('wtabs wflex');
   const bench = div('wbench', bar, scroll);
-  const board = div('wboard');
   const mapHeading = div('wsection-head wline');
   const mapBody = div('wmap');
   const network = div('wnetwork', mapHeading, mapBody);
   const activity = div('wactivity');
-  const overview = div('woverview', board, network, activity);
+  const overview = div('woverview', network, activity);
   const main = div('wmain', stage, overview);
+  const loads = div('whosts');
+  loads.setAttribute('role', 'region');
+  loads.setAttribute('aria-label', 'Host load');
   const footer = div('wfoot wline');
   const cito = div('wmesh');
   const clock = span('wtime');
   const mode = span('wmode wflex');
   const chips = div('wchips wflex');
   const summary = div('wsummary wflex');
-  const countPerPage = 9;
+  const capacity = 24;
+  let turnAt = Infinity;
   const listeners = [];
   const on = (target, name, fn) => {
     target.addEventListener(name, fn);
@@ -510,33 +518,40 @@ export function createWall(context) {
   let snapshot = null, group = Object.keys(groups).includes(context.group) ? context.group : 'persona';
   let host = 'all', filter = 'all', page = 0, tab = 0, chip = 0, zone = 'stage';
   let rows = [], projects = [], selected, held = '', workKey = '', stageKey = '', tabsKey = '', chipsKey = '';
-  let ambientKey, sideKey, boardKey, activityKey, mapKey, mapSize, mapView, summaryKey;
-  let entries = [];
-  let boardPage = 0, boardDeadline = Infinity;
-  const boardPages = () => Math.max(1, Math.ceil(entries.length / 10));
-  let overlay = false, dialog = null, drawer = 0, quiet = false, dimmed = false;
+  let ambientKey, sideKey, activityKey, mapKey, mapSize, mapView, workshopKey, summaryKey, hostKey;
+  const byAgent = new Map();
+  let overlay = false, dialog = null, menu = null, drawer = 0, quiet = false, dimmed = false;
+  let preferredX = null, pageDirection = 1;
   let connected = false, lost = false, auth = false, announced = false, destroyed = false;
   let lastNotice = -Infinity;
   let pausedOnLoad = context.paused, timer, lastPower, resizeFrame, viewportKey = '';
   let tf = focus.createFocusState(now());
   const live = () => connected && !lost && !snapshot?.stale;
   const pinned = () => tf.mode === 'user_pinned';
+  const pageSize = () => zone === 'work' ? 9 : rows.length > capacity ?
+    Math.ceil(rows.length / Math.ceil(rows.length / capacity)) : capacity;
   const at = () => rows.findIndex(row => row === selected);
   const unread = p => graph.normalizePanelBindings(snapshot?.cito, p.panel_key)
     .reduce((sum, binding) => sum + (binding.unread_count || 0), 0);
   const role = p => roleName(p.meta?.persona) || 'Engineering';
-  const planKey = p => planTools.planKey(p);
+  const associated = p => byAgent.get(p?.panel_key);
   function tracked() {
-    const own = projects.find(p => planKey(p) === planKey(selected));
-    return projects.find(p => planKey(p) === held) || own || projects[0];
+    return projects.find(entry => entry.key === held) || associated(selected) || projects[0];
   }
 
   function rebuild() {
+    const oldIndex = at(), oldCount = rows.length;
     rows = wallRows(snapshot, group, filter, host, unread, lost || focus.isCitoUncertain(snapshot.cito));
-    // Filtering an agent must never hide a project or a fleet-wide alarm.
-    entries = context.board.projects(snapshot.panels, planTools, recentFor);
-    projects = entries.map(entry => entry.panel);
-    if (!projects.some(p => planKey(p) === held)) held = '';
+    projects = context.board.projects(snapshot.panels, planTools, recentFor);
+    if (group === 'persona' && rows.length <= capacity && context.board.workshopOrder) {
+      rows = context.board.workshopOrder(rows, snapshot.cito, projects, stageLayout(rows.length).columns);
+    }
+    if (rows.length !== oldCount || rows[oldIndex]?.panel_key !== selected?.panel_key) preferredX = null;
+    byAgent.clear();
+    for (const entry of projects) {
+      for (const p of entry.observers) byAgent.set(p.panel_key, entry);
+    }
+    if (!projects.some(entry => entry.key === held)) held = '';
   }
 
   function theme(value, save = false) {
@@ -562,19 +577,38 @@ export function createWall(context) {
     const previous = tf;
     // Filters may change the carousel, but must never certify an idle fleet.
     const canRest = live() && !snapshot.panels.some(p => p.stale || ['working', 'sub_wait', 'rem_wait'].includes(state(p)) || urgent(p));
-    const result = focus.updateFocus(tf, { now: now(), snapshot: { ...snapshot, panels: rows },
+    // Keep auto-focus inside the current page. Fleet-wide alerts and idle
+    // eligibility still reflect every agent, including those off screen.
+    const size = pageSize();
+    let visible = rows;
+    if (rows.length > size && zone === 'stage' && !pinned()) {
+      const pages = Math.ceil(rows.length / size);
+      page %= pages;
+      if (!action && live() && !document.hidden && !overlay && !dialog && now() >= turnAt) {
+        page = (page + 1) % pages;
+        turnAt = Infinity;
+      }
+      visible = rows.slice(page * size, (page + 1) * size);
+    }
+    const result = focus.updateFocus(tf, { now: now(), snapshot: { ...snapshot, panels: visible },
       sseConnected: canRest, action, overlayOpen: overlay || Boolean(dialog) });
     tf = lost && !action ? previous : result.state;
     if (!pinned() && !overlay && !dialog) {
       zone = 'stage';
+      preferredX = null;
       tab = 0;
       held = '';
     }
     const current = rows.find(p => p.panel_key === tf.panelKey);
     // A hard pin on a vanished panel must never be reassigned to another agent.
-    selected = current || (!tf.panelKey ? rows[0] : null);
-    if (selected) page = Math.floor(at() / countPerPage);
+    selected = current || (!tf.panelKey ? visible[0] : null);
+    if (selected) page = Math.floor(at() / pageSize());
     else page = 0;
+    if (zone === 'paging') {
+      if (rows.length <= capacity) zone = 'stage';
+      else if (!page) pageDirection = 1;
+      else if ((page + 1) * pageSize() >= rows.length) pageDirection = -1;
+    }
     if (!rows.length && zone === 'stage') zone = 'top';
     if (pausedOnLoad && selected) {
       pausedOnLoad = false;
@@ -587,20 +621,16 @@ export function createWall(context) {
     mat.style.transform = 'translate(' + result.shift[0] + 'px,' + result.shift[1] + 'px)';
     setPower(dimmed);
     clearTimeout(timer);
-    // Only fleets too large for both columns need an independent page turn.
-    boardPage %= boardPages();
-    if (boardPages() === 1 || pinned() || overlay || document.hidden || !live() || quiet) boardDeadline = Infinity;
-    else if (boardDeadline === Infinity || now() >= boardDeadline) {
-      if (boardDeadline !== Infinity) boardPage = (boardPage + 1) % boardPages();
-      boardDeadline = now() + 20000;
-    }
-    const nextAt = Math.min(boardDeadline, result.nextAt);
+    if (rows.length <= capacity || pinned() || overlay || dialog || document.hidden || !live()) turnAt = Infinity;
+    else if (!Number.isFinite(turnAt) || action) turnAt = now() + 20000;
+    const nextAt = Math.min(turnAt, result.nextAt);
     if (!document.hidden && !lost && Number.isFinite(nextAt)) {
       timer = setTimeout(() => refresh(), Math.max(1, Math.ceil(nextAt - now())));
     }
   }
 
-  function select(index) {
+  function select(index, column = null) {
+    preferredX = column;
     if (!rows.length) {
       zone = 'top';
       chip = 0;
@@ -614,8 +644,44 @@ export function createWall(context) {
     refresh({ type: 'select', panelKey: target.panel_key });
   }
 
+  function position() {
+    const size = pageSize(), start = page * size;
+    const { widths } = stageLayout(Math.min(size, rows.length - start));
+    const index = Math.max(start, at());
+    let line = 0, first = start;
+    while (line + 1 < widths.length && index >= first + widths[line]) first += widths[line++];
+    return { widths, line, first, column: index - first };
+  }
+
+  function controls() {
+    zone = 'top';
+    chip = 0;
+    refresh({ type: 'select', panelKey: selected?.panel_key ?? null });
+  }
+
+  function move(key, delta) {
+    if (!selected) return select(0);
+    const { widths, line, first, column } = position();
+    const width = widths[line];
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      return select(first + Math.max(0, Math.min(width - 1, column + delta)));
+    }
+    if (line === 0 && delta < 0) {
+      if (rows.length <= capacity) return controls();
+      zone = 'paging';
+      pageDirection = (page + 1) * pageSize() < rows.length ? 1 : -1;
+      return refresh({ type: 'select', panelKey: selected.panel_key });
+    }
+    const next = widths[line + delta];
+    if (!next) return select(at(), preferredX);
+    // Keep the original horizontal position across a narrower row so an
+    // immediate reversal always returns to the same agent.
+    const x = preferredX ?? (column + .5) / width;
+    return select(first + (delta > 0 ? width : -next) + Math.floor(x * next), x);
+  }
+
   function turnPage(delta) {
-    const first = (page + delta) * countPerPage;
+    const first = (page + delta) * pageSize();
     if (first >= 0 && first < rows.length) select(first);
     else refresh({ type: 'activity' });
   }
@@ -629,60 +695,87 @@ export function createWall(context) {
   function switchProject() {
     const p = tracked();
     if (projects.length <= 1) return work(1);
-    held = planKey(projects[(projects.indexOf(p) + 1) % projects.length]);
+    held = projects[(projects.indexOf(p) + 1) % projects.length].key;
     work(0);
   }
 
-  function openSettings() {
-    if (embedded) {
+  function openSettings(options = null) {
+    if (!options && embedded) {
       refresh({ type: 'activity' });
       post('fleet:open-hub-setup');
       return;
     }
-    drawer = 0;
+    menu = options;
+    drawer = menu ? Math.max(0, menu.entries.findIndex(([value]) => value === menu.current)) : 0;
     dialog = div('wshade');
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', 'Display and remote');
+    dialog.setAttribute('aria-label', menu?.title || 'Display and remote');
     mat.setAttribute('aria-hidden', 'true');
     wall.append(dialog);
     refresh({ type: 'pin' });
   }
 
-  function closeSettings() {
+  function closeSettings(action = { type: 'activity' }) {
     dialog.remove();
     dialog = null;
+    menu = null;
     mat.removeAttribute('aria-hidden');
-    refresh({ type: 'activity' });
+    refresh(action);
   }
 
   function settings() {
-    const choices = [
+    const choices = menu ? menu.entries.map(([value, label]) => [
+      label, value === menu.current ? ico('CircleCheck') : '', () => {
+        if (chip === 0) group = value;
+        if (chip === 1) filter = value;
+        if (chip === 2) host = value;
+        rebuild();
+        const item = rows.find(p => p.panel_key === selected?.panel_key) || rows[0];
+        preferredX = null;
+        closeSettings({ type: 'select', panelKey: item?.panel_key ?? null });
+      },
+    ]) : [
       ['Theme', dark ? 'Dark' : 'Light', () => { theme(!dark, true); refresh({ type: 'pin' }); }],
-      ['Return to agents', 'Back', closeSettings],
+      ['Close settings', 'Back', () => closeSettings()],
       ['Desktop view', '', context.exit],
     ];
-    const sheet = div('wsheet', node('h2', '', 'Display and remote'),
-      info('Agents', 'Up and down select. Right opens details. OK pauses or resumes rotation.'),
-      info('Workbench', 'Right changes view. OK switches projects. Left returns to agents.'),
-      info('Paging', 'Use Channel + / − or Page Up / Down. Back releases a pin before leaving TV mode.'));
+    const sheet = menu ? div('wsheet wmenu', node('h2', '', menu.title), dim('↑ ↓  Choose     OK  Apply     Back  Cancel')) :
+      div('wsheet', node('h2', '', 'Display and remote'),
+        info('Agents', 'Move with the arrows. OK opens details. Press Up above the first row for controls.'),
+        info('Rotation', 'Use Pause or Resume above the agents, Play/Pause on the remote, or Space.'),
+        info('Workbench', 'Right changes view. OK switches projects. Left or Back returns to agents.'),
+        info('Paging', 'Use Channel + / − or Page Up / Down. Back releases a pin before leaving TV mode.'));
     choices.forEach(([name, label, action], i) => {
-      sheet.append(button('wchoice wline' + (drawer === i ? ' ring' : ''), action, name, dim(label)));
+      const choice = button('wchoice wline' + (drawer === i ? ' ring' : ''), action, span('wcut', name), dim(label));
+      if (menu) choice.setAttribute('aria-pressed', String(menu.entries[i][0] === menu.current));
+      sheet.append(choice);
     });
     replace(dialog, sheet);
-    dialog.querySelector('.ring').focus({ preventScroll: true });
+    if (overlay || document.hidden) return;
+    const choice = dialog.querySelector('.ring');
+    choice.focus({ preventScroll: true });
+    choice.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  function togglePause() {
+    if (zone !== 'work' && tf.paused) return refresh({ type: 'back' });
+    if (zone !== 'work') zone = 'stage';
+    if (!tf.panelKey && selected) advance({ type: 'select', panelKey: selected.panel_key });
+    return refresh({ type: 'pause' });
   }
 
   function changeChip(index) {
     chip = index;
     zone = 'top';
-    if (chip === 3) return openSettings();
-    if (chip === 0) group = cycle(Object.keys(groups), group);
-    if (chip === 1) filter = cycle(Object.keys(filters), filter);
-    if (chip === 2) host = cycle(['all', ...snapshot.hosts.map(h => h.host_id)], host);
-    rebuild();
-    const item = rows.find(p => p.panel_key === selected?.panel_key) || rows[0];
-    refresh({ type: 'select', panelKey: item?.panel_key ?? null });
+    if (chip === 3) return togglePause();
+    if (chip === 4) return openSettings();
+    const hosts = [...new Set(snapshot.hosts.map(h => h.host_id))];
+    openSettings([
+      { title: 'Group', current: group, entries: Object.entries(groups) },
+      { title: 'Show', current: filter, entries: Object.entries(filters) },
+      { title: 'Host', current: host, entries: [['all', 'All'], ...hosts.map(id => [id, id])] },
+    ][chip]);
   }
 
   function command(key) {
@@ -692,7 +785,7 @@ export function createWall(context) {
       if (key === 'Back' || key === 'Setup') closeSettings();
       else if (key === 'Enter') dialog.querySelector('.ring').click();
       else if (key.startsWith('Arrow')) {
-        drawer = Math.max(0, Math.min(2, drawer + delta));
+        drawer = Math.max(0, Math.min(menu ? menu.entries.length - 1 : 2, drawer + delta));
         settings();
       }
       return;
@@ -704,21 +797,25 @@ export function createWall(context) {
     }
     if (quiet || dimmed) return select(Math.max(0, at()));
     if (key === 'Back') {
-      if (zone === 'work' || zone === 'top' && rows.length && pinned()) return select(Math.max(0, at()));
+      if (zone === 'work' || zone === 'paging' || zone === 'top' && rows.length && pinned()) return select(Math.max(0, at()));
       if (pinned()) return refresh({ type: 'back' });
       if (embedded) post('fleet:root-back');
       else context.exit();
       return;
     }
     if (key === 'ChannelUp' || key === 'ChannelDown') return turnPage(delta);
-    if (key === 'MediaPlayPause' || key === 'Enter' && zone === 'stage') {
-      if (!tf.panelKey && selected) advance({ type: 'select', panelKey: selected.panel_key });
-      return refresh({ type: 'pause' });
-    }
+    if (key === 'MediaPlayPause') return togglePause();
     if (zone === 'top') {
       if (key === 'ArrowDown') return rows.length ? select(Math.max(0, at())) : work(4);
       if (key === 'Enter') return changeChip(chip);
-      if (!vertical) chip = Math.max(0, Math.min(3, chip + delta));
+      if (!vertical) chip = Math.max(0, Math.min(chips.children.length - 1, chip + delta));
+      return refresh({ type: 'pin' });
+    }
+    if (zone === 'paging') {
+      if (key === 'ArrowUp') return controls();
+      if (key === 'ArrowDown') return select(Math.max(0, at()));
+      if (key === 'Enter') return turnPage(pageDirection);
+      pageDirection = delta;
       return refresh({ type: 'pin' });
     }
     if (zone === 'work') {
@@ -732,14 +829,8 @@ export function createWall(context) {
       if (key === 'Enter' && !tab) return switchProject();
       return work(tab + 1);
     }
-    if (key === 'ArrowUp' && at() <= 0) {
-      zone = 'top';
-      chip = 0;
-      return refresh({ type: 'pin' });
-    }
-    if (vertical) return select(at() + delta);
-    if (key === 'ArrowRight') return work(0);
-    select(Math.max(0, at()));
+    if (key === 'Enter') return selected ? work(associated(selected) ? 0 : 1) : select(0);
+    return move(key, delta);
   }
 
   function commandEvent(event) {
@@ -763,15 +854,17 @@ export function createWall(context) {
   function header() {
     const details = [
       ['Group', groups[group]], ['Show', filters[filter]], ['Host', host === 'all' ? 'All' : host],
-      ['', embedded ? 'Setup' : 'Display'],
+      ['', tf.paused ? 'Resume' : 'Pause', tf.paused ? 'Play' : 'Pause'], ['', embedded ? 'Setup' : 'Display', 'Settings2'],
     ];
     const next = JSON.stringify(details);
     if (next !== chipsKey) {
       chipsKey = next;
-      replace(chips, ...details.map(([label, value], i) => {
-        const item = button('wchip wflex', () => changeChip(i), label ? dim(label) : ico('Settings2'),
+      replace(chips, ...details.map(([label, value, icon], i) => {
+        const item = button('wchip wflex' + (i === 3 ? ' wpause' : ''), () => changeChip(i), label ? dim(label) : ico(icon),
           span('wcut', value), label ? ico('ChevronsUpDown') : null);
         item.title = [label, value].filter(Boolean).join(' ');
+        if (label) item.setAttribute('aria-haspopup', 'dialog');
+        if (i === 3) item.setAttribute('aria-label', value + ' rotation');
         return item;
       }));
     }
@@ -798,21 +891,69 @@ export function createWall(context) {
     clock.textContent = time(Date.now()).slice(0, 5);
   }
 
+  function rowData(p, featured) {
+    const meta = p.meta || {};
+    const [status, tone] = describe(p);
+    const entry = associated(p);
+    const owns = entry?.owner?.panel_key === p.panel_key;
+    const crew = team(p, context);
+    const caption = group === 'host' ? p.host_id : group === 'session' ? join(p.host_id, session(p)) : role(p);
+    const message = (urgent(p) ? p.message || meta.blocked_kind : p.detail?.in_flight?.[0]?.summary) ||
+      p.message || p.detail?.intent || meta.last || p.title || '';
+    const note = [p.nunc?.slots?.[0]?.head, p.detail?.intent, meta.last, meta.model, meta.branch, p.host_id]
+      .find(value => value && value !== message);
+    const linked = entry && !owns ? entry.owner ? 'Following ' + title(entry.owner) : 'Vectl report' : '';
+    const ctx = Number.isFinite(meta.ctx) ? 'CTX ' + number(meta.ctx, '%') : '';
+    const alerts = omitted(snapshot, 'cito') ? 0 : unread(p);
+    const counts = [
+      ['Workflow', 'Larva', crew.count], ['NotebookText', 'Nunc', memory(p)],
+      ['Bell', 'Reminders', meta.rem],
+    ].filter(([, , n]) => n > 0);
+    const contextRows = [];
+    if (featured) {
+      const shown = new Set(owns ? [] : [message, linked || note]);
+      for (const [icon, value] of [['CircleDot', p.detail?.intent || (owns && message)],
+        ['Workflow', crew.text], ['NotebookText', p.nunc?.slots?.[0]?.head],
+        ['FolderGit2', meta.branch], ['Settings2', join(meta.model, meta.think)]]) {
+        if (!value || shown.has(value)) continue;
+        contextRows.push([icon, value]);
+        shown.add(value);
+        if (contextRows.length === 3) break;
+      }
+      if (locationOf(p)) contextRows.push(['Server', locationOf(p)]);
+    }
+    return { key: p.panel_key, name: title(p), persona: meta.persona, variant: p.portraitVariant, contextRows,
+      alerts, crew, state: p.stale ? 'idle' : ['blocked', 'working', 'waiting', 'done', 'idle'][rank(p)],
+      status, tone, caption, subject: owns ? join(entry.name, entry.scope) : repo(p),
+      message: message || note || '—', note: message && note, linked, ctx, counts,
+      metric: p.stale ? 'Last known' : alerts ? alerts + ' unread' : ctx,
+      plan: owns ? execution(entry, snapshot.generated_at_ms) : null };
+  }
+
+  function agentWork(item) {
+    const resources = span('wresources wflex', item.counts.map(([icon, label, n]) => {
+      const metric = span('wflex', ico(icon), number(n));
+      metric.title = label + ' ' + number(n);
+      metric.setAttribute('aria-label', metric.title);
+      return metric;
+    }));
+    const subject = span('wsubject wflex',
+      item.plan ? span('wvectl w-accent', 'Vectl') : ico('FolderGit2'), span('wcut', item.subject), resources);
+    if (item.plan) return inlinePlan(item.plan, subject, ico);
+    const detail = item.linked ? span('wfollows wcut w-accent', item.linked) :
+      item.note ? span('wcut', markdown.renderMarkdownInline(item.note)) : null;
+    return span('wlinework', subject, span('wstatement', markdown.renderMarkdownInline(item.message)),
+      span('wflex wmeta', detail));
+  }
+
   function roster() {
+    const countPerPage = pageSize();
     const start = page * countPerPage;
-    const items = rows.slice(start, start + countPerPage).map(p => {
-      const meta = p.meta || {}, active = planFor(p)?.active;
-      const [status, tone] = describe(p);
-      const caption = group === 'host' ? p.host_id : group === 'session' ? join(p.host_id, session(p)) :
-        group === 'mission' ? repo(p) : role(p);
-      const note = group === 'mission' ? role(p) : repo(p), alerts = unread(p);
-      const metric = p.stale ? 'Last known' : alerts ? alerts + ' unread' :
-        state(p) === 'idle' && meta.rem ? count(meta.rem, 'reminder') :
-        active && persona.personaRoleClass(meta.persona) === 'orchestrator' ?
-          join(active.id, number(active.done) + '/' + number(active.total)) : 'CTX ' + number(meta.ctx, '%');
-      return [p.panel_key, title(p), meta.persona, status, tone, join(caption, note), metric];
-    });
-    const next = JSON.stringify([items, rows.slice(start, start + countPerPage).map(p => p.portraitVariant), rows.length, page, snapshot.bootstrapping, filter, host]);
+    const wide = zone !== 'work';
+    const batch = rows.slice(start, start + countPerPage);
+    const featured = wide && batch.length > 0 && batch.length <= 3;
+    const items = batch.map(p => rowData(p, featured));
+    const next = JSON.stringify([wide, items, rows.length, page, snapshot.bootstrapping, filter, host]);
     if (next !== stageKey) {
       stageKey = next;
       const pageButton = (delta, disabled) => {
@@ -823,17 +964,58 @@ export function createWall(context) {
       };
       const navigation = flex(pageButton(-1, !page), (page + 1) + ' / ' + Math.max(1, Math.ceil(rows.length / countPerPage)),
         pageButton(1, start + countPerPage >= rows.length));
-      const heading = div('wline wstage-top', node('h2', '', 'Agents', dim('  ' + rows.length)),
-        rows.length > countPerPage ? navigation : dim(items.filter(item => item[3] === 'Working').length + ' working'));
-      stage.style.gridTemplateRows = 'var(--wheading) repeat(' + Math.max(items.length, 7) + ', minmax(0, 1fr))';
-      stage.classList.toggle('wdense', items.length === countPerPage);
-      const nodes = items.map(([, name, , status, tone, note, metric], local) => {
+      const summary = rows.length > countPerPage ? navigation : dim(items.filter(item => item.status === 'Working').length + ' working');
+      const heading = div('wstage-top wline', node('h2', '', 'Agents', dim('  ' + rows.length)), summary);
+      const layout = stageLayout(items.length);
+      const lines = wide ? layout.lines : Math.max(items.length, 7);
+      stage.style.gridTemplateColumns = wide ? 'repeat(' + layout.tracks + ', minmax(0, 1fr))' : 'minmax(0, 1fr)';
+      stage.style.gridTemplateRows = (wide ? '2.38em' : 'var(--wheading)') + ' repeat(' + lines + ', minmax(0, 1fr))';
+      stage.classList.toggle('workshop', wide);
+      stage.classList.toggle('wfeatured', featured);
+      stage.classList.toggle('wsingle', featured && items.length === 1);
+      stage.classList.toggle('wsparse', wide && layout.lines === 2);
+      stage.classList.toggle('wcompact', wide && layout.columns >= 4);
+      stage.classList.toggle('wpacked', wide && layout.lines === 4);
+      stage.classList.toggle('wcrowded', wide && layout.columns >= 5);
+      stage.classList.toggle('wdense', !wide && items.length === countPerPage);
+      const nodes = items.map((item, local) => {
         const i = start + local;
-        return button('wrow wflex', () => {
+        const name = span('wstrong wcut', item.name);
+        const state = span('wstate w-' + item.tone, span('wdot'), item.status);
+        const art = avatar(rows[i], wide ? 'hero' : 'large');
+        const mail = wide && item.alerts ? span('station-mail', ico('Mail'), number(item.alerts)) : null;
+        if (mail) mail.setAttribute('aria-label', number(item.alerts) + ' unread');
+        const crew = wide && item.crew.roles.length ? span('wcompanions', item.crew.roles
+          .slice(0, featured ? 4 : layout.columns > 4 ? 2 : 3).map(r => avatar(r, 'child', 'idle'))) : null;
+        if (crew) {
+          crew.title = item.crew.text;
+          crew.setAttribute('aria-label', crew.title);
+        }
+        const body = wide ? [
+          span('wagent wflex', span('station-pilot', art, mail, crew), span('wagent-label', span('wline', name,
+            item.ctx ? span('wctx', item.ctx) : null), span('wcut wsub', item.caption), state)), agentWork(item),
+          featured ? span('wcontext', item.contextRows.map(([icon, value]) =>
+            span('wflex', ico(icon), span('wcut', markdown.renderMarkdownInline(value))))) : null,
+        ] : [art, span('wfill', span('wline', name, state), span('wline wsub',
+          span('wcut', join(item.caption, item.subject)), span('wnumber', item.metric)))];
+        const card = button('wrow ' + (wide ? 'wstation station' : 'wflex'), event => {
+          if (event?.target?.closest('.wlinework')) {
+            selected = rows[i];
+            held = '';
+            return work(associated(selected) ? 0 : 1);
+          }
           if (i === at() && zone === 'stage') command('Enter');
           else select(i);
-        }, avatar(rows[i], 'large'), span('wfill', span('wline', span('wstrong wcut', name),
-          span('wstate w-' + tone, span('wdot'), status)), span('wline wsub', span('wcut', note), span('wnumber', metric))));
+        }, ...body);
+        if (wide) {
+          card.dataset.panelKey = item.key;
+          card.dataset.state = item.state;
+          card.style.gridColumn = 'span ' + layout.spans[local];
+          if (!featured && layout.lines < 4 && item.plan?.current.length > 30) card.classList.add('wlong');
+          card.title = join(item.name, item.caption, item.status, item.subject, item.plan?.current || item.message,
+            item.plan?.next, item.plan?.finished, item.crew.text, item.ctx, item.alerts ? item.alerts + ' unread' : '');
+        }
+        return card;
       });
       if (!items.length) nodes.push(div('wempty', snapshot.bootstrapping ? 'Connecting to Fleet…' :
         host !== 'all' || filter !== 'all' ? 'No agents match. Change Show or Host above.' : 'No agents reported.'));
@@ -849,51 +1031,6 @@ export function createWall(context) {
     return active;
   }
 
-  function openPlan(entry) {
-    held = entry.key;
-    const agent = rows.find(p => planKey(p) === held);
-    if (agent) selected = agent;
-    work(0);
-  }
-
-  function plansOverview() {
-    const start = page => Math.ceil(page * entries.length / boardPages());
-    const offset = start(boardPage);
-    const shown = entries.slice(offset, start(boardPage + 1));
-    const compact = entries.length > 5;
-    const at = snapshot.generated_at_ms;
-    const hasRecent = !compact && shown.some(entry => entry.recent.length);
-    const fallback = !entries.length ? snapshot.panels.filter(p => !p.stale && state(p) !== 'idle').slice(0, 4) : [];
-    const next = JSON.stringify([entries.length, snapshot.bootstrapping, omitted(snapshot, 'plan'),
-      shown.map(({ key, name, scope, panel, observers, plan, recent, future, other, extra }) => [key, name, scope, panel.stale,
-        observers.map(p => [p.callsign, state(p), p.stale]),
-        plan.complete, plan.active?.id, plan.active?.name, plan.active?.status, plan.active?.done, plan.active?.total, plan.active?.claimed,
-        plan.total_phases, plan.done_phases, plan.done_steps, plan.total_steps, plan.rem_done_steps, plan.rem_total_steps,
-        recent[0], recent.length, recent.length ? age((at - recent[0].ts) / 1000) : '', future[0], future.length,
-        other.length, extra]), fallback.map(p => [title(p), p.message, state(p), repo(p)])]);
-    if (next === boardKey) return;
-    boardKey = next;
-    overview.classList.toggle('wcompact', (shown.length || fallback.length) < 3);
-    board.classList.toggle('wrecent', hasRecent);
-    const lines = compact ? Math.ceil(shown.length / 2) : shown.length || fallback.length;
-    board.classList.toggle('wbanks', compact);
-    board.classList.toggle('wfull', lines >= 5);
-    board.style.gridTemplateRows = 'var(--wheading) repeat(' + Math.max(lines, 2) + ', minmax(0, 1fr))';
-    if (!entries.length) {
-      const label = snapshot.bootstrapping ? 'Connecting to Fleet…' : 'No active sessions';
-      replace(board, div('wsection-head wline', node('h2', '', 'Sessions'), omitted(snapshot, 'plan') ? dim('Plans omitted') : null),
-        ...(fallback.length ? fallback.map(p => div('wsession wflex', span('wstrong wcut', title(p)),
-          span('wstate w-' + describe(p)[1], describe(p)[0]),
-          span('wcut wdim', p.message ? markdown.renderMarkdownInline(p.message) : repo(p)))) : [dim(label)]));
-      return;
-    }
-    const total = boardPages() > 1 ? (offset + 1) + '–' + (offset + shown.length) + ' / ' + entries.length : entries.length;
-    const label = node('h2', '', 'Vectl', dim('  ' + total));
-    const heading = compact ? div('wsection-head wline', label, dim('Current phases')) :
-      div('wsection-head wproject-head', label, dim('Current phase'), dim('Up next'), hasRecent ? dim('Finished · 15m') : null);
-    replace(board, heading, ...shown.map(entry => projectRow(entry, hasRecent, at, openPlan, ico, compact)));
-  }
-
   function networkOverview() {
     const c = snapshot.cito;
     const actors = records(c?.actors);
@@ -906,12 +1043,15 @@ export function createWall(context) {
         p.portraitVariant, p.display_state, p.stale])]) : null;
     if (!hasNetwork) {
       mapKey = mapSize = mapView = null;
-      replace(mapHeading, node('h2', '', 'Hosts'), unavailable ? dim('Cito omitted') :
+      replace(mapHeading, node('h2', '', 'Sessions'), unavailable ? dim('Cito omitted') :
         c?.unread_count ? span('w-violet', c.unread_count + ' unread') : null);
-      const hosts = snapshot.hosts.slice(0, 4).map(h => div('wquick-host wline', span('wcut', h.host_id),
-        !h.reachable || h.stale ? span('w-warning', h.stale ? 'Stale' : 'Offline') :
-          dim(join('CPU ' + number(h.sys?.cpu_pct, '%'), 'RAM ' + number(h.sys?.mem_pct, '%')))));
-      replace(mapBody, ...(hosts.length ? hosts : [dim('Waiting for host inventory…')]));
+      const sessions = snapshot.hosts.slice(0, 4).map(h => {
+        const agents = snapshot.panels.filter(p => p.host_id === h.host_id);
+        const known = h.reachable && !h.stale && snapshot.summary.complete_inventory;
+        return div('wquick-host wline', span('wcut', h.host_id), dim(known ?
+          join(count(agents.length, 'agent'), agents.filter(p => state(p) === 'working').length + ' working') : 'Incomplete'));
+      });
+      replace(mapBody, ...(sessions.length ? sessions : [dim('Waiting for host inventory…')]));
       return;
     }
     if (next !== mapKey) {
@@ -932,17 +1072,80 @@ export function createWall(context) {
     }
   }
 
+  // The host strip can change the floor height. Draw only after it has been
+  // measured and only when geometry, selection or topology actually changes.
+  function workshop() {
+    if (!mapView || quiet || zone === 'work') {
+      if (workshopKey) stage.querySelector('.workshop-lines')?.remove();
+      workshopKey = null;
+      return;
+    }
+    const key = [stageKey, mapKey, mapSize, viewportKey, selected?.panel_key];
+    if (workshopKey && key.every((part, i) => part === workshopKey[i])) return;
+    workshopKey = key;
+    const c = snapshot.cito;
+    const stale = !live() || focus.isCitoUncertain(c);
+    context.network.drawWorkshop?.(stage, stale ? { ...c, stale } : c, selected || null);
+  }
+
   function activityOverview() {
-    const items = activityItems(snapshot, mapView?.nameFor);
-    const status = !live() ? 'Last known' : omitted(snapshot, 'events') ? 'Events omitted' : 'Latest';
-    const next = JSON.stringify([items, status]);
+    const items = activityItems(snapshot, mapView?.nameFor, selected, context);
+    const p = selected, m = p?.meta || {};
+    const [status, tone] = p ? describe(p) : ['No agent selected', 'muted'];
+    const stale = !live() || p?.stale;
+    const label = p ? join(title(p), stale ? 'Last known' : status) : status;
+    const detail = p && (urgent(p) ? p.message || m.blocked_kind : p.detail?.intent || p.message);
+    const copy = detail || p?.nunc?.slots?.[0]?.head || p?.cwd || (p ? repo(p) : '');
+    const meta = p ? join(p.host_id, Number.isFinite(m.ctx) ? 'CTX ' + number(m.ctx, '%') : '', age(p.age_sec)) : '';
+    const shed = omitted(snapshot, 'events');
+    const crew = p ? team(p, context).text : '';
+    const next = JSON.stringify([items, label, tone, copy, meta, crew, shed]);
     if (next === activityKey) return;
     activityKey = next;
-    const heading = div('wsection-head wline', node('h2', '', 'Activity'), dim(status));
+    const focus = div(crew ? 'wspot wteam' : 'wspot', line(node('h2', 'wcut w-' + (stale ? 'warning' : tone), label),
+      span('wdim wcut', meta)), div('wcopy', markdown.renderMarkdownInline(copy)),
+      crew ? span('wdim wcut', crew) : null);
     const lines = items.map(item => div('wupdate wflex', span('wflex w-' + item.tone, ico(item.icon)),
       div('wfill', line(span('wcut wstrong', item.name), dim(item.age)),
         div('wcut wcopy', markdown.renderMarkdownInline(item.text)))));
-    replace(activity, heading, ...(lines.length ? lines : [dim('No recent activity observed')]));
+    replace(activity, focus, ...(lines.length ? lines : [dim(shed ? 'Events omitted' : 'No recent activity observed')]));
+  }
+
+  function hostLoads() {
+    const hosts = snapshot.hosts;
+    const key = JSON.stringify([live(), hosts, dark, viewportKey, omitted(snapshot, 'inventory')]);
+    if (key === hostKey) return;
+    hostKey = key;
+    const columns = Math.max(1, Math.ceil(hosts.length / Math.ceil(Math.max(1, hosts.length) / 4)));
+    loads.style.gridTemplateColumns = 'repeat(' + columns + ', minmax(0, 1fr))';
+    loads.classList.toggle('wsmall', hosts.length > 3);
+    mat.classList.toggle('wmany', hosts.length > 4);
+    const seen = new Map();
+    const charts = [];
+    const cells = hosts.map(h => {
+      const base = h.host_id || 'Host', n = 1 + (seen.get(base) || 0);
+      seen.set(base, n);
+      const sys = h.sys || {};
+      const name = n > 1 ? base + ' #' + n : base;
+      const state = !h.reachable ? snapshot.bootstrapping ? 'Connecting' : 'Offline' :
+        h.stale || !live() ? 'Stale' : '';
+      const level = state || h.load_level;
+      const tone = level === 'critical' ? 'danger' : state || ['high', 'warm'].includes(level) ? 'warning' : 'good';
+      const caption = span('whost-id wflex', span('wdot w-' + tone), span('wcut', name),
+        state ? span('w-warning', state) : null);
+      const cpu = 'CPU ' + number(sys.cpu_pct, '%');
+      const ram = 'RAM ' + number(sys.mem_pct, '%');
+      const load = 'Load ' + number(sys.load1 ?? sys.load_avg?.[0], '', 1);
+      const chart = hosts.length <= 3 && Array.isArray(h.history) && h.history.some(Boolean) ? node('canvas', 'wtrend') : null;
+      if (chart) charts.push(() => widgets.paintHistory(chart, h.history, { inline: true }));
+      const cell = button('whost-load wflex', () => work(4), caption, chart,
+        span('wcpu', cpu), span('wram', ram), span('wload', load));
+      cell.title = join(name, state, cpu, ram, load);
+      return cell;
+    });
+    replace(loads, ...(cells.length ? cells : [dim(omitted(snapshot, 'inventory') ?
+      'Host inventory omitted' : 'Waiting for host telemetry…')]));
+    charts.forEach(draw => draw());
   }
 
   function present() {
@@ -956,8 +1159,8 @@ export function createWall(context) {
         mapSize = null;
         workKey = '';
       }
-      plansOverview();
       networkOverview();
+      mapView?.focusPanel?.(selected || null);
       activityOverview();
     } else {
       if (!bench.parentNode) overview.replaceWith(bench);
@@ -971,7 +1174,8 @@ export function createWall(context) {
   }
 
   function workbench() {
-    const key = [tab, selected?.panel_key, planKey(tracked())].join('|');
+    const entry = tracked();
+    const key = [tab, selected?.panel_key, entry?.key].join('|');
     const previous = workKey === key ? scroll.scrollTop : 0;
     workKey = key;
     const unreadCount = snapshot.cito?.unread_count;
@@ -987,11 +1191,11 @@ export function createWall(context) {
     bench.setAttribute('aria-label', tabs[tab] + ' workbench');
     main.classList.toggle('wsolo', tab !== 0);
     const paint = [];
-    const p = tracked();
+    const p = entry?.panel;
     let content;
     if (tab === 0) {
-      if (p) content = wallPlan({ p, plan: planFor(p), planTools, selectedKey: planKey(selected), projectCount: projects.length,
-        recent: recentFor(p), snapshot, ico, roleName, inWorkbench: zone === 'work', changeProject: switchProject });
+      if (p) content = wallPlan({ p, plan: entry.plan, planTools, owner: entry.owner, projectCount: projects.length,
+        recent: entry.recent, snapshot, ico, roleName, inWorkbench: zone === 'work', changeProject: switchProject });
       else if (selected) content = zone === 'work' ? dim('No Vectl plan reported for these agents.') : inspect(selected, snapshot, context);
       else content = div('wbody', section('Fleet'), dim(snapshot.bootstrapping ? 'Waiting for a snapshot…' :
         tf.panelKey ? 'The selected agent is unavailable. Press Back to resume.' : 'No agent selected.'));
@@ -1013,15 +1217,16 @@ export function createWall(context) {
     const prior = main.querySelector('.wside');
     if (tab) prior?.remove();
     else {
+      const subject = p || selected;
       // A stream heartbeat should not restart the hero's animation.
-      const next = JSON.stringify([selected?.panel_key, selected?.portraitVariant, selected?.meta, selected?.stale,
-        selected?.display_state, selected?.callsign, selected?.repo_name, selected?.message, selected?.nunc,
-        selected && [age(selected.age_sec), locationOf(selected), children(selected), selected.detail?.intent,
-          selected.detail?.in_flight?.[0]?.summary], omitted(snapshot, 'cito'), unreadCount,
+      const next = JSON.stringify([subject?.panel_key, subject?.portraitVariant, subject?.meta, subject?.stale,
+        subject?.display_state, subject?.callsign, subject?.repo_name, subject?.message, subject?.nunc,
+        subject && [age(subject.age_sec), locationOf(subject), children(subject), subject.detail?.intent,
+          subject.detail?.in_flight?.[0]?.summary], omitted(snapshot, 'cito'), unreadCount,
         focus.isCitoUncertain(snapshot.cito), snapshot.cito?.signals?.find(s => s.unread)]);
       if (!prior || next !== sideKey) {
         sideKey = next;
-        const side = agentPreview(selected, snapshot, context);
+        const side = agentPreview(subject, snapshot, context);
         if (prior) prior.replaceWith(side);
         else main.append(side);
       }
@@ -1032,11 +1237,12 @@ export function createWall(context) {
   }
 
   function hints() {
-    const pairs = zone === 'top' ? [['← →', 'Control'], ['OK', 'Change'], ['↓', rows.length ? 'Agents' : 'Hosts']] :
+    const pairs = zone === 'top' ? [['← →', 'Control'], ['OK', chip === 3 ? tf.paused ? 'Resume' : 'Pause' : 'Open'], ['↓', rows.length ? 'Agents' : 'Hosts']] :
+      zone === 'paging' ? [['← →', 'Page'], ['OK', pageDirection > 0 ? 'Next page' : 'Previous page'], ['↑', 'Controls'], ['↓', 'Agents']] :
       zone === 'work' ? [['↑ ↓', 'Scroll'], ['→', 'Next view'], ['OK', !tab && projects.length > 1 ? 'Switch plan' : 'Next view'], ['←', 'Agents']] :
-      [['↑ ↓', 'Select'], ['→', 'Details'], ['OK', tf.paused ? 'Resume' : 'Pause']];
-    if (zone === 'stage' && rows.length > countPerPage) pairs.push(['CH ±', 'Page']);
-    if (zone === 'stage' && at() === 0) pairs.unshift(['↑', 'Controls']);
+      [['← ↑ ↓ →', 'Move'], ['OK', 'Details'], ['⏯', tf.paused ? 'Resume' : 'Pause']];
+    if (zone === 'stage' && rows.length > pageSize()) pairs.push(['CH ±', 'Page']);
+    if (zone === 'stage' && position().line === 0) pairs.push(['↑', rows.length > capacity ? 'Pages' : 'Controls']);
     pairs.push(['Back', zone !== 'stage' && rows.length ? 'Return' : pinned() ? 'Auto' : embedded ? 'Exit' : 'Desktop']);
     const keys = quiet ? dim('Press any direction to wake') :
       div('wkeys wflex', pairs.map(([key, desc]) => flex(node('kbd', '', key), desc)));
@@ -1054,6 +1260,7 @@ export function createWall(context) {
     wall.classList.toggle('wall-dim', dimmed);
     wall.classList.toggle('paused', Boolean(tf.paused) || !live() || dimmed || overlay);
     header();
+    hostLoads();
     if (quiet) {
       const cast = snapshot.panels.slice(0, 7);
       const key = JSON.stringify([snapshot.panels.length, snapshot.hosts.length,
@@ -1062,17 +1269,19 @@ export function createWall(context) {
         ambientKey = key;
         const gallery = div('wambient', flex(...cast.map(p => avatar(p, 'hero', 'sleep'))), node('h1', '', 'All quiet'),
           dim(count(snapshot.panels.length, 'agent') + ' resting across ' + count(snapshot.hosts.length, 'host')));
-        replace(mat, head, gallery, footer);
+        replace(mat, head, gallery, loads, footer);
       }
       mark(null);
     } else {
       ambientKey = undefined;
-      if (!main.parentNode) replace(mat, head, main, footer);
+      if (!main.parentNode) replace(mat, head, main, loads, footer);
       const row = roster();
       present();
-      const target = zone === 'work' ? bench : zone === 'top' ? chips.children[chip] : row;
+      const target = zone === 'work' ? bench : zone === 'top' ? chips.children[chip] :
+        zone === 'paging' ? stage.querySelectorAll('.wpage')[pageDirection > 0 ? 1 : 0] : row;
       mark(pinned() ? target || chips.children[0] : null);
     }
+    workshop();
     hints();
     if (dialog) settings();
   }
@@ -1123,6 +1332,7 @@ export function createWall(context) {
 
   html.classList.add('tv');
   theme(dark);
+  const brand = () => ico('Fleet', 32);
   const logo = embedded ? div('wbrand wflex', brand(), 'Fleet') : button('wbrand wflex', context.exit, brand(), 'Fleet');
   if (!embedded) logo.setAttribute('aria-label', 'Return to desktop');
   mode.setAttribute('role', 'status');

@@ -12,6 +12,7 @@ const runFile = promisify(execFile);
 const DIRECTORY_INTERVAL_MS = 20_000;
 const DIRECTORY_BYTES = 256 * 1024;
 const identifier = (value) => typeof value === 'string' && value.length > 0;
+const hubName = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(value);
 const STAT_KEYS = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'];
 const listenerKey = (hub, id) => JSON.stringify(['listener', hub, id]);
 const signalKey = (hub, id) => JSON.stringify([hub, id]);
@@ -153,14 +154,24 @@ async function readDirectory(hub, port, { citoBin, configPath, env }) {
       encoding: 'utf8', timeout: 2_000, killSignal: 'SIGKILL', maxBuffer: DIRECTORY_BYTES,
       env: { ...env, CITO_CONFIG_PATH: configPath, CITO_DAEMON_PORT: String(port), CITO_DISABLE_UI: '1' },
     });
-    const { peers } = JSON.parse(stdout);
-    if (!Array.isArray(peers)) return undefined;
-    return peers.flatMap((row) => {
+    const { listeners, peers } = JSON.parse(stdout);
+    const entries = Array.isArray(listeners) ? listeners : peers;
+    if (!Array.isArray(entries)) return undefined;
+    return entries.flatMap((row) => {
       if (!row || row.hub !== hub || !identifier(row.session_id) || !identifier(row.listener_id ?? row.public_id)) return [];
-      return [{ hub, session_id: row.session_id, listener_id: row.listener_id ?? row.public_id,
+      return [{ hub, session_id: row.session_id, listener_id: row.listener_id ?? null,
         public_id: identifier(row.public_id) ? row.public_id : null }];
     });
   } catch { return undefined; }
+}
+
+// Only OSC destinations use qualify_address. The address cannot establish
+// a hub by itself, and a conflicting prefix cannot name a peer in this hub.
+function hintAddress(to, hub) {
+  if (!identifier(to) || !identifier(hub)) return to;
+  const colon = to.indexOf(':');
+  if (colon < 1 || !hubName(to.slice(0, colon))) return to;
+  return to.slice(0, colon) === hub ? to.slice(colon + 1) : null;
 }
 
 function indexEvidence(inbound, sent) {
@@ -219,23 +230,28 @@ function projectTopology(panels, db, hostId, directory = []) {
   const evidence = indexEvidence(inbound, sent);
   const addresses = ({ listener_id, public_id }) => [listener_id, public_id];
   const dbListeners = db?.listeners ?? [];
-  const localAliases = indexUnique(dbListeners, addresses, ({ listener_id }) => listener_id);
-  const localId = (hub, id) => localAliases.get(listenerKey(hub, id));
+  // Public addresses can be reused. Never replace an explicit listener ID
+  // just because the directory and SQLite agree on a public address.
+  const identified = [...dbListeners, ...directory.filter(row => identifier(row.listener_id))];
+  const aliases = indexUnique(identified, addresses, ({ listener_id }) => listener_id);
+  for (const { hub, listener_id } of identified) aliases.set(listenerKey(hub, listener_id), listener_id);
+  const canonical = (hub, id) => {
+    const key = listenerKey(hub, id);
+    return aliases.has(key) ? aliases.get(key) : id;
+  };
+  const publicId = (hub, id, address) => identifier(address) && canonical(hub, address) === id ? address : null;
   const directoryRows = directory.flatMap((row) => {
-    const ids = new Set(addresses(row).map((id) => localId(row.hub, id)).filter(identifier));
-    if (ids.size > 1) return [];
-    return [{ ...row, original_id: row.listener_id, listener_id: ids.values().next().value ?? row.listener_id }];
+    const listener_id = row.listener_id ?? canonical(row.hub, row.public_id);
+    if (!identifier(listener_id)) return [];
+    return [{ ...row, listener_id, public_id: publicId(row.hub, listener_id, row.public_id) }];
   });
-  const aliases = indexUnique([...dbListeners, ...directoryRows], (row) => [...addresses(row), row.original_id],
-    ({ listener_id }) => listener_id);
-  const canonical = (hub, id) => aliases.get(listenerKey(hub, id)) ?? id;
   const listenerIds = ({ listener_id }) => [listener_id];
   const sessions = indexUnique(directoryRows, listenerIds, ({ session_id }) => session_id);
-  const publicIds = indexUnique(directoryRows.filter(({ hub, listener_id, public_id }) =>
-    identifier(public_id) && canonical(hub, public_id) === listener_id), listenerIds, ({ public_id }) => public_id);
+  const publicIds = indexUnique(directoryRows.filter(row => row.public_id), listenerIds, ({ public_id }) => public_id);
   const listeners = dbListeners.map((row) => {
     const key = listenerKey(row.hub, row.listener_id);
-    return { ...row, public_id: row.public_id ?? publicIds.get(key) ?? null, session_id: row.session_id ?? sessions.get(key) };
+    return { ...row, public_id: publicId(row.hub, row.listener_id, row.public_id) ?? publicIds.get(key) ?? null,
+      session_id: row.session_id ?? sessions.get(key) };
   });
   const localKeys = new Set(listeners.map(({ hub, listener_id }) => listenerKey(hub, listener_id)));
   const remoteRows = new Map(directoryRows.filter(({ hub, listener_id, session_id }) => {
@@ -308,7 +324,10 @@ function projectTopology(panels, db, hostId, directory = []) {
           return false;
         }
         const matchedAtHub = matched.filter((listener) => listener.hub === hub);
-        const target = identifier(hint.to) ? canonical(hub, hint.to) : null;
+        const address = hintAddress(hint.to, hub);
+        if (identifier(hint.to) && !identifier(address)) return false;
+        const target = identifier(address) ? canonical(hub, address) : null;
+        if (identifier(address) && target === null) return false;
         if (row.to_listener_id !== undefined) {
           // Sent records prove a local send, but do not identify its listener.
           return (matchedAtHub.length > 0 || (hintedHub !== null && host_id === hostId)) &&
@@ -316,6 +335,7 @@ function projectTopology(panels, db, hostId, directory = []) {
         }
         const receiver = canonical(hub, row.listener_id);
         const sender = identifier(row.from_listener_id) ? canonical(hub, row.from_listener_id) : null;
+        if (identifier(row.from_listener_id) && sender === null) return false;
         if (matchedAtHub.length) {
           return (matchedAtHub.some(({ listener_id }) => listener_id === receiver) &&
             (target === null || target === sender || target === receiver)) ||
@@ -339,10 +359,9 @@ function projectTopology(panels, db, hostId, directory = []) {
       const hub = receiptHub ?? (ambiguous ? null : boundHub);
       const origin = matched.filter((row) => row.hub === hub);
       const from = ambiguous ? null : origin.length === 1 ? listenerKey(hub, origin[0].listener_id) : osc;
-      const target = destinations.values().next().value ?? hint.to;
-      const alias = hub !== null && identifier(target) ? aliases.get(listenerKey(hub, target)) : undefined;
-      const targetId = alias ?? target;
-      const to = ambiguous || alias === null || !identifier(targetId) || (hub === null && matched.length) ? null :
+      const target = destinations.values().next().value ?? hintAddress(hint.to, hub);
+      const targetId = hub !== null && identifier(target) ? canonical(hub, target) : target;
+      const to = ambiguous || !identifier(targetId) || (hub === null && matched.length) ? null :
         hub !== null ? listenerKey(hub, targetId) : JSON.stringify(['osc-peer', host_id, targetId]);
       if (id === null && (from === null || to === null)) continue;
       const envelope = { id, hub, from, to, from_label: from === null ? null : panelLabel, ts: hint.ts, preview: hint.preview };
@@ -364,8 +383,9 @@ function projectTopology(panels, db, hostId, directory = []) {
     const to = listenerKey(hub, listener_id);
     if (!nodes.has(to)) return [];
     let from = null;
-    if (identifier(from_listener_id)) {
-      const id = listenerKey(hub, canonical(hub, from_listener_id));
+    const sender = identifier(from_listener_id) ? canonical(hub, from_listener_id) : null;
+    if (sender !== null) {
+      const id = listenerKey(hub, sender);
       const title = from_title?.trim();
       const human = from_harness === 'human';
       from = node(id, 'remote', title || (human ? '@Human' : 'Peer'), human ? 'human' : 'peer', hub);
@@ -416,7 +436,7 @@ export function createCitoCollector({ citoPort, citoDb = 'auto', citoHostId = 'l
       const tick = monotonicNow();
       // Never run an unscoped search, or ask the CLI to start an unavailable daemon.
       if (!daemon) directory = undefined;
-      else if (typeof citoHub === 'string' && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(citoHub) && tick >= nextLookup) {
+      else if (hubName(citoHub) && tick >= nextLookup) {
         nextLookup = tick + DIRECTORY_INTERVAL_MS;
         directory = await readDirectory(citoHub, port, { citoBin, configPath, env });
       }

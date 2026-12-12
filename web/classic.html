@@ -10,7 +10,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Fleet">
   <meta name="theme-color" content="#F4F1EA">
+  <link rel="icon" type="image/png" sizes="512x512" href="/app-icon-512.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/app-icon-192.png">
   <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
+  <link rel="icon" type="image/x-icon" sizes="16x16 24x24 32x32 48x48 64x64 128x128 256x256" href="/favicon.ico">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <title>Fleet Dashboard</title>
   <script>
@@ -38,6 +41,7 @@
   <script type="module">
     const token = new URLSearchParams(window.location.search).get('token');
     const query = token === null ? '' : '?' + new URLSearchParams({ token });
+    document.getElementById('classic-mark').src = '/favicon.png' + query;
     const stylesheet = document.createElement('link');
     stylesheet.rel = 'stylesheet';
     stylesheet.href = '/styles.css' + query;
@@ -54,7 +58,7 @@
 <body>
   <div id="wall" class="wall">
     <header class="masthead">
-      <h1>Fleet Dashboard</h1>
+      <h1><img id="classic-mark" alt="">Fleet Dashboard</h1>
       <ul id="fleet-counts" class="fleet-counts" aria-label="Fleet counts"></ul>
       <select id="group" aria-label="Group by">
         <option value="persona">Persona</option>

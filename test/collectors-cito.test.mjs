@@ -528,6 +528,140 @@ UPDATE local_signals SET acknowledged_at_ms=NULL, created_at='2025-12-31' WHERE 
     assert.ok(!model.actors.some(({ id: actorId }) => actorId === key('work', 'unconfirmed')));
   });
 
+test('current Cito listeners bind a qualified outbound public address and a bare inbound sender to one agent', async (t) => {
+  const root = await fixture(t);
+  const citoBin = join(root, 'cito');
+  const peer = { hub: 'work', listener_id: 'c_1234567890abcdef', public_id: 'bob-1234567890abcdef', session_id: 'bob-session' };
+  const result = { listeners: [
+    { ...peer, unread_count: 88, title: 'Directory display data' },
+    { ...peer, hub: 'home', session_id: 'other-session' },
+    { ...peer, session_id: null },
+    null,
+  ] };
+  await writeFile(citoBin, '#!' + process.execPath + '\nconsole.log(' + JSON.stringify(JSON.stringify(result)) + ');\n',
+    { mode: 0o700 });
+  const collector = createCitoCollector({ citoHub: 'work', citoBin, citoPort: 4290, citoDb: 'off',
+    citoHostId: 'workstation', fetchHealth: liveHealth });
+  const observation = await collector.observe();
+  assert.deepEqual(observation.directory, [peer]);
+  const db = {
+    listeners: [{ hub: 'work', listener_id: 'alice', session_id: 'alice-session', unread_count: 1 }],
+    signals: [{ hub: 'work', listener_id: 'alice', from_listener_id: peer.public_id, signal_id: 'incoming',
+      ts: 100, preview: 'Review requested' }], unread: 1,
+  };
+  const to = 'work:' + peer.public_id;
+  const sender = { ...oscPanel, detail: { cito_tx: [
+    { sig: 'incoming', to, ts: 100 }, // The bound recipient already has the delivery in SQLite.
+    { sig: 'work:sig_reply', to, ts: 200 },
+    { sig: 'follow-up', to, ts: 300 }, // A unique panel binding can scope routing without scoping the receipt.
+  ] } };
+  const remote = { host_id: 'buildbox', block_id: 'review', callsign: 'Reviewer', meta: { sid: peer.session_id } };
+  for (const directory of [observation.directory, undefined]) {
+    const model = projectCitoForPanels({ ...observation, directory, db, db_status: 'ok' }, [remote, sender]);
+    const id = JSON.stringify(['listener', 'work', directory ? peer.listener_id : peer.public_id]);
+    assert.equal(model.actors.length, 2);
+    assert.equal(model.actors.find((r) => r.id === id).panel_key, directory ? '["buildbox","review"]' : null);
+    assert.equal(model.unread_count, 1);
+    assert.equal(model.routes.length, 1);
+    assert.equal(model.routes[0].bidirectional, true);
+    assert.deepEqual(model.signals.map((s) => [s.id, s.direction === 'outbound' ? s.to : s.from]), [
+      [oscReceipt('follow-up'), id], ['["work","sig_reply"]', id], ['["work","incoming"]', id],
+    ]);
+  }
+});
+
+test('qualified destinations constrain matching sent receipts without guessing a hub or crossing scopes', () => {
+  const hubs = ['work', 'home'];
+  const db = {
+    listeners: hubs.map((hub) => ({ hub, listener_id: 'alice', session_id: 'alice-session' })),
+    sent: hubs.map((hub) => ({ hub, signal_id: 'sent', to_listener_id: 'bob' })),
+  };
+  const tx = (sig, to, hub) => ({ sig, to, hub });
+  const panel = { ...oscPanel, detail: { cito_tx: [
+    tx('sent', 'work:bob'), tx('sent', 'home:bob'), tx('unknown', 'work:bob'),
+    tx('conflict', 'home:bob', 'work'), tx('empty', 'work:', 'work'),
+    tx('nested', 'work:work:bob', 'work'), tx('opaque', 'bad.hub:bob', 'work'),
+  ] } };
+  const model = projectCitoForPanels({ db }, [panel]);
+  const signals = new Map(model.signals.map((s) => [s.id, s]));
+  for (const hub of hubs) {
+    const row = signals.get(JSON.stringify([hub, 'sent']));
+    assert.equal(row.from, JSON.stringify(['listener', hub, 'alice']));
+    assert.equal(row.to, JSON.stringify(['listener', hub, 'bob']));
+  }
+  const unknown = signals.get(oscReceipt('unknown'));
+  assert.deepEqual([unknown.hub, unknown.from, unknown.to], [null, null, null]);
+  assert.equal(signals.get('["work","conflict"]').to, null);
+  assert.equal(signals.get('["work","empty"]').to, null);
+  assert.equal(signals.get('["work","nested"]').to, '["listener","work","work:bob"]');
+  assert.equal(signals.get('["work","opaque"]').to, '["listener","work","bad.hub:bob"]');
+  const alone = projectCitoForPanels({}, [{ ...oscPanel, detail: { cito_tx: tx('unknown', 'work:bob') } }]);
+  assert.equal(alone.signals[0].hub, null);
+  assert.equal(alone.signals[0].to, '["osc-peer","workstation","work:bob"]');
+});
+
+test('conflicting public aliases remain unresolved in their own hub and SQLite destinations stay literal', () => {
+  const directory = ['bob', 'carol'].map((listener_id) =>
+    ({ hub: 'work', listener_id, public_id: 'shared', session_id: listener_id + '-session' }));
+  const db = {
+    listeners: [
+      { hub: 'work', listener_id: 'alice', session_id: 'alice-session' },
+      { hub: 'home', listener_id: 'alice', session_id: 'alice-session' },
+      { hub: 'home', listener_id: 'bob', public_id: 'shared', session_id: 'other-session' },
+    ],
+    sent: [{ hub: 'work', signal_id: 'sent', to_listener_id: 'work:literal' }],
+  };
+  const panel = { ...oscPanel, detail: { cito_tx: [
+    { sig: 'work:sig_first', to: 'work:shared' },
+    { sig: 'home:sig_second', to: 'home:shared' },
+    { sig: 'sent' },
+  ] } };
+  const model = projectCitoForPanels({ db, directory }, [panel]);
+  const targets = new Map(model.signals.map((s) => [s.id, s.to]));
+  assert.equal(targets.get('["work","sig_first"]'), null);
+  assert.equal(targets.get('["home","sig_second"]'), '["listener","home","bob"]');
+  assert.equal(targets.get('["work","sent"]'), '["listener","work","work:literal"]');
+});
+
+test('a shared public alias cannot turn a SQLite and directory pair into a self-loop', () => {
+  const local = { hub: 'work', listener_id: 'alice', public_id: 'shared', session_id: 'alice-session' };
+  const remote = { hub: 'work', listener_id: 'bob', public_id: 'shared', session_id: 'bob-session' };
+  const db = {
+    listeners: [local], unread: 2,
+    signals: ['bob', 'shared'].map((from_listener_id, i) => ({
+      hub: 'work', listener_id: 'alice', from_listener_id, signal_id: 'in-' + i, ts: 100 + i,
+    })),
+  };
+  const sender = { ...oscPanel, detail: { cito_tx: [
+    { sig: 'work:sig_reply', to: 'work:bob', ts: 200 },
+    { sig: 'work:sig_ambiguous', to: 'work:shared', ts: 201 },
+  ] } };
+  const receiver = { host_id: 'buildbox', block_id: 'review', meta: { sid: remote.session_id } };
+  const id = name => JSON.stringify(['listener', 'work', name]);
+  for (const panels of [[sender], [sender, receiver], [receiver, sender]]) {
+    const model = projectCitoForPanels({ db, directory: [remote] }, panels);
+    assert.equal(model.unread_count, 2);
+    assert.deepEqual(model.actors.map(a => a.id).sort(), [id('alice'), id('bob')]);
+    assert.equal(model.routes.length, 1);
+    const [route] = model.routes;
+    assert.deepEqual([route.from, route.to].sort(), [id('alice'), id('bob')]);
+    assert.equal(route.bidirectional, true);
+    assert.equal(route.unread, 1);
+    assert.equal(model.signals.find(s => s.ts === 101).fromActor, null);
+    assert.equal(model.signals.find(s => s.ts === 201).toActor, null);
+    assert.equal(model.actors.find(a => a.id === id('bob')).panel_key, panels.length > 1 ? '["buildbox","review"]' : null);
+    for (const bindings of Object.values(model.panel_bindings)) assert.equal(bindings[0].public_id, null);
+  }
+});
+
+test('a directory entry with only a public address can still supplement one unambiguous local listener', () => {
+  const listener = { hub: 'work', listener_id: 'alice', public_id: 'alice-public' };
+  const directory = [{ hub: 'work', public_id: 'alice-public', session_id: 'alice-session' }];
+  const model = projectCitoForPanels({ db: { listeners: [listener] }, directory }, [oscPanel]);
+  assert.equal(model.panel_bindings['["workstation","build"]'][0].listener_id, 'alice');
+  assert.equal(model.panel_bindings['["workstation","build"]'][0].public_id, 'alice-public');
+});
+
 test('directory lookup is scoped, identity-only, single-flight and leaves SQLite intact on CLI failures',
   { skip: !hasSqlite && 'sqlite3 missing' }, async (t) => {
   const root = await fixture(t);

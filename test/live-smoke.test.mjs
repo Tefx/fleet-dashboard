@@ -405,7 +405,7 @@ test('fleet hub serves dense telemetry and settles a live SSE client on shutdown
         assert.doesNotMatch(body, installNag);
       }
       const contentTypes = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
-        mjs: 'text/javascript; charset=utf-8', png: 'image/png' };
+        mjs: 'text/javascript; charset=utf-8', png: 'image/png', ico: 'image/x-icon' };
       const assets = (await readdir(web)).map((asset) => [`/${asset}`, new URL(asset, web)]);
       assets.push(['/api/persona.mjs', new URL('src/core/persona.mjs', root)]);
       assets.push(['/api/plan-history.mjs', new URL('src/core/plan-history.mjs', root)]);
@@ -1081,22 +1081,43 @@ async function assertFleetWidth(page) {
   assert.ok(overflow <= 1, `Fleet overflows the viewport by ${overflow}px`);
 }
 
-test('Chromium Fleet home keeps projects, agents, routes and signals together during live updates', {
-  skip: !playwrightModule, timeout: 30_000,
-}, () => {
-  const initialInventory = {
+function overviewInventory() {
+  return {
     spotlightPlan: { ...plan, project: 'Release handoff' },
     reason: 'Approve rollout?',
     editInventory({ panels }, host) {
       const keep = { buildbox: ['panel', 'waiting', 'agent-0', 'agent-1', 'agent-2'],
         runner: ['agent-0', 'agent-1'], archive: ['agent-0'] };
       for (const key of Object.keys(panels)) if (!keep[host].includes(key)) delete panels[key];
-      if (host === 'runner') {
-        panels['agent-0'].records.push({ app: 'pi', id: 'vectl/plan',
-          msg: JSON.stringify({ v: 1, ...plan, project: 'Billing' }) });
+      if (host === 'runner' || host === 'archive') {
+        const owner = host === 'runner', p = panels['agent-0'];
+        p.foreground.cwd = '/home/alice/billing';
+        const meta = p.records.find(r => r.id === 'pi/meta');
+        meta.msg = JSON.stringify({ ...JSON.parse(meta.msg), persona: owner ? 'vectl-orchestrator' : 'software-architect' });
+        p.records.push({ app: 'pi', id: 'vectl/plan', msg: JSON.stringify({
+          v: 1, ...plan, project: 'Billing', ...(!owner && { done_steps: 1, active: { ...active, done: 0 } }),
+        }) });
       }
     },
   };
+}
+
+async function assertOverviewHosts(page) {
+  const strip = page.locator('.ov-hosts');
+  const names = await strip.locator('.host-name').allTextContents();
+  assert.deepEqual(names.sort(), ['archive-node', 'runner', 'workstation']);
+  const card = strip.locator('.host-card').filter({ hasText: 'workstation' });
+  assert.match(await card.getAttribute('aria-label'), /CPU 87% · RAM 75%/);
+  assert.ok(await strip.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight + 1 && box.height > 0;
+  }), 'host strip stays on screen');
+}
+
+test('Chromium Fleet home keeps projects, agents, routes and signals together during live updates', {
+  skip: !playwrightModule, timeout: 35_000,
+}, () => {
+  const initialInventory = overviewInventory();
   return withHub({ rich: true, denseTvMesh: true, initialInventory }, ({ base, request, updateInventory }) =>
     withChromium(browser => withPage(browser, viewports[3], async page => {
       const snapshot = await (await request('/api/snapshot')).json();
@@ -1105,41 +1126,199 @@ test('Chromium Fleet home keeps projects, agents, routes and signals together du
       await openFleet(page, base);
       const overview = page.locator('#app[data-view="overview"]');
       await overview.locator('.ov-network .network-actor').first().waitFor();
-      assert.equal(await overview.locator('.roster .person').count(), 8);
-      assert.equal(await overview.locator('.ov-project').count(), 4);
+      const stage = overview.locator('.ov-stage');
+      const billing = overview.locator('.ov-owner').filter({ hasText: 'Billing' });
+      const release = overview.locator('.ov-owner').filter({ hasText: 'Release handoff' });
+      const observer = overview.locator('.ov-agent-row[aria-label$="archive-node"]');
+      assert.equal(await stage.getAttribute('data-group'), 'persona');
+      assert.equal(await stage.locator('.ov-agent-row').count(), 8);
+      assert.equal(await stage.locator('.ov-owner .ov-project').count(), 3);
+      assert.equal(await stage.locator('.ov-agent-row:not(.ov-owner) .ov-project').count(), 0);
+      assert.equal(await billing.count(), 1);
+      assert.equal(await billing.locator('.ov-total').textContent(), '1/3');
+      assert.equal(await observer.locator('.ov-lead').textContent(), await billing.locator('.ov-ident strong').textContent());
       assert.equal(await overview.locator('.network-actor').count(), snapshot.cito.actors.length);
       assert.equal(await overview.locator('.network-edge').count(), snapshot.cito.routes.length);
-      assert.match(await overview.locator('.ov-resources').innerText(), /Nunc/);
+      assert.equal(await overview.locator('.network-actor.network-current').count(), 1);
+      assert.ok(await overview.locator('.network-edge.network-current').count() > 0);
+      assert.match(await release.locator('.ov-resources').getAttribute('aria-label'), /Larva 3.*Nunc 4/);
       assert.match(await overview.locator('.ov-focus').innerText(), /Approve rollout/);
-      for (const selector of ['.ov-projects', '.roster']) {
-        assert.ok(await overview.locator(selector).evaluate(n => n.scrollHeight <= n.clientHeight + 1), selector);
-      }
+      assert.ok(await stage.evaluate(n => n.scrollHeight <= n.clientHeight + 1));
+      await assertOverviewHosts(page);
       await assertFleetWidth(page);
-      await overview.locator('.ov-project').filter({ hasText: 'Billing' }).click();
+      await observer.locator('.ov-lead').click();
+      assert.equal(await billing.locator('.ov-ident').getAttribute('aria-pressed'), 'true');
+      assert.equal(await overview.locator('.network-actor.network-current').count(), 0);
+      await billing.locator('.ov-project').click();
       await overview.locator('#project-preview').getByText('Verify build').waitFor();
       assert.match(await overview.locator('#project-preview').innerText(), /Locked/);
+      await overview.getByRole('button', { name: 'Close project preview' }).click();
+      await overview.getByRole('button', { name: 'Show compact list' }).click();
+      assert.equal(await stage.count(), 0);
+      assert.equal(await overview.locator('.ov-agent-row').count(), 8);
+      await billing.locator('.ov-project').click();
+      await billing.locator('#project-preview').waitFor();
       await page.keyboard.press('Escape');
-      await overview.locator('.ov-resources').waitFor();
+      await overview.getByRole('button', { name: 'Show agent stage' }).click();
+      await stage.waitFor();
+      assert.equal(await billing.locator('.ov-ident').getAttribute('aria-pressed'), 'true');
+      await release.locator('.ov-resources').click();
+      await overview.locator('.inspector .nunc-section').waitFor();
+      await assertOverviewHosts(page);
+      await page.keyboard.press('Escape');
       await overview.locator('.ov-profile').click();
       await overview.locator('.inspector').waitFor();
       await page.keyboard.press('Escape');
-      await overview.locator('.network-route').first().click();
+      await overview.locator('.network-route.network-current').first().click();
       await overview.locator('.ov-clear').waitFor();
-      assert.ok(await overview.locator('.ov-signal').count() > 0);
+      const filtered = await overview.locator('.ov-signal').count();
+      assert.ok(filtered > 0 && filtered < snapshot.cito.signals.length);
       await overview.locator('.ov-signal').first().click();
       await overview.locator('.ov-signal[aria-expanded=true]').waitFor();
       await updateInventory({ ...initialInventory, spotlightPlan: { ...initialInventory.spotlightPlan,
         active: { ...active, name: 'Final checks' } } });
-      await overview.locator('.ov-project').filter({ hasText: 'Final checks' }).waitFor();
+      await release.locator('.ov-project').filter({ hasText: 'Final checks' }).waitFor();
+      assert.equal(await overview.locator('.ov-signal').count(), filtered);
       await overview.getByRole('button', { name: 'Clear route filter' }).click();
       assert.equal(await overview.locator('.ov-signal').count(), snapshot.cito.signals.length);
       await overview.getByRole('button', { name: 'Open Billing in Vectl' }).click();
       await page.locator('.phase-title h1').waitFor();
+      const picker = page.getByLabel('Vectl project', { exact: true });
+      const options = await picker.locator('option').allTextContents();
+      assert.equal(options.length, 4);
+      assert.equal(options.filter(name => name.startsWith('Billing · runner · ')).length, 1);
+      assert.match(await picker.locator('option:checked').textContent(), /^Billing · runner/);
+      assert.equal(await page.locator('.reporters .peer').count(), 2);
+      const unassigned = options.find(name => /^Service · runner · Unassigned/.test(name));
+      assert.ok(unassigned);
+      await picker.selectOption({ label: unassigned });
+      assert.equal(await picker.locator('option:checked').textContent(), unassigned);
       await page.keyboard.press('Escape');
       await overview.locator('.ov-network').waitFor();
       await fleetTab(page, 'Cito').click();
       await page.locator('.signals .network-actor').first().waitFor();
       assert.equal(await page.locator('.network-edge').count(), snapshot.cito.routes.length);
+    })));
+});
+
+test('Chromium Fleet workshop connects actual listeners and opens their mail directly', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => {
+  const initialInventory = overviewInventory();
+  const keep = initialInventory.editInventory;
+  initialInventory.editInventory = (inventory, host) => {
+    keep(inventory, host);
+    if (host !== 'buildbox') return;
+    for (const [id, sid] of [['agent-0', 'carol-session'], ['waiting', 'dana-session'], ['agent-2', 'eli-session']]) {
+      const meta = inventory.panels[id].records.find(r => r.id === 'pi/meta');
+      meta.msg = JSON.stringify({ ...JSON.parse(meta.msg), sid });
+    }
+  };
+  return withHub({ rich: true, tabletHandoffs: true, initialInventory }, ({ base, request }) =>
+    withChromium(browser => withPage(browser, viewports[3], async page => {
+      const { cito } = await (await request('/api/snapshot')).json();
+      const bound = new Set(cito.actors.filter(a => a.panel_key).map(a => a.id));
+      const routes = cito.routes.filter(r => bound.has(r.from) && bound.has(r.to));
+      assert.ok(routes.length > 1);
+      await openFleet(page, base);
+      const stage = page.locator('.ov-stage');
+      const lead = stage.locator('.ov-owner').filter({ hasText: 'Release handoff' });
+      await stage.locator('.workshop-link').first().waitFor({ state: 'attached' });
+      assert.equal(await stage.locator('.workshop-link').count(), routes.length);
+      assert.match(await lead.locator('.ov-crew-count').innerText(), /3$/);
+      assert.ok(await lead.locator('.ov-cast .pilot').count() >= 2);
+      assert.match(await page.locator('.ov-team-label').innerText(), /Larva 3/);
+      const mail = stage.locator('.ov-mail.incoming').first();
+      const expected = Number(await mail.innerText());
+      assert.ok(expected > 0);
+      await mail.click();
+      await page.locator('.ov-clear').waitFor();
+      assert.equal(await page.locator('.ov-signal').count(), expected);
+      assert.equal(await page.locator('.ov-event').count(), 0);
+      await page.keyboard.press('Escape');
+      await page.locator('.ov-clear').waitFor({ state: 'hidden' });
+      await stage.locator('.ov-ident').first().focus();
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await stage.locator('.ov-ident').nth(1).getAttribute('aria-pressed'), 'true');
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await openFleet(page, base, '?mode=tv');
+      await page.locator('.wstage .workshop-link').first().waitFor({ state: 'attached' });
+      assert.equal(await page.locator('.wstage .workshop-link').count(), routes.length);
+      assert.ok(await page.locator('.wstage .station-mail').count() > 0);
+    })));
+});
+
+test('Chromium Fleet stage fits live changes from two to 24 agents and back without losing the selected owner', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => {
+  const inventory = count => ({
+    spotlightPlan: { ...plan, project: 'Release handoff' },
+    editInventory({ panels }, host) {
+      const worker = panels['agent-1'];
+      for (const id of Object.keys(panels)) {
+        if (host !== 'buildbox' || !['panel', 'agent-0'].includes(id)) delete panels[id];
+      }
+      if (host !== 'buildbox') return;
+      const roles = ['executor', 'software-architect', 'frontend-engineer', 'blind-tester', 'devops-engineer'];
+      for (let i = 2; i < count; i++) {
+        const id = 'worker-' + i;
+        panels[id] = { ...worker, window_id: id, window_index: i + 5, foreground: { cwd: '/home/alice/' + id },
+          records: worker.records.map(r => r.id !== 'pi/meta' ? r : { ...r, msg: JSON.stringify({
+            ...JSON.parse(r.msg), sid: id, persona: roles[i % roles.length],
+          }) }),
+        };
+      }
+    },
+  });
+  return withHub({ rich: true, initialInventory: inventory(2) }, ({ base, updateInventory }) =>
+    withChromium(browser => withPage(browser, [1440, 900, false, 2, false], async page => {
+      await openFleet(page, base);
+      const stage = page.locator('.ov-stage');
+      const survivor = stage.locator('.ov-owner[data-state="working"] .ov-ident');
+      await survivor.click();
+      const selected = await survivor.getAttribute('data-session');
+      assert.ok(selected);
+      for (const [index, count] of [2, 3, 12, 24, 2].entries()) {
+        if (index) await updateInventory(inventory(count));
+        await page.waitForFunction(n => document.querySelectorAll('.ov-stage .ov-agent-row').length === n, count);
+        assert.equal(await stage.locator('.ov-owner .ov-ident[aria-pressed="true"]').getAttribute('data-session'), selected);
+        const issues = await stage.evaluate(node => {
+          const bounds = node.getBoundingClientRect();
+          const errors = [];
+          const overflows = el => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+          const inside = (box, parent) => box.width > 0 && box.height > 0 &&
+            box.left >= parent.left - 1 && box.right <= parent.right + 1 &&
+            box.top >= parent.top - 1 && box.bottom <= parent.bottom + 1;
+          if (overflows(node) || !inside(bounds, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }))
+            errors.push('stage');
+          for (const row of node.querySelectorAll('.ov-agent-row')) {
+            const box = row.getBoundingClientRect(), ident = row.querySelector('.ov-ident');
+            if (overflows(row) || !inside(box, bounds)) errors.push('tile: ' + row.getAttribute('aria-label'));
+            if (!ident || !inside(ident.getBoundingClientRect(), box) || getComputedStyle(ident).visibility !== 'visible')
+              errors.push('identity: ' + row.getAttribute('aria-label'));
+          }
+          return errors;
+        });
+        assert.deepEqual(issues, [], `${count} agents: ${issues.join(', ')}`);
+        await assertOverviewHosts(page);
+        await assertFleetWidth(page);
+      }
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await openFleet(page, base, '?mode=tv');
+      for (const count of [2, 24, 3]) {
+        if (count !== 2) await updateInventory(inventory(count));
+        await page.waitForFunction(n => document.querySelectorAll('.wstage .wstation').length === n, count);
+        const fits = await page.locator('.wstage').evaluate(node => {
+          const area = node.getBoundingClientRect();
+          return node.scrollHeight <= node.clientHeight + 1 &&
+            Array.from(node.querySelectorAll('.wstation')).every(card => {
+              const rect = card.getBoundingClientRect();
+              return rect.bottom <= area.bottom + 1 && rect.right <= area.right + 1 &&
+                card.scrollHeight <= card.clientHeight + 2 && card.querySelector('.station-pilot').clientHeight > 40;
+            });
+        });
+        assert.ok(fits, count + ' agents in one TV frame');
+      }
     })));
 });
 
@@ -1280,17 +1459,30 @@ test('Chromium Fleet remembers a newly completed phase across a handoff and relo
       assert.equal(await checkHandoff(), observed, 'the hub retains the original observation for a fresh client');
       await fleetTab(page, 'Home').click();
       await page.locator('.ov-recent').filter({ hasText: 'Delivery' }).waitFor();
-      assert.doesNotMatch(await page.locator('.ov-board').innerText(), /Foundation/);
+      assert.doesNotMatch(await page.locator('.ov-owner').filter({ hasText: 'Release handoff' }).innerText(), /Foundation/);
     })));
 });
 
 test('Chromium Fleet phone opens a session and the authenticated persona guide', {
   skip: !playwrightModule, timeout: 30_000,
-}, () => withHub({ rich: true, authToken: 'fixture+token', initialInventory: { spotlightPlan: plan } }, ({ base }) =>
+}, () => withHub({ rich: true, authToken: 'fixture+token', initialInventory: overviewInventory() }, ({ base }) =>
   withChromium(browser => withPage(browser, viewports[8], async page => {
     const query = '?' + new URLSearchParams({ token: 'fixture+token' });
     await openFleet(page, base, query);
-    await page.locator('.ov-mobile .ov-grid button').first().waitFor();
+    const overview = page.locator('#app[data-view="overview"]');
+    const billing = overview.locator('.ov-owner').filter({ hasText: 'Billing' });
+    await billing.locator('.ov-project').waitFor();
+    assert.equal(await overview.locator('.ov-agent-row').count(), 8);
+    assert.equal(await overview.locator('.ov-owner').count(), 3);
+    await assertOverviewHosts(page);
+    await overview.locator('.ov-lead').tap();
+    await billing.locator('#project-preview').getByText('Verify build').waitFor();
+    await billing.getByRole('button', { name: 'Close project preview' }).tap();
+    await billing.locator('.ov-project[aria-expanded=false]').waitFor();
+    await overview.locator('.network-route').first().tap();
+    await overview.locator('.ov-signal').first().waitFor();
+    await assertOverviewHosts(page);
+    await overview.getByRole('button', { name: 'Clear route filter' }).tap();
     await assertFleetWidth(page);
     await fleetTab(page, 'Vectl').tap();
     await page.locator('.task-line[data-id="v2.2"]').waitFor();
@@ -1322,25 +1514,48 @@ test('Chromium Fleet phone opens a session and the authenticated persona guide',
       [64,64,40,40,24,24,16,16]);
     await assertFleetWidth(page);
     await page.getByRole('button', { name: 'Open Fleet' }).tap();
-    await page.locator('.ov-board').waitFor();
+    await billing.locator('.ov-project').waitFor();
+    await assertOverviewHosts(page);
     assert.equal(new URL(page.url()).search, query);
   }))));
 
 async function assertFleetOverview(page, snapshot) {
   const home = page.locator('.wmain.overview');
   await home.locator('.wnetwork .network-edge').first().waitFor({ state: 'attached' });
-  assert.equal(await home.locator('.wrow').count(), 9);
+  assert.equal(await home.locator('.wrow').count(), snapshot.panels.length);
   assert.equal(await home.locator('.network-actor').count(), snapshot.cito.actors.length);
   assert.equal(await home.locator('.network-route').count(), snapshot.cito.routes.length);
-  const board = home.locator('.wboard');
-  assert.equal(await board.locator('.wproject-row').count(), snapshot.panels.filter(p => p.plan).length);
-  assert.match(await board.innerText(), /Delivery/);
-  assert.doesNotMatch(await board.innerText(), /Foundation/);
+  const stage = home.locator('.wstage');
+  const owners = stage.locator('.wrow').filter({ has: page.locator('.winline-plan') });
+  assert.equal(await owners.count(), snapshot.panels.filter(p =>
+    p.plan && ['orchestrator', 'vectl-orchestrator'].includes(p.meta?.persona)).length);
+  assert.equal(await owners.locator('.cast-vectl-orchestrator').count(), await owners.count());
+  assert.match(await stage.innerText(), /Delivery/);
+  assert.doesNotMatch(await stage.innerText(), /Foundation/);
+  assert.equal(await page.locator('.whost-load').count(), snapshot.hosts.length);
+  for (const host of snapshot.hosts) {
+    const cell = page.locator('.whost-load').filter({ hasText: host.host_id });
+    assert.match(await cell.textContent(), /CPU .*RAM .*Load /);
+    assert.ok(await cell.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  }
   assert.match(await page.locator('.wsummary').innerText(), /Hosts[\s\S]*Larva[\s\S]*Nunc/);
   assert.ok(await home.locator('.wactivity .wupdate').count() > 0);
   const clipped = await home.evaluate(main => {
     const issues = [];
-    for (const [container, selector] of [['.wstage', '.wrow'], ['.wboard', '.wproject-row'],
+    const stations = Array.from(main.querySelectorAll('.wstation'));
+    const rows = new Map();
+    const expected = stations.length <= 3 ? 1 : stations.length <= 6 ? 2 : stations.length <= 12 ? 3 : 4;
+    for (const station of stations) {
+      const top = Math.round(station.getBoundingClientRect().top);
+      rows.set(top, (rows.get(top) || 0) + 1);
+      const art = station.querySelector('.wagent .pilot').getBoundingClientRect();
+      const minSize = stations.length <= 3 ? .075 : stations.length <= 9 ? .04 : .024;
+      if (Math.min(art.width, art.height) < innerWidth * minSize) issues.push('Agent portrait');
+      if (station.scrollHeight > station.clientHeight + 2) issues.push('Station height');
+    }
+    if (rows.size !== expected || Math.max(...rows.values()) !== Math.ceil(stations.length / expected) ||
+        Math.min(...rows.values()) !== Math.floor(stations.length / expected)) issues.push('Unbalanced agent stage');
+    for (const [container, selector] of [['.wstage', '.wrow'], ['.wstage', '.winline-plan'],
       ['.wactivity', '.wupdate'], ['.fleet-network', '.network-actor']]) {
       const parent = main.querySelector(container);
       const bounds = parent.getBoundingClientRect();
@@ -1368,6 +1583,8 @@ test('Chromium Fleet fits nine projects on one TV frame and on the desktop', {
       for (const [key, panel] of Object.entries(panels)) {
         if (!keep[host].includes(key)) { delete panels[key]; continue; }
         panel.records = panel.records.filter(r => r.id !== 'vectl/plan');
+        const meta = panel.records.find(r => r.id === 'pi/meta');
+        meta.msg = JSON.stringify({ ...JSON.parse(meta.msg), persona: 'vectl-orchestrator' });
         panel.records.push({ app: 'pi', id: 'vectl/plan',
           msg: JSON.stringify({ v: 1, ...plan, project: 'Release ' + ++index }) });
       }
@@ -1379,16 +1596,17 @@ test('Chromium Fleet fits nine projects on one TV frame and on the desktop', {
       const snapshot = await (await request('/api/snapshot')).json();
       assert.equal(snapshot.panels.length, 9);
       await assertFleetOverview(page, snapshot);
+      assert.equal(await page.locator('.wrow .winline-plan').count(), 9);
       await openFleet(page, base);
       await page.locator('.ov-project').first().waitFor();
-      assert.equal(await page.locator('.ov-project').count(), 9);
-      for (const selector of ['.ov-projects', '.roster', '.ov-network .fleet-network']) {
+      assert.equal(await page.locator('.ov-agent-row .ov-project').count(), 9);
+      for (const selector of ['.roster', '.ov-network .fleet-network']) {
         assert.ok(await page.locator(selector).evaluate(n => n.scrollHeight <= n.clientHeight + 1), selector);
       }
     })));
 });
 
-test('Chromium Fleet TV shows the fleet at a glance, pauses rotation, inspects an agent and changes pages and theme', {
+test('Chromium Fleet TV fits the full fleet, pauses rotation, inspects an agent and changes theme', {
   skip: !playwrightModule, timeout: 25_000,
 }, () => withHub({ rich: true, initialInventory: { spotlightPlan: plan } }, ({ base, request }) =>
   withChromium(browser => withPage(browser, viewports[1], async page => {
@@ -1401,12 +1619,26 @@ test('Chromium Fleet TV shows the fleet at a glance, pauses rotation, inspects a
     await page.setViewportSize({ width: 3840, height: 2160 });
     await page.waitForFunction(() => document.querySelector('.network-field')?.clientHeight > 600);
     await assertFleetOverview(page, snapshot);
+    const active = page.locator('.wstation[aria-pressed="true"]');
+    const agent = await active.getAttribute('data-panel-key');
+    await page.keyboard.press('ArrowDown');
+    assert.notEqual(await active.getAttribute('data-panel-key'), agent);
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await active.getAttribute('data-panel-key'), agent);
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await page.getByRole('dialog', { name: 'Group' }).waitFor();
+    await page.keyboard.press('Escape');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    await page.locator('.wpause:focus').waitFor();
     await page.keyboard.press('Enter');
     await mode.filter({ hasText: /^Paused$/ }).waitFor();
     assert.equal(await page.locator('.woverview').count(), 1);
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
     await page.locator('.wbench:focus').waitFor();
     assert.equal(await page.locator('.woverview').count(), 0);
+    assert.equal(await page.locator('.whost-load').count(), snapshot.hosts.length);
+    assert.match(await page.locator('.wproject').innerText(), /Service/);
     assert.match(await page.locator('.wside').innerText(), /Larva[\s\S]*Nunc/);
     await page.keyboard.press('ArrowRight');
     const inspect = page.getByRole('region', { name: 'Inspect workbench' });
@@ -1416,8 +1648,8 @@ test('Chromium Fleet TV shows the fleet at a glance, pauses rotation, inspects a
     await page.locator('.wrow[aria-pressed="true"]:focus').waitFor();
     await assertFleetOverview(page, snapshot);
     await page.keyboard.press('PageDown');
-    assert.match(await page.locator('.wstage-top').innerText(), /2 \/ 2/);
-    assert.equal(await page.locator('.wrow').count(), snapshot.panels.length - 9);
+    assert.equal(await page.locator('.wstage-top .wpage').count(), 0);
+    assert.equal(await page.locator('.wrow').count(), snapshot.panels.length);
     await page.keyboard.press('F2');
     await page.getByRole('dialog', { name: 'Display and remote' }).waitFor();
     await page.keyboard.press('Enter');
@@ -1667,8 +1899,12 @@ test('Chromium exposes standalone app metadata and resolves public and token-aut
       for (const [name, content] of [['apple-mobile-web-app-capable', 'yes'], ['mobile-web-app-capable', 'yes'],
         ['apple-mobile-web-app-status-bar-style', 'default'], ['apple-mobile-web-app-title', 'Fleet'],
         ['theme-color', authToken ? '#121211' : '#F4F1EA']]) assert.equal(await meta(name), content, name);
-      for (const [rel, path, size] of [['icon', '/favicon.png', 64], ['apple-touch-icon', '/apple-touch-icon.png', 180]]) {
-        const link = page.locator(`link[rel="${rel}"]`);
+      const multi = page.locator('link[rel="icon"][type="image/x-icon"]');
+      assert.equal(await multi.getAttribute('href'), '/favicon.ico' + query);
+      assert.equal(await multi.getAttribute('sizes'), '16x16 24x24 32x32 48x48 64x64 128x128 256x256');
+      for (const [rel, path, size] of [['icon', '/favicon.png', 64], ['apple-touch-icon', '/apple-touch-icon.png', 180],
+        ['icon', '/app-icon-192.png', 192], ['icon', '/app-icon-512.png', 512]]) {
+        const link = page.locator(`link[rel="${rel}"][sizes="${size}x${size}"]`);
         assert.equal(await link.getAttribute('href'), path + query);
         assert.equal(await link.getAttribute('sizes'), `${size}x${size}`);
         if (rel === 'icon') assert.equal(await link.getAttribute('type'), 'image/png');
@@ -4312,7 +4548,7 @@ test('Chromium Fleet Tizen forwards remote input and restores the paused workben
     const paused = frame.locator('.wmode').filter({ hasText: /^Paused$/ });
     await paused.waitFor();
     await frame.locator('.wrow:focus[aria-pressed="true"]').waitFor();
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
     await frame.locator('.wbench:focus').waitFor();
     await page.keyboard.press('F2');
     await page.locator('#setup #scan:focus').waitFor();

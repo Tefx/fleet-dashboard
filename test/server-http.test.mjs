@@ -273,16 +273,17 @@ test('closed static routes and content ETags; sprites enforce their own cache po
   assert.equal(unchanged.headers['cache-control'], sprites.headers['cache-control']);
 });
 
-test('app icons serve exact PNG bytes with cache validators and token gating', async (t) => {
+test('app icons serve exact PNG and ICO bytes with cache validators and token gating', async (t) => {
   const { call: publicCall } = await fixture(t, source());
   const token = 'fixture+token';
   const { call: privateCall } = await fixture(t, source(), { authToken: token });
-  for (const name of ['apple-touch-icon.png', 'favicon.png']) {
+  for (const name of ['apple-touch-icon.png', 'favicon.png', 'favicon.ico', 'app-icon-192.png', 'app-icon-512.png']) {
+    const type = name.endsWith('.ico') ? 'image/x-icon' : 'image/png';
     const route = `/${name}`;
     const expected = await readFile(new URL(`../web/${name}`, import.meta.url));
     const publicIcon = await publicCall(route, {}, null);
     assert.equal(publicIcon.status, 200, name);
-    assert.equal(publicIcon.headers['content-type'], 'image/png');
+    assert.equal(publicIcon.headers['content-type'], type);
     assert.equal(publicIcon.headers['cache-control'], 'no-cache');
     assert.deepEqual(publicIcon.body, expected);
     const { etag } = publicIcon.headers;
@@ -293,7 +294,7 @@ test('app icons serve exact PNG bytes with cache validators and token gating', a
     const authorized = `${route}?${new URLSearchParams({ token })}`;
     const icon = await privateCall(authorized, {}, null);
     assert.equal(icon.status, 200);
-    assert.equal(icon.headers['content-type'], 'image/png');
+    assert.equal(icon.headers['content-type'], type);
     assert.equal(icon.headers['cache-control'], 'private, no-cache');
     assert.equal(icon.headers.etag, etag);
     assert.deepEqual(icon.body, expected);
