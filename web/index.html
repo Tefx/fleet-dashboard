@@ -32,6 +32,8 @@
       const query = params.has('token') ? '?' + new URLSearchParams({ token: params.get('token') }) : '';
       if (query) for (const link of document.querySelectorAll('link')) link.href += query;
       const styles = ['fleet.css', 'personas.css'];
+      if (!guide) styles.push('network.css');
+      if (!guide && !tv) styles.push('overview.css');
       if (tv) styles.push('wall.css');
       if (guide) styles.push('guide.css');
       const loaded = styles.map(file => new Promise((resolve, reject) => {

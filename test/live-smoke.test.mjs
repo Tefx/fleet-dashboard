@@ -1081,13 +1081,75 @@ async function assertFleetWidth(page) {
   assert.ok(overflow <= 1, `Fleet overflows the viewport by ${overflow}px`);
 }
 
+test('Chromium Fleet home keeps projects, agents, routes and signals together during live updates', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => {
+  const initialInventory = {
+    spotlightPlan: { ...plan, project: 'Release handoff' },
+    reason: 'Approve rollout?',
+    editInventory({ panels }, host) {
+      const keep = { buildbox: ['panel', 'waiting', 'agent-0', 'agent-1', 'agent-2'],
+        runner: ['agent-0', 'agent-1'], archive: ['agent-0'] };
+      for (const key of Object.keys(panels)) if (!keep[host].includes(key)) delete panels[key];
+      if (host === 'runner') {
+        panels['agent-0'].records.push({ app: 'pi', id: 'vectl/plan',
+          msg: JSON.stringify({ v: 1, ...plan, project: 'Billing' }) });
+      }
+    },
+  };
+  return withHub({ rich: true, denseTvMesh: true, initialInventory }, ({ base, request, updateInventory }) =>
+    withChromium(browser => withPage(browser, viewports[3], async page => {
+      const snapshot = await (await request('/api/snapshot')).json();
+      assert.ok(snapshot.cito.actors.length > 6);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await openFleet(page, base);
+      const overview = page.locator('#app[data-view="overview"]');
+      await overview.locator('.ov-network .network-actor').first().waitFor();
+      assert.equal(await overview.locator('.roster .person').count(), 8);
+      assert.equal(await overview.locator('.ov-project').count(), 4);
+      assert.equal(await overview.locator('.network-actor').count(), snapshot.cito.actors.length);
+      assert.equal(await overview.locator('.network-edge').count(), snapshot.cito.routes.length);
+      assert.match(await overview.locator('.ov-resources').innerText(), /Nunc/);
+      assert.match(await overview.locator('.ov-focus').innerText(), /Approve rollout/);
+      for (const selector of ['.ov-projects', '.roster']) {
+        assert.ok(await overview.locator(selector).evaluate(n => n.scrollHeight <= n.clientHeight + 1), selector);
+      }
+      await assertFleetWidth(page);
+      await overview.locator('.ov-project').filter({ hasText: 'Billing' }).click();
+      await overview.locator('#project-preview').getByText('Verify build').waitFor();
+      assert.match(await overview.locator('#project-preview').innerText(), /Locked/);
+      await page.keyboard.press('Escape');
+      await overview.locator('.ov-resources').waitFor();
+      await overview.locator('.ov-profile').click();
+      await overview.locator('.inspector').waitFor();
+      await page.keyboard.press('Escape');
+      await overview.locator('.network-route').first().click();
+      await overview.locator('.ov-clear').waitFor();
+      assert.ok(await overview.locator('.ov-signal').count() > 0);
+      await overview.locator('.ov-signal').first().click();
+      await overview.locator('.ov-signal[aria-expanded=true]').waitFor();
+      await updateInventory({ ...initialInventory, spotlightPlan: { ...initialInventory.spotlightPlan,
+        active: { ...active, name: 'Final checks' } } });
+      await overview.locator('.ov-project').filter({ hasText: 'Final checks' }).waitFor();
+      await overview.getByRole('button', { name: 'Clear route filter' }).click();
+      assert.equal(await overview.locator('.ov-signal').count(), snapshot.cito.signals.length);
+      await overview.getByRole('button', { name: 'Open Billing in Vectl' }).click();
+      await page.locator('.phase-title h1').waitFor();
+      await page.keyboard.press('Escape');
+      await overview.locator('.ov-network').waitFor();
+      await fleetTab(page, 'Cito').click();
+      await page.locator('.signals .network-actor').first().waitFor();
+      assert.equal(await page.locator('.network-edge').count(), snapshot.cito.routes.length);
+    })));
+});
+
 test('Chromium Fleet follows plan dependencies, unread signals, host samples and live updates', {
   skip: !playwrightModule, timeout: 35_000,
 }, () => withHub({ rich: true, initialInventory: { spotlightPlan: plan } }, ({ base, request, updateInventory }) =>
   withChromium(browser => withPage(browser, viewports[3], async page => {
     const snapshot = await (await request('/api/snapshot')).json();
     const lead = snapshot.panels.find(panel => panel.panel_key === panelKey);
-    await openFleet(page, base);
+    await openFleet(page, base, '?view=plan');
     const inspector = page.locator('.inspector');
     await inspector.locator('.profile .cast-vectl-orchestrator[data-pose="alert"]').waitFor();
     assert.equal(await inspector.locator('h2').textContent(), lead.callsign);
@@ -1142,7 +1204,7 @@ test('Chromium Fleet keeps the plan pinned through grouping, search and a live r
   skip: !playwrightModule, timeout: 30_000,
 }, () => withHub({ rich: true, initialInventory: { spotlightPlan: plan } }, ({ base, updateInventory }) =>
   withChromium(browser => withPage(browser, viewports[3], async page => {
-    await openFleet(page, base);
+    await openFleet(page, base, '?view=plan');
     await page.locator('.phase-title h1').waitFor();
     const group = page.locator('.group-button');
     assert.equal(await group.innerText(), 'Persona');
@@ -1199,7 +1261,7 @@ test('Chromium Fleet remembers a newly completed phase across a handoff and relo
         assert.match(await recent.innerText(), /3\/3 done/);
         return recent.locator('.meta-age').getAttribute('title');
       };
-      await openFleet(page, base);
+      await openFleet(page, base, '?view=plan');
       await page.locator('#connection').filter({ hasText: /^Live$/ }).waitFor();
       await current.filter({ hasText: /^Delivery$/ }).waitFor();
       await page.locator('.next .next-row').filter({ hasText: 'Rollout' }).waitFor();
@@ -1216,6 +1278,9 @@ test('Chromium Fleet remembers a newly completed phase across a handoff and relo
       await assertFleetWidth(page);
       await page.reload();
       assert.equal(await checkHandoff(), observed, 'the hub retains the original observation for a fresh client');
+      await fleetTab(page, 'Home').click();
+      await page.locator('.ov-recent').filter({ hasText: 'Delivery' }).waitFor();
+      assert.doesNotMatch(await page.locator('.ov-board').innerText(), /Foundation/);
     })));
 });
 
@@ -1225,6 +1290,9 @@ test('Chromium Fleet phone opens a session and the authenticated persona guide',
   withChromium(browser => withPage(browser, viewports[8], async page => {
     const query = '?' + new URLSearchParams({ token: 'fixture+token' });
     await openFleet(page, base, query);
+    await page.locator('.ov-mobile .ov-grid button').first().waitFor();
+    await assertFleetWidth(page);
+    await fleetTab(page, 'Vectl').tap();
     await page.locator('.task-line[data-id="v2.2"]').waitFor();
     await fleetTab(page, 'Agents').tap();
     await page.locator('.person').filter({ has: page.locator('.cast-vectl-orchestrator[data-pose="alert"]') }).tap();
@@ -1254,32 +1322,102 @@ test('Chromium Fleet phone opens a session and the authenticated persona guide',
       [64,64,40,40,24,24,16,16]);
     await assertFleetWidth(page);
     await page.getByRole('button', { name: 'Open Fleet' }).tap();
-    await page.locator('.task-line[data-id="v2.2"]').waitFor();
+    await page.locator('.ov-board').waitFor();
     assert.equal(new URL(page.url()).search, query);
   }))));
 
-test('Chromium Fleet TV pauses rotation, inspects the selected agent and changes pages and theme', {
+async function assertFleetOverview(page, snapshot) {
+  const home = page.locator('.wmain.overview');
+  await home.locator('.wnetwork .network-edge').first().waitFor({ state: 'attached' });
+  assert.equal(await home.locator('.wrow').count(), 9);
+  assert.equal(await home.locator('.network-actor').count(), snapshot.cito.actors.length);
+  assert.equal(await home.locator('.network-route').count(), snapshot.cito.routes.length);
+  const board = home.locator('.wboard');
+  assert.equal(await board.locator('.wproject-row').count(), snapshot.panels.filter(p => p.plan).length);
+  assert.match(await board.innerText(), /Delivery/);
+  assert.doesNotMatch(await board.innerText(), /Foundation/);
+  assert.match(await page.locator('.wsummary').innerText(), /Hosts[\s\S]*Larva[\s\S]*Nunc/);
+  assert.ok(await home.locator('.wactivity .wupdate').count() > 0);
+  const clipped = await home.evaluate(main => {
+    const issues = [];
+    for (const [container, selector] of [['.wstage', '.wrow'], ['.wboard', '.wproject-row'],
+      ['.wactivity', '.wupdate'], ['.fleet-network', '.network-actor']]) {
+      const parent = main.querySelector(container);
+      const bounds = parent.getBoundingClientRect();
+      if (parent.scrollHeight > parent.clientHeight + 1) issues.push(container);
+      for (const el of parent.querySelectorAll(selector)) {
+        const rect = el.getBoundingClientRect();
+        if (!rect.width || !rect.height || rect.left < bounds.left - 1 || rect.right > bounds.right + 1 ||
+            rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1) issues.push(selector);
+      }
+    }
+    return issues;
+  });
+  assert.deepEqual(clipped, []);
+  await assertFleetWidth(page);
+}
+
+test('Chromium Fleet fits nine projects on one TV frame and on the desktop', {
   skip: !playwrightModule, timeout: 25_000,
-}, () => withHub({ rich: true, initialInventory: { spotlightPlan: plan } }, ({ base }) =>
+}, () => {
+  let index = 0;
+  const initialInventory = {
+    editInventory({ panels }, host) {
+      const keep = { buildbox: ['panel', 'waiting', 'agent-0', 'agent-1', 'agent-2'],
+        runner: ['agent-0', 'agent-1', 'agent-2'], archive: ['agent-0'] };
+      for (const [key, panel] of Object.entries(panels)) {
+        if (!keep[host].includes(key)) { delete panels[key]; continue; }
+        panel.records = panel.records.filter(r => r.id !== 'vectl/plan');
+        panel.records.push({ app: 'pi', id: 'vectl/plan',
+          msg: JSON.stringify({ v: 1, ...plan, project: 'Release ' + ++index }) });
+      }
+    },
+  };
+  return withHub({ rich: true, initialInventory, denseTvMesh: true }, ({ base, request }) =>
+    withChromium(browser => withPage(browser, viewports[1], async page => {
+      await openFleet(page, base, '?mode=tv');
+      const snapshot = await (await request('/api/snapshot')).json();
+      assert.equal(snapshot.panels.length, 9);
+      await assertFleetOverview(page, snapshot);
+      await openFleet(page, base);
+      await page.locator('.ov-project').first().waitFor();
+      assert.equal(await page.locator('.ov-project').count(), 9);
+      for (const selector of ['.ov-projects', '.roster', '.ov-network .fleet-network']) {
+        assert.ok(await page.locator(selector).evaluate(n => n.scrollHeight <= n.clientHeight + 1), selector);
+      }
+    })));
+});
+
+test('Chromium Fleet TV shows the fleet at a glance, pauses rotation, inspects an agent and changes pages and theme', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withHub({ rich: true, initialInventory: { spotlightPlan: plan } }, ({ base, request }) =>
   withChromium(browser => withPage(browser, viewports[1], async page => {
+    const snapshot = await (await request('/api/snapshot')).json();
     await openFleet(page, base, '?mode=tv');
     const mode = page.locator('.wmode');
     await mode.filter({ hasText: /^Attention$/ }).waitFor();
-    assert.equal(await page.locator('.wrow').count(), 6);
     await page.locator('.wrow[aria-pressed="true"] .cast-vectl-orchestrator').waitFor();
-    await assertFleetWidth(page);
+    await assertFleetOverview(page, snapshot);
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.waitForFunction(() => document.querySelector('.network-field')?.clientHeight > 600);
+    await assertFleetOverview(page, snapshot);
     await page.keyboard.press('Enter');
     await mode.filter({ hasText: /^Paused$/ }).waitFor();
+    assert.equal(await page.locator('.woverview').count(), 1);
     await page.keyboard.press('ArrowRight');
     await page.locator('.wbench:focus').waitFor();
+    assert.equal(await page.locator('.woverview').count(), 0);
+    assert.match(await page.locator('.wside').innerText(), /Larva[\s\S]*Nunc/);
     await page.keyboard.press('ArrowRight');
     const inspect = page.getByRole('region', { name: 'Inspect workbench' });
     assert.match(await inspect.innerText(), /child-run\.jsonl/);
     assert.match(await inspect.innerText(), /Build notes/);
     await page.keyboard.press('ArrowLeft');
     await page.locator('.wrow[aria-pressed="true"]:focus').waitFor();
+    await assertFleetOverview(page, snapshot);
     await page.keyboard.press('PageDown');
-    assert.match(await page.locator('.wstage-top').innerText(), /2 \/ \d+/);
+    assert.match(await page.locator('.wstage-top').innerText(), /2 \/ 2/);
+    assert.equal(await page.locator('.wrow').count(), snapshot.panels.length - 9);
     await page.keyboard.press('F2');
     await page.getByRole('dialog', { name: 'Display and remote' }).waitFor();
     await page.keyboard.press('Enter');

@@ -5,7 +5,7 @@ import * as focus from '../web/focus-controller.mjs';
 import * as planTools from '../src/core/plan-history.mjs';
 import * as persona from '../src/core/persona.mjs';
 import * as graph from '../web/cito-graph.mjs';
-import * as model from '../web/model.mjs';
+import * as board from '../web/board.mjs';
 
 const panel = (id, state = 'working', role = 'engineer') => ({
   panel_key: id, session_id: id, callsign: id, host_id: 'workstation', display_state: state, meta: { persona: role },
@@ -103,11 +103,21 @@ function setup(t, embedded = false) {
     cancelAnimationFrame: () => {} });
   const fake = () => new Element('svg');
   const widgets = { paintHistory() {}, paintHostRack() {}, paintSeismograph() {} };
+  const draws = [];
+  const network = { createNetwork(input) {
+    const node = new Element('div');
+    node.className = 'fleet-network';
+    node.draw = () => {
+      assert.ok(root.contains(node));
+      draws.push(input);
+    };
+    return node;
+  } };
   let offset = 0;
   const advance = ms => { offset += ms; };
-  const timed = { ...focus, updateFocus: (state, input) => focus.updateFocus(state, { ...input, now: input.now + offset }) };
-  const controller = createWall({ root, ico: fake, avatar: fake, planFor: p => p?.plan, recentFor: () => [], roleName: id => id,
-    focus: timed, model, widgets, persona, planTools, graph, markdown: { renderMarkdownInline: s => s }, exit() { messages.push('desktop'); } });
+  t.mock.method(performance, 'now', () => offset);
+  const controller = createWall({ root, ico: fake, avatar: fake, planFor: p => p?.plan, recentFor: p => p.plan.recent_phases || [], roleName: id => id,
+    focus, board, network, widgets, persona, planTools, graph, markdown: { renderMarkdownInline: s => s }, exit() { messages.push('desktop'); } });
   t.after(() => {
     controller.destroy();
     for (const name of ['window', 'document', 'location', 'cancelAnimationFrame']) delete globalThis[name];
@@ -120,7 +130,7 @@ function setup(t, embedded = false) {
   const key = (key, attrs = {}) => fire(doc, 'keydown', { key, ...attrs });
   const send = (data, source = parent, mountId = 'test') => fire(win, 'message', { source, data: { mountId, ...data } });
   const view = query => root.querySelector(query);
-  return { controller, key, send, messages, view, doc, win, parent, advance };
+  return { controller, key, send, messages, view, doc, win, parent, advance, draws };
 }
 
 function fleet() {
@@ -134,14 +144,118 @@ function fleet() {
     bootstrapping: false, stale: false, hosts: [{ host_id: 'workstation', reachable: true }] };
 }
 
+test('the overview keeps the whole fleet visible while selection changes and opens detail on demand', t => {
+  const { controller, key, view, doc, advance, draws } = setup(t);
+  const data = fleet();
+  data.panels[0].message = 'Review needed';
+  data.panels[1].display_state = 'blocked';
+  data.panels[0].plan.pipeline = [{ id: 'P3' }, { id: 'P4', name: 'Release', total: 2 }];
+  data.panels[0].plan.phases = [{ id: 'P1', name: 'Old completion', status: 'done' }];
+  data.panels[0].plan.recent_phases = [{ id: 'P2', name: 'Just finished', ts: 95 }];
+  for (const i of [2, 3]) data.panels[i].plan = { project: 'project-' + i, complete: true, total_phases: 10, done_phases: 10 };
+  data.cito = { lifecycle: 'running', unread_count: 1,
+    actors: Array.from({ length: 14 }, (_, i) => ({ id: 'actor-' + i })),
+    routes: Array.from({ length: 10 }, (_, i) => ({ from: 'actor-' + i, to: 'actor-' + (i + 1) })),
+    signals: [{ unread: true, from_label: 'Alice', toActor: 'actor-0', to_label: 'Bob', text: 'Check changes', ts: 70 }] };
+  data.cito.actors[0].panel_key = 'agent-0';
+  data.events = [{ ts: 98, actor: 'Builder', action: 'Tests passed' }];
+  controller.update(data);
+  assert.equal(view('.wstage').querySelectorAll('.wrow').length, 8);
+  assert.equal(view('.wboard').querySelectorAll('.wproject-row').length, 4);
+  assert.match(view('.wsummary').textContent, /Hosts1\/1Larva1Nunc1/);
+  assert.match(view('.wboard').textContent, /project-0.*Validate.*Release.*Just finished.*project-1.*project-2.*project-3/);
+  assert.doesNotMatch(view('.wboard').textContent, /Old completion/);
+  assert.match(view('.wnetwork').textContent, /14 actors.*10 routes.*1 unread/);
+  assert.match(view('.wactivity').textContent, /Review needed.*Alice → agent-0.*Check changes.*Tests passed/);
+  assert.doesNotMatch(view('.wactivity').textContent, /Bob/);
+  assert.match(view('.wproject-row').textContent, /Needs input · agent-0/);
+  assert.equal(draws.length, 1);
+  assert.ok(draws[0].compact && draws[0].tv);
+  assert.equal(draws[0].cito, data.cito);
+  const first = view('.wproject-row');
+  advance(11000);
+  controller.update(data);
+  assert.match(view('.chosen').textContent, /agent-1/);
+  assert.equal(view('.wproject-row'), first);
+  assert.equal(draws.length, 1);
+  key('ArrowDown');
+  assert.ok(view('.woverview'));
+  key('ArrowRight');
+  assert.equal(doc.activeElement, view('.wbench'));
+  assert.match(view('.wside').textContent, /Alice → agent-0/);
+  assert.match(view('.wproject').textContent, /project-2/);
+  key('ArrowLeft');
+  assert.ok(view('.woverview'));
+  assert.equal(draws.length, 2);
+  controller.update({ ...data, omitted_sections: ['cito'] });
+  assert.ok(!view('.fleet-network'));
+  assert.match(view('.wnetwork').textContent, /Cito omitted.*workstation/);
+  assert.doesNotMatch(view('.wactivity').textContent, /Check changes/);
+});
+
+test('compact overview keeps nine projects on screen, with scoped names and detailed plans on Right', t => {
+  const { controller, view, key, advance } = setup(t);
+  const data = fleet();
+  data.panels.push(panel('agent-8'));
+  const sample = data.panels[0].plan;
+  for (const [i, p] of data.panels.entries()) {
+    p.plan = { ...sample, project: i < 2 ? 'Build' : 'Service ' + i };
+    p.repo_name = 'repo-' + i;
+  }
+  controller.update(data);
+  assert.equal(view('.wbanks').querySelectorAll('.wproject-row').length, 9);
+  assert.match(view('.wboard').textContent, /Build.*repo-0.*Build.*repo-1/);
+  const first = view('.wproject-row');
+  advance(21000);
+  controller.update(data);
+  assert.equal(view('.wproject-row'), first);
+  assert.match(view('.wboard').textContent, /Service 8/);
+  key('ArrowRight');
+  for (let i = 0; i < 7; i++) key('Enter');
+  assert.match(view('.wproject').textContent, /Service 7/);
+  advance(91000);
+  controller.update(data);
+  assert.ok(view('.woverview'));
+  assert.ok(!view('.wbench'));
+  for (const p of data.panels) p.plan = null;
+  controller.update(data);
+  assert.match(view('.wboard').textContent, /Sessions/);
+  assert.doesNotMatch(view('.woverview').textContent, /Vectl|Service 7|No Cito/);
+});
+
+test('passive overview visits every project above ten, and freezes the board on pause', t => {
+  const { controller, view, key, advance } = setup(t);
+  const data = fleet();
+  data.panels = Array.from({ length: 13 }, (_, i) => ({ ...panel('worker-' + i),
+    plan: { ...data.panels[0].plan, project: 'Build ' + (100 + i) } }));
+  controller.update(data);
+  const names = () => view('.wboard').querySelectorAll('.wstrong').map(node => node.textContent);
+  const start = names();
+  assert.equal(start.length, 7);
+  advance(21000);
+  controller.update(data);
+  const end = names();
+  assert.deepEqual([...start, ...end], data.panels.map(p => p.plan.project));
+  key('Enter');
+  advance(21000);
+  controller.update(data);
+  assert.deepEqual(names(), end);
+  key('Back');
+  advance(21000);
+  controller.update(data);
+  assert.deepEqual(names(), start);
+});
+
 test('television keeps a remote pin across fresh snapshots and pages without wrapping', t => {
   const { controller, key, view, doc, messages } = setup(t);
   const data = fleet();
+  data.panels.push(panel('agent-8'), panel('agent-9'), panel('agent-10'));
   controller.update(data);
   assert.equal(view('.wmode').textContent, 'Attention');
+  assert.equal(view('.wstage').querySelectorAll('.wrow').length, 9);
+  key('ArrowRight');
   assert.match(view('.wside').textContent, /Larva.*reviewer.*Nunc.*Preview/);
   assert.equal(view('.wproject').textContent, 'project-0');
-  key('ArrowRight');
   assert.equal(doc.activeElement, view('.wbench'));
   key('ArrowDown');
   assert.equal(view('.wscroll').scrollTop, 120);
@@ -161,12 +275,12 @@ test('television keeps a remote pin across fresh snapshots and pages without wra
   key('ArrowLeft');
   assert.equal(doc.activeElement, view('.chosen'));
   key('ChannelDown');
-  assert.match(doc.activeElement.textContent, /agent-6/);
+  assert.match(doc.activeElement.textContent, /agent-9/);
   key('ChannelDown');
-  assert.match(doc.activeElement.textContent, /agent-6/);
+  assert.match(doc.activeElement.textContent, /agent-9/);
   key('ArrowDown');
   key('ArrowDown');
-  assert.match(doc.activeElement.textContent, /agent-7/);
+  assert.match(doc.activeElement.textContent, /agent-10/);
   key('ChannelUp');
   assert.match(doc.activeElement.textContent, /agent-0/);
   key('ArrowUp');

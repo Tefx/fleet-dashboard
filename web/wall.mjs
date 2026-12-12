@@ -206,6 +206,19 @@ function describe(p) {
   return p.stale ? ['Stale', 'warning'] : states[state(p)] || ['Unknown', 'muted'];
 }
 
+function signalRoute(signal, snapshot, nameFor) {
+  function label(id, fallback) {
+    const name = nameFor?.(id);
+    if (name) return name;
+    // Details can keep receiving signals while the network is off screen.
+    const actor = id && snapshot.cito?.actors?.find(a => a.id === id);
+    const panel = actor?.kind !== 'human' && actor?.panel_key &&
+      snapshot.panels.find(p => p.panel_key === actor.panel_key);
+    return panel?.callsign || actor?.label || fallback || 'Unknown';
+  }
+  return label(signal.fromActor, signal.from_label) + ' → ' + label(signal.toActor, signal.to_label);
+}
+
 function agentPreview(p, snapshot, { avatar, roleName, ico, markdown, focus }) {
   const card = node('aside', 'wside');
   if (!p) return card;
@@ -232,7 +245,7 @@ function agentPreview(p, snapshot, { avatar, roleName, ico, markdown, focus }) {
   else if (c && (c.unread_count || c.unread_count === null || focus.isCitoUncertain(c))) {
     const signal = records(c.signals).find(s => s.unread);
     card.append(section('Cito', join(focus.isCitoUncertain(c) ? 'Last known' : '', number(c.unread_count) + ' unread')));
-    if (signal) card.append(div('wcopy', (signal.from_label || 'Unknown') + ' → ' + (signal.to_label || 'Unknown'),
+    if (signal) card.append(div('wcopy', signalRoute(signal, snapshot),
       signal.text ? ' · ' : '', signal.text ? markdown.renderMarkdownInline(signal.text) : null));
   }
   if (!r && !n) {
@@ -345,6 +358,95 @@ function pulseView(snapshot, { widgets, markdown }, paint) {
   return view;
 }
 
+// A completion has a timestamp only if it was observed. A completed project
+// stays visible even when none of its phases finished during the time window.
+function projectRow(entry, showRecent, at, open, ico, compact) {
+  const { panel, plan, name, scope, recent, future, other, extra } = entry;
+  const { active, complete } = plan;
+  const issue = entry.observers.find(p => !p.stale && urgent(p));
+  const status = panel.stale ? 'Last known' : issue ? describe(issue)[0] :
+    complete ? 'Complete' : active?.status ? readable(active.status) : 'Open';
+  const owner = issue?.callsign || panel.callsign;
+  const tone = panel.stale ? 'warning' : issue ? describe(issue)[1] : complete ? 'good' : 'accent';
+  const tag = span('wstate w-' + tone,
+    ico(panel.stale ? 'WifiOff' : issue ? 'CircleAlert' : complete ? 'CircleCheck' : 'CircleDot'),
+    span('wcut', join(status, scope || owner)));
+  const identity = div('wcell', span('wstrong wcut', name || repo(panel)), tag);
+  const phase = active ? join(active.id, active.name) : complete ? 'All phases complete' : 'No current phase reported';
+  const done = active?.done ?? (complete ? plan.done_steps : plan.rem_done_steps);
+  const total = active?.total ?? (complete ? plan.total_steps : plan.rem_total_steps);
+  const counts = number(done) + ' / ' + number(total);
+  const metric = active && total > 0 && Number.isFinite(done) ?
+    div('wmeter wflex', progress(active), span('wnumber', counts)) :
+    dim(complete ? join(Number.isFinite(plan.total_phases) ? count(plan.total_phases, 'phase') : '',
+      Number.isFinite(total) ? count(total, 'step') : '') : Number.isFinite(total) ? counts + ' open steps' : '—');
+  const execution = div('wcell wcurrent', span('wcut', phase), metric);
+  let next;
+  if (complete) next = dim('—');
+  else if (future.length) {
+    const first = future[0];
+    next = div('wcell wnext', span('wcut', join(first.id, first.name)),
+      dim(join(Number.isFinite(first.total) ? count(first.total, 'step') : '', future.length > 1 ? '+' + (future.length - 1) + ' more' : '')));
+  } else if (other.length || extra) next = dim(count(other.length + extra, 'other open phase'));
+  else next = dim(active && plan.total_phases - plan.done_phases === 1 ? 'Final phase' : '—');
+  const last = recent[0];
+  const completed = last ? div('wcell', span('wcut w-good', join(last.id, last.name)),
+    dim(join(age((at - last.ts) / 1000), recent.length > 1 ? '+' + (recent.length - 1) + ' more' : ''))) : dim('—');
+  const item = button('wproject-row', () => open(entry), identity, execution,
+    compact ? null : next, showRecent ? completed : null);
+  item.setAttribute('aria-label', join(name, scope, owner, status, phase, active && counts,
+    future.length ? 'Next ' + join(future[0].id, future[0].name) : '', last && 'Recently completed ' + last.id));
+  return item;
+}
+
+// Keep urgent work, unread messages and fresh telemetry visible together.
+// The detailed views retain the complete observed signal and event feeds.
+function activityItems(snapshot, nameFor) {
+  const now = snapshot.generated_at_ms;
+  const alerts = [], updates = [];
+  const roster = new Map();
+  for (const p of snapshot.panels) {
+    roster.set(p.panel_key, p);
+    if (urgent(p) && !p.stale) {
+      const [status, tone] = describe(p);
+      alerts.push({ icon: 'CircleAlert', tone, name: join(title(p), status),
+        text: p.message || p.meta?.blocked_kind || p.detail?.intent || repo(p), age: age(p.age_sec) });
+    }
+  }
+  if (!omitted(snapshot, 'cito')) {
+    for (const s of records(snapshot.cito?.signals)) {
+      if (!s.unread && (!Number.isFinite(s.ts) || s.ts < now - 900000 || s.ts > now)) continue;
+      updates.push({ icon: s.unread ? 'Mail' : 'MessagesSquare', tone: s.unread ? 'violet' : 'muted',
+        unread: s.unread, name: signalRoute(s, snapshot, nameFor),
+        text: s.text || (s.unread ? 'Unread signal' : 'Cito signal'), ts: s.ts });
+    }
+  }
+  if (!omitted(snapshot, 'events')) {
+    for (const e of records(snapshot.events)) {
+      if (!Number.isFinite(e.ts) || e.ts < now - 900000 || e.ts > now) continue;
+      const p = roster.get(e.panel_key);
+      updates.push({ icon: 'Activity', tone: 'accent', name: e.actor || (p && title(p)) || 'Fleet',
+        text: join(e.action || e.text || readable(e.kind), e.reason), ts: e.ts });
+    }
+  }
+  updates.sort((a, b) => Number(Boolean(b.unread)) - Number(Boolean(a.unread)) || (b.ts || 0) - (a.ts || 0));
+  const shown = alerts.slice(0, 2).concat(updates.slice(0, 4), alerts.slice(2)).slice(0, 4);
+  const pulse = updates.find(item => item.icon === 'Activity');
+  if (pulse && !shown.includes(pulse)) shown[shown.length - 1] = pulse;
+  for (const p of snapshot.panels) {
+    if (shown.length >= 4) break;
+    if (p.stale) continue;
+    const child = children(p)[0], note = p.nunc?.slots?.[0]?.head;
+    if (child) shown.push({ icon: 'Workflow', tone: 'muted', name: join(title(p), 'Larva'),
+      text: join(child.persona, child.active_tool || child.phase || readable(child.status)), age: age(child.age_s) });
+    if (shown.length < 4 && note) shown.push({
+      icon: 'NotebookText', tone: 'muted', name: join(title(p), 'Nunc'), text: note });
+    if (shown.length < 4 && !child && !note && state(p) === 'working' && p.message) shown.push({
+      icon: 'CircleDot', tone: 'good', name: join(title(p), 'Working'), text: p.message, age: age(p.age_sec) });
+  }
+  return shown.map(item => ({ ...item, age: item.age || (Number.isFinite(item.ts) ? age((now - item.ts) / 1000) : '') }));
+}
+
 function brand() {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 32 32');
@@ -377,13 +479,20 @@ export function createWall(context) {
   const scroll = div('wscroll');
   const bar = div('wtabs wflex');
   const bench = div('wbench', bar, scroll);
-  const main = div('wmain', stage, bench);
+  const board = div('wboard');
+  const mapHeading = div('wsection-head wline');
+  const mapBody = div('wmap');
+  const network = div('wnetwork', mapHeading, mapBody);
+  const activity = div('wactivity');
+  const overview = div('woverview', board, network, activity);
+  const main = div('wmain', stage, overview);
   const footer = div('wfoot wline');
   const cito = div('wmesh');
   const clock = span('wtime');
   const mode = span('wmode wflex');
   const chips = div('wchips wflex');
-  const countPerPage = 6;
+  const summary = div('wsummary wflex');
+  const countPerPage = 9;
   const listeners = [];
   const on = (target, name, fn) => {
     target.addEventListener(name, fn);
@@ -401,7 +510,10 @@ export function createWall(context) {
   let snapshot = null, group = Object.keys(groups).includes(context.group) ? context.group : 'persona';
   let host = 'all', filter = 'all', page = 0, tab = 0, chip = 0, zone = 'stage';
   let rows = [], projects = [], selected, held = '', workKey = '', stageKey = '', tabsKey = '', chipsKey = '';
-  let ambientKey, sideKey;
+  let ambientKey, sideKey, boardKey, activityKey, mapKey, mapSize, mapView, summaryKey;
+  let entries = [];
+  let boardPage = 0, boardDeadline = Infinity;
+  const boardPages = () => Math.max(1, Math.ceil(entries.length / 10));
   let overlay = false, dialog = null, drawer = 0, quiet = false, dimmed = false;
   let connected = false, lost = false, auth = false, announced = false, destroyed = false;
   let lastNotice = -Infinity;
@@ -416,27 +528,14 @@ export function createWall(context) {
   const planKey = p => planTools.planKey(p);
   function tracked() {
     const own = projects.find(p => planKey(p) === planKey(selected));
-    const livePlan = p => p && !p.stale && !planFor(p).complete;
-    return projects.find(p => planKey(p) === held) || (livePlan(own) && own) ||
-      projects.find(livePlan) || own || projects[0];
-  }
-
-  function projectList() {
-    const unique = new Map();
-    for (const p of rows) {
-      const id = planKey(p);
-      if (!id) continue;
-      const first = unique.get(id);
-      if (!first) unique.set(id, p);
-      else if (context.model) unique.set(id, context.model.preferredPlan([first, p]));
-      else if (first.stale && !p.stale) unique.set(id, p);
-    }
-    return [...unique.values()];
+    return projects.find(p => planKey(p) === held) || own || projects[0];
   }
 
   function rebuild() {
     rows = wallRows(snapshot, group, filter, host, unread, lost || focus.isCitoUncertain(snapshot.cito));
-    projects = projectList();
+    // Filtering an agent must never hide a project or a fleet-wide alarm.
+    entries = context.board.projects(snapshot.panels, planTools, recentFor);
+    projects = entries.map(entry => entry.panel);
     if (!projects.some(p => planKey(p) === held)) held = '';
   }
 
@@ -488,8 +587,16 @@ export function createWall(context) {
     mat.style.transform = 'translate(' + result.shift[0] + 'px,' + result.shift[1] + 'px)';
     setPower(dimmed);
     clearTimeout(timer);
-    if (!document.hidden && !lost && Number.isFinite(result.nextAt)) {
-      timer = setTimeout(() => refresh(), Math.max(1, Math.ceil(result.nextAt - now())));
+    // Only fleets too large for both columns need an independent page turn.
+    boardPage %= boardPages();
+    if (boardPages() === 1 || pinned() || overlay || document.hidden || !live() || quiet) boardDeadline = Infinity;
+    else if (boardDeadline === Infinity || now() >= boardDeadline) {
+      if (boardDeadline !== Infinity) boardPage = (boardPage + 1) % boardPages();
+      boardDeadline = now() + 20000;
+    }
+    const nextAt = Math.min(boardDeadline, result.nextAt);
+    if (!document.hidden && !lost && Number.isFinite(nextAt)) {
+      timer = setTimeout(() => refresh(), Math.max(1, Math.ceil(nextAt - now())));
     }
   }
 
@@ -673,7 +780,20 @@ export function createWall(context) {
         tf.mode === 'auto_preempt' ? 'Attention' : 'Auto';
     if (mode.textContent !== text) {
       replace(mode, ico(!live() ? 'WifiOff' : tf.paused ? 'Pause' : 'Radio'), span('', text));
-      mode.className = 'wmode wflex w-' + (!live() ? 'warning' : pinned() ? 'accent' : 'good');
+      mode.className = 'wmode wflex w-' + (!live() || tf.mode === 'auto_preempt' ? 'warning' : pinned() ? 'accent' : 'good');
+    }
+    const reachable = snapshot.hosts.filter(h => h.reachable && !h.stale).length;
+    const total = snapshot.hosts.length;
+    const metrics = [['Server', 'Hosts', total ? reachable + '/' + total : '—', reachable !== total]];
+    const runCount = snapshot.panels.reduce((sum, p) => sum + runs(p), 0);
+    const slots = snapshot.panels.reduce((sum, p) => sum + memory(p), 0);
+    if (runCount || snapshot.panels.some(p => p.meta?.larva)) metrics.push(['Workflow', 'Larva', number(runCount)]);
+    if (slots || snapshot.panels.some(p => p.nunc)) metrics.push(['NotebookText', 'Nunc', number(slots)]);
+    const summaryNext = JSON.stringify(metrics);
+    if (summaryNext !== summaryKey) {
+      summaryKey = summaryNext;
+      replace(summary, ...metrics.map(([icon, label, count, problem]) =>
+        span('wflex' + (problem ? ' w-warning' : ''), ico(icon), label, span('wmetric', count))));
     }
     clock.textContent = time(Date.now()).slice(0, 5);
   }
@@ -703,7 +823,10 @@ export function createWall(context) {
       };
       const navigation = flex(pageButton(-1, !page), (page + 1) + ' / ' + Math.max(1, Math.ceil(rows.length / countPerPage)),
         pageButton(1, start + countPerPage >= rows.length));
-      const heading = div('wline wstage-top', node('h2', '', 'Agents', dim('  ' + rows.length)), navigation);
+      const heading = div('wline wstage-top', node('h2', '', 'Agents', dim('  ' + rows.length)),
+        rows.length > countPerPage ? navigation : dim(items.filter(item => item[3] === 'Working').length + ' working'));
+      stage.style.gridTemplateRows = 'var(--wheading) repeat(' + Math.max(items.length, 7) + ', minmax(0, 1fr))';
+      stage.classList.toggle('wdense', items.length === countPerPage);
       const nodes = items.map(([, name, , status, tone, note, metric], local) => {
         const i = start + local;
         return button('wrow wflex', () => {
@@ -724,6 +847,122 @@ export function createWall(context) {
       if (pressed) active = row;
     });
     return active;
+  }
+
+  function openPlan(entry) {
+    held = entry.key;
+    const agent = rows.find(p => planKey(p) === held);
+    if (agent) selected = agent;
+    work(0);
+  }
+
+  function plansOverview() {
+    const start = page => Math.ceil(page * entries.length / boardPages());
+    const offset = start(boardPage);
+    const shown = entries.slice(offset, start(boardPage + 1));
+    const compact = entries.length > 5;
+    const at = snapshot.generated_at_ms;
+    const hasRecent = !compact && shown.some(entry => entry.recent.length);
+    const fallback = !entries.length ? snapshot.panels.filter(p => !p.stale && state(p) !== 'idle').slice(0, 4) : [];
+    const next = JSON.stringify([entries.length, snapshot.bootstrapping, omitted(snapshot, 'plan'),
+      shown.map(({ key, name, scope, panel, observers, plan, recent, future, other, extra }) => [key, name, scope, panel.stale,
+        observers.map(p => [p.callsign, state(p), p.stale]),
+        plan.complete, plan.active?.id, plan.active?.name, plan.active?.status, plan.active?.done, plan.active?.total, plan.active?.claimed,
+        plan.total_phases, plan.done_phases, plan.done_steps, plan.total_steps, plan.rem_done_steps, plan.rem_total_steps,
+        recent[0], recent.length, recent.length ? age((at - recent[0].ts) / 1000) : '', future[0], future.length,
+        other.length, extra]), fallback.map(p => [title(p), p.message, state(p), repo(p)])]);
+    if (next === boardKey) return;
+    boardKey = next;
+    overview.classList.toggle('wcompact', (shown.length || fallback.length) < 3);
+    board.classList.toggle('wrecent', hasRecent);
+    const lines = compact ? Math.ceil(shown.length / 2) : shown.length || fallback.length;
+    board.classList.toggle('wbanks', compact);
+    board.classList.toggle('wfull', lines >= 5);
+    board.style.gridTemplateRows = 'var(--wheading) repeat(' + Math.max(lines, 2) + ', minmax(0, 1fr))';
+    if (!entries.length) {
+      const label = snapshot.bootstrapping ? 'Connecting to Fleet…' : 'No active sessions';
+      replace(board, div('wsection-head wline', node('h2', '', 'Sessions'), omitted(snapshot, 'plan') ? dim('Plans omitted') : null),
+        ...(fallback.length ? fallback.map(p => div('wsession wflex', span('wstrong wcut', title(p)),
+          span('wstate w-' + describe(p)[1], describe(p)[0]),
+          span('wcut wdim', p.message ? markdown.renderMarkdownInline(p.message) : repo(p)))) : [dim(label)]));
+      return;
+    }
+    const total = boardPages() > 1 ? (offset + 1) + '–' + (offset + shown.length) + ' / ' + entries.length : entries.length;
+    const label = node('h2', '', 'Vectl', dim('  ' + total));
+    const heading = compact ? div('wsection-head wline', label, dim('Current phases')) :
+      div('wsection-head wproject-head', label, dim('Current phase'), dim('Up next'), hasRecent ? dim('Finished · 15m') : null);
+    replace(board, heading, ...shown.map(entry => projectRow(entry, hasRecent, at, openPlan, ico, compact)));
+  }
+
+  function networkOverview() {
+    const c = snapshot.cito;
+    const actors = records(c?.actors);
+    const routes = records(c?.routes);
+    const unavailable = omitted(snapshot, 'cito');
+    const stale = !live() || focus.isCitoUncertain(c);
+    const hasNetwork = !unavailable && (actors.length || routes.length);
+    const next = hasNetwork ? JSON.stringify([actors, routes, c.panel_bindings, c.unread_count,
+      c.topology_counts, stale, dark, snapshot.panels.map(p => [p.panel_key, p.meta?.persona, p.callsign,
+        p.portraitVariant, p.display_state, p.stale])]) : null;
+    if (!hasNetwork) {
+      mapKey = mapSize = mapView = null;
+      replace(mapHeading, node('h2', '', 'Hosts'), unavailable ? dim('Cito omitted') :
+        c?.unread_count ? span('w-violet', c.unread_count + ' unread') : null);
+      const hosts = snapshot.hosts.slice(0, 4).map(h => div('wquick-host wline', span('wcut', h.host_id),
+        !h.reachable || h.stale ? span('w-warning', h.stale ? 'Stale' : 'Offline') :
+          dim(join('CPU ' + number(h.sys?.cpu_pct, '%'), 'RAM ' + number(h.sys?.mem_pct, '%')))));
+      replace(mapBody, ...(hosts.length ? hosts : [dim('Waiting for host inventory…')]));
+      return;
+    }
+    if (next !== mapKey) {
+      mapKey = next;
+      mapSize = null;
+      const info = join(count(actors.length, 'actor'), count(routes.length, 'route'),
+        c.topology_counts?.omitted_active_routes ? '+' + c.topology_counts.omitted_active_routes + ' omitted' : '');
+      replace(mapHeading, node('h2', '', 'Cito'), dim(info), stale ? span('w-warning', 'Last known') :
+        c.unread_count === null ? dim('Unread unknown') : c.unread_count ? span('w-violet', c.unread_count + ' unread') : null);
+      mapView = context.network.createNetwork({ cito: stale ? { ...c, stale } : c, panels: snapshot.panels,
+        ui: context.ui, avatar, compact: true, tv: true });
+      replace(mapBody, mapView);
+    }
+    const size = mapBody.clientWidth + '/' + mapBody.clientHeight;
+    if (mapSize !== size) {
+      mapSize = size;
+      mapView.draw();
+    }
+  }
+
+  function activityOverview() {
+    const items = activityItems(snapshot, mapView?.nameFor);
+    const status = !live() ? 'Last known' : omitted(snapshot, 'events') ? 'Events omitted' : 'Latest';
+    const next = JSON.stringify([items, status]);
+    if (next === activityKey) return;
+    activityKey = next;
+    const heading = div('wsection-head wline', node('h2', '', 'Activity'), dim(status));
+    const lines = items.map(item => div('wupdate wflex', span('wflex w-' + item.tone, ico(item.icon)),
+      div('wfill', line(span('wcut wstrong', item.name), dim(item.age)),
+        div('wcut wcopy', markdown.renderMarkdownInline(item.text)))));
+    replace(activity, heading, ...(lines.length ? lines : [dim('No recent activity observed')]));
+  }
+
+  function present() {
+    const home = zone !== 'work';
+    main.classList.toggle('overview', home);
+    if (home) {
+      if (!overview.parentNode) {
+        main.querySelector('.wside')?.remove();
+        bench.replaceWith(overview);
+        main.classList.remove('wsolo');
+        mapSize = null;
+        workKey = '';
+      }
+      plansOverview();
+      networkOverview();
+      activityOverview();
+    } else {
+      if (!bench.parentNode) overview.replaceWith(bench);
+      workbench();
+    }
   }
 
   function cues() {
@@ -795,7 +1034,8 @@ export function createWall(context) {
   function hints() {
     const pairs = zone === 'top' ? [['← →', 'Control'], ['OK', 'Change'], ['↓', rows.length ? 'Agents' : 'Hosts']] :
       zone === 'work' ? [['↑ ↓', 'Scroll'], ['→', 'Next view'], ['OK', !tab && projects.length > 1 ? 'Switch plan' : 'Next view'], ['←', 'Agents']] :
-      [['↑ ↓', 'Select'], ['→', 'Details'], ['OK', tf.paused ? 'Resume' : 'Pause'], ['CH ±', 'Page']];
+      [['↑ ↓', 'Select'], ['→', 'Details'], ['OK', tf.paused ? 'Resume' : 'Pause']];
+    if (zone === 'stage' && rows.length > countPerPage) pairs.push(['CH ±', 'Page']);
     if (zone === 'stage' && at() === 0) pairs.unshift(['↑', 'Controls']);
     pairs.push(['Back', zone !== 'stage' && rows.length ? 'Return' : pinned() ? 'Auto' : embedded ? 'Exit' : 'Desktop']);
     const keys = quiet ? dim('Press any direction to wake') :
@@ -829,7 +1069,7 @@ export function createWall(context) {
       ambientKey = undefined;
       if (!main.parentNode) replace(mat, head, main, footer);
       const row = roster();
-      workbench();
+      present();
       const target = zone === 'work' ? bench : zone === 'top' ? chips.children[chip] : row;
       mark(pinned() ? target || chips.children[0] : null);
     }
@@ -886,7 +1126,7 @@ export function createWall(context) {
   const logo = embedded ? div('wbrand wflex', brand(), 'Fleet') : button('wbrand wflex', context.exit, brand(), 'Fleet');
   if (!embedded) logo.setAttribute('aria-label', 'Return to desktop');
   mode.setAttribute('role', 'status');
-  head.append(logo, chips, div('wstatus wflex', mode, clock));
+  head.append(logo, chips, summary, div('wstatus wflex', mode, clock));
   bench.tabIndex = -1;
   bench.setAttribute('role', 'region');
   stage.setAttribute('aria-label', 'Agents');

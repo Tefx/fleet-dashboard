@@ -19,6 +19,9 @@ async function boot() {
     persona,
     personas,
     planTools,
+    board,
+    network,
+    overview,
     view,
     insights,
     plans,
@@ -34,6 +37,9 @@ async function boot() {
     import('/api/persona.mjs' + query),
     load('personas'),
     import('/api/plan-history.mjs' + query),
+    !guide && load('board'),
+    !guide && load('network'),
+    !tv && !guide && load('overview'),
     load(tv ? 'wall' : guide ? 'guide' : 'dashboard'),
     !tv && !guide && load('insights'),
     !tv && !guide && load('plan-view'),
@@ -86,6 +92,8 @@ async function boot() {
   });
   root.textContent = '';
   const common = {
+    board,
+    network,
     root,
     params,
     ui,
@@ -112,7 +120,7 @@ async function boot() {
   else if (guide) {
     const cleanup = view.mountGuide({ ...common, panels: () => snapshot?.panels || [] });
     surface = { update() {}, destroy: cleanup };
-  } else surface = view.createDashboard({ ...common, feed, navigate, insights, plans, workbench });
+  } else surface = view.createDashboard({ ...common, feed, navigate, overview, insights, plans, workbench });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) history.clear();
     feed.connect();

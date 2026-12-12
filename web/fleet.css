@@ -125,24 +125,10 @@ details[open]>summary .caret{transform:rotate(180deg)}
 .mesh.collapsed{height:46px}
 .mesh-head{height:46px;flex:none}
 .mesh-head .icon-btn{width:26px;height:26px}
-.map{position:relative;flex:1;min-height:0;border-radius:8px;background-image:radial-gradient(var(--dots) .8px,transparent 1px);background-size:12px 12px}
-.net{position:absolute;top:0;left:0;pointer-events:none}
-.node{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center}
-.vertex{border:1px solid var(--border);background:var(--bg);padding:5px;border-radius:50%;display:grid;place-items:center}
-.node-title{font-size:11.5px;font-weight:520;letter-spacing:-.01em;position:absolute;top:100%;margin-top:1px;line-height:17px;background:var(--bg);padding:0 3px;color:var(--fg2)}
-.main-node .vertex,.node:hover .vertex,.chosen .vertex{outline:1.5px solid var(--primary);background:var(--tint);border-color:var(--tint)}
-.main-node .node-title,.chosen .node-title{color:var(--accent);font-weight:620}
-.packet{position:absolute;border:1px solid var(--line);background:var(--bg);transform:translate(-50%,-50%);font-size:11px;line-height:16px;border-radius:8px;padding:0 4px;display:flex;gap:3px;align-items:center;color:var(--muted);font-weight:600}
-.packet.hot{color:var(--accent);background:var(--tint);border-color:var(--tint)}
-.packet:hover{outline:1px solid var(--primary)}
 .latest{height:42px;flex:none;gap:10px;font-size:12px;color:var(--muted);white-space:nowrap;width:100%}
 .new{display:block;width:6px;height:6px;border-radius:50%;background:var(--primary);flex:none}
 .signal-names{gap:6px;font-weight:550;flex:none;color:var(--fg2)}
 .latest .msg-body{text-overflow:ellipsis;overflow:hidden;flex:1}
-.large-map{height:215px;margin-top:15px}
-.large-map .node-title{font-size:13px}
-.route-list{display:none}
-.route{min-height:44px;width:100%;font-size:13px}
 .signal{padding:13px 0;border-bottom:1px solid var(--line)}
 .signal .msg-body{display:block;margin-top:6px;color:var(--fg2)}
 .filter-tag{color:var(--accent);background:var(--tint);padding:5px 10px;border-radius:5px}
@@ -422,12 +408,8 @@ button:hover{color:var(--accent)}button:disabled{opacity:.55}
 .phase{gap:6px}
 .disclosure .sub{white-space:nowrap}
 section .title{font-weight:640}
-.signals .large-map{height:clamp(240px,29vh,340px)}
 .signals .section,.all-hosts .section,.dir .section{padding:20px 0}
 .section .subhead{margin:0}
-.signals .route-list{display:flex;flex-wrap:wrap;padding-top:12px;gap:7px}
-.signals .route{width:auto;font-size:12px;gap:8px;min-height:29px;padding:3px 8px;background:var(--soft);border-radius:6px}
-.signals .route .gap{gap:5px}
 .signals .filter-tag{margin-top:14px;font-size:13px}
 .rail .host-card>.stack{flex:none}
 .all-hosts .small{flex-wrap:wrap;gap:9px}
@@ -603,8 +585,6 @@ section .title{font-weight:640}
  .peer{font-size:13px}
  .key-line .plain-link .icon{display:none}
  .controls .freeze{display:none}
- .map .node-title{font-size:11px}
- .map .vertex{padding:3px}
  .all-hosts .specs{grid-template-columns:1fr 1fr}
  .profile h2{font-size:22px}
  .profile .hero{width:55px;height:55px}
@@ -783,35 +763,11 @@ section .title{font-weight:640}
 .aux-dot.muted{background:none;border:1px solid currentColor}
 .aux-inbox{grid-template-columns:24px minmax(46px,18%) minmax(0,1fr) auto}
 .aux-inbox strong{font-weight:550}
-.signals .aux-map{margin:14px 0 0}
-.aux-map .node{z-index:2;border-radius:50%;min-width:40px;min-height:40px;justify-content:center}
-.aux-map .node-title{top:calc(100% - 2px);max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:18px;border-radius:3px}
-.aux-map .packet{line-height:20px;min-width:23px;justify-content:center;gap:3px;padding:0 4px;border-radius:7px}
-.aux-map .packet:before{content:'';position:absolute;left:-4px;right:-4px;top:-6px;bottom:-6px}
-.aux-map .packet:hover,.aux-map .packet[aria-pressed=true]{outline:1px solid var(--accent);outline-offset:0}
-.aux-map .packet[aria-pressed=true],.aux-map .packet[aria-pressed=true] .accent{background:var(--accent);color:var(--bg)}
-.aux-map .node:focus,.aux-map .packet:focus,.signals .route:focus{outline:2px solid var(--focus);outline-offset:3px}
-.aux-map .node.chosen .vertex{border-color:var(--primary);outline-width:2px}
-.aux-map.stale .packet{color:var(--muted);background:var(--bg)}
-.aux-map.stale .packet .accent{color:inherit}
-.aux-map.stale .packet[aria-pressed=true]{color:var(--accent)}
 .mesh-head button,.aux-ledger-head button,.aux-scope,.aux-view-agents{min-height:32px}
-.mesh .aux-map{min-height:90px}
-.mesh .aux-routes{display:flex;flex-wrap:wrap;gap:4px;overflow:auto;min-height:0}
-.mesh .aux-routes .route{font-size:12px;width:auto;min-height:30px}
 .mesh .latest:hover,.aux-person:hover{color:var(--accent)}
 .mesh .latest .signal-names{max-width:58%;overflow:hidden}
 .mesh .latest .signal-names>span{overflow:hidden;text-overflow:ellipsis}
 .mesh .aux-expand{min-width:30px;min-height:30px}
-.mesh .aux-map .vertex{padding:3px}
-.mesh .aux-map .node{min-height:32px;min-width:32px}
-.mesh .aux-map .packet{line-height:16px}
-.mesh .aux-map .node-title{font-size:11px}
-.signals .aux-routes{gap:6px;padding-top:12px}
-.signals .route{min-height:32px;max-width:100%;font-size:12.5px;padding:4px 9px}
-.signals .route:hover,.signals .route[aria-pressed=true]{color:var(--accent);background:var(--tint)}
-.signals .route[aria-pressed=true]{outline:1px solid var(--route)}
-.signals .route>.accent{flex:none}
 .signals .aux-ledger{border:0;padding-bottom:4px;scroll-margin-top:4px}
 .aux-ledger-head{gap:8px;flex-wrap:wrap}
 .aux-ledger .filter-tag{max-width:100%;margin:6px 0;padding:5px 8px}
@@ -857,14 +813,9 @@ section .title{font-weight:640}
 .aux-marker:after{content:'';position:absolute;width:7px;height:7px;top:-2px;left:-3px;border-radius:50%;background:var(--ink)}
 @media(min-width:1024px) and (max-width:1190px){
  .all-hosts .specs{grid-template-columns:1fr 1fr}
- .mesh .aux-map .pilot{width:20px;height:20px}
- .mesh .aux-map .node-title{font-size:10px}
 }
 @media(max-width:1023px),(pointer:coarse){
- .signals .aux-routes{gap:6px}
- .signals .route,.aux-ledger .filter-tag,.aux-view-agents,.aux-unread,.aux-inbox,.aux-scope,.aux-now,.aux-signal-head .aux-person{min-height:44px}
- .aux-map .packet:before{top:-11px;bottom:-11px;left:-5px;right:-5px}
- .aux-map .node{min-width:44px;min-height:44px}
+ .aux-ledger .filter-tag,.aux-view-agents,.aux-unread,.aux-inbox,.aux-scope,.aux-now,.aux-signal-head .aux-person{min-height:44px}
  .aux-signal-head .signal-names{gap:8px}
  .aux-reading{min-height:44px;font-size:12.5px;gap:7px}
  .aux-reading .cpu:before,.aux-reading .ram:before{width:11px;margin-right:4px}
@@ -872,12 +823,7 @@ section .title{font-weight:640}
  .aux-ledger .signal .msg-body{margin:0}
 }
 @media(max-width:650px){
- .signals .large-map{height:218px}
- .signals .route{font-size:12px;padding:5px 8px}
- .signals .route .gap{gap:4px}
- .signals .aux-routes{padding-top:8px}
  .signals .section{padding:14px 0}
- .aux-map .node-title{font-size:11.5px;max-width:69px;top:calc(100% - 6px)}
  .aux-signal-head .mono{font-size:11px}
  .aux-signal-head>.flex:last-child{gap:6px}
  .aux-pulse .pulse-row{gap:8px;font-size:13px}
@@ -885,20 +831,9 @@ section .title{font-weight:640}
  .aux-pulse-cap,.aux-pulse-cap .mono{font-size:11px}
 }
 @media(max-width:365px){
- .signals .large-map{display:none}
- .signals .aux-routes{display:grid;grid-template-columns:1fr}
- .signals .route{width:100%;font-size:13px}
  .aux-reading .cpu:before,.aux-reading .ram:before{display:none}
 }
-.tv .aux-pulse .pulse-row,.tv .signal,.tv .signals .route,.tv .aux-reading,.tv .aux-map .node-title,.tv .aux-note{font-size:clamp(13px,.95vw,32px)}
-.tv .aux-map .node-title{line-height:1.25}
-.tv .aux-map .pilot{width:clamp(21px,1.72vw,56px);height:auto}
-.tv .mesh .aux-map{min-height:0}
-.tv .mesh .aux-map .packet{font-size:clamp(11px,.72vw,24px);line-height:1.4}
-@media(min-width:1024px) and (max-height:720px){
- .mesh .aux-map .pilot{width:19px;height:19px}
- .mesh .aux-map .node-title{font-size:10.5px;line-height:13px}
-}
+.tv .aux-pulse .pulse-row,.tv .signal,.tv .aux-reading,.tv .aux-note{font-size:clamp(13px,.95vw,32px)}
 
 
 /* The directory replaces the small roster when there is room for both the table and the inspector. */

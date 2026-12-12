@@ -4,22 +4,25 @@ Fleet Dashboard monitors Pi coding agents in Rex terminal sessions across explic
 
 ## Dashboard
 
-Run the [native hub](#run-natively) or [Linux container](#single-container-deployment-on-linux), then open <http://localhost:4790/>. The default view shows Vectl when a project reports a plan and opens Agents when no plan is available. On wide screens, select an agent to inspect its session alongside the project. Below 1024 CSS pixels, use the bottom tabs to switch views and the activity button at the top for Pulse.
+Run the [native hub](#run-natively) or [Linux container](#single-container-deployment-on-linux), then open <http://localhost:4790/>. **Overview** puts Vectl projects, the Cito network and recent activity together. Select a project to check its open steps in place. Use the arrow at the end of the row for the full Vectl view. Select an agent, then its profile for the full inspector. Select a signal to expand its text in place. Below 1024 CSS pixels, use **Home** to return to Overview and the activity button at the top for Pulse.
 
 | Path on the hub | What you can do |
 | --- | --- |
-| `/` or `/?view=plan` | Follow a Vectl project, pin it while inspecting other sessions, and open a step to see its prerequisites and reported direct dependents. The info button reveals totals and the source directory. |
+| `/` or `/?view=overview` | Compare what just finished, what's in progress and what's next across projects. Sessions reporting the same project in the same working directory on one host share a row. |
+| `/?view=plan` | Follow one Vectl project. Pin it while inspecting other sessions, or open a step to see its prerequisites and reported direct dependents. The info button reveals totals and the source directory. |
 | `/?view=stage` | Search agents, filter by host or state, and expand Standby. Persona is the default grouping. Other `group` values are `urgency`, `session`, `host`, `mission` and `priority` (flat list). |
 | `/?view=inspect` | Open Inspect on narrow screens. On desktop, the inspector sits beside the central view. |
-| `/?view=cito` | Inspect peer routes and signal previews, including unread messages. |
+| `/?view=cito` | Select a peer or route to filter signal previews. Select it again to clear the filter. Use **Unread only** to focus on unread messages. |
 | `/?view=hosts` and `/?view=pulse` | Check machine load, CPU and RAM history, or review recent fleet events. |
 | `/?view=crew` | Open the Persona guide, compare portraits at different sizes and try the recognition test. Preview controls affect only the guide. |
 | `/?mode=tv` | Open the [remote-controlled wallboard](#tv-kiosk-and-tailnet-access). |
 | `/classic.html` | Open the classic dashboard. Use `/classic.html?mode=tv` for its wallboard. |
 
-Press `/` to search, `g` to group when the roster is visible, `j` or `k` to move through agents, `l` to show or hide locked steps and `Esc` to back out. Use **Pause** to freeze browser updates. A blocked session shows its question and Rex location. Copy the location and respond in Rex.
+Press `/` to search, `g` to group when the roster is visible, `j` or `k` to move through agents, `l` to show or hide locked steps in Vectl and `Esc` to clear a filter or back out of details. Use **Pause** to freeze browser updates. A blocked session shows its question and Rex location. Copy the location and respond in Rex.
 
-The **Recently completed** section lists phase transitions Fleet observed in the last 15 minutes. Switch to five minutes with the window control or `/?minutes=5`. The hub keeps these observations in memory and can share them with newly connected browsers. Times reflect when Fleet saw the change. A phase already complete on first observation has no inferred timestamp. The step increment links to matching Pulse events and counts a shared project once across reporting sessions. Vectl counts skipped steps as done. The current phase shows unfinished steps, including locked steps and their dependencies. Other open phases are identified separately if their order relative to the current phase is unclear.
+In the **Cito network**, arrows show the direction of traffic. Heavier lines mark unread traffic and dashed lines indicate last known routes. Use the arrow keys to move between peers and routes, then press `Enter` or `Space` to select.
+
+In Vectl detail, **Recently completed** lists phase transitions Fleet observed in the last 15 minutes. Switch to five minutes with the window control or open `/?view=plan&minutes=5`. The hub keeps these observations in memory and can share them with newly connected browsers. Times reflect when Fleet saw the change. A phase already complete on first observation has no inferred timestamp. The step increment links to matching Pulse events and counts a shared project once across reporting sessions. Vectl counts skipped steps as done. The current phase shows unfinished steps, including locked steps and their dependencies. Other open phases are identified separately if their order relative to the current phase is unclear.
 
 The dashboard defaults to light and standalone TV to dark. A saved preference or an explicit `?theme=light` or `?theme=dark` overrides the default. Both use system fonts and local assets. The classic view retains the paper and obsidian themes, pixel sprites, companion rows, Stage and Workbench layout, Cito mesh and signal ledger described in [the classic design specification](docs/DESIGN.md).
 
@@ -119,7 +122,9 @@ On macOS and Linux, a native hub can replace a verified older-version fleet hub 
 
 ## TV, kiosk, and Tailnet access
 
-The wallboard rotates through active agents every 12 seconds and gives urgent sessions priority every 10 seconds. Selecting an agent pins it for 90 seconds of inactivity. Pause holds the selection until you resume. After three minutes of verified inactivity, an unpinned wallboard shows resting characters. It dims after ten minutes. Missing inventory, stale telemetry, active or waiting sessions, and unread or uncertain Cito data prevent these idle transitions. A small periodic position shift reduces burn-in.
+The wallboard keeps **Overview** visible as the selected agent changes. For up to five Vectl projects it shows current progress, upcoming phases and completions observed in the last 15 minutes. Six to ten projects fit in two columns. Larger sets rotate through pages every 20 seconds while live and unpinned. The Cito network sits beside urgent sessions, unread signals and recent activity. When plans or network data are absent, it shows sessions or hosts in their place. Group, Show and Host affect only the roster.
+
+Selection rotates through active agents every 12 seconds and prioritizes urgent sessions every 10 seconds. Selecting an agent pins it for 90 seconds of inactivity. Pause holds the selection until you resume. After three minutes of verified inactivity, an unpinned wallboard shows resting characters. It dims after ten minutes. Missing inventory, stale telemetry, active or waiting sessions, and unread or uncertain Cito data prevent these idle transitions. A small periodic position shift reduces burn-in.
 
 - **Samsung The Frame (browser):** In Samsung Internet, open `http://workstation.local:4790/?mode=tv` (replace the hostname with the hub's LAN address or name). No app sideload is required.
 - **Samsung The Frame (Tizen app):** The standalone `deploy/tizen/` wrapper targets `tv-samsung` 6.5+. It uses classic scripts and loads the dashboard in an iframe. From a source checkout, use `deploy/tizen/build-wgt.sh` to stage the app or build a signed `.wgt` with a Tizen signing profile. The build generates the PNG launcher icon and splash. See [the sideload guide](deploy/tizen/README.md); the wrapper is not part of the npm package.
@@ -134,13 +139,13 @@ For LAN access, bind to the hub's LAN IP with `--bind`; the default loopback lis
 
 | Remote | Action |
 | --- | --- |
-| Up / Down | Select an agent across page boundaries. Up from the first agent reaches the top controls. |
-| Right | Open Vectl, then cycle Inspect, Cito, Pulse and Hosts. Up / Down scrolls details. Left returns to agents. |
-| OK | On an agent, pause or resume rotation. In Vectl, switch projects when several are available. Otherwise advance to the next detail view. |
+| Up / Down | Select an agent across pages of nine. Up from the first agent reaches the top controls. In a detail view, scroll the content. |
+| Right / Left | From an agent, Right opens Vectl. Press Right again to cycle through Inspect, Cito, Pulse and Hosts. Left restores Overview. |
+| OK | On an agent, pause or resume rotation. In Vectl, cycle through all projects when several are available. Otherwise, advance to the next detail view. |
 | Channel + / − | Select the first row on the previous or next page without wrapping. A keyboard can use Page Up / Page Down. |
-| Play/Pause | Toggle rotation from any main view. Live telemetry continues. |
+| Play/Pause or `Space` | Toggle rotation from any main view. Live telemetry continues. |
 | Top controls | Left / Right selects Group, Show, Host or Setup (Display in a browser). OK changes the value. Down returns to agents. Tools or `F2` opens settings directly. |
-| Back | Close an overlay, return to agents, then release the pin or pause. At the root, Tizen offers Stay or Exit to TV. A standalone browser returns to the dashboard. |
+| Back or `Esc` | Close an overlay, return to Overview, then release the pin or pause. At the root, Tizen offers Stay or Exit to TV. A standalone browser returns to the dashboard. |
 
 Tizen saves the theme on the TV across hub changes. **Screen Awake** supports **Smart**, **Always On** and **System Default**. Smart lets the system screensaver run once the display dims. In standalone browser TV mode, press `T` to switch themes.
 

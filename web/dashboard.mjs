@@ -18,6 +18,9 @@ export function createDashboard({
   feed,
   navigate,
   insights,
+  overview,
+  board,
+  network,
   plans,
   workbench,
 }) {
@@ -67,7 +70,9 @@ export function createDashboard({
     connection: {},
     selected: null,
     narrow: innerWidth < 1024,
-    view: params.get('view') || 'plan',
+    view: params.get('view') || 'overview',
+    expanded: false,
+    previewKey: null,
     route: null,
     unreadOnly: false,
     onlyPlan: false,
@@ -399,7 +404,7 @@ export function createDashboard({
     requestAnimationFrame(() => {
       painting = false;
       document.querySelectorAll('canvas.spark').forEach(spark);
-      document.querySelectorAll('.map').forEach((n) => n.draw());
+      document.querySelectorAll('.fleet-network').forEach((n) => n.draw());
     });
   }
 
@@ -514,6 +519,7 @@ export function createDashboard({
   }
 
   const views = {
+    overview: ['Overview', 'Home'],
     plan: ['Vectl', 'ListTree'],
     stage: ['Agents', 'UsersRound'],
     inspect: ['Inspect', 'ScanEye'],
@@ -521,7 +527,7 @@ export function createDashboard({
     hosts: ['Hosts', 'Server'],
     pulse: ['Pulse', 'Activity'],
   };
-  if (!Object.prototype.hasOwnProperty.call(views, state.view)) state.view = 'plan';
+  if (!Object.prototype.hasOwnProperty.call(views, state.view)) state.view = 'overview';
   const appbar = el('header', 'appbar'),
     main = el('main', 'workspace'),
     nav = el('nav', 'topnav'),
@@ -559,6 +565,8 @@ export function createDashboard({
       state.unreadOnly = false;
     }
     if (next === 'inspect' && !state.narrow) next = 'plan';
+    state.expanded = false;
+    state.previewKey = null;
     state.view = next;
     rerender();
     detail.scrollTop = pos.get(detailKey()) || 0;
@@ -631,8 +639,8 @@ export function createDashboard({
   const folded = (id) => !state.q.trim() && folds.has(id);
   function partition(rows) {
     const m = new Map(),
-      rest = rows.filter(reserve);
-    for (const p of rows.filter((p) => !reserve(p))) {
+      rest = state.view === 'overview' ? [] : rows.filter(reserve);
+    for (const p of rows.filter((p) => state.view === 'overview' || !reserve(p))) {
       const [key, name] = grouping(p),
         id = foldKey(p);
       if (!m.has(id)) m.set(id, [name, [], id, key]);
@@ -812,6 +820,8 @@ export function createDashboard({
 
   const navigationKeys = [
     'view',
+    'expanded',
+    'previewKey',
     'focusedStep',
     'lockedProject',
     'filter',
@@ -839,7 +849,7 @@ export function createDashboard({
   function back() {
     const old = backStack.pop();
     if (!old) {
-      if (state.view !== 'plan') show('plan');
+      if (state.view !== 'plan') show('overview');
       else if (state.focusedStep) {
         state.focusedStep = '';
         rerender();
@@ -894,8 +904,9 @@ export function createDashboard({
     show('plan');
     side.scrollTop = detail.scrollTop = 0;
   }
-  function pick(p, auto = false) {
+  function pick(p, auto = false, previewKey = null) {
     if (!p) return;
+    state.previewKey = previewKey;
     const old = state.selected;
     if (state.narrow && !auto && state.view !== 'inspect') remember();
     if (!auto) {
@@ -956,9 +967,9 @@ export function createDashboard({
   function attend() {
     const items = state.panels.filter(urgent);
     if (!items.length || state.connection.lost) return;
-    if (!state.narrow && state.view !== 'plan' && tracked()) remember();
+    if (!state.narrow && !['overview', 'plan'].includes(state.view) && tracked()) remember();
     const target = items[(items.indexOf(state.selected) + 1) % items.length];
-    if (!state.narrow && tracked()) state.view = 'plan';
+    if (!state.narrow && state.view !== 'overview' && tracked()) state.view = 'plan';
     pick(target);
     side.scrollTop = 0;
   }
@@ -995,8 +1006,8 @@ export function createDashboard({
   }
   function renderNav(target, small) {
     const routes = small
-      ? ['plan', 'stage', 'inspect', 'cito', 'hosts']
-      : ['plan', 'stage', 'cito', 'hosts', 'pulse'];
+      ? ['overview', 'plan', 'stage', 'inspect', 'cito', 'hosts']
+      : ['overview', 'plan', 'stage', 'cito', 'hosts', 'pulse'];
     fill(
       target,
       ...routes.map((id) => {
@@ -1016,7 +1027,7 @@ export function createDashboard({
             show(id);
           },
           ico(icon, small ? 19 : 17),
-          sp('', title),
+          sp('', small && id === 'overview' ? 'Home' : title),
           id === 'cito' && state.cito.unread_count ? sp('badge', state.cito.unread_count) : null,
         );
         if (state.view === id) item.setAttribute('aria-current', 'page');
@@ -1049,7 +1060,7 @@ export function createDashboard({
       'brand',
       () => {
         backStack.length = 0;
-        show(tracked() ? 'plan' : 'stage');
+        show('overview');
       },
       brandMark(),
       'Fleet',
@@ -1568,17 +1579,19 @@ export function createDashboard({
         )
       : null;
     const content =
-      state.view === 'cito'
-        ? citoView()
-        : state.view === 'pulse'
-          ? pulseView()
-          : state.view === 'hosts'
-            ? hostsView()
-            : state.view === 'stage' && !state.narrow
-              ? directory()
-              : state.view === 'plan'
-                ? home()
-                : null;
+      state.view === 'overview'
+        ? overviewPage.main()
+        : state.view === 'cito'
+          ? citoView()
+          : state.view === 'pulse'
+            ? pulseView()
+            : state.view === 'hosts'
+              ? hostsView()
+              : state.view === 'stage' && !state.narrow
+                ? directory()
+                : state.view === 'plan'
+                  ? home()
+                  : null;
     fill(detail, goBack, content);
     detail.scrollTop = t;
     mesh.hidden = state.narrow || state.view !== 'plan' || !canDockCito();
@@ -1589,6 +1602,9 @@ export function createDashboard({
 
   function rerender() {
     if (!state.narrow && state.view === 'inspect') state.view = 'plan';
+    const offsets = new Map(
+      Array.from(root.querySelectorAll('[data-scroll]'), (n) => [n.dataset.scroll, n.scrollTop]),
+    );
     const prev = side.scrollTop,
       scroll = roster.scrollTop,
       focused = document.activeElement;
@@ -1634,8 +1650,18 @@ export function createDashboard({
         state.narrow && backStack.length ? b('go-back flex link', back, ico('ArrowLeft', 14), 'Back') : null,
         notice ? div('note muted', notice) : null,
         hint,
-        state.selected ? inspector(state.selected) : div('empty', emptyState()),
+        state.view === 'overview'
+          ? overviewPage.sidebar()
+          : state.selected
+            ? inspector(state.selected)
+            : div('empty', emptyState()),
       );
+    root.querySelectorAll('[data-scroll]').forEach((n) => {
+      const offset = offsets.get(n.dataset.scroll);
+      if (!offset) return;
+      if (n.classList.contains('fleet-network')) n.draw();
+      n.scrollTop = offset;
+    });
     side.scrollTop = prev;
     roster.scrollTop = scroll;
     renderFooter();
@@ -1653,40 +1679,81 @@ export function createDashboard({
     }
   }
 
-  const { canDockCito, messagesFor, meshDock, citoView, hostSummary, hostsView, pulseView, spark } =
-    insights.createInsights({
-      ui,
-      state,
-      widgets,
-      avatar,
-      hasCito: graph.hasCito,
-      uncertain: focus.isCitoUncertain,
-      ageTag,
-      prose,
-      elapsed,
-      side,
-      pick,
-      detail,
-      renderMain,
-      openCito,
-      nUnread,
-      mesh,
-      rerender,
-      remember,
-      reserve,
-      folds,
-      foldKey,
-      roster,
-      show,
-      tracked,
-      planActivity,
-      backStack,
-      back,
-      samePlan,
-      goProject,
-      disclosure,
-      forward,
-    });
+  const {
+    auxModel,
+    auxTime,
+    canDockCito,
+    messagesFor,
+    meshDock,
+    citoView,
+    hostSummary,
+    hostsView,
+    pulseView,
+    spark,
+  } = insights.createInsights({
+    network,
+    ui,
+    state,
+    widgets,
+    avatar,
+    hasCito: graph.hasCito,
+    uncertain: focus.isCitoUncertain,
+    ageTag,
+    prose,
+    elapsed,
+    side,
+    pick,
+    detail,
+    renderMain,
+    openCito,
+    nUnread,
+    mesh,
+    rerender,
+    remember,
+    reserve,
+    folds,
+    foldKey,
+    roster,
+    show,
+    tracked,
+    planActivity,
+    backStack,
+    back,
+    samePlan,
+    goProject,
+    disclosure,
+    forward,
+  });
+  const overviewPage = overview.createOverview({
+    state,
+    ui,
+    board,
+    network,
+    planTools,
+    recentFor,
+    auxModel,
+    auxTime,
+    canDockCito,
+    avatar,
+    pick,
+    goProject,
+    forward,
+    openCito,
+    rerender,
+    inspector,
+    ticket,
+    ageTag,
+    role,
+    roleName,
+    prose,
+    partition,
+    matches,
+    reset,
+    emptyState,
+    side,
+    detail,
+    hostSummary,
+  });
   const { home, toggleLocked } = plans.createPlanView({
     ui,
     state,
@@ -1743,9 +1810,14 @@ export function createDashboard({
         Array.from(detail.querySelectorAll('[data-id]'))
           .find((n) => n.dataset.id === id)
           ?.focus();
-      } else if (backStack.length) back();
+      } else if (
+        state.view === 'overview' &&
+        (state.expanded || state.previewKey || state.route || state.unreadOnly)
+      )
+        overviewPage.close();
+      else if (backStack.length) back();
       else if (state.filter !== 'all' || state.host !== 'all') reset();
-      else show('plan');
+      else show('overview');
       e.preventDefault();
       return;
     }
@@ -1815,6 +1887,7 @@ export function createDashboard({
     });
     const clock = foot.querySelector('.clock');
     if (clock) clock.textContent = time(state.snapshot.generated_at_ms + sec * 1000);
+    if (state.view === 'overview' && !interacting() && overviewPage.expired()) rerender();
     if (state.view === 'plan' && tracked() && !interacting()) {
       const now = [recentFor(tracked(), state.windowMinutes).length, increment(tracked())].join('-');
       if (recordBefore && now !== recordBefore) renderMain();
@@ -1915,7 +1988,9 @@ export function createDashboard({
           ? 'Selected session departed.'
           : 'Selected session unavailable.';
       const first = preferredPlan(state.panels);
-      state.selected = selected || state.panels.find(urgent) || first || state.panels[0] || null;
+      const attention = state.panels.find(urgent);
+      const follow = !hasUserSelection && state.view === 'overview' && attention;
+      state.selected = follow || selected || attention || first || state.panels[0] || null;
       if (!reported || !pinKey) {
         if (!reported && pinKey && state.lockedProject) notice = 'Pinned project unavailable.';
         state.lockedProject = false;
@@ -1925,7 +2000,6 @@ export function createDashboard({
       if (state.focusedStep && !tracked()?.plan.active?.steps.some((step) => step.id === state.focusedStep))
         state.focusedStep = '';
       if (initialView && !snapshot.bootstrapping && state.panels.length) {
-        if (!params.has('view') && !first) state.view = 'stage';
         if (!hasUserSelection && first && state.view === 'plan') state.selected = first;
         initialView = false;
       }

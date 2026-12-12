@@ -213,6 +213,7 @@ test('every zero-build web asset passes the ES2020 / TV compatibility policy', a
   const names = (await readdir(web)).sort();
   const required = ['app.mjs', 'canvas-widgets.mjs', 'cito-graph.mjs', 'focus-controller.mjs', 'index.html',
     'roster.mjs', 'styles.css', 'workbench.mjs',
+    'board.mjs', 'network.mjs', 'network.css', 'overview.mjs', 'overview.css',
     'classic.html', 'fleet.css', 'fleet.mjs', 'feed.mjs', 'dashboard.mjs', 'insights.mjs', 'plan-view.mjs', 'ui.mjs',
     'model.mjs', 'wall.mjs', 'wall.css', 'personas.mjs', 'personas.css', 'guide.mjs', 'guide.css'];
   const pngSizes = new Map([['apple-touch-icon.png', 180], ['favicon.png', 64]]);

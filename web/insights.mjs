@@ -2,6 +2,7 @@ export function createInsights({
   ui,
   state,
   widgets,
+  network,
   avatar,
   hasCito,
   uncertain,
@@ -37,7 +38,6 @@ export function createInsights({
     sp,
     b,
     div,
-    svg,
     ico,
     iconBtn,
     press,
@@ -199,162 +199,18 @@ export function createInsights({
         : null,
     );
   }
-  function auxPairLabel(r, z) {
-    const a = z.name(r.from),
-      b = z.name(r.to);
-    const both = r.bidirectional ? a + ' and ' + b + ' in both directions' : a + ' to ' + b;
-    const lanes = r.laneUnread || [];
-    if (r.bidirectional && !r.pairUnread && lanes.length === 2 && r.unread)
-      return a + ' to ' + b + ', ' + lanes[0] + ' unread. ' + b + ' to ' + a + ', ' + lanes[1] + ' unread.';
-    return both + (Number.isFinite(r.unread) ? ', ' + r.unread + ' unread' : '');
-  }
-  function auxRouteButton(r, z, kind) {
-    const pair = [r.from, r.to],
-      on = z.same(pair);
-    const arrow = ico(r.bidirectional ? 'ArrowLeftRight' : 'ArrowRight', kind === 'packet' ? 13 : 15);
-    const counts = r.unread ? sp('accent', String(r.unread) + (kind === 'packet' ? '' : ' unread')) : null;
-    const key = JSON.stringify([kind, r.from, r.to]);
-    const button = press(
-      b(
-        kind + (kind === 'packet' && r.unread ? ' hot' : ''),
-        () => auxCito(on ? null : pair, false, kind === 'route' && state.narrow ? '' : key),
-        kind === 'packet'
-          ? arrow
-          : sp('flex gap', sp('truncate', z.name(r.from)), arrow, sp('truncate', z.name(r.to))),
-        counts,
-      ),
-      on,
-    );
-    button.dataset.auxKey = key;
-    if (state.view === 'cito') button.setAttribute('aria-controls', 'aux-ledger');
-    return label(button, auxPairLabel(r, z));
-  }
-  function auxRoutes(z) {
-    const list = div(
-      'route-list aux-routes',
-      z.routes.map((r) => auxRouteButton(r, z, 'route')),
-    );
-    list.setAttribute('aria-label', 'Signal routes');
-    list.setAttribute('role', 'group');
-    return list;
-  }
-  function graph(full = false) {
-    const z = auxModel(),
-      n = div('map aux-map' + (full ? ' large-map' : '') + (z.stale ? ' stale' : ''));
-    n.setAttribute('role', 'group');
-    n.setAttribute('aria-label', 'Cito peers and routes');
-    const net = svg('svg', { 'aria-hidden': 'true', class: 'net', width: '100%', height: '100%' });
-    n.append(net);
-    const places =
-      z.actors.length === 6
-        ? [
-            [10, 64],
-            [34, 64],
-            [21, 18],
-            [56, 21],
-            [90, 28],
-            [74, 65],
-          ]
-        : z.actors.map((a, i) => [
-            50 + 38 * Math.sin((2 * Math.PI * i) / z.actors.length),
-            43 - 26 * Math.cos((2 * Math.PI * i) / z.actors.length),
-          ]);
-    const ids = new Map(z.actors.map((a, i) => [a.id, i]));
-    const positions = [],
-      points = [];
-    const activate = (button, xy) => {
-      button.style.left = xy[0] + '%';
-      button.style.top = xy[1] + '%';
-      positions.push(xy);
-      points.push(button);
-      n.append(button);
-    };
-    z.actors.forEach((actor, i) => {
-      const p = actor.kind === 'human' ? null : state.panels.find((x) => x.panel_key === actor.panel_key);
-      const key = 'actor' + actor.id,
-        only = z.same([actor.id]);
-      const point = press(
-        b(
-          'node' +
-            (p === state.selected ? ' main-node' : '') +
-            (z.selection.includes(actor.id) ? ' chosen' : ''),
-          () => auxCito(only ? null : actor.id, false, key),
-          sp('vertex', avatar(p || { human: actor.kind === 'human' }, 'tiny')),
-          sp('node-title', z.name(actor.id)),
-        ),
-        only,
-      );
-      label(
-        point,
-        'Filter signals for ' + z.name(actor.id) + (p ? ' · ' + p.repo_name + ' · ' + p.host_id : ''),
-      );
-      point.dataset.auxKey = key;
-      if (full) point.setAttribute('aria-controls', 'aux-ledger');
-      activate(point, places[i]);
+  function graph(z, compact) {
+    return network.createNetwork({
+      cito: z,
+      panels: state.panels,
+      ui,
+      avatar,
+      compact,
+      selected: z.selection,
+      select: (ids, key) => auxCito(ids.length ? ids : null, false, key),
     });
-    const edges = [];
-    z.routes.forEach((r) => {
-      if (!ids.has(r.from) || !ids.has(r.to) || r.from === r.to) return;
-      const xy = places[ids.get(r.from)],
-        uv = places[ids.get(r.to)];
-      const button = auxRouteButton(r, z, 'packet');
-      const activeEdge = z.selection.length > 0 && z.selection.every((id) => id === r.from || id === r.to);
-      const edge = svg('path', {
-        fill: 'none',
-        stroke: activeEdge ? 'var(--accent)' : r.unread ? 'var(--route)' : 'var(--wire)',
-        'stroke-width': activeEdge ? 2.5 : r.unread ? 1.9 : 1.4,
-        'stroke-dasharray': z.stale || !r.unread ? '4 3' : 'none',
-      });
-      net.append(edge);
-      const center = [(xy[0] + uv[0]) / 2, (xy[1] + uv[1]) / 2];
-      activate(button, center);
-      edges.push({ xy, uv, button, edge, center });
-    });
-    n.onkeydown = (e) => {
-      const target = points.indexOf(e.target);
-      const dir = { ArrowDown: [0, 1], ArrowUp: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
-      if (!dir || target < 0) return;
-      let distance = Infinity,
-        nearest = null;
-      positions.forEach(([x, y], i) => {
-        const dx = (x - positions[target][0]) * n.clientWidth,
-          dy = (y - positions[target][1]) * n.clientHeight;
-        const along = dx * dir[0] + dy * dir[1],
-          across = Math.abs(dy * dir[0] - dx * dir[1]);
-        if (along > 0 && along + 2 * across < distance) {
-          distance = along + 2 * across;
-          nearest = points[i];
-        }
-      });
-      if (nearest) {
-        e.preventDefault();
-        e.stopPropagation();
-        nearest.focus();
-      }
-    };
-    n.draw = () => {
-      const w = n.clientWidth,
-        h = n.clientHeight;
-      if (!w || !h) return;
-      edges.forEach(({ xy, uv, button, edge, center }, index) => {
-        const x = (xy[0] * w) / 100,
-          y = (xy[1] * h) / 100,
-          u = (uv[0] * w) / 100,
-          v = (uv[1] * h) / 100;
-        const angle = Math.atan2(v - y, u - x),
-          bow = ([-9, 13, -10, -4, 12][index] || 0) * (full ? 1.3 : 0.65);
-        const cx = (x + u) / 2 - Math.sin(angle) * bow,
-          cy = (y + v) / 2 + Math.cos(angle) * bow;
-        edge.setAttribute('d', 'M' + x + ' ' + y + ' Q ' + cx + ' ' + cy + ' ' + u + ' ' + v);
-        center[0] = (((x + u) / 4 + cx / 2) * 100) / w;
-        center[1] = (((y + v) / 4 + cy / 2) * 100) / h;
-        button.style.left = center[0] + '%';
-        button.style.top = center[1] + '%';
-        button.firstChild.style.transform = 'rotate(' + angle + 'rad)';
-      });
-    };
-    return n;
   }
+
   function message(s, z, brief = false) {
     const pair = z.pair(s),
       age = auxTime(s.ts);
@@ -424,8 +280,7 @@ export function createInsights({
     const rows = [div('line mesh-head', title, div('flex gap', unread, control))];
     if (state.collapsed) return rows;
     const sig = m.signals.find((s) => s.unread) || m.signals[0];
-    if (m.actors.length > 0 && m.actors.length <= 6) rows.push(graph());
-    else if (m.routes.length) rows.push(auxRoutes(m));
+    if (m.actors.length || m.routes.length) rows.push(graph(m, true));
     else rows.push(auxNote(m.status || 'No routes reported.'));
     if (sig) rows.push(message(sig, m, true));
     return rows;
@@ -449,21 +304,7 @@ export function createInsights({
       return box;
     }
     if (z.status) box.append(auxNote(z.status));
-    if (z.actors.length && z.actors.length <= 6 && z.routes.length) box.append(graph(true));
-    if (z.actors.length > 6 || (!z.routes.length && z.actors.length)) {
-      box.append(
-        div(
-          'aux-routes route-list',
-          z.actors.map((a) =>
-            press(
-              b('route', () => auxCito(z.same([a.id]) ? null : a.id), z.name(a.id)),
-              z.same([a.id]),
-            ),
-          ),
-        ),
-      );
-    }
-    if (z.routes.length) box.append(auxRoutes(z));
+    if (z.actors.length || z.routes.length) box.append(graph(z, false));
     const extra = [];
     if (z.topology.standby_count) extra.push(z.topology.standby_count + ' standby');
     if (z.topology.omitted_active_routes)
@@ -974,5 +815,16 @@ export function createInsights({
     return box;
   }
 
-  return { canDockCito, messagesFor, meshDock, citoView, hostSummary, hostsView, pulseView, spark };
+  return {
+    auxModel,
+    auxTime,
+    canDockCito,
+    messagesFor,
+    meshDock,
+    citoView,
+    hostSummary,
+    hostsView,
+    pulseView,
+    spark,
+  };
 }
