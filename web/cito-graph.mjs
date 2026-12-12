@@ -583,6 +583,11 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
     scene.expand.remove();
     scene.expand = undefined;
   }
+  const shared = options.network && options.tv && full && actorCount;
+  if (shared) {
+    const names = options.network.actorNames(model.actors, options.panels);
+    resolved.label = id => names.get(id);
+  }
   renderLedger(scene, model, resolved, full, options);
   const setOverflow = (activeOmitted, quietOmitted = 0) => {
     const overflow = [resolved.standbyCount ? `+${resolved.standbyCount} standby` : '',
@@ -595,6 +600,31 @@ export function renderCito(container, model, degraded, reducedMotion, options = 
     return overflow;
   };
   const arrivals = observeSignals(scene, resolved.signals);
+  // The TV workbench keeps the same actor identities and Human inbox as
+  // Overview. Preserve the full ledger and fall back for older snapshots.
+  if (shared) {
+    stopPulse(scene);
+    scene.svg?.remove();
+    clearRoutes(scene);
+    setOverflow(resolved.omittedActive);
+    const key = JSON.stringify([resolved.actors, resolved.routes, stale, options.height,
+      resolved.signals.map(s => [s.id, s.fromActor, s.toActor])]);
+    if (key !== scene.mapKey) {
+      scene.mapKey = key;
+      scene.map?.remove();
+      scene.map = options.network.createNetwork({ cito: stale ? { ...model, stale } : model,
+        tv: true, panels: options.panels, avatar: options.avatar, arrivals: paused ? [] : arrivals });
+      scene.map.style.height = options.height + 'px';
+      container.insertBefore(scene.map, scene.feed);
+    }
+    scene.map.focusPanel(options.focusPanel);
+    scene.map.draw();
+    return;
+  }
+  if (scene.map) {
+    scene.map.remove();
+    scene.map = scene.mapKey = null;
+  }
   const fitDock = !full && !options.collapsed && container.clientHeight > 0;
   const fallback = () => {
     stopPulse(scene);

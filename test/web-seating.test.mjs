@@ -75,6 +75,8 @@ test('small and dense workshops balance every row without a hidden last seat', (
     [830, 515],
     [930, 660],
     [1270, 810],
+    [1392, 790],
+    [1392, 420],
   ]) {
     for (let count = 1; count <= 24; count++) {
       const layout = stageGrid(count, width, height);

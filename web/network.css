@@ -30,6 +30,11 @@
 .fleet-network.network-stale .network-edge {
   stroke-dasharray: 4 4;
 }
+.fleet-network .network-edge.network-mail {
+  stroke: var(--green);
+  stroke-opacity: .48;
+}
+.fleet-network .network-route.network-mail { color:var(--green) }
 .fleet-network .network-edge.network-current {
   stroke: var(--route);
   stroke-opacity: 0.75;
@@ -112,6 +117,22 @@
   border-radius: 50%;
   background: currentColor;
 }
+.fleet-network .network-human {
+  justify-content:center;
+  color:var(--ink);
+  background:var(--soft);
+  border-radius:2em;
+  font-weight:650;
+  white-space:nowrap;
+}
+.fleet-network .network-human .network-icon { height:1.8em;width:1.8em;border:0 }
+.fleet-network .network-human .network-received { color:var(--green);margin-left:.4em }
+.fleet-network .network-human .network-senders { color:var(--fg2);font-weight:500 }
+.fleet-network .network-human .network-senders:before { content:'·';margin-right:.48em }
+.fleet-network .network-human.short .network-senders { display:none }
+.fleet-network .network-human.chosen,.fleet-network button.network-human:hover { background:var(--tint) }
+.fleet-network.network-stale .network-mail,.fleet-network.network-stale .network-received { color:var(--muted) }
+.fleet-network.network-stale .network-edge.network-mail { stroke:var(--wire) }
 .fleet-network .network-actor.network-current {
   color: var(--accent);
   font-weight: 660;
@@ -216,3 +237,20 @@
 .workshop-link.past{opacity:.44}
 .workshop-link.past.linked{opacity:.8}
 .workshop-arrow{stroke-width:2.5}
+
+/* A small, stable group mark sits beside the identity on desktop and TV. */
+.station-group {display:flex;align-items:center;gap:.38em;min-width:0;max-width:100%;line-height:1.25}
+.station-group:before {content:'';flex:none;width:.26em;height:.93em;border-radius:.15em;background:var(--primary)}
+.station-group[data-hue="1"]:before {background:#8c78ce}
+.station-group[data-hue="2"]:before {background:#379b97}
+.station-group[data-hue="3"]:before {background:#d78a47}
+.station-group[data-hue="4"]:before {background:#c9668c}
+.station-group[data-hue="5"]:before {background:#6799c7}
+.station-group.group-state:before {display:none}
+.station-group-name {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.station-group.group-state .station-group-size {background:transparent;padding:0}
+.station-group-size {flex:none;padding:.03em .4em;background:var(--line);border-radius:.4em;font-size:.86em;font-weight:650;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:no-preference) {
+  .wall:not(.paused) .network-route.network-arrival svg {animation:network-arrive .9s ease-out}
+}
+@keyframes network-arrive {from{stroke-width:5;opacity:.35}to{stroke-width:2.8;opacity:1}}

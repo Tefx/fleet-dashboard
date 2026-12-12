@@ -4,7 +4,7 @@ export function stageGrid(count, width, height) {
   const available = Math.max(1, count);
   const limit = Math.max(3, Math.floor((width + 6) / 202));
   const regular = Math.max(3, Math.floor((width + 10) / 277));
-  const columns = Math.min(
+  const capacity = Math.min(
     available,
     available === 4
       ? 2
@@ -12,7 +12,8 @@ export function stageGrid(count, width, height) {
         ? 3
         : Math.min(limit, Math.max(regular, Math.ceil(available / Math.max(1, Math.floor(height / 130))))),
   );
-  const rows = Math.ceil(available / columns);
+  const rows = Math.ceil(available / capacity);
+  const columns = Math.ceil(available / rows);
   const gap = Math.max(6, Math.min(16, Math.floor((height / rows) * 0.058)));
   const tile = Math.max(78, Math.floor((height - gap * (rows - 1)) / rows));
   const cell = (width - gap * (columns - 1)) / columns;
@@ -123,6 +124,7 @@ export function createOverview({
     );
     roster.dataset.density = grid.density;
     roster.dataset.slim = String(grid.cell < 256);
+    roster.dataset.horizon = String(grid.tile >= 280 && grid.density === 'roomy');
     items.forEach((item, i) => {
       item.style.gridColumn = 'span ' + grid.span(i);
     });
@@ -216,6 +218,7 @@ export function createOverview({
     return section;
   }
   function close() {
+    const returnToAgent = state.expanded || state.previewKey;
     if (state.expanded) state.expanded = false;
     else if (state.previewKey) state.previewKey = null;
     else {
@@ -225,6 +228,7 @@ export function createOverview({
     }
     side.scrollTop = 0;
     rerender();
+    if (returnToAgent) roster.querySelector('[data-idx][aria-pressed=true]')?.focus({ preventScroll: true });
   }
   function inspect(p) {
     if (!state.narrow) state.expanded = true;
@@ -235,11 +239,7 @@ export function createOverview({
   function togglePlan(row) {
     const key = preview === row ? null : row.key;
     state.expanded = false;
-    if (state.narrow) {
-      state.previewKey = key;
-      state.selected = row.owner;
-      rerender();
-    } else pick(row.owner, false, key);
+    pick(row.owner, false, key, true);
     if (key) roster.querySelector('#project-preview')?.scrollIntoView({ block: 'nearest' });
   }
   function progress(row) {
@@ -289,7 +289,9 @@ export function createOverview({
       sp(
         'ov-project-next flex',
         recentTag,
-        trail ? sp('truncate ov-task', ready ? 'Ready · ' : '', prose(trail)) : null,
+        trail
+          ? sp('truncate ov-task', ready ? 'Ready · ' : doing ? sp('ov-now', 'Now · ') : null, prose(trail))
+          : null,
         after
           ? sp('flex ov-next', ico('ArrowRight', 12), sp('truncate', sp('ov-next-prefix', 'Next · '), after))
           : null,
@@ -442,11 +444,16 @@ export function createOverview({
     return notes.length ? b('ov-notes', () => inspect(p), notes.slice(0, 3)) : null;
   }
 
-  function agent(p, stage, groupName, small) {
+  function agent(p, stage, groupName, small, groupSize, groupId) {
     const row = projectOf(p),
       isOwner = row?.owner === p;
+    const badge = stage && state.group === 'urgency' && !p.stale && groupName === shortStatus(p);
     const location = stage
-      ? join(state.group === 'mission' ? role(p) : p.repo_name, state.group === 'host' ? role(p) : p.host_id)
+      ? join(
+          !badge && !['persona', 'priority'].includes(state.group) && role(p),
+          state.group !== 'mission' && p.repo_name,
+          !['host', 'session'].includes(state.group) && p.host_id,
+        )
       : join(state.group === 'persona' ? p.repo_name : role(p), p.host_id);
     const portrait = avatar(p, stage ? 'hero' : 'large');
     const ident = press(
@@ -464,11 +471,17 @@ export function createOverview({
             sp(
               'rail-state flex ' + (p.stale ? 'amber' : status[p.display_state][2]),
               sp('signal-dot'),
-              p.stale ? 'Stale' : shortStatus(p),
+              p.stale
+                ? 'Stale'
+                : badge
+                  ? ui.groupCaption(groupName, groupSize, groupId, 'group-state')
+                  : shortStatus(p),
             ),
           ),
           stage
-            ? sp('ov-persona truncate', state.group === 'persona' || !groupName ? role(p) : groupName)
+            ? groupName && !badge
+              ? ui.groupCaption(groupName, groupSize, groupId, 'ov-persona')
+              : sp('ov-persona truncate', role(p))
             : null,
           sp('ov-sub truncate', location),
         ),
@@ -479,6 +492,7 @@ export function createOverview({
     ident.dataset.session = sessionKey(p);
     ident.title = join(
       p.callsign,
+      stage && groupName && groupName !== role(p) && groupName,
       role(p),
       p.host_id,
       p.repo_name,
@@ -617,7 +631,7 @@ export function createOverview({
     const omitted = z.topology.omitted_active_routes;
     return el(
       'section',
-      'ov-network',
+      'ov-network' + (z.actors.length > 10 ? ' ov-busy-network' : ''),
       heading(
         'Cito network',
         null,

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWall, stageLayout, wallRows, wallCommand } from '../web/wall.mjs';
+import { createWall, stageLayout, wallCommand } from '../web/wall.mjs';
 import * as focus from '../web/focus-controller.mjs';
 import * as planTools from '../src/core/plan-history.mjs';
 import * as persona from '../src/core/persona.mjs';
@@ -32,14 +32,16 @@ test('group membership uses persona IDs and host-scoped sessions, respects idle 
   const second = { ...panel('d', 'working', 'planner'), host_id: 'buildbox', session_id: 'shared' };
   const third = { ...panel('e', 'error', 'planner'), session_id: 'shared' };
   const data = { panels: [sleeping, dozing, first, second, third] };
-  const ids = (by, show = 'all', host = 'all') => wallRows(data, by, show, host, p => p === dozing ? 1 : 0).map(p => p.panel_key);
-  assert.deepEqual(ids('persona'), ['b', 'c', 'e', 'd', 'a']);
-  assert.deepEqual(ids('session', 'active'), ['e', 'c', 'd']);
+  const ids = (by, show = 'all', host = '') =>
+    board.wallGroups(data, by, show, host).flatMap(([, rows]) => rows.map(p => p.panel_key));
+  assert.deepEqual(ids('persona'), ['c', 'a', 'b', 'e', 'd']);
+  assert.deepEqual(ids('session', 'active'), ['d', 'e', 'c']);
   assert.deepEqual(ids('host', 'working', 'buildbox'), ['d']);
-  assert.deepEqual(ids('urgency'), ['e', 'c', 'd', 'b', 'a']);
+  assert.deepEqual(ids('urgency'), ['e', 'c', 'd', 'a', 'b']);
   assert.deepEqual(ids('persona', 'urgent', 'buildbox'), []);
-  data.omitted_sections = ['cito'];
-  assert.deepEqual(ids('persona'), ['a', 'b', 'c', 'e', 'd']);
+  assert.deepEqual(ids('persona', 'idle'), ['a', 'b']);
+  assert.equal(board.isResting(sleeping, 0), true);
+  assert.equal(board.isResting(dozing, 1), false);
   data.panels.push(panel('lead', 'working', 'vectl-orchestrator'));
   assert.equal(ids('persona')[0], 'lead');
 });
@@ -434,9 +436,52 @@ test('small companions expose counts and roles on the stage and retain run detai
   assert.match(view('.wscroll').textContent, /private-run.*test-phase.*test-model.*test-tool/);
 });
 
-test('large fleets turn pages without input and pause freezes even an idle page', t => {
+test('the idle strip keeps active agents together and returns to the prior seat with Back', t => {
+  const { controller, key, view, doc } = setup(t);
+  const data = fleet();
+  data.panels.push(...Array.from({ length: 20 }, (_, i) => panel('agent-' + (i + 8), 'idle')));
+  controller.update(data);
+  assert.equal(view('.wstage').querySelectorAll('.wstation').length, 8);
+  assert.match(view('.widle').textContent, /Idle 20/);
+  key('ArrowDown');
+  key('ArrowDown');
+  const selected = view('.chosen').textContent;
+  key('ArrowDown');
+  assert.equal(doc.activeElement, view('.widle'));
+  key('Enter');
+  assert.equal(view('.wstage').querySelectorAll('.wstation').length, 20);
+  assert.ok(!view('.widle'));
+  key('Back');
+  assert.equal(view('.chosen').textContent, selected);
+  assert.match(view('.widle').textContent, /Idle 20/);
+  data.panels[8].display_state = 'working';
+  controller.update(data);
+  assert.match(view('.widle').textContent, /Idle 19/);
+  assert.equal(view('.wstage').querySelectorAll('.wstation').length, 9);
+});
+
+test('temporary idle browsing returns to active work after the remote pin expires', t => {
   const { controller, key, view, advance } = setup(t);
   const data = fleet();
+  data.panels.push(panel('rest', 'idle'), { ...panel('reminder', 'idle'), meta: { rem: 1 } });
+  controller.update(data);
+  assert.match(view('.widle').textContent, /Idle 1/);
+  key('ArrowDown');
+  key('ArrowDown');
+  key('ArrowDown');
+  key('Enter');
+  assert.equal(view('.wstage').querySelectorAll('.wstation').length, 1);
+  assert.match(view('.chosen').textContent, /rest/);
+  advance(91_000);
+  controller.update(data);
+  assert.equal(view('.wstage').querySelectorAll('.wstation').length, 9);
+  assert.match(view('.chosen').textContent, /agent-0/);
+});
+
+test('large fleets turn pages without input and pause freezes even an idle page with uncertain mail', t => {
+  const { controller, key, view, advance } = setup(t);
+  const data = fleet();
+  data.cito = { lifecycle: 'degraded' };
   data.panels.push(...Array.from({ length: 20 }, (_, i) => panel('agent-' + (i + 8), 'idle')));
   controller.update(data);
   assert.match(view('.wstage-top').textContent, /1 \/ 2/);
@@ -583,4 +628,82 @@ test('quiet and dim require confirmed idle, tolerate absent Cito, and wake on re
   controller.update(partial);
   assert.ok(!view('.wambient'));
   assert.doesNotMatch(view('.wall').className, /wall-dim/);
+});
+
+test('a paused TV pin matches both the Rex session and Pi session across reconnects and panel reuse', t => {
+  const { controller, key, view } = setup(t);
+  const data = fleet();
+  const original = data.panels[0];
+  original.cwd = '/workspace/service';
+  original.meta.sid = 'first';
+  controller.update(data);
+  key('MediaPlayPause');
+  key('Enter');
+  assert.match(view('.wproject').textContent, /project-0/);
+  for (const changed of [{ session_id: 'replacement' }, { meta: { ...original.meta, sid: 'second' } }]) {
+    const replacement = { ...original, ...changed, callsign: 'Replacement' };
+    assert.equal(planTools.planKey(replacement), planTools.planKey(original));
+    controller.update({ ...data, panels: [replacement, ...data.panels.slice(1)] });
+    assert.equal(view('.wmode').textContent, 'Paused');
+    assert.ok(!view('.chosen'));
+    assert.ok(!view('.wproject'));
+    assert.match(view('.wscroll').textContent, /selected agent is unavailable/);
+    assert.doesNotMatch(view('.wside').textContent, /Replacement|agent-1/);
+    controller.update({ ...data, panels: data.panels.map(p => ({ ...p })) });
+    assert.match(view('.chosen').textContent, /agent-0/);
+    assert.match(view('.wproject').textContent, /project-0/);
+  }
+  controller.update({ ...data, panels: [], omitted_sections: ['inventory'] });
+  assert.ok(!view('.wproject'));
+  controller.update(data);
+  assert.match(view('.wproject').textContent, /project-0/);
+  controller.update({ ...data, panels: data.panels.slice(1) });
+  key('Escape');
+  assert.ok(!view('.chosen'));
+  assert.match(view('.wspot').textContent, /Selected agent unavailable/);
+  controller.update(data);
+  assert.match(view('.chosen').textContent, /agent-0/);
+});
+
+test('TV only follows the original project until the viewer explicitly switches to an available one', t => {
+  const { controller, key, view } = setup(t);
+  const data = fleet();
+  data.panels[1].cwd = '/workspace/other';
+  controller.update(data);
+  key('Enter');
+  const changed = { ...data.panels[0], plan: { ...data.panels[0].plan, project: 'Different project' } };
+  controller.update({ ...data, panels: [changed, ...data.panels.slice(1)] });
+  assert.ok(!view('.wproject'));
+  assert.match(view('.wscroll').textContent, /selected project is unavailable/);
+  controller.update(data);
+  assert.match(view('.wproject').textContent, /project-0/);
+  key('Enter');
+  assert.match(view('.wproject').textContent, /project-1/);
+  const substitute = { ...data.panels[1], meta: { ...data.panels[1].meta, sid: 'replacement' } };
+  assert.equal(planTools.planKey(substitute), planTools.planKey(data.panels[1]));
+  controller.update({ ...data, panels: data.panels.map((p, i) => i === 1 ? substitute : p) });
+  assert.ok(!view('.wproject'));
+  assert.match(view('.wscroll').textContent, /selected project is unavailable/);
+  controller.update({ ...data, panels: data.panels.filter(p => p !== data.panels[1]) });
+  assert.ok(!view('.wproject'));
+  assert.match(view('.wscroll').textContent, /selected project is unavailable/);
+  assert.match(view('.wfoot').textContent, /Switch plan/);
+  key('Enter');
+  assert.match(view('.wproject').textContent, /project-0/);
+});
+
+test('an agent with no plan opens Inspect and can deliberately browse Vectl projects', t => {
+  const { controller, key, view } = setup(t);
+  const data = fleet();
+  controller.update(data);
+  key('ArrowRight');
+  key('ArrowRight');
+  key('Enter');
+  assert.match(view('.wscroll').textContent, /Session.*agent-2/);
+  for (let i = 0; i < 4; i++) key('ArrowRight');
+  assert.match(view('.wproject').textContent, /project-0/);
+  key('Enter');
+  assert.match(view('.wproject').textContent, /project-1/);
+  key('Escape');
+  assert.match(view('.chosen').textContent, /agent-2/);
 });

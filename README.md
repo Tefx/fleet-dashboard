@@ -6,6 +6,10 @@ Fleet Dashboard monitors Pi coding agents in Rex terminal sessions across explic
 
 Run the [native hub](#run-natively) or [Linux container](#single-container-deployment-on-linux), then open <http://localhost:4790/>. **Overview** places agents in a shared workshop, grouped by Persona. With two or three agents, each station expands to show more of the current task. As the team grows, stations share the available space. Use the list button to switch to rows. Select an agent to focus its activity and highlight its Cito connections. Use **All agents** to restore the shared feed. Small companions show the distinct roles in a Larva team. The number beside Larva is the total headcount. Host status stays visible on Overview across desktop, mobile and TV. Below 1024 CSS pixels, use **Home** to return to Overview and the activity button at the top for Pulse.
 
+**Group** arranges the same agents by Persona, Urgency, Session, Host or Mission. Ungrouped uses priority order. Select the group count beside Vectl to jump to a group. The current URL retains your choice. The [workshop guide](docs/WORKSHOP.md) describes how Fleet handles identical labels, role aliases and separate checkouts.
+
+When the team is busy, idle agents with clear inboxes and no pending responsibilities move to the **Idle** strip. Select a portrait to bring up its context. On a phone the **At rest** section folds. Search, state filters and the desktop list keep the full matching roster accessible. Unfinished Vectl owners, recent completions, waiting sessions and agents needing attention keep their stations.
+
 **Vectl progress appears at the orchestrator’s station.** Check what just finished, what’s running and what’s next. Other agents reporting the same plan follow that orchestrator. If a plan has no identifiable orchestrator, open **Vectl** to inspect it.
 
 | Path on the hub | What you can do |
@@ -23,6 +27,8 @@ Run the [native hub](#run-natively) or [Linux container](#single-container-deplo
 Press `/` to search, `g` to group when the roster is visible, `j` or `k` to move through agents, `l` to show or hide locked steps in Vectl and `Esc` to clear a filter or back out of details. Use **Pause** to freeze browser updates. A blocked session shows its question and Rex location. Copy the location and respond in Rex.
 
 Select an envelope to see the agent’s messages. A numbered envelope opens incoming unread messages first. Workshop arrows connect visible, identified collaborators. Above twelve agents, the workshop emphasizes unread and selected routes. The full **Cito network** also shows peers outside the workshop. Arrows show direction. Heavier lines mark unread traffic and dashed lines indicate last known routes. Use the arrow keys to move between peers and routes, then press `Enter` or `Space` to filter messages.
+
+In Cito, **@Human** receives a dedicated row. The outer branches carry human conversations, leaving the middle for agent collaboration. Received messages and distinct senders count incoming previews in the current feed of up to 30 signals. Select **@Human** to see both directions. The network can include routes older than those previews.
 
 In Vectl detail, **Recently completed** lists phase transitions Fleet observed in the last 15 minutes. Switch to five minutes with the window control or open `/?view=plan&minutes=5`. The hub keeps these observations in memory and can share them with newly connected browsers. Times reflect when Fleet saw the change. A phase already complete on first observation has no inferred timestamp. The step increment links to matching Pulse events and counts a shared project once across reporting sessions. Vectl counts skipped steps as done. The current phase shows unfinished steps, including locked steps and their dependencies. Other open phases are identified separately if their order relative to the current phase is unclear.
 
@@ -143,6 +149,7 @@ For LAN access, bind to the hub's LAN IP with `--bind`; the default loopback lis
 | Remote | Action |
 | --- | --- |
 | Arrows | Move to a neighboring station. Up from the first row reaches the controls, passing through page buttons when present. In details, Up and Down scroll, Right advances views and Left returns to the workshop. |
+| Idle strip | From the bottom row, press Down and OK. Back restores the previous seat. The temporary view also closes when its pin expires. Choose Show → Idle for a persistent filter. |
 | OK | Open Vectl for a plan reporter or Inspect for other agents. In Vectl, cycle projects when available. Otherwise advance to the next view. |
 | Channel + / − | Change pages without wrapping. A keyboard can use Page Up / Page Down. |
 | Play/Pause or `Space` | Toggle rotation. Live telemetry continues. |

@@ -341,7 +341,7 @@
 .wall .wcrowded .wresources, .wall .wcrowded .wsubject { gap: .23em; }
 .wall .wcrowded .whorizon { gap: .28em; }
 .wall .wcrowded .wvectl { display:none; }
-.wall .wcrowded .station-mail { font-size:.7em; right:-.32em; top:-.22em; }
+.wall .wcrowded .station-mail { font-size:.68em; right:-.35em; top:-.25em; padding:.14em .35em; gap:.1em; min-height:1.55em; }
 .wall .woverview {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -586,3 +586,10 @@
   .wall .wmesh .cito-signal { grid-template-columns: 6ch 1fr; }
   .wall .wmesh .signal-preview { grid-column: 1 / -1; }
 }
+
+.wall .widle{grid-column:1/-1;justify-content:flex-start;gap:.85em;padding:0 .68em;border-radius:.5em;background:var(--soft);color:var(--fg2);font-size:.94em;white-space:nowrap}
+.wall .widle .idle-agent{gap:.3em;max-width:15%;color:var(--muted)}
+.wall .widle .pilot{height:1.72em;width:1.72em;flex:none}
+.wall .widle>svg{height:1em;width:1em;flex:none}
+.wall .widle>svg:last-child{margin-left:auto}
+.wall .wstation .station-group{color:var(--fg2)}

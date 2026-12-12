@@ -40,7 +40,10 @@ class Element {
 }
 function graph(t, props, width = 360, height = 230) {
   if (!global.document) {
-    global.document = { createElement: (tag) => new Element(tag), createElementNS: (_, tag) => new Element(tag) };
+    global.document = {
+      createElement: (tag) => new Element(tag),
+      createElementNS: (_, tag) => new Element(tag),
+    };
     t.after(() => {
       delete global.document;
     });
@@ -146,7 +149,7 @@ test('layout stays fixed through direction, ordering and unread changes, and red
   }
   assert.deepEqual(
     a.all('network-edge').map((e) => e.attrs.d),
-    b.all('network-edge').map((e) => e.attrs.d)
+    b.all('network-edge').map((e) => e.attrs.d),
   );
   const arrow = a.all('network-route')[0];
   assert.notEqual(arrow.children[0].style.transform, b.all('network-route')[0].children[0].style.transform);
@@ -213,7 +216,9 @@ test('missing endpoints, duplicate labels, stale pairs, loops and empty snapshot
   assert.ok(root.classes.has('network-stale'));
   assert.equal(root.all('network-route').length, 2);
   assert.ok(
-    root.all('network-route').some((n) => n.title === 'Atlas · one and Atlas · two in both directions, 2 unread')
+    root
+      .all('network-route')
+      .some((n) => n.title === 'Atlas · one and Atlas · two in both directions, 2 unread'),
   );
   for (const e of root.all('network-edge')) assert.doesNotMatch(e.attrs.d, /NaN|undefined|Infinity/);
   assert.equal(graph(t, { cito: null }).children.length, 0);
@@ -331,7 +336,7 @@ test('reciprocal signals keep a separate arrowhead per lane and never assign pai
   assert.equal(mixed.all('pending').length + mixed.all('clear').length, 0);
   assert.match(
     mixed.all('network-route')[0].title,
-    /Alice to Bob, 2 unread\. 4 more unread with unknown direction/
+    /Alice to Bob, 2 unread\. 4 more unread with unknown direction/,
   );
 });
 
@@ -381,4 +386,65 @@ test('wide listener labels remain distinct on a narrow chart while matching the 
     actor.onclick();
     assert.deepEqual(chosen.pop(), [id]);
   }
+});
+
+test('Human traffic uses independent outer branches and counts incoming previews only', (t) => {
+  const actors = Array.from({ length: 20 }, (_, i) => ({ id: 'p' + i, label: 'Agent ' + i }));
+  const routes = actors.map((p, i) =>
+    i === 1
+      ? { from: 'h', to: p.id }
+      : { from: p.id, to: 'h', bidirectional: i === 0, unread: i === 0 ? 4 : 0, laneUnread: [1, 3] },
+  );
+  const peerRoute = { from: 'p0', to: 'p1' };
+  const signals = [
+    { fromActor: 'p0', toActor: 'h' },
+    { fromActor: 'p0', toActor: 'h', unread: true },
+    { fromActor: 'p2', toActor: 'h' },
+    { fromActor: 'h', toActor: 'p0', unread: true },
+    { fromActor: 'h', toActor: 'h' },
+    { fromActor: 'p0', toActor: 'p1' },
+  ];
+  const cito = { actors: [...actors, { id: 'h', kind: 'human' }], routes: [...routes, peerRoute], signals };
+  const selected = [];
+  const root = graph(t, { cito, select: (ids) => selected.push(ids) }, 420, 350);
+  const [human] = root.all('network-human');
+  assert.equal(human.all('network-received')[0].textContent, '3 received');
+  assert.equal(human.all('network-senders')[0].textContent, '2 senders');
+  assert.match(human.title, /current feed/);
+  const labels = root.all('network-actor').filter((n) => n !== human);
+  assert.equal(labels.length, 20);
+  const markers = root.all('network-route').filter((e) => e.classes.has('network-mail'));
+  assert.equal(markers.length, 20);
+  assert.equal(root.all('network-edge').filter((e) => e.classes.has('network-mail')).length, 20);
+  assert.equal(root.all('network-direction').length, 22);
+  const arrows = new Set();
+  human.onclick();
+  for (const marker of markers) {
+    const x = parseFloat(marker.style.left),
+      y = parseFloat(marker.style.top);
+    assert.ok(x < 40 || x > 380);
+    assert.ok(y > parseFloat(human.style.height));
+    const arrow = marker.children[0].style.transform;
+    const towardHuman = !marker.title.startsWith('@Human to ');
+    assert.equal(arrow, x < 40 === towardHuman ? 'rotate(' + Math.PI + 'rad)' : 'rotate(0rad)');
+    arrows.add(x + ',' + y);
+    marker.onclick();
+  }
+  assert.equal(arrows.size, 20);
+  assert.deepEqual(selected[0], ['h']);
+  assert.ok(selected.slice(1).every((pair) => pair.length === 2 && pair.includes('h')));
+  const hidden = graph(t, { cito: { ...cito, signals: undefined, stale: true }, tv: true }, 640, 340);
+  assert.equal(hidden.all('network-received').length, 0);
+  assert.equal(hidden.all('network-human')[0].tag, 'span');
+  const anonymous = graph(t, {
+    cito: { actors: [...actors, { id: 'h', kind: 'peer', label: '@Human' }], routes, signals },
+  });
+  assert.equal(anonymous.all('network-human').length, 0);
+});
+
+test('a Human self-loop and a lone recipient use the normal graph without creating extra actors', (t) => {
+  const root = graph(t, { cito: { actors: [{ id: 'h', kind: 'human' }], routes: [{ from: 'h', to: 'h' }] } });
+  assert.equal(root.all('network-actor').length, 1);
+  assert.equal(root.all('network-route').length, 1);
+  assert.doesNotMatch(root.all('network-edge')[0].attrs.d, /NaN/);
 });

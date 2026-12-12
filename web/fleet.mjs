@@ -114,6 +114,14 @@ async function boot() {
     elapsed,
     paused: false,
     group: params.get('group') || 'persona',
+    setGroup(group) {
+      const url = new URL(location.href);
+      if (group === 'persona') url.searchParams.delete('group');
+      else url.searchParams.set('group', group);
+      if (group === 'persona') params.delete('group');
+      else params.set('group', group);
+      if (location.href !== url.href) window.history.replaceState(window.history.state, '', url.href);
+    },
     exit: () => navigate('dashboard', params.get('group')),
   };
   if (tv) surface = view.createWall(common);

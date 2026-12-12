@@ -17,6 +17,7 @@ export function createDashboard({
   elapsed,
   feed,
   navigate,
+  setGroup,
   insights,
   overview,
   board,
@@ -86,7 +87,7 @@ export function createDashboard({
       : 'persona',
     mobileFilters: false,
     searching: false,
-    host: 'all',
+    host: '',
     q: '',
     filter: 'all',
     shelf: false,
@@ -221,7 +222,7 @@ export function createDashboard({
       sel.append(o);
     });
     sel.onchange = () => {
-      onChange(sel.value);
+      if (onChange(sel.value) === true) return;
       roster.scrollTop = 0;
       rerender();
       const target = toolbar.querySelector('[aria-label="' + name + '"]');
@@ -253,7 +254,7 @@ export function createDashboard({
         (state.filter === 'plans' && (state.view === 'overview' ? projectOf(p)?.owner === p : p.plan));
       return (
         f &&
-        (state.host === 'all' || p.host_id === state.host) &&
+        (state.host === '' || p.host_id === state.host) &&
         [
           p.callsign,
           role(p),
@@ -427,8 +428,8 @@ export function createDashboard({
     });
   }
 
-  function runRow(x, p) {
-    const id = JSON.stringify([sessionKey(p), 'run', x.id]);
+  function runRow(x, p, index) {
+    const id = JSON.stringify([sessionKey(p), 'run', x.id || [x.persona, index]]);
     const act = x.active_tool || (x.thinking ? 'Thinking' : readable(x.status));
     const props = [
       ['Run', x.id],
@@ -491,7 +492,7 @@ export function createDashboard({
       );
       const contents = div(
         'session-items',
-        runs.map((x) => runRow(x, p)),
+        runs.map((x, i) => runRow(x, p, i)),
         n > runs.length
           ? div('cut-info small muted', countWord(n - runs.length, 'run') + ' without details')
           : null,
@@ -553,6 +554,7 @@ export function createDashboard({
     rail = el('aside', 'rail'),
     toolbar = div('toolbar'),
     roster = div('roster'),
+    idle = div('ov-idle flex'),
     dock = div('dock'),
     center = el('section', 'center'),
     detail = div('detail'),
@@ -564,7 +566,9 @@ export function createDashboard({
   root.append(appbar, main, foot, bottom);
   main.append(rail, center, side, loads);
   loads.setAttribute('aria-label', 'Host load');
-  rail.append(toolbar, roster, dock);
+  idle.setAttribute('role', 'group');
+  idle.setAttribute('aria-label', 'Idle agents');
+  rail.append(toolbar, roster, idle, dock);
   center.append(detail, mesh);
   for (const [n, name] of [
     [nav, 'Views'],
@@ -611,84 +615,39 @@ export function createDashboard({
     urgency: ['CircleAlert', 'Attention, work and wait states'],
     session: ['PanelsTopLeft', 'Sessions on each host'],
     host: ['Server', 'Agents on each machine'],
-    mission: ['FolderGit2', 'Agents working in the same repo'],
+    mission: ['FolderGit2', 'Same checkout on the same host'],
     priority: ['List', 'All agents in priority order'],
   };
   const folds = new Set();
-  const bucket = (p) =>
-    urgent(p)
-      ? 0
-      : p.display_state === 'working'
-        ? 1
-        : p.display_state.includes('wait')
-          ? 2
-          : p.display_state === 'done'
-            ? 3
-            : 4;
-  function grouping(p) {
-    const h = p.host_id,
-      r = p.repo_name || 'Unknown repo',
-      s = p.session_label || 'Unknown session',
-      i = bucket(p);
-    switch (state.group) {
-      case 'persona':
-        return [p.meta.persona || 'agent', role(p) || 'Engineering'];
-      case 'session':
-        return [[h, p.session_id ?? s], h + ' · ' + s];
-      case 'host':
-        return [h, h];
-      case 'mission':
-        return [
-          [
-            h,
-            r,
-            ...(p.cwd
-              ? ['cwd', p.cwd]
-              : p.plan?.project
-                ? ['project', p.plan.project]
-                : ['panel', p.panel_key]),
-          ],
-          r,
-        ];
-      case 'urgency':
-        return [i, ['Needs attention', 'Working', 'Waiting', 'Done', 'Idle'][i]];
-      default:
-        return [0, ''];
-    }
-  }
-  const foldKey = (p) => JSON.stringify([state.group, grouping(p)[0]]);
+  const foldKey = (p) => board.groupId(p, state.group);
   const folded = (id) => !state.q.trim() && folds.has(id);
-  function partition(rows) {
-    const m = new Map(),
-      rest = state.view === 'overview' ? [] : rows.filter(reserve);
-    for (const p of rows.filter((p) => state.view === 'overview' || !reserve(p))) {
-      const [key, name] = grouping(p),
-        id = foldKey(p);
-      if (!m.has(id)) m.set(id, [name, [], id, key]);
-      m.get(id)[1].push(p);
-    }
-    const out = [...m.values()];
-    for (const [, items] of out) items.sort((a, b) => bucket(a) - bucket(b));
-    if (state.group === 'mission') {
-      const originals = out.map(([name, items]) => [name, items[0]]);
-      for (const g of out) {
-        const p = g[1][0],
-          peers = originals.filter(([name, other]) => name === g[0] && other !== p);
-        if (peers.length)
-          g[0] +=
-            ' · ' +
-            p.host_id +
-            (peers.some(([, o]) => p.host_id === o.host_id)
-              ? ' · ' + (p.cwd || p.plan?.project || p.panel_key)
-              : '');
-      }
-    }
-    if (state.group === 'urgency') out.sort((a, b) => a[3] - b[3]);
-    else if (state.group === 'persona' && state.view === 'overview') {
-      const leads = (group) => group[1].some((p) => p.roleClass === 'orchestrator');
-      out.sort((a, b) => Number(leads(b)) - Number(leads(a)));
-    } else if (state.group !== 'persona') out.sort((a, b) => a[0].localeCompare(b[0]));
-    if (state.group === 'persona' && onStage()) {
+  const directoryVisible = () => state.view === 'stage' && !state.narrow;
+  function stageRest(rows) {
+    if (
+      (!onStage() && !(state.narrow && state.view === 'overview')) ||
+      state.q.trim() ||
+      state.filter !== 'all' ||
+      state.connection.lost ||
+      state.snapshot.omitted_sections?.includes('cito') ||
+      focus.isCitoUncertain(state.cito)
+    )
+      return [];
+    const resting = rows.filter((p) => {
+      const project = projectOf(p);
+      const owner = project?.owner === p;
+      return !(owner && project.recent.length) && board.isResting(p, nUnread(p), owner);
+    });
+    return resting.length < rows.length ? resting : [];
+  }
+  function partition(rows, arrange = true) {
+    const rest = state.view === 'overview' ? stageRest(rows) : rows.filter(reserve);
+    const offstage = new Set(rest);
+    const out = board.groupPanels(
+      rows.filter((p) => !offstage.has(p)),
+      state.group,
+      roleName,
+    );
+    if (arrange && state.group === 'persona' && onStage()) {
       const grouped = out.flatMap((g) => g[1]);
       const { columns } = overviewPage.geometry(grouped.length);
       const positions = board.workshopOrder(grouped, state.cito, projects, columns);
@@ -698,7 +657,13 @@ export function createDashboard({
         i += g[1].length;
       }
     }
-    return [out, rest];
+    if (!rest.length || state.view !== 'overview') return [out, rest];
+    const resting = board.groupPanels(rest, state.group, roleName).flatMap(([, members]) => members);
+    if (onStage()) return [out, resting];
+    // A phone has no separate floor. Keep all actions on the rows, below
+    // the busy groups and above the network, with a single fold control.
+    out.push(['At rest', resting, 'resting']);
+    return [out, []];
   }
   function foldHeading(name, ls, id, inList = false) {
     const closed = folded(id),
@@ -801,14 +766,14 @@ export function createDashboard({
   }
   function useGroup(next) {
     state.group = next;
-    if (state.selected) folds.delete(foldKey(state.selected));
-    roster.scrollTop = 0;
-    renderToolbar();
-    renderRoster();
-    if (state.view === 'stage' && !state.narrow) {
-      renderMain();
-      detail.scrollTop = 0;
+    setGroup(next);
+    if (state.selected) {
+      folds.delete(foldKey(state.selected));
+      if (state.narrow && stageRest(matches()).includes(state.selected)) folds.delete('resting');
     }
+    roster.scrollTop = 0;
+    rerender();
+    if (directoryVisible()) detail.scrollTop = 0;
     toolbar.querySelector('.group-button')?.focus({ preventScroll: true });
     roster.querySelector('[data-idx][aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
     if (state.view === 'stage' && !state.narrow)
@@ -940,7 +905,7 @@ export function createDashboard({
     show('plan');
     side.scrollTop = detail.scrollTop = 0;
   }
-  function pick(p, auto = false, previewKey = null) {
+  function pick(p, auto = false, previewKey = null, stay = false) {
     if (!p) return;
     state.previewKey = previewKey;
     const old = state.selected;
@@ -949,19 +914,20 @@ export function createDashboard({
       state.route = null;
       state.unreadOnly = false;
     }
-    if (state.narrow && !auto && state.view !== 'inspect') remember();
+    if (state.narrow && !auto && !stay && state.view !== 'inspect') remember();
     if (!auto) {
       hasUserSelection = true;
       notice = '';
     }
     if (!matches().includes(p) && !auto) {
       state.q = '';
-      state.host = 'all';
+      state.host = '';
       state.filter = 'all';
       state.searching = false;
     }
     state.selected = p;
     folds.delete(foldKey(p));
+    if (state.narrow && stay) folds.delete('resting');
     if (reserve(p)) state.shelf = true;
     if (!state.lockedProject && p.plan && pinKey !== planKey(p) && !auto) {
       pinKey = planKey(p);
@@ -969,12 +935,12 @@ export function createDashboard({
       state.openedSteps = true;
       detail.scrollTop = 0;
     }
-    if (state.narrow) state.view = 'inspect';
+    if (state.narrow && !stay) state.view = 'inspect';
     if (state.view === 'inspect' && !state.narrow) state.view = 'plan';
     if (old !== p) side.scrollTop = 0;
     rerender();
     if (!state.narrow) {
-      const sel = (state.view === 'stage' ? detail : roster).querySelector('[aria-pressed=true][data-idx]');
+      const sel = (directoryVisible() ? detail : rail).querySelector('[aria-pressed=true][data-idx]');
       sel?.scrollIntoView({ block: 'nearest' });
     }
   }
@@ -983,7 +949,7 @@ export function createDashboard({
     let rows = groups
       .filter((g) => onStage() || !folded(g[2]))
       .flatMap((g) => g[1])
-      .concat(state.shelf ? rest : []);
+      .concat(onStage() || directoryVisible() || state.shelf ? rest : []);
     if (auto && rows.some((p) => p.display_state !== 'idle'))
       rows = rows.filter((p) => p.display_state !== 'idle');
     const i = rows.indexOf(state.selected);
@@ -1003,7 +969,7 @@ export function createDashboard({
     const inside = side.contains(document.activeElement);
     pick(p, auto);
     if (!state.narrow && !inside)
-      auxFocus((state.view === 'stage' ? detail : roster).querySelector('[aria-pressed=true][data-idx]'));
+      auxFocus((directoryVisible() ? detail : rail).querySelector('[aria-pressed=true][data-idx]'));
   }
   function attend() {
     const items = state.panels.filter(urgent);
@@ -1016,7 +982,8 @@ export function createDashboard({
   }
   function reset() {
     state.q = '';
-    state.host = state.filter = 'all';
+    state.host = '';
+    state.filter = 'all';
     state.searching = state.mobileFilters = false;
     rerender();
   }
@@ -1266,9 +1233,27 @@ export function createDashboard({
         renderToolbar();
         restoreFocusIn(toolbar, '[aria-label="Filter agents"]');
       },
-      state.filter !== 'all' || state.host !== 'all' || state.mobileFilters ? 'current' : '',
+      state.filter !== 'all' || state.host !== '' || state.mobileFilters ? 'current' : '',
     );
     flt.setAttribute('aria-expanded', String(state.mobileFilters));
+    let jump = null;
+    if (onStage() && state.group !== 'priority' && !state.searching) {
+      const [groups] = partition(matches(), false);
+      if (groups.length > 1) {
+        const options = { 0: countWord(groups.length, 'group') };
+        groups.forEach(([name, members], i) => {
+          options[i + 1] = name + ' · ' + members.length;
+        });
+        jump = chooser('Jump to group', 'Layers', options, '0', (value) => {
+          const first = groups[Number(value) - 1]?.[1][0];
+          if (!first) return;
+          pick(first);
+          auxFocus(roster.querySelector('[aria-pressed=true][data-idx]'));
+          return true;
+        });
+        jump.classList.add('group-jump');
+      }
+    }
     let heading = div(
       'line toolbar-line',
       div(
@@ -1276,6 +1261,7 @@ export function createDashboard({
         el('h2', '', 'Agents'),
         sp('total', matches().length),
         state.view === 'overview' ? overviewPage.planCount(matches()) : null,
+        jump,
       ),
       div('flex roster-tools', groupPicker(), switchLayout, searchBtn, flt),
     );
@@ -1288,13 +1274,14 @@ export function createDashboard({
       input.oninput = () => {
         state.q = input.value;
         roster.scrollTop = 0;
-        renderRoster();
-        if (state.view === 'stage') renderMain();
+        if (directoryVisible()) detail.scrollTop = 0;
+        renderLeftResults();
       };
       heading = div(
         'query flex gap',
         ico('Search', 16),
         input,
+        groupPicker(),
         iconBtn('X', 'Close search', () => search(false)),
       );
     }
@@ -1305,7 +1292,7 @@ export function createDashboard({
             'Filter by host',
             'Server',
             Object.fromEntries([
-              ['all', 'All hosts'],
+              ['', 'All hosts'],
               ...state.snapshot.hosts.map((h) => [h.host_id, h.host_id]),
             ]),
             state.host,
@@ -1327,11 +1314,11 @@ export function createDashboard({
         : null,
       heading,
       selectors,
-      !state.mobileFilters && (state.filter !== 'all' || state.host !== 'all')
+      !state.mobileFilters && (state.filter !== 'all' || state.host !== '')
         ? b(
             'scope-tag flex',
             reset,
-            [state.host === 'all' ? '' : state.host, state.filter === 'all' ? '' : filters[state.filter]]
+            [state.host === '' ? '' : state.host, state.filter === 'all' ? '' : filters[state.filter]]
               .filter(Boolean)
               .join(' · '),
             ico('X', 13),
@@ -1424,12 +1411,35 @@ export function createDashboard({
       if (!stage && folded(id)) continue;
       items.push(
         ...ls.map((p) =>
-          state.view === 'overview' ? overviewPage.agent(p, stage, name, visible.length <= 3) : person(p),
+          state.view === 'overview'
+            ? overviewPage.agent(p, stage, name, visible.length - others.length <= 3, ls.length, id)
+            : person(p),
         ),
       );
     }
+    idle.hidden = !stage || !others.length;
+    if (!idle.hidden) {
+      const left = idle.scrollLeft;
+      const chips = others.map((p) => {
+        const chip = press(
+          b(
+            'idle-agent flex',
+            () => pick(p),
+            avatar(p, 'tiny', 'sleep'),
+            sp('truncate', p.callsign),
+            sp('idle-repo truncate', p.repo_name),
+          ),
+          p === state.selected,
+        );
+        chip.dataset.idx = state.panels.indexOf(p);
+        chip.dataset.session = sessionKey(p);
+        return label(chip, [p.callsign, role(p), p.repo_name, p.host_id, 'Idle'].join(' · '));
+      });
+      fill(idle, sp('idle-title flex', ico('Moon', 15), 'Idle ' + others.length), ...chips);
+      idle.scrollLeft = left;
+    } else idle.textContent = '';
     if (stage) overviewPage.arrange(items);
-    if (others.length) {
+    if (!stage && others.length) {
       const head = b(
         'shelf flex',
         () => {
@@ -1458,14 +1468,20 @@ export function createDashboard({
           ? div('empty', 'No matching agents', b('link', reset, 'Clear filters'))
           : div('empty', emptyState()),
       );
-    if (state.narrow && state.view === 'overview') items.push(overviewPage.context());
+    if (state.narrow && state.view === 'overview' && visible.length) items.push(overviewPage.context());
     const prev = roster.scrollTop;
     fill(roster, ...items);
     if (state.view === 'overview') paint();
     roster.scrollTop = prev;
   }
+  function renderLeftResults() {
+    if (directoryVisible()) renderMain();
+    else renderRoster();
+    renderContext();
+  }
   function renderLeft() {
     renderToolbar();
+    if (!onStage()) idle.hidden = true;
     if (rail.hidden || (!state.narrow && state.view === 'stage')) {
       roster.textContent = '';
       return;
@@ -1679,6 +1695,27 @@ export function createDashboard({
     paint();
   }
 
+  function renderContext() {
+    const hint =
+      state.selected && !matches().includes(state.selected)
+        ? div('note line', 'Outside current filters', b('link', reset, 'Clear filters'))
+        : null;
+    if (side.hidden) side.textContent = '';
+    else
+      fill(
+        side,
+        state.narrow && backStack.length ? b('go-back flex link', back, ico('ArrowLeft', 14), 'Back') : null,
+        notice ? div('note muted', notice) : null,
+        hint,
+        state.view === 'overview'
+          ? overviewPage.context()
+          : state.selected
+            ? inspector(state.selected)
+            : div('empty', emptyState()),
+      );
+    paint();
+  }
+
   function rerender() {
     if (!state.narrow && state.view === 'inspect') state.view = 'plan';
     const offsets = new Map(
@@ -1687,7 +1724,7 @@ export function createDashboard({
     const prev = side.scrollTop,
       scroll = roster.scrollTop,
       focused = document.activeElement;
-    const region = [toolbar, roster, detail, side, appbar, foot, bottom, mesh].find((r) =>
+    const region = [toolbar, roster, idle, loads, dock, detail, side, appbar, foot, bottom, mesh].find((r) =>
       r.contains(focused),
     );
     const query = 'button,summary,input,select';
@@ -1724,23 +1761,7 @@ export function createDashboard({
       toolbarParent.insertBefore(toolbar, toolbarParent === center ? detail : roster);
     renderLeft();
     renderMain();
-    const hint =
-      state.selected && !matches().includes(state.selected)
-        ? div('note line', 'Outside current filters', b('link', reset, 'Clear filters'))
-        : null;
-    if (side.hidden) side.textContent = '';
-    else
-      fill(
-        side,
-        state.narrow && backStack.length ? b('go-back flex link', back, ico('ArrowLeft', 14), 'Back') : null,
-        notice ? div('note muted', notice) : null,
-        hint,
-        state.view === 'overview'
-          ? overviewPage.context()
-          : state.selected
-            ? inspector(state.selected)
-            : div('empty', emptyState()),
-      );
+    renderContext();
     root.querySelectorAll('[data-scroll]').forEach((n) => {
       const offset = offsets.get(n.dataset.scroll);
       if (!offset) return;
@@ -1754,7 +1775,11 @@ export function createDashboard({
     if (region && ref >= 0 && !focused.isConnected) {
       const candidates = [...region.querySelectorAll(query)];
       const next =
-        (selectedId && candidates.find((x) => x.dataset.session === selectedId)) ||
+        (selectedId &&
+          [...(region === roster || region === idle ? rail : region).querySelectorAll('[data-session]')].find(
+            (x) => x.dataset.session === selectedId,
+          )) ||
+        (focused.dataset.groupId && candidates.find((x) => x.dataset.groupId === focused.dataset.groupId)) ||
         (name && candidates.find((x) => x.getAttribute('aria-label') === name)) ||
         candidates.find((x) => x.dataset.id && x.dataset.id === focused.dataset.id) ||
         candidates.find((x) => x.dataset.auxKey && x.dataset.auxKey === focused.dataset.auxKey) ||
@@ -1900,7 +1925,7 @@ export function createDashboard({
       )
         overviewPage.close();
       else if (backStack.length) back();
-      else if (state.filter !== 'all' || state.host !== 'all') reset();
+      else if (state.filter !== 'all' || state.host !== '') reset();
       else show('overview');
       e.preventDefault();
       return;
@@ -1929,7 +1954,7 @@ export function createDashboard({
       ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)
     ) {
       e.preventDefault();
-      const list = [...roster.querySelectorAll('[data-idx]')];
+      const list = [...rail.querySelectorAll('[data-idx]')];
       const box = f.getBoundingClientRect();
       const vertical = key === 'ArrowUp' || key === 'ArrowDown',
         sign = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
@@ -1948,7 +1973,7 @@ export function createDashboard({
       }
       if (best) {
         pick(state.panels[Number(best.dataset.idx)]);
-        auxFocus(roster.querySelector('[data-idx][aria-pressed=true]'));
+        auxFocus(rail.querySelector('[data-idx][aria-pressed=true]'));
       } else if (key === 'ArrowRight') side.focus();
       return;
     }
@@ -1970,7 +1995,9 @@ export function createDashboard({
         (!center.contains(f) || state.view === 'stage'))
     ) {
       e.preventDefault();
-      const n = key.startsWith('Page') ? Math.max(1, Math.floor(roster.clientHeight / 66)) : 1;
+      const n = key.startsWith('Page')
+        ? Math.max(1, Math.floor((directoryVisible() ? detail : roster).clientHeight / 66))
+        : 1;
       move((key === 'j' || key.endsWith('Down') ? 1 : -1) * n);
     }
   });
@@ -2086,6 +2113,13 @@ export function createDashboard({
     if (snapshot && snapshot !== state.snapshot) {
       state.snapshot = snapshot;
       state.panels = snapshot.panels;
+      if (
+        state.host !== '' &&
+        snapshot.summary.complete_inventory &&
+        !snapshot.omitted_sections?.includes('inventory') &&
+        !snapshot.hosts.some((h) => h.host_id === state.host)
+      )
+        state.host = '';
       projects = board.projects(state.panels, planTools, (p) => recentFor(p, state.windowMinutes));
       associations.clear();
       for (const row of projects) for (const p of row.observers) associations.set(p, row);
@@ -2107,7 +2141,11 @@ export function createDashboard({
           : 'Selected session unavailable.';
       const first = firstPlan();
       const attention = state.panels.find(urgent);
-      const follow = !hasUserSelection && state.view === 'overview' && attention;
+      const retire = selected && stageRest(state.panels).includes(selected);
+      const follow =
+        !hasUserSelection &&
+        state.view === 'overview' &&
+        (attention || (retire && state.panels.find((p) => p.display_state !== 'idle')));
       state.selected = follow || selected || attention || first || state.panels[0] || null;
       if (!reported || !pinKey) {
         if (!reported && pinKey && state.lockedProject) notice = 'Pinned project unavailable.';
@@ -2121,7 +2159,7 @@ export function createDashboard({
         if (!hasUserSelection && first && state.view === 'plan') state.selected = first;
         initialView = false;
       }
-      if (state.selected && reserve(state.selected)) state.shelf = true;
+      if (state.selected && reserve(state.selected) && !onStage()) state.shelf = true;
     }
     rerender();
   }

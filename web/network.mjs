@@ -262,6 +262,7 @@ export function createNetwork({
   focusPanel = null,
   select,
   selected = [],
+  arrivals = [],
   controlsId = compact ? '' : 'aux-ledger',
 }) {
   const root = node('div', 'fleet-network' + (cito?.stale ? ' network-stale' : ''));
@@ -274,7 +275,29 @@ export function createNetwork({
   const actors = Array.from(byId.values());
   if (!actors.length) return root;
   const routes = (cito.routes || []).filter((r) => byId.has(r.from) && byId.has(r.to));
-  const rows = banks(actors, routes);
+  // Keep the shared recipient out of the peer layout. Activity on the inbox
+  // must not reorder the collaboration graph or cover a direct peer link.
+  const owners = actors.filter((a) => a.kind === 'human');
+  const owner =
+    owners.length === 1 &&
+    actors.length > 1 &&
+    routes.some((r) => r.from === owners[0].id || r.to === owners[0].id) &&
+    !routes.some((r) => r.from === owners[0].id && r.to === r.from)
+      ? owners[0]
+      : null;
+  const inbox = (r) => owner && (r.from === owner.id || r.to === owner.id);
+  const rows = banks(
+    actors.filter((a) => a !== owner),
+    routes.filter((r) => !inbox(r)),
+  );
+  const incoming =
+    owner && Array.isArray(cito.signals)
+      ? cito.signals.filter((s) => s.toActor === owner.id && s.fromActor !== owner.id)
+      : null;
+  const senders = new Set(incoming?.map((s) => s.fromActor).filter(Boolean));
+  const totals = incoming
+    ? [incoming.length + ' received', senders.size + (senders.size === 1 ? ' sender' : ' senders')]
+    : [];
   const panel = panelLookup(panels);
   const names = actorNames(actors, panels);
   const name = (id) => names.get(id);
@@ -323,14 +346,18 @@ export function createNetwork({
     }
     return button;
   }
-  for (const id of rows[0].concat(rows[1])) {
+  const ordered = rows[0].concat(rows[1]);
+  if (owner) ordered.unshift(owner.id);
+  for (const id of ordered) {
     const actor = byId.get(id),
       p = panel(actor);
     const info = [name(id), p?.repo_name, p?.host_id || actor.hub].filter(Boolean).join(' · ');
     const button = target(
-      'network-actor',
+      'network-actor' + (actor === owner ? ' network-human' : ''),
       [id],
-      (interactive ? 'Filter signals for ' : '') + info,
+      (interactive ? 'Filter signals for ' : '') +
+        info +
+        (actor === owner && totals.length ? ' · ' + totals.join(' · ') + ' in the current feed' : ''),
       'actor' + id,
     );
     if (filters.includes(id)) button.classList.add('chosen');
@@ -343,6 +370,13 @@ export function createNetwork({
     else if (label.textContent.startsWith('#')) icon.classList.add('unbound');
     else icon.textContent = Array.from(label.textContent.replace(/^@/, ''))[0]?.toUpperCase() || '';
     button.append(icon, label);
+    if (actor === owner) {
+      for (const [i, text] of totals.entries()) {
+        const count = node('span', i ? 'network-senders' : 'network-received');
+        count.textContent = text;
+        button.append(count);
+      }
+    }
     field.append(button);
     nodes.set(id, button);
   }
@@ -353,7 +387,7 @@ export function createNetwork({
   routes.sort((a, b) => (pairKey(a) < pairKey(b) ? -1 : pairKey(a) > pairKey(b) ? 1 : 0));
   const ports = new Map(actors.map((a) => [a.id, []]));
   for (const { from, to } of routes) {
-    if (from === to) continue;
+    if (from === to || (owner && (from === owner.id || to === owner.id))) continue;
     ports.get(from).push(to);
     ports.get(to).push(from);
   }
@@ -374,7 +408,12 @@ export function createNetwork({
   }
   for (const r of routes) {
     const ids = [r.from, r.to];
-    const cls = (r.unread ? ' unread' : '') + (connected(filters, ids) ? ' chosen' : '');
+    const fresh = arrivals.some((s) => connected(ids, [s.fromActor, s.toActor]));
+    const cls =
+      (fresh ? ' network-arrival' : '') +
+      (inbox(r) ? ' network-mail' : '') +
+      (r.unread ? ' unread' : '') +
+      (connected(filters, ids) ? ' chosen' : '');
     const label = routeLabel(r, name);
     const button = target('network-route' + cls, ids, label, JSON.stringify(['network', ...ids]));
     const arrow = svg('svg', { viewBox: '0 0 20 20', 'aria-hidden': true });
@@ -389,7 +428,7 @@ export function createNetwork({
     controls.append(button);
     const stroke = svg('path', { class: 'network-edge' + cls });
     wires.append(stroke);
-    const link = { ids, button, arrow, stroke };
+    const link = { ids, button, arrow, stroke, mail: inbox(r) };
     links.push(link);
     if (interactive) {
       const hit = svg('path', { class: 'network-hit' });
@@ -444,25 +483,42 @@ export function createNetwork({
     if (!height || !root.clientWidth) return;
     const count = Math.max(...rows.map((row) => row.length));
     const scale = tv ? Math.max(0.8, Math.min(root.clientWidth / 640, height / 340)) : 1;
-    const h = tv ? height : Math.max(height, count * 26);
+    const header = owner ? Math.min((compact || height < 210 ? 34 : 40) * scale, tv ? height / (count + 1) : 40) : 0;
+    const h = tv ? height : Math.max(height, count * (owner ? 24 : 26) + header);
+    const body = h - header;
     field.style.height = px(h);
     const w = field.clientWidth || root.clientWidth;
-    const rowHeight = h / count;
+    const rowHeight = body / count;
     const unit = tv ? Math.min(scale, rowHeight / 27) : 1;
     const diameter = Math.min((tv ? 34 : compact ? 26 : 32) * unit, rowHeight - 7 * unit, w / 11);
     const font = tv ? 17 * unit : compact || w < 440 || rowHeight < 31 ? 11.5 : 13;
-    const inset = Math.min(w * 0.325, Math.max(w * 0.244, 9.25 * font + diameter * 0.5));
-    const size = (compact && !tv ? 22 : 26) * unit;
+
+    const size = Math.min(rowHeight, (compact && !tv ? 22 : 26) * unit);
+    const gutter = owner ? size + 4 * unit : 0;
+    const inset = Math.min(
+      w * (owner ? 0.34 : 0.325),
+      Math.max(w * 0.244, 9.25 * font + diameter * 0.5 + gutter),
+    );
     const twoLines = Math.min(rowHeight, diameter + 7 * unit) >= font * 2.4;
-    const labelWidth = (inset - diameter * 0.5) / font - 0.6;
+    const labelWidth = (inset - gutter - diameter * 0.5) / font - 0.6;
     const visibleNames = captions(names, labelWidth, twoLines);
     field.style.setProperty('--network-font', px(font));
     field.classList.toggle('two-lines', twoLines);
     field.style.setProperty('--network-node', px(diameter));
     field.style.setProperty('--network-unit', String(unit));
     field.style.setProperty('--network-hit', px(size));
+    if (owner) {
+      const bar = nodes.get(owner.id);
+      const width = Math.min(w - gutter * 2, 22 * font);
+      bar.style.width = px(width);
+      bar.style.height = px(header - 3 * unit);
+      bar.style.top = px(header / 2);
+      bar.style.left = px((w - width) / 2);
+      bar.classList.toggle('short', width < 17 * font);
+      positions.set(bar, { x: w / 2, y: header / 2, width });
+    }
     rows.forEach((row, side) => {
-      const pitch = Math.min(h / row.length, rowHeight * 1.5);
+      const pitch = Math.min(body / row.length, rowHeight * 1.5);
       row.forEach((id, i) => {
         const button = nodes.get(id);
         const label = labels.get(id);
@@ -470,12 +526,12 @@ export function createNetwork({
         if (label.textContent !== text) label.textContent = text;
         const p = {
           x: side ? w - inset : inset,
-          y: Math.max(0, h - row.length * pitch) / 2 + (i + 0.5) * pitch,
+          y: header + Math.max(0, body - row.length * pitch) / 2 + (i + 0.5) * pitch,
           sign: side ? -1 : 1,
         };
         button.classList.toggle('west', !side);
-        button.style[side ? 'right' : 'left'] = '0';
-        button.style.width = px(inset + diameter / 2);
+        button.style[side ? 'right' : 'left'] = px(gutter);
+        button.style.width = px(inset + diameter / 2 - gutter);
         button.style.height = px(Math.min(pitch, diameter + 7 * unit));
         button.style.top = px(p.y);
         positions.set(button, p);
@@ -491,6 +547,58 @@ export function createNetwork({
     };
     for (const link of links) {
       const [a, b] = link.ids.slice().sort();
+      if (link.mail) {
+        // The shared trunk is passive. Each peer gets its own arrow and
+        // independent hit target at the outer edge of its name.
+        const bar = placement(owner.id);
+        const peer = placement(a === owner.id ? b : a);
+        const x = peer.sign > 0 ? 4 * unit : w - 4 * unit;
+        const label = labels.get(a === owner.id ? b : a);
+        // End just outside the rendered name, leaving enough room for a
+        // full tap target even if a long label fills the entire column.
+        const textWidth = label.offsetWidth || labelWidth * font;
+        const length = Math.max(size, inset - diameter / 2 - textWidth - font - 4 * unit);
+        const tip = peer.sign * length;
+        const start = bar.x - (peer.sign * bar.width) / 2;
+        const bend = 6 * unit,
+          turn = bend * peer.sign;
+        link.line = [
+          { x, y: peer.y },
+          { x: x + tip, y: peer.y },
+        ];
+        const d =
+          'M' +
+          start +
+          ',' +
+          bar.y +
+          ' H' +
+          (x + turn) +
+          ' q' +
+          -turn +
+          ',0 ' +
+          -turn +
+          ',' +
+          bend +
+          ' V' +
+          (peer.y - bend) +
+          ' q0,' +
+          bend +
+          ' ' +
+          turn +
+          ',' +
+          bend +
+          ' H' +
+          (x + tip);
+        link.stroke.setAttribute('d', d);
+        if (link.hit) link.hit.setAttribute('d', 'M' + x + ',' + peer.y + ' h' + tip);
+        const towardPeer = link.ids[0] === owner.id;
+        link.mark = {
+          x: x + tip - peer.sign * size * 0.47,
+          y: peer.y,
+          angle: towardPeer === peer.sign > 0 ? 0 : Math.PI,
+        };
+        continue;
+      }
       const path = curve(placement(a), placement(b), diameter / 2, w - inset * 2, offset(a, b), offset(b, a));
       link.path = path;
       link.line = Array.from({ length: 21 }, (_, i) => along(path, i / 20));
@@ -498,11 +606,11 @@ export function createNetwork({
       link.stroke.setAttribute('d', d);
       if (link.hit) link.hit.setAttribute('d', d);
     }
-    const markers = [];
+    const markers = links.filter((link) => link.mail).map((link) => link.mark);
     for (const link of links) {
-      const reverse = link.ids[0] > link.ids[1];
-      const point = markRoute(link, links, markers, size);
-      markers.push(point);
+      const reverse = !link.mail && link.ids[0] > link.ids[1];
+      const point = link.mail ? link.mark : markRoute(link, links, markers, size);
+      if (!link.mail) markers.push(point);
       link.button.style.left = px(point.x);
       link.button.style.top = px(point.y);
       link.arrow.style.transform = 'rotate(' + (point.angle + (reverse ? Math.PI : 0)) + 'rad)';

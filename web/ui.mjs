@@ -256,6 +256,18 @@ const status = {
   error: ['Error', 'CircleX', 'red'],
   unattended: ['Unattended', 'TriangleAlert', 'amber'],
 };
+// The same compact legend is used on both workshop surfaces. Hue is a
+// secondary cue only. The group name and size are always present in text.
+export function groupCaption(name, size, id, cls) {
+  let hash = 0;
+  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
+  const caption = sp(cls + ' station-group', sp('station-group-name', name),
+    size > 1 ? sp('station-group-size', size) : null);
+  caption.dataset.hue = String(Math.abs(hash) % 6);
+  caption.title = name + ' · ' + countWord(size, 'agent');
+  return caption;
+}
+
 const groupNames = {
   persona: 'Persona',
   urgency: 'Urgency',

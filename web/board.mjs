@@ -229,15 +229,13 @@ export function workshopOrder(panels, cito, projects, columns) {
     return delta;
   }
 
-  const persona = (p) => p.meta?.persona || p.persona;
-  const state = (p) => p.display_state || p.effective_state || p.state;
   for (let pass = 0; pass < 2; pass++) {
     let moved = false;
     for (let i = 1; i < order.length; i++) {
       for (let j = i + 1; j < order.length; j++) {
         const a = order[i],
           b = order[j];
-        if (persona(a) !== persona(b) || state(a) !== state(b) || change(i, j) + change(j, i) >= 0) continue;
+        if (personaKey(a) !== personaKey(b) || state(a) !== state(b) || change(i, j) + change(j, i) >= 0) continue;
         order[i] = b;
         order[j] = a;
         positions.set(b.panel_key, i);
@@ -265,4 +263,173 @@ export function companions(panel) {
     unknown--;
   }
   return { count, roles: Array.from(groups, ([persona, count]) => ({ persona, count })), unknown };
+}
+
+const state = (p) => p.display_state || p.effective_state || p.state || 'idle';
+const priorities = [['blocked', 'error', 'unattended'], ['working'], ['sub_wait', 'rem_wait'], ['done'], ['idle']];
+const urgencyLabels = ['Needs attention', 'Working', 'Waiting', 'Done', 'Idle'];
+
+export function groupRank(p) {
+  const current = state(p);
+  const index = priorities.findIndex((states) => states.includes(current));
+  return index < 0 ? 4 : index;
+}
+
+// Only the project's owner has responsibility for its unfinished plan. A passive
+// observer can rest even while another agent is running the same checkout.
+export function isResting(p, unread = 0, owner = false) {
+  return Boolean(
+    p && p.display_state === 'idle' &&
+    !p.stale && !unread && !p.meta?.rem && !p.meta?.sub &&
+    !p.running && !p.meta?.tool && !p.tool &&
+    !p.detail?.in_flight?.length && !p.in_flight?.length &&
+    !p.detail?.subagents?.length && !p.subagents?.length &&
+    !(owner && p.plan && !p.plan.complete)
+  );
+}
+
+// Normalized panels carry portrait IDs for known aliases. "unassigned" is a
+// drawing fallback, never an identity shared by unrelated custom personas.
+function personaKey(p) {
+  if (p.portraitId && p.portraitId !== 'unassigned') return p.portraitId;
+  return p.meta?.persona || p.persona || (p.kind === 'shell' ? 'shell' : 'agent');
+}
+
+const hostName = (p) => p.host_id || 'Unknown host';
+const repoName = (p) => p.repo_name || folder(p, 1) || 'Unknown repo';
+const panelKey = (p) => p.panel_key || p.block_id || p.callsign || null;
+function groupKey(p, group) {
+  const host = p.host_id || null;
+  switch (group) {
+    case 'persona': return personaKey(p);
+    case 'host': return host;
+    case 'session':
+      if (p.session_id != null && p.session_id !== '') return [host, p.session_id];
+      return p.session_label ? [host, 'label', p.session_label] : [host, 'panel', panelKey(p)];
+    case 'mission':
+      return [host, repoName(p), ...(p.cwd ? ['cwd', p.cwd] :
+        p.plan?.project ? ['project', p.plan.project] : ['panel', panelKey(p)])];
+    case 'urgency': return groupRank(p);
+    default: return 0;
+  }
+}
+
+export function groupId(panel, group = 'persona') {
+  return JSON.stringify([group, groupKey(panel, group)]);
+}
+
+const names = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+const byName = (a, b) => names.compare(a, b) || compare(a, b);
+function memberOrder(a, b) {
+  const rank = groupRank(a), diff = rank - groupRank(b);
+  if (diff) return diff;
+  return (
+    priorities[rank].indexOf(state(a)) - priorities[rank].indexOf(state(b)) ||
+    Number(orchestrator(b)) - Number(orchestrator(a)) ||
+    Number(Boolean(b.focused)) - Number(Boolean(a.focused)) ||
+    Number(Boolean(b.plan?.active)) - Number(Boolean(a.plan?.active)) ||
+    byName(a.plan?.project || '', b.plan?.project || '') ||
+    byName(a.callsign || '', b.callsign || '') ||
+    compare(panelKey(a), panelKey(b))
+  );
+}
+
+function caption(group, key, members, roleName) {
+  const p = members[0];
+  switch (group) {
+    case 'persona': {
+      const name = roleName?.(key) || key;
+      return ['agent', 'human', 'shell'].includes(name) ? name[0].toUpperCase() + name.slice(1) : name;
+    }
+    case 'host': return hostName(p);
+    case 'session': {
+      const labels = members.map((m) => m.session_label).filter(Boolean).sort(byName);
+      return hostName(p) + ' · ' + (labels[0] || String(p.session_id ?? '') || 'Unknown session');
+    }
+    case 'mission': return repoName(p);
+    case 'urgency': return urgencyLabels[key];
+    default: return '';
+  }
+}
+
+// Refine only colliding captions. Never include raw, composite panel keys in
+// headings. Ordinals are tied to identity, independent of activity or focus.
+function clarify(groups, suffix) {
+  const collisions = new Map();
+  for (const g of groups) {
+    if (!collisions.has(g[0])) collisions.set(g[0], []);
+    collisions.get(g[0]).push(g);
+  }
+  for (const peers of collisions.values()) {
+    if (peers.length < 2) continue;
+    if (!suffix) peers.sort((a, b) => compare(a[2], b[2]));
+    let ordinal = 0;
+    for (const g of peers) {
+      if (suffix) {
+        const label = suffix(g[1][0], g[3], peers);
+        if (label != null && label !== '') g[0] += ' · ' + label;
+      } else {
+        // A real project can itself have a name ending in " · #1".
+        do { ordinal++; } while (collisions.has(g[0] + ' · #' + ordinal));
+        g[0] += ' · #' + ordinal;
+      }
+    }
+  }
+}
+
+function missionScope(p, key, peers) {
+  if (key[2] === 'project') return key[3];
+  if (key[2] === 'panel') return p.callsign || p.session_label;
+  const parts = p.cwd.split(/[\\/]/).filter(Boolean);
+  let depth = parts[parts.length - 1] === key[1] ? 2 : 1;
+  while (depth < parts.length && peers.some(([, [other]]) =>
+    other !== p && folder(other, depth) === folder(p, depth))) depth++;
+  return folder(p, depth);
+}
+
+// Tuples are [caption, panels, stable fold ID, grouping key]. All mutations
+// stay on new arrays, so filtering or arranging a grid never edits a snapshot.
+export function groupPanels(panels, group = 'persona', roleName) {
+  const buckets = new Map();
+  for (const p of Array.isArray(panels) ? panels : []) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) continue;
+    const key = groupKey(p, group), id = JSON.stringify([group, key]);
+    if (!buckets.has(id)) buckets.set(id, ['', [], id, key]);
+    buckets.get(id)[1].push(p);
+  }
+  const groups = [...buckets.values()];
+  for (const g of groups) {
+    g[1].sort(memberOrder);
+    g[0] = caption(group, g[3], g[1], roleName);
+  }
+  if (group === 'mission') {
+    clarify(groups, hostName);
+    clarify(groups, missionScope);
+  }
+  if (group === 'persona') clarify(groups, (_, key) => key);
+  if (group === 'session') clarify(groups, (p) => p.session_id === p.session_label ? null : p.session_id);
+  clarify(groups);
+  const leads = (g) => g[1].some(orchestrator);
+  return groups.sort((a, b) => {
+    if (group === 'urgency') return a[3] - b[3];
+    if (group === 'persona' && leads(a) !== leads(b)) return leads(a) ? -1 : 1;
+    return byName(a[0], b[0]) || compare(a[2], b[2]);
+  });
+}
+
+// Apply visibility first. Filtered-out checkouts must not affect headings or
+// counts, and an explicit idle filter must include every resting session.
+export function wallGroups(snapshot, group, filter = 'all', host = '', roleName) {
+  const rows = Array.isArray(snapshot?.panels) ? snapshot.panels : [];
+  return groupPanels(rows.filter((p) => {
+    if (!p || (host !== '' && host !== p.host_id)) return false;
+    switch (filter) {
+      case 'active': return state(p) !== 'idle';
+      case 'urgent': return groupRank(p) === 0;
+      case 'working': return state(p) === 'working';
+      case 'wait': return groupRank(p) === 2;
+      case 'idle': return state(p) === 'idle';
+      default: return true;
+    }
+  }), group, roleName);
 }

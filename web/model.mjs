@@ -94,6 +94,7 @@ export function projectSnapshot(frame, { persona, personas }) {
         p.callsign ||
         (p.kind === 'shell' ? p.block_label || p.title || 'Shell' : persona.personaCallsign(id, repo)),
       display_state: states.includes(state) ? state : 'idle',
+      portraitId: personas.portraitId?.(p),
       roleClass: persona.personaRoleClass(id),
       stale: Boolean(
         p.stale || frame.hosts.some((h) => h.host_id === p.host_id && (h.stale || h.reachable === false)),

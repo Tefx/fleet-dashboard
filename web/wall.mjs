@@ -47,45 +47,6 @@ const runs = p => Math.max(p.meta?.sub || 0, children(p).length, records(p.subag
 const memory = p => p.nunc?.count ?? p.meta?.nunc_count ?? (Number(String(p.meta?.nunc || '').replace(/^[↻!]/, '')) || records(p.nunc?.slots).length);
 const locationOf = p => [p.host_id, session(p), p.window_index != null ? '#' + p.window_index : ''].filter(Boolean).join(' / ');
 
-// The standby cohort remains reachable via ordinary paging and the directional pad.
-export function wallRows(snapshot, group, filter, host, unread = () => 0, uncertain = false) {
-  const buckets = new Map(), standby = [];
-  for (const p of records(snapshot?.panels)) {
-    if (host !== 'all' && host !== p.host_id) continue;
-    if (filter === 'active' && state(p) === 'idle' || filter === 'urgent' && !urgent(p) ||
-        filter === 'working' && state(p) !== 'working' || filter === 'wait' && rank(p) !== 2 ||
-        filter === 'idle' && state(p) !== 'idle') continue;
-    const idleAge = p.age_sec - (p.state === 'done' ? 300 : 0);
-    if (state(p) === 'idle' && idleAge > 900 && !p.stale && !p.meta?.rem && !unread(p) && !uncertain &&
-        !omitted(snapshot, 'cito') && snapshot.cito?.unread_count !== null) {
-      standby.push(p);
-      continue;
-    }
-    let key;
-    switch (group) {
-      case 'priority': key = ''; break;
-      case 'host': key = p.host_id; break;
-      case 'session': key = JSON.stringify([p.host_id, p.session_id ?? session(p)]); break;
-      case 'urgency': key = String(rank(p)); break;
-      case 'mission':
-        key = JSON.stringify([p.host_id, p.repo_name, p.cwd ? ['cwd', p.cwd] :
-          p.plan?.project ? ['project', p.plan.project] : ['panel', p.panel_key]]);
-        break;
-      default: key = p.meta?.persona || 'agent';
-    }
-    if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push(p);
-  }
-  const ordered = [...buckets.values()];
-  for (const list of ordered) list.sort((a, b) => rank(a) - rank(b));
-  if (group === 'persona') {
-    const owns = p => p.roleClass === 'orchestrator' || ['orchestrator', 'vectl-orchestrator', 'commander'].includes(p.meta?.persona);
-    ordered.sort((a, b) => Number(owns(b[0])) - Number(owns(a[0])));
-  }
-  if (group === 'urgency') ordered.sort((a, b) => rank(a[0]) - rank(b[0]));
-  return ordered.flat().concat(standby);
-}
-
 function node(tag, cls, ...kids) {
   const el = document.createElement(tag);
   el.className = cls;
@@ -516,10 +477,13 @@ export function createWall(context) {
     } catch { /* The wall can run without storage. */ }
   }
   let snapshot = null, group = Object.keys(groups).includes(context.group) ? context.group : 'persona';
-  let host = 'all', filter = 'all', page = 0, tab = 0, chip = 0, zone = 'stage';
-  let rows = [], projects = [], selected, held = '', workKey = '', stageKey = '', tabsKey = '', chipsKey = '';
+  let host = '', filter = 'all', page = 0, tab = 0, chip = 0, zone = 'stage';
+  let rows = [], projects = [], selected, held = null, workKey = '', stageKey = '', tabsKey = '', chipsKey = '';
+  let pinnedSession = '';
+  const sessionKey = context.model?.sessionKey || (p => p ? JSON.stringify([p.panel_key, p.session_id, p.meta?.sid]) : '');
   let ambientKey, sideKey, activityKey, mapKey, mapSize, mapView, workshopKey, summaryKey, hostKey;
-  const byAgent = new Map();
+  const byAgent = new Map(), captions = new Map();
+  let resting = [], idleReturn = null;
   let overlay = false, dialog = null, menu = null, drawer = 0, quiet = false, dimmed = false;
   let preferredX = null, pageDirection = 1;
   let connected = false, lost = false, auth = false, announced = false, destroyed = false;
@@ -534,24 +498,53 @@ export function createWall(context) {
   const unread = p => graph.normalizePanelBindings(snapshot?.cito, p.panel_key)
     .reduce((sum, binding) => sum + (binding.unread_count || 0), 0);
   const role = p => roleName(p.meta?.persona) || 'Engineering';
-  const associated = p => byAgent.get(p?.panel_key);
-  function tracked() {
-    return projects.find(entry => entry.key === held) || associated(selected) || projects[0];
+  const associated = p => byAgent.get(p);
+  function holdProject(entry, linked) {
+    held = entry ? { key: entry.key, source: sessionKey(entry.panel), linked } : null;
   }
+  function tracked() {
+    if (!held) return associated(selected);
+    const entry = held.linked ? associated(selected) : projects.find(row => row.key === held.key);
+    // A project key may outlive its reporter. Never transfer a hold to a
+    // different session, including one that reused the same Rex panel.
+    return entry?.key === held.key && sessionKey(entry.panel) === held.source ? entry : null;
+  }
+  const canSwitchProject = () => projects.length > 1 || (projects.length === 1 && !tracked());
 
   function rebuild() {
     const oldIndex = at(), oldCount = rows.length;
-    rows = wallRows(snapshot, group, filter, host, unread, lost || focus.isCitoUncertain(snapshot.cito));
     projects = context.board.projects(snapshot.panels, planTools, recentFor);
+    byAgent.clear();
+    for (const entry of projects) {
+      for (const p of entry.observers) byAgent.set(p, entry);
+    }
+    const calm = p => {
+      const project = associated(p);
+      const owner = project?.owner === p;
+      return !(owner && project.recent.length) && context.board.isResting(p, unread(p), owner);
+    };
+    const input = idleReturn ? { panels: snapshot.panels.filter(calm) } : snapshot;
+    const buckets = context.board.wallGroups(input, group, filter, host, roleName);
+    const all = buckets.flatMap(([, members]) => members);
+    const canRest = filter === 'all' && !lost && !omitted(snapshot, 'cito') && !focus.isCitoUncertain(snapshot.cito);
+    resting = canRest ? all.filter(p => !(pinned() && sessionKey(p) === pinnedSession) && calm(p)) : [];
+    if (resting.length === all.length) resting = [];
+    if (!resting.length && zone === 'idle') zone = 'stage';
+    const asleep = new Set(resting);
+    captions.clear();
+    rows = [];
+    const onStage = resting.length ?
+      context.board.groupPanels(all.filter(p => !asleep.has(p)), group, roleName) : buckets;
+    for (const [name, visible, id] of onStage) {
+      for (const p of visible) {
+        if (name) captions.set(p, { name, id, size: visible.length });
+        rows.push(p);
+      }
+    }
     if (group === 'persona' && rows.length <= capacity && context.board.workshopOrder) {
       rows = context.board.workshopOrder(rows, snapshot.cito, projects, stageLayout(rows.length).columns);
     }
     if (rows.length !== oldCount || rows[oldIndex]?.panel_key !== selected?.panel_key) preferredX = null;
-    byAgent.clear();
-    for (const entry of projects) {
-      for (const p of entry.observers) byAgent.set(p.panel_key, entry);
-    }
-    if (!projects.some(entry => entry.key === held)) held = '';
   }
 
   function theme(value, save = false) {
@@ -593,15 +586,17 @@ export function createWall(context) {
     const result = focus.updateFocus(tf, { now: now(), snapshot: { ...snapshot, panels: visible },
       sseConnected: canRest, action, overlayOpen: overlay || Boolean(dialog) });
     tf = lost && !action ? previous : result.state;
+    const current = rows.find(p => p.panel_key === tf.panelKey);
+    if (!pinned()) pinnedSession = '';
+    else if (action?.type === 'select' || previous.mode !== 'user_pinned') pinnedSession = sessionKey(current);
     if (!pinned() && !overlay && !dialog) {
       zone = 'stage';
       preferredX = null;
       tab = 0;
-      held = '';
+      held = null;
     }
-    const current = rows.find(p => p.panel_key === tf.panelKey);
-    // A hard pin on a vanished panel must never be reassigned to another agent.
-    selected = current || (!tf.panelKey ? visible[0] : null);
+    const matchesPin = !pinned() || sessionKey(current) === pinnedSession;
+    selected = !tf.panelKey ? visible[0] : matchesPin ? current : null;
     if (selected) page = Math.floor(at() / pageSize());
     else page = 0;
     if (zone === 'paging') {
@@ -631,6 +626,7 @@ export function createWall(context) {
 
   function select(index, column = null) {
     preferredX = column;
+    held = null;
     if (!rows.length) {
       zone = 'top';
       chip = 0;
@@ -639,7 +635,6 @@ export function createWall(context) {
     }
     zone = 'stage';
     tab = 0;
-    held = '';
     const target = rows[Math.min(rows.length - 1, Math.max(0, index))];
     refresh({ type: 'select', panelKey: target.panel_key });
   }
@@ -673,6 +668,10 @@ export function createWall(context) {
       return refresh({ type: 'select', panelKey: selected.panel_key });
     }
     const next = widths[line + delta];
+    if (!next && delta > 0 && resting.length) {
+      zone = 'idle';
+      return refresh({ type: 'select', panelKey: selected.panel_key });
+    }
     if (!next) return select(at(), preferredX);
     // Keep the original horizontal position across a narrower row so an
     // immediate reversal always returns to the same agent.
@@ -689,14 +688,30 @@ export function createWall(context) {
   function work(index) {
     zone = 'work';
     tab = index % tabs.length;
+    if (!tab && !held) {
+      const entry = associated(selected);
+      // Entering Vectl from another tab is an explicit request to browse
+      // projects, even for an agent without a report. Updates never do this.
+      if (entry) holdProject(entry, true);
+      else if (selected) holdProject(projects[0], false);
+    }
     refresh({ type: selected ? 'select' : 'pin', panelKey: selected?.panel_key });
   }
 
   function switchProject() {
     const p = tracked();
-    if (projects.length <= 1) return work(1);
-    held = projects[(projects.indexOf(p) + 1) % projects.length].key;
+    if (!canSwitchProject()) return work(1);
+    holdProject(projects[(projects.indexOf(p) + 1) % projects.length], false);
     work(0);
+  }
+
+  function leaveWork() {
+    if (selected) return select(at());
+    // Returning from a vanished session must not pin the first live agent.
+    held = null;
+    tab = 0;
+    zone = 'stage';
+    refresh({ type: 'pin' });
   }
 
   function openSettings(options = null) {
@@ -727,7 +742,11 @@ export function createWall(context) {
   function settings() {
     const choices = menu ? menu.entries.map(([value, label]) => [
       label, value === menu.current ? ico('CircleCheck') : '', () => {
-        if (chip === 0) group = value;
+        if (chip === 0) {
+          group = value;
+          context.setGroup?.(group);
+        }
+        if (chip === 1 || chip === 2) idleReturn = null;
         if (chip === 1) filter = value;
         if (chip === 2) host = value;
         rebuild();
@@ -774,8 +793,28 @@ export function createWall(context) {
     openSettings([
       { title: 'Group', current: group, entries: Object.entries(groups) },
       { title: 'Show', current: filter, entries: Object.entries(filters) },
-      { title: 'Host', current: host, entries: [['all', 'All'], ...hosts.map(id => [id, id])] },
+      { title: 'Host', current: host, entries: [['', 'All'], ...hosts.map(id => [id, id])] },
     ][chip]);
+  }
+
+  function showIdle() {
+    if (!resting.length) return;
+    idleReturn = { key: sessionKey(selected) };
+    const first = resting[0];
+    filter = 'idle';
+    rebuild();
+    select(rows.indexOf(first));
+  }
+
+  function leaveIdle() {
+    const previous = idleReturn.key;
+    idleReturn = null;
+    filter = 'all';
+    zone = 'stage';
+    // Release the idle selection before calculating the main stage again.
+    pinnedSession = '';
+    rebuild();
+    select(rows.findIndex(p => sessionKey(p) === previous));
   }
 
   function command(key) {
@@ -797,7 +836,10 @@ export function createWall(context) {
     }
     if (quiet || dimmed) return select(Math.max(0, at()));
     if (key === 'Back') {
-      if (zone === 'work' || zone === 'paging' || zone === 'top' && rows.length && pinned()) return select(Math.max(0, at()));
+      if (zone === 'work') return leaveWork();
+      if (zone === 'idle') return select(at());
+      if (idleReturn && (zone === 'stage' || !rows.length)) return leaveIdle();
+      if (zone === 'paging' || zone === 'top' && selected && pinned()) return select(Math.max(0, at()));
       if (pinned()) return refresh({ type: 'back' });
       if (embedded) post('fleet:root-back');
       else context.exit();
@@ -805,6 +847,11 @@ export function createWall(context) {
     }
     if (key === 'ChannelUp' || key === 'ChannelDown') return turnPage(delta);
     if (key === 'MediaPlayPause') return togglePause();
+    if (zone === 'idle') {
+      if (key === 'Enter') return showIdle();
+      if (key === 'ArrowUp') return select(at());
+      return;
+    }
     if (zone === 'top') {
       if (key === 'ArrowDown') return rows.length ? select(Math.max(0, at())) : work(4);
       if (key === 'Enter') return changeChip(chip);
@@ -819,7 +866,7 @@ export function createWall(context) {
       return refresh({ type: 'pin' });
     }
     if (zone === 'work') {
-      if (key === 'ArrowLeft') return select(Math.max(0, at()));
+      if (key === 'ArrowLeft') return leaveWork();
       if (vertical) {
         advance({ type: 'pin' });
         scroll.scrollTop += delta * (window.innerWidth >= 2560 ? 240 : 120);
@@ -853,7 +900,7 @@ export function createWall(context) {
 
   function header() {
     const details = [
-      ['Group', groups[group]], ['Show', filters[filter]], ['Host', host === 'all' ? 'All' : host],
+      ['Group', groups[group]], ['Show', filters[filter]], ['Host', host === '' ? 'All' : host],
       ['', tf.paused ? 'Resume' : 'Pause', tf.paused ? 'Play' : 'Pause'], ['', embedded ? 'Setup' : 'Display', 'Settings2'],
     ];
     const next = JSON.stringify(details);
@@ -897,7 +944,7 @@ export function createWall(context) {
     const entry = associated(p);
     const owns = entry?.owner?.panel_key === p.panel_key;
     const crew = team(p, context);
-    const caption = group === 'host' ? p.host_id : group === 'session' ? join(p.host_id, session(p)) : role(p);
+    const grouping = captions.get(p), caption = grouping?.name || role(p);
     const message = (urgent(p) ? p.message || meta.blocked_kind : p.detail?.in_flight?.[0]?.summary) ||
       p.message || p.detail?.intent || meta.last || p.title || '';
     const note = [p.nunc?.slots?.[0]?.head, p.detail?.intent, meta.last, meta.model, meta.branch, p.host_id]
@@ -924,7 +971,7 @@ export function createWall(context) {
     }
     return { key: p.panel_key, name: title(p), persona: meta.persona, variant: p.portraitVariant, contextRows,
       alerts, crew, state: p.stale ? 'idle' : ['blocked', 'working', 'waiting', 'done', 'idle'][rank(p)],
-      status, tone, caption, subject: owns ? join(entry.name, entry.scope) : repo(p),
+      status, tone, caption, grouping, role: role(p), subject: owns ? join(entry.name, entry.scope) : repo(p),
       message: message || note || '—', note: message && note, linked, ctx, counts,
       metric: p.stale ? 'Last known' : alerts ? alerts + ' unread' : ctx,
       plan: owns ? execution(entry, snapshot.generated_at_ms) : null };
@@ -953,7 +1000,9 @@ export function createWall(context) {
     const batch = rows.slice(start, start + countPerPage);
     const featured = wide && batch.length > 0 && batch.length <= 3;
     const items = batch.map(p => rowData(p, featured));
-    const next = JSON.stringify([wide, items, rows.length, page, snapshot.bootstrapping, filter, host]);
+    const tray = wide && resting.length > 0;
+    const next = JSON.stringify([wide, items, rows.length, page, snapshot.bootstrapping, group, filter, host,
+      tray && resting.map(p => [p.panel_key, title(p), p.meta?.persona, p.portraitVariant])]);
     if (next !== stageKey) {
       stageKey = next;
       const pageButton = (delta, disabled) => {
@@ -965,11 +1014,11 @@ export function createWall(context) {
       const navigation = flex(pageButton(-1, !page), (page + 1) + ' / ' + Math.max(1, Math.ceil(rows.length / countPerPage)),
         pageButton(1, start + countPerPage >= rows.length));
       const summary = rows.length > countPerPage ? navigation : dim(items.filter(item => item.status === 'Working').length + ' working');
-      const heading = div('wstage-top wline', node('h2', '', 'Agents', dim('  ' + rows.length)), summary);
+      const heading = div('wstage-top wline', node('h2', '', 'Agents', dim('  ' + (rows.length + resting.length))), summary);
       const layout = stageLayout(items.length);
       const lines = wide ? layout.lines : Math.max(items.length, 7);
       stage.style.gridTemplateColumns = wide ? 'repeat(' + layout.tracks + ', minmax(0, 1fr))' : 'minmax(0, 1fr)';
-      stage.style.gridTemplateRows = (wide ? '2.38em' : 'var(--wheading)') + ' repeat(' + lines + ', minmax(0, 1fr))';
+      stage.style.gridTemplateRows = (wide ? '2.38em' : 'var(--wheading)') + ' repeat(' + lines + ', minmax(0, 1fr))' + (tray ? ' 2.12em' : '');
       stage.classList.toggle('workshop', wide);
       stage.classList.toggle('wfeatured', featured);
       stage.classList.toggle('wsingle', featured && items.length === 1);
@@ -981,7 +1030,9 @@ export function createWall(context) {
       const nodes = items.map((item, local) => {
         const i = start + local;
         const name = span('wstrong wcut', item.name);
-        const state = span('wstate w-' + item.tone, span('wdot'), item.status);
+        const badge = wide && group === 'urgency' && item.caption === item.status && item.grouping && context.ui?.groupCaption;
+        const state = span('wstate w-' + item.tone, span('wdot'), badge ?
+          badge(item.caption, item.grouping.size, item.grouping.id, 'group-state') : item.status);
         const art = avatar(rows[i], wide ? 'hero' : 'large');
         const mail = wide && item.alerts ? span('station-mail', ico('Mail'), number(item.alerts)) : null;
         if (mail) mail.setAttribute('aria-label', number(item.alerts) + ' unread');
@@ -991,9 +1042,11 @@ export function createWall(context) {
           crew.title = item.crew.text;
           crew.setAttribute('aria-label', crew.title);
         }
+        const tag = badge ? span('wcut wsub', item.role) : item.grouping && context.ui?.groupCaption ?
+          context.ui.groupCaption(item.caption, item.grouping.size, item.grouping.id, 'wsub') : span('wcut wsub', item.caption);
         const body = wide ? [
           span('wagent wflex', span('station-pilot', art, mail, crew), span('wagent-label', span('wline', name,
-            item.ctx ? span('wctx', item.ctx) : null), span('wcut wsub', item.caption), state)), agentWork(item),
+            item.ctx ? span('wctx', item.ctx) : null), tag, state)), agentWork(item),
           featured ? span('wcontext', item.contextRows.map(([icon, value]) =>
             span('wflex', ico(icon), span('wcut', markdown.renderMarkdownInline(value))))) : null,
         ] : [art, span('wfill', span('wline', name, state), span('wline wsub',
@@ -1001,7 +1054,7 @@ export function createWall(context) {
         const card = button('wrow ' + (wide ? 'wstation station' : 'wflex'), event => {
           if (event?.target?.closest('.wlinework')) {
             selected = rows[i];
-            held = '';
+            held = null;
             return work(associated(selected) ? 0 : 1);
           }
           if (i === at() && zone === 'stage') command('Enter');
@@ -1018,7 +1071,16 @@ export function createWall(context) {
         return card;
       });
       if (!items.length) nodes.push(div('wempty', snapshot.bootstrapping ? 'Connecting to Fleet…' :
-        host !== 'all' || filter !== 'all' ? 'No agents match. Change Show or Host above.' : 'No agents reported.'));
+        host !== '' || filter !== 'all' ? 'No agents match. Change Show or Host above.' : 'No agents reported.'));
+      if (tray) {
+        const preview = resting.slice(0, 8);
+        const trayButton = button('widle wflex', showIdle, ico('Moon'), 'Idle ' + resting.length,
+          preview.map(p => span('idle-agent wflex', avatar(p, 'tiny', 'sleep'),
+            preview.length <= 5 ? span('wcut', title(p)) : null)),
+          resting.length > preview.length ? dim('+' + (resting.length - preview.length)) : null, ico('ChevronRight'));
+        trayButton.setAttribute('aria-label', 'Show ' + resting.length + ' idle agents');
+        nodes.push(trayButton);
+      }
       replace(stage, heading, ...nodes);
     }
     let active;
@@ -1039,6 +1101,7 @@ export function createWall(context) {
     const stale = !live() || focus.isCitoUncertain(c);
     const hasNetwork = !unavailable && (actors.length || routes.length);
     const next = hasNetwork ? JSON.stringify([actors, routes, c.panel_bindings, c.unread_count,
+      c.signals?.map(s => [s.fromActor, s.toActor]),
       c.topology_counts, stale, dark, snapshot.panels.map(p => [p.panel_key, p.meta?.persona, p.callsign,
         p.portraitVariant, p.display_state, p.stale])]) : null;
     if (!hasNetwork) {
@@ -1091,7 +1154,7 @@ export function createWall(context) {
   function activityOverview() {
     const items = activityItems(snapshot, mapView?.nameFor, selected, context);
     const p = selected, m = p?.meta || {};
-    const [status, tone] = p ? describe(p) : ['No agent selected', 'muted'];
+    const [status, tone] = p ? describe(p) : tf.panelKey ? ['Selected agent unavailable', 'warning'] : ['No agent selected', 'muted'];
     const stale = !live() || p?.stale;
     const label = p ? join(title(p), stale ? 'Last known' : status) : status;
     const detail = p && (urgent(p) ? p.message || m.blocked_kind : p.detail?.intent || p.message);
@@ -1175,7 +1238,7 @@ export function createWall(context) {
 
   function workbench() {
     const entry = tracked();
-    const key = [tab, selected?.panel_key, entry?.key].join('|');
+    const key = JSON.stringify([tab, sessionKey(selected), entry?.key, sessionKey(entry?.panel)]);
     const previous = workKey === key ? scroll.scrollTop : 0;
     workKey = key;
     const unreadCount = snapshot.cito?.unread_count;
@@ -1196,10 +1259,14 @@ export function createWall(context) {
     if (tab === 0) {
       if (p) content = wallPlan({ p, plan: entry.plan, planTools, owner: entry.owner, projectCount: projects.length,
         recent: entry.recent, snapshot, ico, roleName, inWorkbench: zone === 'work', changeProject: switchProject });
-      else if (selected) content = zone === 'work' ? dim('No Vectl plan reported for these agents.') : inspect(selected, snapshot, context);
+      else if (held) content = div('wbody',
+        dim(!selected && held.linked ? 'The selected agent is unavailable.' : 'The selected project is unavailable.'),
+        canSwitchProject() ? button('wchange wline', switchProject, 'View available project', ico('ArrowRight')) : null);
+      else if (selected) content = dim('No Vectl plan reported for these agents.');
       else content = div('wbody', section('Fleet'), dim(snapshot.bootstrapping ? 'Waiting for a snapshot…' :
         tf.panelKey ? 'The selected agent is unavailable. Press Back to resume.' : 'No agent selected.'));
-    } else if (tab === 1) content = selected ? inspect(selected, snapshot, context) : dim('No agent selected.');
+    } else if (tab === 1) content = selected ? inspect(selected, snapshot, context) :
+      dim(tf.panelKey ? 'The selected agent is unavailable.' : 'No agent selected.');
     else if (tab === 2) {
       const model = snapshot.cito;
       if (omitted(snapshot, 'cito')) content = dim('Cito omitted from this update.');
@@ -1208,6 +1275,7 @@ export function createWall(context) {
         content = cito;
         paint.push(() => graph.renderCito(cito, model, !live() || focus.isCitoUncertain(model),
           media.matches || tf.paused, { tv: true, full: true, panels: snapshot.panels, selectedPanelKey: selected?.panel_key,
+            network: context.network, avatar, focusPanel: selected,
             height: Math.floor(scroll.clientHeight * 0.52), markdown, personaMonogram: persona.personaMonogram,
             nowMs: snapshot.generated_at_ms }));
       }
@@ -1238,12 +1306,14 @@ export function createWall(context) {
 
   function hints() {
     const pairs = zone === 'top' ? [['← →', 'Control'], ['OK', chip === 3 ? tf.paused ? 'Resume' : 'Pause' : 'Open'], ['↓', rows.length ? 'Agents' : 'Hosts']] :
+      zone === 'idle' ? [['↑', 'Agents'], ['OK', 'Show idle agents']] :
       zone === 'paging' ? [['← →', 'Page'], ['OK', pageDirection > 0 ? 'Next page' : 'Previous page'], ['↑', 'Controls'], ['↓', 'Agents']] :
-      zone === 'work' ? [['↑ ↓', 'Scroll'], ['→', 'Next view'], ['OK', !tab && projects.length > 1 ? 'Switch plan' : 'Next view'], ['←', 'Agents']] :
+      zone === 'work' ? [['↑ ↓', 'Scroll'], ['→', 'Next view'], ['OK', !tab && canSwitchProject() ? 'Switch plan' : 'Next view'], ['←', 'Agents']] :
       [['← ↑ ↓ →', 'Move'], ['OK', 'Details'], ['⏯', tf.paused ? 'Resume' : 'Pause']];
     if (zone === 'stage' && rows.length > pageSize()) pairs.push(['CH ±', 'Page']);
     if (zone === 'stage' && position().line === 0) pairs.push(['↑', rows.length > capacity ? 'Pages' : 'Controls']);
-    pairs.push(['Back', zone !== 'stage' && rows.length ? 'Return' : pinned() ? 'Auto' : embedded ? 'Exit' : 'Desktop']);
+    if (zone === 'stage' && resting.length && position().line === position().widths.length - 1) pairs.push(['↓', 'Idle']);
+    pairs.push(['Back', idleReturn && zone === 'stage' ? 'All agents' : zone !== 'stage' && rows.length ? 'Return' : pinned() ? 'Auto' : embedded ? 'Exit' : 'Desktop']);
     const keys = quiet ? dim('Press any direction to wake') :
       div('wkeys wflex', pairs.map(([key, desc]) => flex(node('kbd', '', key), desc)));
     const urgentCount = snapshot.panels.filter(p => urgent(p) && !p.stale).length;
@@ -1257,6 +1327,14 @@ export function createWall(context) {
   function refresh(action) {
     if (destroyed || !snapshot) return;
     advance(action);
+    // The temporary idle view follows the remote pin. Explicit Show filters
+    // stay selected until changed via the top controls.
+    if (idleReturn && !pinned() && !dialog && !overlay) {
+      idleReturn = null;
+      filter = 'all';
+      rebuild();
+      advance();
+    }
     wall.classList.toggle('wall-dim', dimmed);
     wall.classList.toggle('paused', Boolean(tf.paused) || !live() || dimmed || overlay);
     header();
@@ -1278,7 +1356,7 @@ export function createWall(context) {
       const row = roster();
       present();
       const target = zone === 'work' ? bench : zone === 'top' ? chips.children[chip] :
-        zone === 'paging' ? stage.querySelectorAll('.wpage')[pageDirection > 0 ? 1 : 0] : row;
+        zone === 'idle' ? stage.querySelector('.widle') : zone === 'paging' ? stage.querySelectorAll('.wpage')[pageDirection > 0 ? 1 : 0] : row;
       mark(pinned() ? target || chips.children[0] : null);
     }
     workshop();
@@ -1302,7 +1380,7 @@ export function createWall(context) {
       lastPower = undefined;
       post('fleet:ready');
     }
-    if (host !== 'all' && !snapshot.hosts.some(h => h.host_id === host) && !omitted(snapshot, 'inventory')) host = 'all';
+    if (host !== '' && !snapshot.hosts.some(h => h.host_id === host) && !omitted(snapshot, 'inventory')) host = '';
     rebuild();
     refresh();
   }

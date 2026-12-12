@@ -586,6 +586,7 @@ export function createInsights({
           : null,
         hostTrend(h, false),
       );
+      summary.dataset.auxKey = 'host-' + h.host_id;
       return label(
         summary,
         'View ' + h.host_id + ' · ' + health + ' · CPU ' + auxPct(s.cpu_pct) + ' · RAM ' + auxPct(s.mem_pct),

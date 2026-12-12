@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as planTools from '../src/core/plan-history.mjs';
-import { projects } from '../web/board.mjs';
+import * as persona from '../src/core/persona.mjs';
+import * as personas from '../web/personas.mjs';
+import { projectSnapshot } from '../web/model.mjs';
+import { groupId, groupPanels, groupRank, isResting, projects, wallGroups, workshopOrder } from '../web/board.mjs';
 
 const panel = (id, project, plan = {}, fields = {}) => ({
   panel_key: id, session_id: 'session-' + id, host_id: 'workstation', repo_name: 'service',
@@ -214,4 +217,120 @@ test('Scopes separate matching names across hosts, parallel checkouts and incomp
   const unknown = ['alpha', 'beta'].map((id) => panel(id, '', {}, { session_label: id }));
   assert.deepEqual(board(unknown).map((r) => r.scope), ['alpha', 'beta']);
   assert.equal(board([a, { ...a, panel_key: 'another', cwd: '' }]).length, 2);
+});
+
+const keys = (rows) => rows.map((p) => p.panel_key);
+const names = (groups) => groups.map(([label]) => label);
+
+test('TV and desktop use identical stable groups and priorities for every mode', () => {
+  const states = ['idle', 'done', 'rem_wait', 'sub_wait', 'working', 'unattended', 'error', 'blocked'];
+  const rows = Object.freeze(states.map((display_state, i) => Object.freeze({
+    panel_key: display_state, display_state, host_id: i % 2 ? 'runner' : 'workstation',
+    session_id: 'room', repo_name: 'service', cwd: '/workspace/service',
+    persona: i % 2 ? 'architect' : 'engineer',
+  })));
+  const snapshot = { panels: rows };
+  for (const mode of ['urgency', 'priority', 'mission', 'host', 'session', 'persona']) {
+    const groups = groupPanels([...rows].reverse(), mode, personas.roleName);
+    assert.deepEqual(wallGroups(snapshot, mode, 'all', '', personas.roleName), groups);
+    for (const [, members, id, key] of groups) {
+      assert.deepEqual(JSON.parse(id), [mode, key]);
+      for (const p of members) assert.equal(groupId(p, mode), id);
+    }
+  }
+  assert.deepEqual(names(groupPanels(rows, 'urgency')), ['Needs attention', 'Working', 'Waiting', 'Done', 'Idle']);
+  const flat = groupPanels(rows, 'priority');
+  assert.deepEqual(names(flat), ['']);
+  assert.deepEqual(keys(flat[0][1]), [...states].reverse());
+  assert.deepEqual(flat[0][1].map(groupRank), [0, 0, 0, 1, 2, 2, 3, 4]);
+  assert.deepEqual(keys(wallGroups(snapshot, 'priority', 'wait')[0][1]), ['sub_wait', 'rem_wait']);
+  assert.deepEqual(keys(wallGroups(snapshot, 'priority', 'urgent', 'runner')[0][1]), ['blocked', 'unattended']);
+  assert.deepEqual(wallGroups({ panels: [null, 0, false, []] }), []);
+  assert.deepEqual(wallGroups(null), []);
+});
+
+test('Canonical portrait aliases share one group and seating boundary while unknown roles stay distinct', () => {
+  const roles = ['engineer', 'software-engineer', 'commander', 'architect', 'arch', 'custom-a', 'custom-b'];
+  const { panels } = projectSnapshot({ hosts: [], panels: roles.map((id) => ({
+    panel_key: id, host_id: 'runner', display_state: 'working', meta: { persona: id },
+  })) }, { persona, personas });
+  const groups = groupPanels(panels, 'persona', personas.roleName);
+  assert.deepEqual(names(groups), ['Orchestrator', 'Architect', 'custom-a', 'custom-b', 'Software engineer']);
+  const byId = (id) => panels.find((p) => p.panel_key === id);
+  assert.equal(groupId(byId('engineer')), groupId(byId('software-engineer')));
+  assert.equal(groupId(byId('architect')), groupId(byId('arch')));
+  assert.notEqual(groupId(byId('custom-a')), groupId(byId('custom-b')));
+  const unknown = groupPanels(panels.filter((p) => p.portraitId === 'unassigned'), 'persona', () => 'Specialist');
+  assert.deepEqual(names(unknown), ['Specialist · custom-a', 'Specialist · custom-b']);
+  const owner = byId('commander'), close = byId('arch'), peer = byId('architect');
+  const team = workshopOrder([owner, close, peer], null, [{ owner, observers: [peer] }], 3);
+  assert.deepEqual(team, [owner, peer, close]);
+});
+
+test('Mission captions use the shortest distinct checkout suffix, applying TV filters before grouping', () => {
+  const active = panel('active', 'Service', {}, { cwd: '/src/stable/work/service', display_state: 'working' });
+  const idle = { ...active, panel_key: 'idle', display_state: 'idle', age_sec: 10000 };
+  const next = { ...active, panel_key: 'next', cwd: '/src/next/work/service' };
+  const remote = { ...active, panel_key: 'remote', host_id: 'buildbox' };
+  const panels = [idle, next, active, remote];
+  const groups = wallGroups({ panels }, 'mission');
+  assert.deepEqual(names(groups), ['service · buildbox', 'service · workstation · next/work/service',
+    'service · workstation · stable/work/service']);
+  assert.deepEqual(groups, groupPanels([...panels].reverse(), 'mission'));
+  assert.deepEqual(keys(groups[2][1]), ['active', 'idle']);
+  const filtered = wallGroups({ panels }, 'mission', 'idle', 'workstation');
+  assert.deepEqual(names(filtered), ['service']);
+  assert.equal(filtered[0][2], groups[2][2]);
+  assert.deepEqual(filtered[0][1], [idle]);
+  assert.deepEqual(names(wallGroups({ panels }, 'mission', 'all', 'buildbox')), ['service']);
+});
+
+test('Missing checkout metadata never joins a different repo, data source or unidentified panel', () => {
+  const a = panel('a', 'Release', {}, { cwd: '' });
+  const b = { ...a, panel_key: 'b', repo_name: 'docs' };
+  const c = { ...a, panel_key: 'c', cwd: 'Release' };
+  const d = { ...a, panel_key: 'd', plan: null };
+  const e = { ...d, panel_key: 'e' };
+  const groups = groupPanels([a, b, c, d, e, { ...a, panel_key: 'f' }], 'mission');
+  assert.equal(groups.length, 5);
+  assert.equal(new Set(names(groups)).size, 5);
+  assert.deepEqual(keys(groups.find((g) => g[2] === groupId(a, 'mission'))[1]), ['a', 'f']);
+  assert.deepEqual(names(groupPanels([{}], 'mission')), ['Unknown repo']);
+  assert.deepEqual(names(groupPanels([{}], 'session')), ['Unknown host · Unknown session']);
+  assert.deepEqual(names(groupPanels([{}], 'persona')), ['Agent']);
+});
+
+test('Repeated session names distinguish host, label-only rows and zero-valued IDs', () => {
+  const a = panel('a', null, {}, { session_label: 'Shared', session_id: 0 });
+  const b = { ...a, panel_key: 'b', session_id: 'Shared' };
+  const c = { ...a, panel_key: 'c', session_id: null };
+  const d = { ...a, panel_key: 'd', host_id: 'runner' };
+  const groups = groupPanels([d, c, b, a], 'session');
+  assert.equal(groups.length, 4);
+  assert.equal(new Set(names(groups)).size, 4);
+  assert.deepEqual(groupPanels([a, b, c, d], 'session'), groups);
+  assert.equal(groupId({ ...a, session_label: 'Renamed' }, 'session'), groupId(a, 'session'));
+});
+
+test('Resting depends on current work and responsibility, never an elapsed-time cutoff', () => {
+  const idle = { display_state: 'idle', age_sec: 0 };
+  assert.equal(isResting(idle), true);
+  assert.equal(isResting({ display_state: 'idle' }), true);
+  assert.equal(isResting(idle, 1), false);
+  for (const exception of [
+    { display_state: 'done' }, { display_state: 'working' }, { stale: true }, { running: true },
+    { meta: { rem: 1 } }, { meta: { sub: 1 } }, { meta: { tool: 'read' } },
+    { detail: { in_flight: [{}] } }, { detail: { subagents: [{}] } }, { subagents: [{}] },
+  ]) assert.equal(isResting({ ...idle, age_sec: 4000, ...exception }), false, JSON.stringify(exception));
+  for (const plan of [{ complete: false }, { active }, { pipeline: [{ status: 'pending' }] }]) {
+    assert.equal(isResting({ ...idle, plan }, 0, true), false);
+    assert.equal(isResting({ ...idle, plan }, 0, false), true);
+  }
+  assert.equal(isResting({ ...idle, plan: { complete: true } }, 0, true), true);
+});
+
+test('A host named all is still individually selectable', () => {
+  const snapshot = {panels: [{ host_id: 'all' }, { host_id: 'runner' }]};
+  assert.equal(wallGroups(snapshot, 'host').length, 2);
+  assert.deepEqual(wallGroups(snapshot, 'host', 'all', 'all').map(g => g[0]), ['all']);
 });
