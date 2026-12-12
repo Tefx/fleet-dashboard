@@ -295,9 +295,15 @@ export function createNetwork({
       ? cito.signals.filter((s) => s.toActor === owner.id && s.fromActor !== owner.id)
       : null;
   const senders = new Set(incoming?.map((s) => s.fromActor).filter(Boolean));
-  const totals = incoming
-    ? [incoming.length + ' received', senders.size + (senders.size === 1 ? ' sender' : ' senders')]
-    : [];
+  // The published topology may span more history than the preview feed.
+  // Zero incoming previews says nothing about the number of connected peers.
+  const branches = routes.filter(inbox).length;
+  const noPreviews = incoming?.length === 0;
+  const totals = noPreviews
+    ? [branches + (branches === 1 ? ' route' : ' routes'), 'No inbox previews']
+    : incoming
+      ? [incoming.length + ' received', senders.size + (senders.size === 1 ? ' sender' : ' senders')]
+      : [];
   const panel = panelLookup(panels);
   const names = actorNames(actors, panels);
   const name = (id) => names.get(id);
@@ -372,7 +378,10 @@ export function createNetwork({
     button.append(icon, label);
     if (actor === owner) {
       for (const [i, text] of totals.entries()) {
-        const count = node('span', i ? 'network-senders' : 'network-received');
+        const count = node(
+          'span',
+          i ? 'network-senders' : noPreviews ? 'network-branches' : 'network-received',
+        );
         count.textContent = text;
         button.append(count);
       }
@@ -483,7 +492,9 @@ export function createNetwork({
     if (!height || !root.clientWidth) return;
     const count = Math.max(...rows.map((row) => row.length));
     const scale = tv ? Math.max(0.8, Math.min(root.clientWidth / 640, height / 340)) : 1;
-    const header = owner ? Math.min((compact || height < 210 ? 34 : 40) * scale, tv ? height / (count + 1) : 40) : 0;
+    const header = owner
+      ? Math.min((compact || height < 210 ? 34 : 40) * scale, tv ? height / (count + 1) : 40)
+      : 0;
     const h = tv ? height : Math.max(height, count * (owner ? 24 : 26) + header);
     const body = h - header;
     field.style.height = px(h);
@@ -509,12 +520,12 @@ export function createNetwork({
     field.style.setProperty('--network-hit', px(size));
     if (owner) {
       const bar = nodes.get(owner.id);
-      const width = Math.min(w - gutter * 2, 22 * font);
+      const width = Math.min(w - gutter * 2, (noPreviews ? 25 : 22) * font);
       bar.style.width = px(width);
       bar.style.height = px(header - 3 * unit);
       bar.style.top = px(header / 2);
       bar.style.left = px((w - width) / 2);
-      bar.classList.toggle('short', width < 17 * font);
+      bar.classList.toggle('short', width < (noPreviews ? 21 : 17) * font);
       positions.set(bar, { x: w / 2, y: header / 2, width });
     }
     rows.forEach((row, side) => {

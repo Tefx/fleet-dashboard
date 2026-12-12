@@ -448,3 +448,26 @@ test('a Human self-loop and a lone recipient use the normal graph without creati
   assert.equal(root.all('network-route').length, 1);
   assert.doesNotMatch(root.all('network-edge')[0].attrs.d, /NaN/);
 });
+
+test('a quiet inbox distinguishes visible routes from missing incoming previews', (t) => {
+  const actors = [
+    { id: 'h', kind: 'human' },
+    { id: 'a', label: 'Worker' },
+    { id: 'b', label: 'Review' },
+  ];
+  const routes = [
+    { from: 'a', to: 'h' },
+    { from: 'b', to: 'h', bidirectional: true },
+    { from: 'a', to: 'b' },
+  ];
+  const signals = [
+    { fromActor: 'h', toActor: 'b' },
+    { fromActor: 'a', toActor: 'b' },
+  ];
+  const root = graph(t, { cito: { actors, routes, signals }, tv: true }, 616, 300);
+  const [bar] = root.all('network-human');
+  assert.match(bar.title, /2 routes · No inbox previews in the current feed/);
+  assert.equal(bar.all('network-branches')[0].textContent, '2 routes');
+  assert.equal(bar.all('network-received').length, 0);
+  assert.equal(root.all('network-route').length, 3);
+});

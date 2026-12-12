@@ -39,7 +39,7 @@ On TV, use Up to reach Group, then OK to choose. From the bottom row, Down and O
 ## Signals and project ownership
 
 - A numbered envelope opens incoming unread previews for that agent. A network actor selects both sides of its conversations. Selecting a route filters by the pair. Select it again to clear.
-- The shared Human recipient has a dedicated row and outer branches. The center is reserved for peer traffic. Each branch has a direction control. Received and sender counts describe incoming previews in the current feed of up to 30 signals. The network can also contain routes without visible previews. Total unread is independent.
+- The shared Human recipient has a dedicated row and outer branches. The center is reserved for peer traffic. Each branch has a direction control. Received and sender counts describe incoming previews in the current feed of up to 30 signals. When there are no incoming previews, the header shows the Human route count and explains the empty inbox. Total unread is independent.
 - Only a proven panel binding can link a character to a listener. A pair with unknown unread direction stays ambiguous. The complete network retains peers that have no visible station.
 - Vectl progress appears once at the owning orchestrator. Observers link to the owner. Open Vectl for an unowned plan, older totals, dependencies and locked steps. The recent window defaults to 15 minutes. Previously completed phases never acquire a fabricated completion time.
 - Larva companions show roles and multiplicities. Nunc shows the available memory count and a short preview where space permits. Open Inspect for the full reported information.
