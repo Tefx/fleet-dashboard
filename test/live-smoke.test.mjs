@@ -1419,6 +1419,34 @@ async function assertStationAlignment(stage, count) {
     const inside = (box, parent) => box.width > 0 && box.height > 0 &&
       box.left >= parent.left - 1 && box.right <= parent.right + 1 &&
       box.top >= parent.top - 1 && box.bottom <= parent.bottom + 1;
+    const overlaps = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+      Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    function checkTvLabel(card, id) {
+      const agent = card.querySelector('.wagent').getBoundingClientRect();
+      const label = card.querySelector('.wagent-label');
+      const frame = label.getBoundingClientRect();
+      const work = card.querySelector('.wlinework').getBoundingClientRect();
+      if (!inside(frame, agent) || overlaps(frame, work) || label.scrollHeight > label.clientHeight + 1)
+        errors.push('agent label clipped or behind task: ' + id);
+      // Name, role and state may share a line on wider screens.
+      const previous = [card.querySelector('.station-pilot').getBoundingClientRect()];
+      for (const selector of ['.wstrong', '.wsub', '.wstate']) {
+        const part = label.querySelector(selector);
+        if (!part?.textContent.trim()) {
+          errors.push('missing ' + selector + ': ' + id);
+          continue;
+        }
+        const rect = part.getBoundingClientRect();
+        const text = part.querySelector('.station-group-name') || part;
+        const line = text.getBoundingClientRect(), style = getComputedStyle(text);
+        if (!inside(rect, frame) || !inside(line, rect) || line.height + 1 < parseFloat(style.lineHeight) ||
+            text.scrollHeight > text.clientHeight + 1 || style.visibility !== 'visible' ||
+            (node.classList.contains('wfeatured') && text.scrollWidth > text.clientWidth + 1) ||
+            overlaps(rect, work) || previous.some(other => overlaps(rect, other)))
+          errors.push(selector + ' clipped or obscured: ' + id);
+        previous.push(rect);
+      }
+    }
     if (overflows(node) || !inside(bounds, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }))
       errors.push('stage');
     const selectors = ['.station-pilot', tv ? '.wagent-label .wstrong' : '.ov-agent-cap strong',
@@ -1428,6 +1456,7 @@ async function assertStationAlignment(stage, count) {
       const box = card.getBoundingClientRect(), id = card.dataset.panelKey;
       if (overflows(card) || !inside(box, bounds)) errors.push('tile: ' + id);
       if (tv) {
+        checkTvLabel(card, id);
         const story = card.querySelector('.wstatement, .wcurrent');
         if (story) {
           const lines = story.getBoundingClientRect().height / parseFloat(getComputedStyle(story).lineHeight);
@@ -1458,6 +1487,51 @@ async function assertStationAlignment(stage, count) {
   assert.deepEqual(issues, [], `${count} agents at ${stage.page().viewportSize().width}px: ${issues.join(', ')}`);
 }
 
+test('Chromium Fleet TV keeps role and status visible above tasks with three working and five idle agents', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => {
+  const initialInventory = {
+    spotlightPlan: { ...plan, project: 'Service rollout' }, panelState: 'working', blockedKind: null, panelRem: 0,
+    editInventory({ panels }, host) {
+      const keep = { buildbox: ['panel', 'agent-0', 'agent-2', 'agent-3', 'agent-4', 'agent-5', 'agent-6'],
+        runner: ['agent-0'], archive: [] };
+      for (const id of Object.keys(panels)) if (!keep[host].includes(id)) delete panels[id];
+    },
+  };
+  return withHub({ rich: true, initialInventory }, ({ base }) => withChromium(async browser => {
+    for (const [width, height] of [[1920, 1080], [1280, 720]]) {
+      await withPage(browser, [width, height, true, 1, false], async page => {
+        await page.clock.install();
+        await openFleet(page, base, '?mode=tv&theme=light');
+        const stage = page.locator('.wall:not(.dark) .wstage.wfeatured');
+        await stage.locator('.widle[aria-label="Show 5 idle agents"]').waitFor();
+        assert.equal(await stage.locator('.wstation[data-state="working"]').count(), 3);
+        assert.equal(await stage.locator('.wagent-label .station-group').count(), 3);
+        const context = stage.locator('.wstation').filter({ hasText: 'Service rollout' }).locator('.wcontext > .wflex:visible');
+        assert.equal(await context.count(), 4);
+        await assertStationAlignment(stage, 3);
+        // Emulate a TV engine retaining the portrait's full flex basis.
+        await page.addStyleTag({ content: '.wstage .station-pilot { flex-shrink: 0 !important }' });
+        await assertStationAlignment(stage, 3);
+        const keys = page.locator('.wkeys');
+        assert.ok(await keys.isHidden());
+        const host = page.locator('.wall .whosts');
+        const before = await host.boundingBox();
+        await page.keyboard.press('ArrowRight');
+        await keys.waitFor();
+        const guide = await keys.boundingBox();
+        assert.ok(guide.y >= before.y + before.height && guide.y + guide.height < height);
+        assert.deepEqual(await host.boundingBox(), before);
+        await page.clock.fastForward(5100);
+        assert.ok(await keys.isHidden());
+        assert.deepEqual(await host.boundingBox(), before);
+        await assertStationAlignment(stage, 3);
+        await assertFleetWidth(page);
+      });
+    }
+  }));
+});
+
 test('Chromium Fleet stage fits live changes from two to 24 agents and back without losing the selected owner', {
   skip: !playwrightModule, timeout: 35_000,
 }, () => {
@@ -1470,6 +1544,7 @@ test('Chromium Fleet stage fits live changes from two to 24 agents and back with
         if (host !== 'buildbox' || !['panel', 'agent-0'].includes(id)) delete panels[id];
       }
       if (host !== 'buildbox') return;
+      if (count === 1) delete panels['agent-0'];
       const roles = ['executor', 'software-architect', 'frontend-engineer', 'blind-tester', 'devops-engineer'];
       for (let i = 2; i < count; i++) {
         const id = 'worker-' + i;
@@ -1501,7 +1576,7 @@ test('Chromium Fleet stage fits live changes from two to 24 agents and back with
       }
       await page.setViewportSize({ width: 1920, height: 1080 });
       await openFleet(page, base, '?mode=tv');
-      for (const count of [2, 6, 12, 24, 3]) {
+      for (const count of [2, 1, 4, 6, 12, 24, 3]) {
         if (count !== 2) await updateInventory(inventory(count));
         await page.waitForFunction(n => document.querySelectorAll('.wstage .wstation').length === n, count);
         assert.ok(await page.locator('.wstage .widle').isHidden());

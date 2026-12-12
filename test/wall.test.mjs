@@ -178,7 +178,8 @@ test('the overview keeps the whole fleet visible while selection changes and ope
   assert.equal(view('.wstage').querySelectorAll('.wrow').length, 8);
   assert.deepEqual(view('.wstage').querySelectorAll('.wstation').map(card => card.style.gridColumn),
     ['span 2', 'span 2', 'span 2', 'span 2', 'span 2', 'span 2', 'span 3', 'span 3']);
-  assert.match(view('.wfoot').textContent, /Move.*OKDetails.*Pause.*Controls/);
+  assert.ok(!view('.wkeys'));
+  assert.match(view('.wfoot').textContent, /2 need attention/);
   assert.equal(view('.wstage').querySelectorAll('.winline-plan').length, 4);
   assert.match(view('.wsummary').textContent, /Hosts1\/1Larva1Nunc1/);
   assert.match(view('.wstage').textContent, /project-0.*Validate.*Release.*Just finished.*project-1.*project-2.*project-3/);
@@ -197,6 +198,7 @@ test('the overview keeps the whole fleet visible while selection changes and ope
   assert.equal(view('.winline-plan'), first);
   assert.equal(draws.length, 1);
   key('ArrowRight');
+  assert.match(view('.wfoot').textContent, /Move.*OKDetails.*Pause.*Controls/);
   assert.ok(view('.woverview'));
   key('Enter');
   assert.equal(doc.activeElement, view('.wbench'));
@@ -605,6 +607,41 @@ test('Tizen checks mount and parent, preserves pause under overlays, reports los
   assert.deepEqual(types().slice(-2), ['fleet:ready', 'fleet:power-state']);
   controller.update(null, { authRequired: true });
   assert.deepEqual(messages.pop(), { type: 'fleet:hub-lost', authRequired: true, mountId: 'test' });
+});
+
+test('Tizen shows contextual keys only for remote activity and keeps notices after timeout', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { controller, view, send, win, doc } = setup(t, true);
+  const data = fleet();
+  const press = (key, keyCode) => send({ type: 'fleet:tizen-key', key, keyCode });
+  controller.update(data);
+  assert.match(view('.wfoot').textContent, /needs attention/);
+  assert.ok(!view('.wkeys'));
+  press('ArrowRight', 39);
+  assert.match(view('.wkeys').textContent, /Move.*OKDetails/);
+  t.mock.timers.tick(4000);
+  press('Enter', 13);
+  assert.match(view('.wkeys').textContent, /Scroll/);
+  const target = doc.activeElement;
+  t.mock.timers.tick(4000);
+  controller.update(data);
+  assert.ok(view('.wkeys'));
+  t.mock.timers.tick(1000);
+  assert.ok(!view('.wkeys'));
+  assert.match(view('.wfoot').textContent, /needs attention/);
+  assert.equal(doc.activeElement, target);
+  press('ArrowDown', 40);
+  assert.ok(view('.wkeys'));
+  controller.update(null, { lost: true, connected: false });
+  t.mock.timers.tick(5000);
+  assert.ok(!view('.wkeys'));
+  assert.match(view('.wfoot').textContent, /Last update/);
+  controller.update(data);
+  press('ArrowLeft', 37);
+  win.dispatchEvent(new Event('blur'));
+  assert.ok(!view('.wkeys'));
+  win.dispatchEvent(new Event('focus'));
+  assert.ok(!view('.wkeys'));
 });
 
 test('quiet and dim require confirmed idle, tolerate absent Cito, and wake on remote activity', t => {

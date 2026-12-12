@@ -110,7 +110,9 @@
   height: 94vh;
   max-height: 53vw;
   display: grid;
-  grid-template-rows: 8% minmax(0, 1fr) auto 5.6%;
+  position: relative;
+  padding-bottom: 1.25em;
+  grid-template-rows: 8% minmax(0, 1fr) auto;
 }
 .wall .wtop { padding: 0 .35em .9em; gap: 1em; }
 .wall .wbrand { font-size: 1.8em; font-weight: 720; letter-spacing: -.055em; gap: .35em; }
@@ -289,13 +291,29 @@
 }
 .wall .wstation .wflex > svg:not(.pilot) { width: 1.03em; height: 1.03em; }
 .wall .wfeatured .wrow.wstation {
-  grid-template-rows: minmax(0, 1fr) 7.35em 7.3em;
-  gap: .94em;
-  padding: 1em;
+  grid-template-rows: minmax(0, 1fr) 7.35em 6.8em;
+  gap: .62em;
+  padding: .55em .8em .65em;
 }
-.wall .wfeatured .wagent { flex-direction: column; justify-content: center; gap: .65em; min-height: 0; }
-.wall .wfeatured .wagent .station-pilot { width: 10.5em; max-height: 10.5em; min-height: 0; flex: 0 1 10.5em; }
-.wall .wfeatured .wagent-label { flex: none; width: 100%; justify-items: center; }
+/* Reserve the full label before sizing the artwork. Some TV engines
+   keep an SVG's entire flex basis inside a constrained grid track. */
+.wall .wfeatured .wagent {
+  --portrait-limit: 10.5em;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, var(--portrait-limit)) auto;
+  align-content: center;
+  justify-items: center;
+  gap: .65em;
+  height: 100%;
+}
+.wall .wfeatured .wagent .station-pilot {
+  width: var(--portrait-limit);
+  max-width: 100%;
+  max-height: var(--portrait-limit);
+  min-height: 0;
+}
+.wall .wfeatured .wagent-label { width: 100%; justify-items: center; line-height: 1.24; gap: .13em; }
 .wall .wfeatured .wagent-label .wline { gap: .75em; max-width: 100%; }
 .wall .wfeatured .wagent-label .wstrong { font-size: 1.56em; }
 .wall .wfeatured .wagent-label .wstate, .wall .wfeatured .wagent-label .wsub { font-size: 1em; }
@@ -316,11 +334,10 @@
   color: var(--fg2);
   font-size: .93em;
 }
-.wall .wfeatured .wcontext { align-content: start; border-radius: .65em; }
+.wall .wfeatured .wcontext { align-content: start; gap: .35em; border-radius: .65em; }
 .wall .wcontext:empty { display: none; }
 .wall .wsingle .wrow.wstation { grid-template-columns: 44% minmax(0, 1fr); grid-template-rows: 1fr 1fr; padding: 2em; }
-.wall .wsingle .wagent { grid-row: 1 / 3; }
-.wall .wsingle .wagent .station-pilot { width: 15em; max-height: 15em; flex-basis: 15em; }
+.wall .wsingle .wagent { --portrait-limit: 15em; grid-row: 1 / 3; }
 .wall .wsingle .wlinework { align-self: end; font-size: 1.16em; }
 .wall .wsingle .wcontext { align-self: start; font-size: 1.05em; }
 .wall .overview .wcompact { gap: .39em; padding: 0 .56em .6em; }
@@ -469,7 +486,18 @@
 .wall .wbody .wsection { font-size: 1.22em; }
 .wall .winfo { padding: .78em 0; border-bottom: 1px solid var(--line); }
 .wall .winfo .wcopy { margin-top: .32em; }
-.wall .wfoot { align-self: end; padding: 0 .36em; }
+/* Use the lower safe margin so key hints never move a focused station. */
+.wall .wfoot {
+  position: absolute;
+  left: .36em;
+  right: .36em;
+  bottom: -.5em;
+  height: 1.6em;
+  font-size: .92em;
+  pointer-events: none;
+}
+.wall .wfoot:empty { display: none; }
+.wall .wfoot > .w-warning { margin-left: auto; flex: none; }
 .wall .wkeys { gap: 1.37em; font-size: .94em; }
 .wall .wkeys kbd {
   font: 550 .95em var(--font-sans);
@@ -565,7 +593,7 @@
 }
 @media (max-aspect-ratio: 1/1) {
   .tv .wall { --wu: 1.49vw; }
-  .wall .wmat { height: 95vh; max-height: none; grid-template-rows: 7% minmax(0, 1fr) auto 6%; }
+  .wall .wmat { height: 95vh; max-height: none; grid-template-rows: 7% minmax(0, 1fr) auto; }
   .wall .wtop, .wall .wfoot { font-size: .78em; }
   .wall .wbrand { font-size: 1.4em; }
   .wall .wmain, .wall .wmain.wsolo, .wall .wmain.overview { grid-template-columns: 40% 60%; grid-template-rows: 1fr 1fr; }

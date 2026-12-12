@@ -455,6 +455,7 @@ export function createWall(context) {
   loads.setAttribute('role', 'region');
   loads.setAttribute('aria-label', 'Host load');
   const footer = div('wfoot wline');
+  let guideTimer;
   const cito = div('wmesh');
   const clock = span('wtime');
   const mode = span('wmode wflex');
@@ -885,7 +886,12 @@ export function createWall(context) {
     const key = wallCommand(event);
     if (!key || key === 'Theme' && embedded) return;
     if (typeof event.preventDefault === 'function') event.preventDefault();
-    if (!event.repeat || key.startsWith('Arrow')) command(key);
+    if (event.repeat && !key.startsWith('Arrow')) return;
+    command(key);
+    if (destroyed || dialog || overlay) return;
+    clearTimeout(guideTimer);
+    guideTimer = setTimeout(hideGuide, 5000);
+    hints();
   }
 
   function mark(target) {
@@ -1314,7 +1320,13 @@ export function createWall(context) {
     cues();
   }
 
-  function hints() {
+  function hideGuide() {
+    clearTimeout(guideTimer);
+    guideTimer = undefined;
+    footer.querySelector('.wkeys')?.remove();
+  }
+
+  function keyGuide() {
     const pairs = zone === 'top' ? [['← →', 'Control'], ['OK', chip === 3 ? tf.paused ? 'Resume' : 'Pause' : 'Open'], ['↓', rows.length ? 'Agents' : 'Hosts']] :
       zone === 'idle' ? [['↑', 'Agents'], ['OK', 'Show idle agents']] :
       zone === 'paging' ? [['← →', 'Page'], ['OK', pageDirection > 0 ? 'Next page' : 'Previous page'], ['↑', 'Controls'], ['↓', 'Agents']] :
@@ -1324,14 +1336,17 @@ export function createWall(context) {
     if (zone === 'stage' && position().line === 0) pairs.push(['↑', rows.length > capacity ? 'Pages' : 'Controls']);
     if (zone === 'stage' && resting.length && position().line === position().widths.length - 1) pairs.push(['↓', 'Idle']);
     pairs.push(['Back', idleReturn && zone === 'stage' ? 'All agents' : zone !== 'stage' && rows.length ? 'Return' : pinned() ? 'Auto' : embedded ? 'Exit' : 'Desktop']);
-    const keys = quiet ? dim('Press any direction to wake') :
-      div('wkeys wflex', pairs.map(([key, desc]) => flex(node('kbd', '', key), desc)));
+    return div('wkeys wflex', pairs.map(([key, desc]) => flex(node('kbd', '', key), desc)));
+  }
+
+  function hints() {
+    if (quiet || dimmed || document.hidden || overlay || dialog) hideGuide();
     const urgentCount = snapshot.panels.filter(p => urgent(p) && !p.stale).length;
     const notice = auth ? 'Authentication required' : !live() ? snapshot.generated_at_ms ?
       'Last update ' + time(snapshot.generated_at_ms) : 'Waiting for the hub' :
       urgentCount ? urgentCount + (urgentCount === 1 ? ' needs attention' : ' need attention') :
       snapshot.summary.complete_inventory === false || omitted(snapshot, 'inventory') ? 'Partial inventory' : '';
-    replace(footer, keys, span('w-warning', notice));
+    replace(footer, guideTimer != null && keyGuide(), notice && span('w-warning', notice));
   }
 
   function refresh(action) {
@@ -1448,6 +1463,7 @@ export function createWall(context) {
     destroyed = true;
     for (const off of listeners) off();
     clearInterval(clockTick);
+    hideGuide();
     clearTimeout(timer);
     cancelAnimationFrame(resizeFrame);
     wall.remove();

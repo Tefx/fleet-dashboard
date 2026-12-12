@@ -52,6 +52,8 @@ Grouping arranges the visible agents. It leaves project ownership, host telemetr
 
 Use **G** to open the menu. Arrows and Home or End move through it. Enter applies and Escape cancels. The group count beside Vectl on desktop jumps to the first member of a group. List headings fold and unfold. Search temporarily expands matching groups. The URL carries the grouping choice across reloads and desktop or TV navigation. A fresh URL defaults to Persona.
 
+TV reserves separate space for the name, role and status above each task. The portrait fits the remaining height. Remote shortcuts appear after a key press and disappear after five seconds without input. Alerts and connection notices stay visible. Showing or hiding shortcuts keeps the stations and host strip in place.
+
 On TV, use Up to reach Group, then OK to choose. From the bottom row, Down and OK open the idle strip. Back returns to the previous seat. When the temporary pin expires, the active roster returns. **Show → Idle** is a persistent filter and includes all idle sessions. A paused selection keeps its session identity even if another agent takes over the same terminal panel.
 
 ## Signals and project ownership
