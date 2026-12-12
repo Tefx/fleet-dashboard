@@ -406,7 +406,7 @@ test('fleet hub serves dense telemetry and settles a live SSE client on shutdown
         assert.doesNotMatch(body, installNag);
       }
       const contentTypes = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
-        mjs: 'text/javascript; charset=utf-8', png: 'image/png', ico: 'image/x-icon' };
+        mjs: 'text/javascript; charset=utf-8', webp: 'image/webp', png: 'image/png', ico: 'image/x-icon' };
       const assets = (await readdir(web)).map((asset) => [`/${asset}`, new URL(asset, web)]);
       assets.push(['/api/persona.mjs', new URL('src/core/persona.mjs', root)]);
       assets.push(['/api/plan-history.mjs', new URL('src/core/plan-history.mjs', root)]);
@@ -1428,6 +1428,16 @@ async function assertStationAlignment(stage, count) {
       const work = card.querySelector('.wlinework').getBoundingClientRect();
       if (!inside(frame, agent) || overlaps(frame, work) || label.scrollHeight > label.clientHeight + 1)
         errors.push('agent label clipped or behind task: ' + id);
+      const regions = Array.from(card.querySelectorAll(
+        '.wagent-label, .wsubject, .wcurrent, .wstatement, .wsteps, .whorizon, .wcrew, .wcontext, .wresources'
+      )).filter(el => el.clientHeight > 0);
+      for (const [i, el] of regions.entries()) {
+        const rect = el.getBoundingClientRect();
+        for (const other of regions.slice(i + 1)) {
+          if (!el.contains(other) && overlaps(rect, other.getBoundingClientRect()))
+            errors.push(el.className + ' intersects ' + other.className + ': ' + id);
+        }
+      }
       // Name, role and state may share a line on wider screens.
       const previous = [card.querySelector('.station-pilot').getBoundingClientRect()];
       for (const selector of ['.wstrong', '.wsub', '.wstate']) {
@@ -1519,6 +1529,11 @@ test('Chromium Fleet TV keeps role and status visible above tasks with three wor
         const before = await host.boundingBox();
         await page.keyboard.press('ArrowRight');
         await keys.waitFor();
+        const focused = stage.locator('.wstation:focus');
+        await focused.locator('.wbookmark').waitFor();
+        assert.equal(await focused.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
+        assert.equal(await stage.locator('.wbookmark:visible').count(), 1);
+        assert.equal(await stage.locator('.wseal:visible').count(), 3);
         const guide = await keys.boundingBox();
         assert.ok(guide.y >= before.y + before.height && guide.y + guide.height < height);
         assert.deepEqual(await host.boundingBox(), before);
@@ -1576,7 +1591,7 @@ test('Chromium Fleet stage fits live changes from two to 24 agents and back with
       }
       await page.setViewportSize({ width: 1920, height: 1080 });
       await openFleet(page, base, '?mode=tv');
-      for (const count of [2, 1, 4, 6, 12, 24, 3]) {
+      for (const count of [2, 1, 4, 5, 6, 10, 12, 20, 24, 3]) {
         if (count !== 2) await updateInventory(inventory(count));
         await page.waitForFunction(n => document.querySelectorAll('.wstage .wstation').length === n, count);
         assert.ok(await page.locator('.wstage .widle').isHidden());
@@ -1977,6 +1992,10 @@ test('Chromium Fleet TV fits the full fleet, pauses rotation, inspects an agent 
     await mode.filter({ hasText: /^Attention$/ }).waitFor();
     await page.locator('.wrow[aria-pressed="true"] .cast-vectl-orchestrator').waitFor();
     await assertFleetOverview(page, snapshot);
+    await page.getByRole('button', { name: 'Display', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Display and remote' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 3840, height: 2160 });
     await page.waitForFunction(() => document.querySelector('.network-field')?.clientHeight > 600);
     await assertFleetOverview(page, snapshot);

@@ -1,0 +1,155 @@
+/* The TV overview shares one paper surface. Keep its rail independent of
+   the full Cito workbench and the interactive desktop map. */
+.wall .overview .woverview {
+  grid-template-rows: 49% minmax(0, 1fr);
+  border-left: max(1px, .08em) solid var(--border);
+  padding-left: 1.06em;
+}
+.wall .overview .woverview > * {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+}
+.wall .overview .wnetwork { grid-template-rows: 2.35em minmax(0, 1fr); }
+.wall .overview .wsection-head {
+  border-bottom: 1px solid var(--line);
+  font-size: .96em;
+  font-weight: 660;
+  line-height: 1.1;
+  gap: .54em;
+}
+.wall .overview .wsection-head h2 { display: flex; font-size: 1em; }
+.wall .overview .wsection-head h2 svg { width: 1.34em; height: 1.34em; color: var(--accent); }
+.wall .overview .wsection-head > .wdim {
+  color: var(--ink);
+  white-space: normal;
+  font-size: .99em;
+}
+.wall .overview .wsection-head > :nth-child(3) { flex: none; font-size: .9em; gap: .32em; }
+.wall .overview .wsection-head .w-violet { color: var(--danger); }
+.wall.dark .overview .wsection-head .w-violet { color: var(--warning); }
+.wall .overview .wquick-host { font-size: .92em; }
+
+/* Two aligned banks, a dedicated Human inbox and traffic on the outside. */
+.wall .woverview .fleet-network {
+  --wire: var(--muted);
+  --route: var(--accent);
+  --primary: var(--accent);
+  --green: var(--good);
+  overflow: hidden;
+}
+.wall .woverview .network-actor { gap: .38em; color: var(--ink); font-weight: 500; }
+.wall .woverview .network-icon { background: var(--soft); color: var(--fg2); }
+.wall .woverview .network-icon .frame-portrait {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.wall .woverview .network-current .network-icon:after {
+  border-color: var(--warning);
+  border-width: calc(2px * var(--network-unit));
+}
+.wall .woverview .network-actor.network-current { color: var(--accent); font-weight: 680; }
+.wall .woverview .network-edge { stroke-opacity: .68; stroke-width: calc(1.85px * var(--network-unit)); }
+.wall .woverview .network-edge.network-current,
+.wall .woverview .network-edge.unread {
+  stroke: var(--accent);
+  stroke-opacity: 1;
+  stroke-width: calc(2.6px * var(--network-unit));
+}
+.wall .woverview .network-edge.network-mail {
+  stroke: var(--good);
+  stroke-opacity: .9;
+  stroke-width: calc(2px * var(--network-unit));
+}
+.wall .woverview .network-route.network-mail { color: var(--good); }
+.wall .woverview .network-route svg { width: 70%; height: 70%; stroke-width: 2.3; }
+.wall .woverview .network-human {
+  background: transparent;
+  font-weight: 670;
+  color: var(--good);
+}
+.wall.dark .woverview .network-human { color: var(--accent); }
+.wall .woverview .network-human .network-name {
+  display: block;
+  font-size: 1.18em;
+  max-width: 27%;
+  white-space: nowrap;
+}
+.wall .woverview .network-human .network-icon {
+  width: 1.2em;
+  height: 1.2em;
+  color: inherit;
+  background: transparent;
+}
+.wall .woverview .network-human .network-icon svg { width: 100%; height: 100%; }
+.wall .woverview .network-human.has-totals .network-name,
+.wall .woverview .network-human.has-totals .network-icon { position: relative; top: 25%; }
+.wall .woverview .network-totals {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .48em;
+  color: var(--fg2);
+  font-weight: 500;
+}
+.wall .woverview .network-totals > span { color: inherit; margin: 0; }
+.wall .woverview .network-stale .network-route,
+.wall .woverview .network-stale .network-human { color: var(--muted); }
+.wall .woverview .network-stale .network-edge { stroke: var(--muted); stroke-opacity: .72; }
+
+/* The selected agent and three latest events keep fixed baselines. */
+.wall .overview .wactivity {
+  grid-template-rows: 47.5% 13% repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+}
+.wall .woverview .wspot {
+  grid-template-columns: minmax(0, 1fr);
+  gap: .4em;
+  border-bottom: 1px solid var(--border);
+}
+.wall .woverview .wspot > .wline:first-child .wflex { gap: .42em; }
+.wall .woverview .wspot .wbookmark { font-size: .7em; }
+.wall .woverview .wspot h2 {
+  font: 700 1.42em/1.18 var(--font-serif);
+  color: var(--accent);
+}
+.wall .woverview .wspot .wstate { flex: none; margin-left: .36em; font-size: .94em; font-weight: 660; }
+.wall .woverview .wspot .wstate.w-violet { color: var(--warning); }
+.wall .woverview .wspot .wcopy { font-size: 1.04em; line-height: 1.3; }
+.wall .woverview .wspot .wdim { font-size: .9em; color: var(--fg2); }
+.wall .woverview .wpulse-title { font-size: 1.08em; gap: .33em; }
+.wall .woverview .wupdate {
+  align-self: center;
+  align-items: flex-start;
+  gap: .46em;
+  border: 0;
+  font-size: .91em;
+  line-height: 1.22;
+}
+.wall .woverview .wupdate .wstrong { font-weight: 650; }
+.wall .woverview .wupdate > .w-danger + .wfill .wstrong { color: var(--danger); }
+.wall .woverview .wupdate > .w-warning + .wfill .wstrong { color: var(--warning); }
+.wall .woverview .wupdate > .w-good + .wfill .wstrong { color: var(--good); }
+.wall .woverview .wupdate > .w-violet,
+.wall .woverview .wupdate > .w-violet + .wfill .wstrong,
+.wall .woverview .wupdate > .w-accent + .wfill .wstrong { color: var(--accent); }
+.wall .woverview .wupdate .wcopy {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-top: .08em;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .wall .overview .woverview { grid-template-rows: minmax(0, 1fr); border-left: 0; padding-left: 0; }
+  .wall .overview .woverview > * { padding: 0 .7em; }
+  .wall .overview .wsection-head > .wdim { display: block; }
+  .wall .overview .wactivity { border-top: none; font-size: .88em; }
+}

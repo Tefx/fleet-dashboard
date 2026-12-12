@@ -31,6 +31,21 @@ const ASSETS = new Map([
   ['/ui.mjs', 'ui.mjs'],
   ['/model.mjs', 'model.mjs'],
   ['/wall.mjs', 'wall.mjs'],
+  ['/frame-layout.mjs', 'frame-layout.mjs'],
+  ['/frame-cast.mjs', 'frame-cast.mjs'],
+  ['/frame.css', 'frame.css'],
+  ['/frame-rail.css', 'frame-rail.css'],
+  ['/frame-companions.webp', 'frame-companions.webp'],
+  ['/frame-day.webp', 'frame-day.webp'],
+  ['/frame-guild-day.webp', 'frame-guild-day.webp'],
+  ['/frame-guild-night.webp', 'frame-guild-night.webp'],
+  ['/frame-bench.webp', 'frame-bench.webp'],
+  ['/frame-landscape.webp', 'frame-landscape.webp'],
+  ['/frame-night.webp', 'frame-night.webp'],
+  ['/frame-party-a.webp', 'frame-party-a.webp'],
+  ['/frame-party-b.webp', 'frame-party-b.webp'],
+  ['/frame-party-c.webp', 'frame-party-c.webp'],
+  ['/frame-party-d.webp', 'frame-party-d.webp'],
   ['/wall.css', 'wall.css'],
   ['/personas.mjs', 'personas.mjs'],
   ['/personas.css', 'personas.css'],
@@ -45,7 +60,7 @@ const ASSETS = new Map([
   ['/favicon.ico', 'favicon.ico'],
 ]);
 const MIME = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
-  mjs: 'text/javascript; charset=utf-8', png: 'image/png', ico: 'image/x-icon' };
+  mjs: 'text/javascript; charset=utf-8', webp: 'image/webp', png: 'image/png', ico: 'image/x-icon' };
 const FRAME_BYTES = 262_144;
 const FRAME_MS = 1_000;
 const JSON_TYPE = 'application/json; charset=utf-8';

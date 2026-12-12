@@ -19,7 +19,28 @@ A station represents one session. A character indicates its role. The name, proj
 | Searching or requesting a state | Include matching resting agents in the results. A compact desktop list shows the complete filtered roster. |
 | Missing or unreliable mail data | Do not infer a clear inbox from a dropped or stale feed. The optional integration may be disabled. |
 
-## Reading a station
+## The illustrated TV workshop
+
+Use **Display → Theme** or **T** in a standalone TV browser. In the Tizen app, choose **Setup → Theme** to switch between Paper and Obsidian. The two scenes have separate daytime and nighttime illustrations.
+
+One to three active agents share a continuous landscape. Four or five can share it on a wide display when the names, group labels, active phases and companion lists fit. Longer content falls back to two balanced rows. Larger groups use a portrait roster with extra height for plan owners. Ten seats typically use rows of four, three and three. Twenty seats use five rows of four. The remote follows the actual row breaks. The stage pages above 24 seats.
+
+Automatic focus accents the name. A manual selection adds a hanging bookmark that matches the mark beside the name in the detail pane. The bookmark identifies the selected session independently of its status or pinned project. Press **OK** to open details. **Back** returns to the stage.
+
+The panorama places a seal near the lower right of each figure, companions at the left and inbound mail on the shared workbench. The roster moves the status symbol next to its text. Both views keep a readable status when motion is paused or reduced.
+
+| Status | TV signal |
+| --- | --- |
+| Working | A green instrument moves gently. A compass marks design and planning, a hammer marks forging and a branching path marks orchestration. |
+| Thinking | A brain replaces the instrument during a live thinking signal. The seal turns violet. |
+| Waiting or Reminder | An hourglass marks a wait for a subagent. A bell marks a reminder. |
+| Needs input, Failed or Unattended | A question bubble requests a decision. A circled exclamation marks a failure. A warning triangle marks unattended work. |
+| Done | A blue check stays visible during the five-minute completion window. |
+| Idle or Stale | A moon marks rest. A disconnected signal marks stale data and supersedes the last reported activity. |
+
+The TV uses the callsign to match a portrait across the stage, network and details. Unknown names use the reported profession. Automatic names can change when a role's pool changes. An ordinal distinguishes repeated names that share a portrait.
+
+## Desktop character motion
 
 Portraits, names and the tops of work areas line up across each row, even if only one station has a long phase title. Fleet keeps the status text visible while the artwork moves.
 

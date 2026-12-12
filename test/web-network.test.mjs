@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildCitoModel } from '../src/core/cito-model.mjs';
-import { actorNames, createNetwork, createStationFeedback } from '../web/network.mjs';
+import { actorNames, createNetwork, createStationFeedback, drawWorkshop } from '../web/network.mjs';
 import { sessionKey } from '../web/model.mjs';
 import { isCitoUncertain } from '../web/focus-controller.mjs';
 
@@ -23,6 +23,7 @@ class Element {
   get classList() {
     return {
       add: (v) => this.classes.add(v),
+      contains: (v) => this.classes.has(v),
       toggle: (v, on) => (on ? this.classes.add(v) : this.classes.delete(v)),
     };
   }
@@ -85,6 +86,39 @@ function fixture() {
   });
   return buildCitoModel({ nodes, sqliteSignals });
 }
+
+test('featured TV routes clear a centered letter and keep opposite deliveries on distinct tracks', t => {
+  const actors = ['a', 'b', 'c'].map(id => ({ id, panel_key: id }));
+  const routes = [{ from: 'a', to: 'b' }, { from: 'c', to: 'b' }, { from: 'a', to: 'c', bidirectional: true }];
+  const cito = { actors, routes };
+  const stage = graph(t, {});
+  const box = bounds => ({ getBoundingClientRect: () => bounds });
+  stage.getBoundingClientRect = () => ({ left: 0, top: 0 });
+  stage.scrollTop = stage.scrollLeft = 0;
+  stage.querySelector = () => null;
+  stage.classList.add('wfeatured');
+  stage.querySelectorAll = () => actors.map(({ id }, i) => {
+    const card = box({ left: i * 300, top: 0 });
+    const pilot = box({ left: i * 300, width: 300, height: 200, top: 0, bottom: 200 });
+    pilot.querySelector = name => name === '.station-mail' && i === 1 ? box({ width: 44, bottom: 218 }) : null;
+    card.dataset = { panelKey: id };
+    card.querySelector = name => name === '.station-pilot' ? pilot : name === '.wagent-label' ? box({ top: 220 }) : null;
+    return card;
+  });
+  drawWorkshop(stage, cito, actors[1]);
+  const groups = stage.all('workshop-link');
+  assert.equal(groups.length, 3);
+  assert.equal(stage.all('workshop-arrow').length, 4);
+  const direct = groups.filter(group => group.classes.has('linked'));
+  assert.equal(direct.length, 2);
+  const paths = direct.map(group => group.children[0].attrs.d);
+  const ends = paths.map(d => Number(d.split(' H')[1]));
+  assert.ok(ends.some(x => x < 428) && ends.some(x => x > 472));
+  const bypass = groups.find(group => !group.classes.has('linked')).children[0].attrs.d;
+  assert.match(bypass, / q/);
+  const track = d => parseFloat(d.split(',')[1]);
+  assert.ok(track(bypass) > track(paths[0]) && track(bypass) < 220 && track(paths[0]) > 200);
+});
 
 function feedbackStage(t) {
   const reduced = { matches: false };
@@ -565,6 +599,65 @@ test('a Human self-loop and a lone recipient use the normal graph without creati
   assert.equal(root.all('network-actor').length, 1);
   assert.equal(root.all('network-route').length, 1);
   assert.doesNotMatch(root.all('network-edge')[0].attrs.d, /NaN/);
+});
+
+test('TV overview keeps Human branches in the row gaps and focus on the bound listener', (t) => {
+  for (const count of [3, 8, 10, 20]) {
+    const peers = Array.from({ length: count }, (_, i) => ({
+      id: 'p' + i, label: 'Worker ' + i, panel_key: 'panel-' + i,
+    }));
+    const cito = {
+      actors: [...peers, { id: 'human', kind: 'human' }],
+      routes: [...peers.map((p, i) => i % 2
+        ? { from: 'human', to: p.id }
+        : { from: p.id, to: 'human' }), { from: 'p0', to: 'p1' }],
+      signals: [
+        { fromActor: 'p0', toActor: 'human' },
+        { fromActor: 'p0', toActor: 'human' },
+        { fromActor: 'p1', toActor: 'human' },
+      ],
+    };
+    const nodes = graph(t, { cito, tv: true, compact: true, focusPanel: peers[0] }, 385, 370);
+    const [human] = nodes.all('network-human');
+    assert.equal(human.all('network-received')[0].textContent, '3 received');
+    assert.equal(human.all('network-senders')[0].textContent, '2 senders');
+    assert.ok(!human.classes.has('short'));
+    const current = () => nodes.all('network-actor').find(a => a.classes.has('network-current'));
+    const mail = nodes.all('network-route').filter(a => a.classes.has('network-mail'));
+    assert.equal(mail.length, count);
+    assert.equal(nodes.all('network-edge').length, count + 1);
+    assert.equal(current().title, 'Worker 0');
+    nodes.focusPanel(peers[2]);
+    assert.equal(current().title, 'Worker 2');
+    assert.equal(nodes.all('network-route').filter(r => r.classes.has('network-current')).length, 1);
+    for (const scale of [1, 2 / 3, 2]) {
+      nodes.clientWidth = 385 * scale;
+      nodes.clientHeight = 370 * scale;
+      nodes.draw();
+      const header = parseFloat(human.style.height);
+      const placed = new Set();
+      const listeners = nodes.all('network-actor').filter(n => n !== human);
+      for (const route of mail) {
+        const x = parseFloat(route.style.left);
+        const y = parseFloat(route.style.top);
+        const west = x < nodes.clientWidth / 2;
+        const bank = listeners.filter(n => n.classes.has('west') === west);
+        const incoming = route.title.endsWith(' to @Human');
+        const endpoint = bank.find(n => route.title === (incoming ? n.title + ' to @Human' : '@Human to ' + n.title));
+        assert.ok(endpoint);
+        assert.ok(!placed.has(x + ',' + y));
+        placed.add(x + ',' + y);
+        assert.ok(y < parseFloat(endpoint.style.top) && y > header * 0.75);
+        for (const peer of bank) {
+          assert.ok(Math.abs(y - parseFloat(peer.style.top)) > parseFloat(peer.style.height) / 2);
+        }
+        const angle = parseFloat(route.children[0].style.transform.slice('rotate('.length));
+        if (endpoint === bank[0]) assert.equal(Math.sign(Math.sin(angle)), incoming ? -1 : 1);
+        else assert.equal(Math.sign(Math.cos(angle)), west === incoming ? -1 : 1);
+      }
+      assert.equal(current().title, 'Worker 2');
+    }
+  }
 });
 
 test('a quiet inbox distinguishes visible routes from missing incoming previews', (t) => {

@@ -74,7 +74,7 @@ function svg(tag, attrs) {
   return n;
 }
 
-function curve(a, b, radius, channel, offsetA, offsetB) {
+function curve(a, b, radius, channel, offsetA, offsetB, rail) {
   // Fan the connections out along the circle instead of stacking all paths
   // on one horizontal tangent. A self-loop needs two distinct ports, too.
   const arc = a === b ? radius * 0.56 : 0;
@@ -84,7 +84,7 @@ function curve(a, b, radius, channel, offsetA, offsetB) {
     end = b.x + b.sign * Math.sqrt(radius * radius - dyB * dyB);
   const reach =
     a.sign !== b.sign
-      ? Math.abs(end - start) * 0.46
+      ? Math.abs(end - start) * (rail ? 0.24 : 0.46)
       : Math.min(channel * 0.55, radius * 3 + Math.abs(a.y - b.y) * 0.35);
   const loop = a === b ? radius * 0.8 : 0;
   return [
@@ -102,6 +102,81 @@ function along([a, b, c, d], t) {
   const coord = (i) => u * u * u * a[i] + 3 * u * u * t * b[i] + 3 * u * t * t * c[i] + t * t * t * d[i];
   const slope = (i) => u * u * (b[i] - a[i]) + 2 * u * t * (c[i] - b[i]) + t * t * (d[i] - c[i]);
   return { x: coord(0), y: coord(1), angle: Math.atan2(slope(1), slope(0)) };
+}
+
+// The narrow TV rail has no pointer targets. The top portrait on each side
+// can reach Human directly. Lower branches use the space between rows so
+// even a full inbox leaves the listener names and central channel clear.
+function railBranch(bar, peer, diameter, unit, towardPeer) {
+  const { x, y, sign } = peer;
+  const top = y - diameter / 2;
+  if (peer.first) {
+    const end = bar.x - sign * bar.width * 0.19;
+    const path = [
+      [x, top],
+      [x, top + (bar.y - top) * 0.35],
+      [end - sign * 6 * unit, bar.y + 5 * unit],
+      [end, bar.y],
+    ];
+    const mark = along(path, 0.64);
+    if (towardPeer) mark.angle += Math.PI;
+    return { d: 'M' + path[0] + ' C' + path.slice(1).join(' '), line: path.map(([x, y]) => ({ x, y })), mark };
+  }
+  const start = bar.x - sign * bar.width * 0.25;
+  const edge = bar.x - sign * (bar.width / 2 - 2 * unit);
+  const lane = top - 7.5 * unit;
+  const bend = 7 * unit;
+  const turn = sign * bend;
+  const d = `M${start},${bar.y} H${edge + turn} Q${edge},${bar.y} ${edge},${bar.y + bend}` +
+    ` V${lane - bend} Q${edge},${lane} ${edge + turn},${lane} H${x - turn} Q${x},${lane} ${x},${top}`;
+  const line = [{ x: edge, y: lane }, { x, y: lane }];
+  const mark = { x: x - sign * 24 * unit, y: lane, angle: towardPeer === (sign > 0) ? 0 : Math.PI };
+  return { d, line, mark };
+}
+
+function networkLayout(root, field, count, owner, totals, rail, tv, compact) {
+  const height = root.clientHeight;
+  if (rail) {
+    const w = root.clientWidth;
+    field.style.height = px(height);
+    const scale = Math.min(w / 385, height / 340);
+    const header = owner ? (totals.length ? 74 : 40) * scale : 0;
+    const space = owner && count <= 5 ? 24 * scale : 0;
+    const body = height - header - space;
+    const rowHeight = body / count;
+    // Scale the peer labels independently from the always-readable inbox.
+    // Keep the gap between portraits open for mail branches and focus rings.
+    const unit = Math.min(scale, rowHeight / 38);
+    return {
+      w, header, body, rowHeight, unit,
+      origin: header + (count > 2 ? space / 2 : 0),
+      diameter: Math.min((count <= 2 ? 60 : 40) * unit, rowHeight - (owner ? 16 : 8) * unit),
+      font: (count <= 6 ? 18 : 17) * unit,
+      inset: w * 0.32,
+      gutter: owner && count > 1 ? 8 * unit : 0,
+      size: 23 * unit,
+      inboxFont: 18 * scale,
+    };
+  }
+  const scale = tv ? Math.max(0.8, Math.min(root.clientWidth / 640, height / 340)) : 1;
+  const header = owner
+    ? Math.min((compact || height < 210 ? 34 : 40) * scale, tv ? height / (count + 1) : 40)
+    : 0;
+  const h = tv ? height : Math.max(height, count * (owner ? 24 : 26) + header);
+  const body = h - header;
+  field.style.height = px(h);
+  const w = field.clientWidth || root.clientWidth;
+  const rowHeight = body / count;
+  const unit = tv ? Math.min(scale, rowHeight / 27) : 1;
+  const diameter = Math.min((tv ? 34 : compact ? 26 : 32) * unit, rowHeight - 7 * unit, w / 11);
+  const font = tv ? 17 * unit : compact || w < 440 || rowHeight < 31 ? 11.5 : 13;
+  const size = Math.min(rowHeight, (compact && !tv ? 22 : 26) * unit);
+  const gutter = owner ? size + 4 * unit : 0;
+  const inset = Math.min(
+    w * (owner ? 0.34 : 0.325),
+    Math.max(w * 0.244, 9.25 * font + diameter * 0.5 + gutter),
+  );
+  return { w, header, body, rowHeight, unit, diameter, font, size, gutter, inset };
 }
 
 // Shared by marker placement and pointer hit testing. SVG's topmost hit
@@ -257,6 +332,7 @@ export function createNetwork({
   cito,
   panels = [],
   avatar,
+  ui,
   compact = false,
   tv = false,
   focusPanel = null,
@@ -326,6 +402,7 @@ export function createNetwork({
       ? route.includes(ids[0])
       : ids.length === 2 && ids.every((id) => route.includes(id)) && route.every((id) => ids.includes(id));
   const interactive = typeof select === 'function';
+  const rail = tv && compact && !interactive;
   function highlight(ids) {
     const near = new Set(ids);
     for (const link of links) {
@@ -372,18 +449,24 @@ export function createNetwork({
     const label = node('span', 'network-name');
     label.textContent = name(id).replace(/^◇ peer · (?=#)/, '');
     labels.set(id, label);
-    if (avatar && (p || actor.kind === 'human')) icon.append(avatar(p || { human: true }, 'tiny'));
+    if (rail && actor === owner && ui?.ico) icon.append(ui.ico('UserRound'));
+    else if (avatar && (p || actor.kind === 'human')) icon.append(avatar(p || { human: true }, 'tiny'));
     else if (label.textContent.startsWith('#')) icon.classList.add('unbound');
     else icon.textContent = Array.from(label.textContent.replace(/^@/, ''))[0]?.toUpperCase() || '';
     button.append(icon, label);
-    if (actor === owner) {
+    if (actor === owner && totals.length) {
+      const summary = rail ? node('span', 'network-totals') : button;
+      if (rail) {
+        button.classList.add('has-totals');
+        button.append(summary);
+      }
       for (const [i, text] of totals.entries()) {
         const count = node(
           'span',
           i ? 'network-senders' : noPreviews ? 'network-branches' : 'network-received',
         );
         count.textContent = text;
-        button.append(count);
+        summary.append(count);
       }
     }
     field.append(button);
@@ -488,30 +571,13 @@ export function createNetwork({
   root.focusPanel(focusPanel);
 
   root.draw = () => {
-    const height = root.clientHeight;
-    if (!height || !root.clientWidth) return;
+    if (!root.clientHeight || !root.clientWidth) return;
     const count = Math.max(...rows.map((row) => row.length));
-    const scale = tv ? Math.max(0.8, Math.min(root.clientWidth / 640, height / 340)) : 1;
-    const header = owner
-      ? Math.min((compact || height < 210 ? 34 : 40) * scale, tv ? height / (count + 1) : 40)
-      : 0;
-    const h = tv ? height : Math.max(height, count * (owner ? 24 : 26) + header);
-    const body = h - header;
-    field.style.height = px(h);
-    const w = field.clientWidth || root.clientWidth;
-    const rowHeight = body / count;
-    const unit = tv ? Math.min(scale, rowHeight / 27) : 1;
-    const diameter = Math.min((tv ? 34 : compact ? 26 : 32) * unit, rowHeight - 7 * unit, w / 11);
-    const font = tv ? 17 * unit : compact || w < 440 || rowHeight < 31 ? 11.5 : 13;
-
-    const size = Math.min(rowHeight, (compact && !tv ? 22 : 26) * unit);
-    const gutter = owner ? size + 4 * unit : 0;
-    const inset = Math.min(
-      w * (owner ? 0.34 : 0.325),
-      Math.max(w * 0.244, 9.25 * font + diameter * 0.5 + gutter),
-    );
-    const twoLines = Math.min(rowHeight, diameter + 7 * unit) >= font * 2.4;
-    const labelWidth = (inset - gutter - diameter * 0.5) / font - 0.6;
+    const { w, header, origin = header, body, rowHeight, unit, diameter, font, size, gutter, inset, inboxFont } =
+      networkLayout(root, field, count, owner, totals, rail, tv, compact);
+    const twoLines = (rail ? diameter : Math.min(rowHeight, diameter + 7 * unit)) >= font * 2.4;
+    const labelSpace = (inset - gutter - diameter * 0.5) / font;
+    const labelWidth = rail ? (labelSpace - 0.38) * 1.08 : labelSpace - 0.6;
     const visibleNames = captions(names, labelWidth, twoLines);
     field.style.setProperty('--network-font', px(font));
     field.classList.toggle('two-lines', twoLines);
@@ -520,13 +586,14 @@ export function createNetwork({
     field.style.setProperty('--network-hit', px(size));
     if (owner) {
       const bar = nodes.get(owner.id);
-      const width = Math.min(w - gutter * 2, (noPreviews ? 25 : 22) * font);
+      const width = rail ? w : Math.min(w - gutter * 2, (noPreviews ? 25 : 22) * font);
+      if (rail) bar.style.fontSize = px(inboxFont);
       bar.style.width = px(width);
-      bar.style.height = px(header - 3 * unit);
+      bar.style.height = px(rail ? header : header - 3 * unit);
       bar.style.top = px(header / 2);
       bar.style.left = px((w - width) / 2);
-      bar.classList.toggle('short', width < (noPreviews ? 21 : 17) * font);
-      positions.set(bar, { x: w / 2, y: header / 2, width });
+      bar.classList.toggle('short', !rail && width < (noPreviews ? 21 : 17) * font);
+      positions.set(bar, { x: w / 2, y: rail && totals.length ? header * 0.75 : header / 2, width });
     }
     rows.forEach((row, side) => {
       const pitch = Math.min(body / row.length, rowHeight * 1.5);
@@ -537,8 +604,9 @@ export function createNetwork({
         if (label.textContent !== text) label.textContent = text;
         const p = {
           x: side ? w - inset : inset,
-          y: header + Math.max(0, body - row.length * pitch) / 2 + (i + 0.5) * pitch,
+          y: origin + Math.max(0, body - row.length * pitch) / 2 + (i + 0.5) * pitch,
           sign: side ? -1 : 1,
+          first: i === 0,
         };
         button.classList.toggle('west', !side);
         button.style[side ? 'right' : 'left'] = px(gutter);
@@ -563,6 +631,13 @@ export function createNetwork({
         // independent hit target at the outer edge of its name.
         const bar = placement(owner.id);
         const peer = placement(a === owner.id ? b : a);
+        if (rail) {
+          const branch = railBranch(bar, peer, diameter, unit, link.ids[0] === owner.id);
+          link.stroke.setAttribute('d', branch.d);
+          link.line = branch.line;
+          link.mark = branch.mark;
+          continue;
+        }
         const x = peer.sign > 0 ? 4 * unit : w - 4 * unit;
         const label = labels.get(a === owner.id ? b : a);
         // End just outside the rendered name, leaving enough room for a
@@ -610,7 +685,7 @@ export function createNetwork({
         };
         continue;
       }
-      const path = curve(placement(a), placement(b), diameter / 2, w - inset * 2, offset(a, b), offset(b, a));
+      const path = curve(placement(a), placement(b), diameter / 2, w - inset * 2, offset(a, b), offset(b, a), rail);
       link.path = path;
       link.line = Array.from({ length: 21 }, (_, i) => along(path, i / 20));
       const d = 'M' + path[0] + ' C' + path.slice(1).join(' ');
@@ -797,10 +872,61 @@ function aisle(start, end, offset, rows) {
   }
   return d + ' L' + end.x + ',' + end.y;
 }
+
+// The illustrated TV row has one horizontal channel under the artwork.
+// Adjacent runs can share a track. A longer run passes below those runs,
+// with its arrow inset farther from the badge if they share a destination.
+function featuredLanes(links, seats) {
+  const lanes = [];
+  const runs = links.map(link => {
+    const a = seats.get(link.a).x, b = seats.get(link.b).x;
+    return { link, left: Math.min(a, b), right: Math.max(a, b), width: Math.abs(a - b) };
+  });
+  for (const run of runs.sort((a, b) => a.width - b.width)) {
+    let index = lanes.findIndex(lane => lane.every(r => run.left >= r.right || run.right <= r.left));
+    if (index < 0) index = lanes.push([]) - 1;
+    lanes[index].push(run);
+    run.link.track = index;
+  }
+  return lanes.length;
+}
+
+function featuredRoute(group, link, seats, tracks) {
+  const a = seats.get(link.a), b = seats.get(link.b);
+  const sign = Math.sign(b.x - a.x);
+  const gap = Math.min(a.gap, b.gap);
+  const track = link.track;
+  const y = Math.max(a.bottom, b.bottom) + gap * (tracks === 1 ? 0.47 : 0.3 + 0.48 * track / (tracks - 1));
+  const port = p => p.mailWidth / 2 + gap * (0.45 + 0.55 * track);
+  const start = a.x + sign * port(a);
+  const end = b.x - sign * port(b);
+  let d = 'M' + start + ',' + y;
+  // A letter in an intervening seat belongs to a different conversation.
+  // Curve below it instead of making the path look like a delivery there.
+  for (const p of [...seats.values()].sort((p, q) => sign * (p.x - q.x))) {
+    if (!p.mailWidth || sign * (p.x - start) <= 0 || sign * (end - p.x) <= 0) continue;
+    const side = sign * (p.mailWidth / 2 + gap * 0.18);
+    const reach = sign * gap * 1.3;
+    const low = p.mailBottom + gap * 0.07;
+    d += ` H${p.x - side - reach} q${reach * 0.6},0 ${reach},${low - y} H${p.x + side}` +
+      ` q${reach * 0.4},${y - low} ${reach},${y - low}`;
+  }
+  const weight = gap / (tracks > 3 ? 16 : 12);
+  group.append(svg('path', { d: d + ' H' + end, 'stroke-width': weight, 'stroke-dasharray': `${gap * 0.26} ${gap * 0.2}` }));
+  const arrow = (x, direction) => group.append(svg('path', {
+    class: 'workshop-arrow',
+    d: 'M-4 -4 L1 0 -4 4',
+    transform: `translate(${x} ${y}) scale(${direction * gap / 25} ${gap / 25})`,
+  }));
+  arrow(end, sign);
+  if (link.both) arrow(start, -sign);
+}
+
 export function drawWorkshop(stage, cito, selected) {
   if (!stage.getBoundingClientRect) return;
   const old = stage.querySelector('.workshop-lines');
   const base = stage.getBoundingClientRect();
+  const featured = stage.classList.contains('wfeatured');
   const seats = new Map(),
     rows = new Map();
   for (const card of stage.querySelectorAll('.station[data-panel-key]')) {
@@ -817,7 +943,15 @@ export function drawWorkshop(stage, cito, selected) {
     const y = r.top - base.top + stage.scrollTop + r.height / 2;
     if (!rows.has(top)) rows.set(top, []);
     rows.get(top).push(left);
-    seats.set(card.dataset.panelKey, { x, y, left, top, radius: Math.min(r.width, r.height) / 2 });
+    const seat = { x, y, left, top, radius: Math.min(r.width, r.height) / 2 };
+    if (featured) {
+      const badge = pilot.querySelector('.station-mail')?.getBoundingClientRect();
+      seat.bottom = r.bottom - base.top + stage.scrollTop;
+      seat.gap = Math.max(1, card.querySelector('.wagent-label').getBoundingClientRect().top - r.bottom);
+      seat.mailWidth = badge?.width || 0;
+      seat.mailBottom = badge ? badge.bottom - base.top + stage.scrollTop : seat.bottom;
+    }
+    seats.set(card.dataset.panelKey, seat);
     const mail = card.querySelector('.ov-mail');
     if (mail) {
       mail.style.left = px(x - left + Math.min(r.width, r.height) * 0.44);
@@ -833,10 +967,8 @@ export function drawWorkshop(stage, cito, selected) {
     height = Math.max(stage.clientHeight, ...Array.from(seats.values(), (s) => s.y + s.radius));
   const lines = svg('svg', { class: 'workshop-lines', width, height, 'aria-hidden': 'true' });
   const stale = !!cito?.stale;
+  const tracks = featured ? featuredLanes(links, seats) : 0;
   for (const [i, link] of links.entries()) {
-    const from = seats.get(link.a),
-      to = seats.get(link.b);
-    const d = aisle(from, to, (i % 3) * 2.4 - 2.4, rows);
     const group = svg('g', {
       class:
         'workshop-link' +
@@ -844,6 +976,14 @@ export function drawWorkshop(stage, cito, selected) {
         (!stale && link.unread ? ' incoming' : '') +
         (stale || !(link.recent || link.unread) ? ' past' : ''),
     });
+    if (featured) {
+      featuredRoute(group, link, seats, tracks);
+      lines.append(group);
+      continue;
+    }
+    const from = seats.get(link.a),
+      to = seats.get(link.b);
+    const d = aisle(from, to, (i % 3) * 2.4 - 2.4, rows);
     const path = svg('path', { d });
     group.append(path);
     lines.append(group);

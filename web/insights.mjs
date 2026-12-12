@@ -491,7 +491,10 @@ export function createInsights({
     );
     function update(i) {
       hostCursors.set(h.host_id, i);
-      const slot = c.samples[i];
+      // Latest can land just inside a new 15-second bucket before it has
+      // history. Use the live reading with its own timestamp for the readout
+      // only. The chart and every historical gap remain untouched.
+      const slot = c.samples[i] || (i === 59 && !stale && Number.isFinite(h.sys?.ts) ? h.sys : null);
       const at = slot?.ts ?? state.snapshot.generated_at_ms - (59 - i) * 15000;
       stamp.textContent = time(at);
       cpu.textContent = 'CPU ' + auxPct(slot?.cpu_pct);

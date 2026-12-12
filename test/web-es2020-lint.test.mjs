@@ -215,13 +215,34 @@ test('every zero-build web asset passes the ES2020 / TV compatibility policy', a
     'roster.mjs', 'styles.css', 'workbench.mjs',
     'board.mjs', 'network.mjs', 'network.css', 'overview.mjs', 'overview.css',
     'classic.html', 'fleet.css', 'fleet.mjs', 'feed.mjs', 'dashboard.mjs', 'insights.mjs', 'plan-view.mjs', 'ui.mjs',
+    'frame-cast.mjs', 'frame-layout.mjs', 'frame.css', 'frame-rail.css',
     'model.mjs', 'wall.mjs', 'wall.css', 'personas.mjs', 'personas.css', 'guide.mjs', 'guide.css'];
   const pngSizes = new Map([['apple-touch-icon.png', 180], ['favicon.png', 64],
     ['app-icon-192.png', 192], ['app-icon-512.png', 512]]);
-  const canonical = [...required, 'icons.mjs', 'markdown-inline.mjs', 'favicon.ico', ...pngSizes.keys()].sort();
+  const sheets = [
+    'frame-companions.webp',
+    'frame-day.webp',
+    'frame-guild-day.webp',
+    'frame-guild-night.webp',
+    'frame-bench.webp',
+    'frame-landscape.webp',
+    'frame-night.webp',
+    'frame-party-a.webp',
+    'frame-party-b.webp',
+    'frame-party-c.webp',
+    'frame-party-d.webp',
+  ];
+  const canonical = [...required, ...sheets, 'icons.mjs', 'markdown-inline.mjs', 'favicon.ico', ...pngSizes.keys()].sort();
   assert.deepEqual(names, canonical, 'unexpected or missing web assets');
   for (const name of names) {
     const url = new URL(name, web);
+    if (sheets.includes(name)) {
+      const sheet = await readFile(url);
+      assert.equal(sheet.toString('ascii', 0, 4), 'RIFF');
+      assert.equal(sheet.toString('ascii', 8, 12), 'WEBP');
+      assert.equal(sheet.readUInt32LE(4), sheet.length - 8);
+      continue;
+    }
     if (name === 'favicon.ico') {
       const ico = await readFile(url);
       const sizes = [16, 24, 32, 48, 64, 128, 256];

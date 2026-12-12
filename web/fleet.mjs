@@ -26,6 +26,8 @@ async function boot() {
     insights,
     plans,
     workbench,
+    layout,
+    cast,
   ] = await Promise.all([
     load('ui'),
     load('model'),
@@ -44,6 +46,8 @@ async function boot() {
     !tv && !guide && load('insights'),
     !tv && !guide && load('plan-view'),
     !tv && !guide && load('workbench'),
+    tv && load('frame-layout'),
+    tv && load('frame-cast'),
   ]);
   const root = document.getElementById('app');
   const history = planTools.createPlanHistory();
@@ -130,7 +134,7 @@ async function boot() {
     },
     exit: () => navigate('dashboard', params.get('group')),
   };
-  if (tv) surface = view.createWall(common);
+  if (tv) surface = view.createWall({ ...common, layout, cast, query });
   else if (guide) {
     const cleanup = view.mountGuide({ ...common, panels: () => snapshot?.panels || [] });
     surface = { update() {}, destroy: cleanup };

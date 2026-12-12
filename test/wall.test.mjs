@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWall, stageLayout, wallCommand } from '../web/wall.mjs';
+import * as layout from '../web/frame-layout.mjs';
+import * as cast from '../web/frame-cast.mjs';
+const { stageLayout } = layout;
+import { createWall, wallCommand } from '../web/wall.mjs';
 import * as focus from '../web/focus-controller.mjs';
 import * as planTools from '../src/core/plan-history.mjs';
 import * as persona from '../src/core/persona.mjs';
@@ -54,7 +57,7 @@ class Element extends EventTarget {
     this.tag = tag;
     this.className = '';
     this.dataset = {};
-    this.style = {};
+    this.style = { setProperty(name, value) { this[name] = value; } };
     this.attrs = new Map();
     this.children = [];
     this.text = '';
@@ -62,6 +65,7 @@ class Element extends EventTarget {
     this.clientHeight = 500;
     this.scrollHeight = 1000;
     this.classList = {
+      contains: name => this.className.split(' ').includes(name),
       add: name => this.classList.toggle(name, true), remove: name => this.classList.toggle(name, false),
       toggle: (name, active) => {
         const tokens = new Set(this.className.split(' ').filter(Boolean));
@@ -130,7 +134,7 @@ function setup(t, embedded = false) {
   let offset = 0;
   const advance = ms => { offset += ms; };
   t.mock.method(performance, 'now', () => offset);
-  const controller = createWall({ root, ico: fake, avatar: fake, planFor: p => p?.plan, recentFor: p => p.plan.recent_phases || [], roleName: id => id,
+  const controller = createWall({ root, layout, cast, personas: { portraitId: p => p.meta?.persona || 'general' }, ico: fake, avatar: fake, planFor: p => p?.plan, recentFor: p => p.plan.recent_phases || [], roleName: id => id,
     focus, board, network, widgets, persona, planTools, graph, markdown: { renderMarkdownInline: s => s }, exit() { messages.push('desktop'); } });
   t.after(() => {
     controller.destroy();
@@ -743,4 +747,56 @@ test('an agent with no plan opens Inspect and can deliberately browse Vectl proj
   assert.match(view('.wproject').textContent, /project-1/);
   key('Escape');
   assert.match(view('.chosen').textContent, /agent-2/);
+});
+
+test('panoramic seats use the same remote order and preserve artwork across age-only updates', t => {
+  const { controller, key, view, win } = setup(t);
+  win.innerHeight = 1080;
+  const data = fleet();
+  data.panels = data.panels.slice(0, 5);
+  data.panels.forEach(p => { p.age_sec = 3; });
+  controller.update(data);
+  const stage = view('.wfeatured');
+  assert.ok(stage);
+  assert.equal(stage.dataset.size, '5');
+  const seats = stage.querySelectorAll('.wstation');
+  const art = view('.frame-portrait');
+  data.panels.forEach(p => { p.age_sec++; });
+  controller.update(data);
+  assert.equal(view('.frame-portrait'), art);
+  assert.equal(view('.wage').textContent, '4s');
+  for (let i = 1; i < seats.length; i++) {
+    key('ArrowRight');
+    assert.equal(view('.chosen').dataset.panelKey, seats[i].dataset.panelKey);
+  }
+  key('ArrowLeft');
+  assert.equal(view('.chosen').dataset.panelKey, seats[3].dataset.panelKey);
+  data.panels[0].callsign = 'A much longer custom callsign';
+  controller.update(data);
+  assert.ok(!view('.wfeatured'));
+  assert.equal(view('.wstage').dataset.lines, '2');
+  assert.equal(view('.chosen').dataset.panelKey, seats[3].dataset.panelKey);
+});
+
+test('a real thinking signal takes precedence over an instrument, never over attention or stale data', t => {
+  const { controller, view } = setup(t);
+  const data = fleet();
+  const p = panel('sample', 'working', 'forgemaster');
+  data.panels = [p];
+  p.meta.think = 'high';
+  controller.update(data);
+  assert.equal(view('.wseal').title, 'Working');
+  p.thinking = true;
+  controller.update(data);
+  assert.equal(view('.wseal').title, 'Thinking');
+  assert.ok(view('.station').classList.contains('wthinking'));
+  p.display_state = 'blocked';
+  controller.update(data);
+  assert.equal(view('.wseal').title, 'Needs input');
+  assert.ok(!view('.station').classList.contains('wthinking'));
+  p.display_state = 'working';
+  p.stale = true;
+  controller.update(data);
+  assert.equal(view('.wseal').title, 'Stale');
+  assert.ok(!view('.station').classList.contains('wthinking'));
 });

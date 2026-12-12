@@ -37,7 +37,7 @@
       const styles = ['fleet.css', 'personas.css'];
       if (!guide) styles.push('network.css');
       if (!guide && !tv) styles.push('overview.css');
-      if (tv) styles.push('wall.css');
+      if (tv) styles.push('wall.css', 'frame.css', 'frame-rail.css');
       if (guide) styles.push('guide.css');
       const loaded = styles.map(file => new Promise((resolve, reject) => {
         const link = document.createElement('link');

@@ -4,17 +4,38 @@ export const SPRITE_ARCHETYPES = Object.freeze([
   'commander', 'architect', 'forgemaster', 'crab', 'detective', 'engineer',
 ]);
 
+// A shared sprite family can include several different professions. Keep
+// their callsigns distinct so a planner cannot take a builder's identity.
+const roles = {
+  commander: ['Octavia', 'Zhou Yu', 'Vaelor', 'Augustus', 'Cyrus', 'Nzinga', 'Leonidas'],
+  architect: ['Sira', 'Daedalus', 'Euclid'],
+  planner: ['Sylva', 'Imhotep'],
+  designer: ['Artemisia'],
+  detective: ['Holmes', 'Dupin'],
+  structural: ['Cairn', 'Vitruvius', 'Argus'],
+  documents: ['Eliot', 'Marple'],
+  usability: ['Prism'],
+  verifier: ['Portia', 'Solenne'],
+  tester: ['Cassandra', 'Sibyl'],
+  gate: ['Justitia', 'Themis'],
+  operations: ['Zephyr', 'Swift', 'Beacon', 'Relay', 'Harbor', 'Compass'],
+  firmware: ['Tink', 'Atlas'],
+  senior: ['Wang Zhenyi', 'Hopper', 'Huang Daopo'],
+  principal: ['Volta', 'Turing'],
+};
+
 export const CALLSIGN_POOLS = Object.freeze({
-  orchestrator: Object.freeze(['Aurelius', 'Augustus', 'Cassian', 'Cyrus', 'Hadrian', 'Leonidas', 'Minerva', 'Octavia', 'Scipio', 'Tiberius', 'Valerius', 'Zenobia']),
-  architect: Object.freeze(['Brunel', 'Bernini', 'Daedalus', 'Euclid', 'Gaudi', 'Hypatia', 'Imhotep', 'Mercator', 'Palladio', 'Vitruv', 'Wren']),
-  forgemaster: Object.freeze(['Vulcan', 'Hephaest', 'Brokkr', 'Sindri', 'Wayland', 'Ptah', 'Brigid', 'Goibniu', 'Tubal', 'Ilmari', 'Kagu']),
-  rust: Object.freeze(['Ferrum', 'Cobalt', 'Carbide', 'Kraken', 'Triton', 'Titan', 'Rook', 'Alloy', 'Chitin', 'Scylla', 'Anvil', 'Nautilus']),
-  auditor: Object.freeze(['Holmes', 'Poirot', 'Marple', 'Dupin', 'Veritas', 'Argus', 'Themis', 'Portia', 'Sentinel', 'Nemesis', 'Candide', 'Justitia']),
-  python: Object.freeze(['Pythia', 'Ada', 'Guido', 'Hydra', 'Serpens', 'Cobra', 'Mamba', 'Basilisk', 'Viper', 'Ophidia']),
-  typescript: Object.freeze(['Prism', 'Pixel', 'Vector', 'Iris', 'Spectra', 'Loom', 'Canvas', 'Mirage', 'Vertex', 'Quanta']),
-  infra: Object.freeze(['Atlas', 'Beacon', 'Hermes', 'Relay', 'Harbor', 'Turbine', 'Swift', 'Compass', 'Gopher', 'Zephyr']),
-  senior: Object.freeze(['Turing', 'Hopper', 'Knuth', 'Lamport', 'Shannon', 'Dijkstra', 'Liskov', 'Ritchie', 'Babbage', 'Noether']),
-  advisory: Object.freeze(['Socrates', 'Seneca', 'Pascal', 'Leibniz', 'Voltaire', 'Cicero', 'Sage', 'Mentor']),
+  orchestrator: Object.freeze(['Aurelius', 'Augustus', 'Cassian', 'Cyrus', 'Hadrian', 'Leonidas', 'Vaelor', 'Octavia', 'Scipio', 'Tiberius', 'Zhou Yu', 'Nzinga']),
+  architect: Object.freeze([...roles.architect, ...roles.planner, ...roles.designer]),
+  forgemaster: Object.freeze(['Pyrro', 'Kagu']),
+  rust: Object.freeze(['Ferrum', 'Brakk']),
+  auditor: Object.freeze([...roles.detective, ...roles.structural, ...roles.documents, ...roles.usability,
+    ...roles.verifier, ...roles.tester, ...roles.gate]),
+  python: Object.freeze(['Pythia', 'Nyra', 'Ada', 'Serpens', 'Ophidia']),
+  typescript: Object.freeze(['Glint', 'Pixel']),
+  infra: Object.freeze([...roles.operations, ...roles.firmware]),
+  senior: Object.freeze([...roles.senior, ...roles.principal]),
+  advisory: Object.freeze(['Ptolemy', 'Socrates', 'Seneca', 'Pascal', 'Leibniz', 'Cicero', 'Sage', 'Mentor']),
   fallback: Object.freeze(['Nova', 'Orion', 'Lyra', 'Vega', 'Cygnus', 'Altair', 'Rigel', 'Sirius']),
 });
 
@@ -37,37 +58,49 @@ const string = (value) => typeof value === 'string' ? value : '';
 const roleId = (persona) => string(persona).trim().toLowerCase() || 'agent';
 
 /** @typedef {'orchestrator'|'advisor'|'engineer'} RoleClass */
-/** @typedef {[RegExp, keyof typeof CALLSIGN_POOLS, RoleClass, SpriteArchetype, string, string, string]} RoleStrategy */
+/** @typedef {[RegExp, keyof typeof CALLSIGN_POOLS, RoleClass, SpriteArchetype, string, string, string, string[]?]} RoleStrategy */
 
 // First match wins. Pool, class, sprite, terminal icon and web labels share this precedence.
 /** @type {RoleStrategy[]} */
 const strategies = [
+  [/^vectl-orchestrator$/, 'orchestrator', 'orchestrator', 'commander', '👑', '◈', 'orch', roles.commander],
   [/orchestrator|^commander$/, 'orchestrator', 'orchestrator', 'commander', '👑', '◈', 'orch'],
   [/forgemaster/, 'forgemaster', 'engineer', 'forgemaster', '🔨', '❖', 'forge'],
-  [/planner/, 'architect', 'advisor', 'architect', '📐', '△', 'plan'],
-  [/architect|-arc$|^arch$/, 'architect', 'advisor', 'architect', '📐', '△', 'arch'],
+  [/planner/, 'architect', 'advisor', 'architect', '📐', '△', 'plan', roles.planner],
+  [/architect|-arc$|^arch$/, 'architect', 'advisor', 'architect', '📐', '△', 'arch', roles.architect],
   [/executor/, 'rust', 'engineer', 'crab', '🔧', '⬡', 'exec'],
   [/rust|^crab$/, 'rust', 'engineer', 'crab', '🦀', '⬡', 'rust'],
-  [/^uiux-auditor$/, 'auditor', 'advisor', 'architect', '🎨', '△', 'uiux'],
-  [/reviewer/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'rev'],
-  [/verifier/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'verif'],
-  [/auditor|tester|arbiter|scorer|^detective$/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'audit'],
-  [/uiux/, 'architect', 'advisor', 'architect', '🎨', '△', 'uiux'],
+  [/^uiux-auditor$/, 'auditor', 'advisor', 'architect', '🎨', '△', 'uiux', roles.usability],
+  [/^gate-reviewer$/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'rev', roles.gate],
+  [/^doc-reviewer$/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'rev', roles.documents],
+  [/reviewer/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'rev', roles.detective],
+  [/verifier/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'verif', roles.verifier],
+  [/^structural-auditor$/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'audit', roles.structural],
+  [/tester/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'audit', roles.tester],
+  [/auditor|arbiter|scorer|^detective$/, 'auditor', 'advisor', 'detective', '🔍', '⌖', 'audit', roles.detective],
+  [/uiux/, 'architect', 'advisor', 'architect', '🎨', '△', 'uiux', roles.designer],
   [/^software-engineer$/, 'python', 'engineer', 'engineer', '🎧', 'λ', 'eng'],
   [/python|archimedes/, 'python', 'engineer', 'engineer', '🐍', 'λ', 'py'],
   [/node|typescript|frontend/, 'typescript', 'engineer', 'engineer', '🟩', '◇', 'fe'],
-  [/embedded/, 'infra', 'engineer', 'engineer', '⚙', '≡', 'emb'],
-  [/devops/, 'infra', 'engineer', 'engineer', '🚀', '≡', 'ops'],
-  [/golang|ios|homeassistant|^infra$/, 'infra', 'engineer', 'engineer', '⚙', '≡', 'ops'],
-  [/principal/, 'senior', 'engineer', 'forgemaster', '🔨', '❖', 'prin'],
-  [/senior/, 'senior', 'engineer', 'forgemaster', '🔨', '❖', 'sr-eng'],
+  [/embedded/, 'infra', 'engineer', 'engineer', '⚙', '≡', 'emb', roles.firmware],
+  [/devops/, 'infra', 'engineer', 'engineer', '🚀', '≡', 'ops', roles.operations],
+  [/golang|ios|homeassistant|^infra$/, 'infra', 'engineer', 'engineer', '⚙', '≡', 'ops', roles.operations],
+  [/principal/, 'senior', 'engineer', 'forgemaster', '🔨', '❖', 'prin', roles.principal],
+  [/senior/, 'senior', 'engineer', 'forgemaster', '🔨', '❖', 'sr-eng', roles.senior],
   [/advisor|advisory|turing|cofounder|se-expert|guide/, 'advisory', 'advisor', 'architect', '💡', '△', 'arch'],
-  [/proxy|gateway|relay/, 'auditor', 'advisor', 'detective', '📡', '⌖', 'proxy'],
+  [/proxy|gateway|relay/, 'auditor', 'advisor', 'detective', '📡', '⌖', 'proxy', roles.detective],
   [/(?:)/, 'fallback', 'engineer', 'engineer', '🎧', 'λ', 'eng'],
 ];
 
 function strategy(id) {
   return strategies.find(([matches]) => matches.test(id));
+}
+
+function callsignPool(id) {
+  if (id === 'archimedes') return ['Archimedes'];
+  if (id === 'turing') return ['Turing'];
+  const match = strategy(id);
+  return match[7] || CALLSIGN_POOLS[match[1]];
 }
 
 /** @param {string|null} [persona] @returns {RoleClass} */
@@ -99,8 +132,7 @@ export function formatRoleLabel(persona, callsign, short = true) {
 }
 
 function poolCallsign(project, id, pool) {
-  if (id === 'archimedes') return 'Archimedes';
-  if (id === 'turing') return 'Turing';
+  if (pool.length === 1) return pool[0];
   // Match the HUD's FNV-1a over JS code units (a label, not an identity key).
   const key = `${project}::${id}`;
   let hash = 0x811c9dc5;
@@ -114,7 +146,7 @@ function poolCallsign(project, id, pool) {
 /** @param {string|null} [persona] @param {string} [identity] Stable project or panel identity. */
 export function personaCallsign(persona, identity = '') {
   const id = roleId(persona);
-  return poolCallsign(string(identity).trim().toLowerCase() || 'workspace', id, CALLSIGN_POOLS[strategy(id)[1]]);
+  return poolCallsign(string(identity).trim().toLowerCase() || 'workspace', id, callsignPool(id));
 }
 
 const roleAbbreviations = { integration: 'int', structural: 'struct', software: 'sw', frontend: 'fe', principal: 'princ',
@@ -135,14 +167,67 @@ export function personaBadge(persona, identity) {
 
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
+// Some callsigns share a portrait. Prefer an unoccupied silhouette before
+// reusing one under a different name.
+const uniform = new Map([
+  ['Augustus', 'Aurelius', 'Hadrian', 'Scipio', 'Tiberius', 'Valerius'],
+  ['Cassian', 'Leonidas'],
+  ['Octavia', 'Minerva', 'Zenobia'],
+  ['Ada', 'Pythia', 'Serpens', 'Ophidia'],
+  ['Vitruvius', 'Argus', 'Vitruv'],
+  ['Hopper', 'Grace Hopper'],
+  ['Zhou Yu', 'Zhouyu', 'Ziyu'],
+].flatMap(group => group.map(name => [name.toLowerCase(), group[0]])));
+
+function allocateNames(groups, assigned) {
+  const names = new Set(), uniforms = new Set();
+  const silhouette = key => uniform.get(key) || key;
+  const reserve = name => {
+    const base = name.toLowerCase().replace(/\s+[ivxlcdm]+$/, '');
+    names.add(base);
+    uniforms.add(silhouette(base));
+  };
+  assigned.forEach(reserve);
+  for (const group of groups) {
+    const pool = callsignPool(group.id);
+    const start = pool.indexOf(poolCallsign(group.project, group.id, pool));
+    group.choices = pool.slice(start).concat(pool.slice(0, start));
+  }
+  // Give every project its first pick before a collision in an earlier
+  // project takes it. Reuse faces only after each available one is on stage.
+  const place = choose => {
+    for (const group of groups) {
+      if (group.name) continue;
+      group.name = choose(group.choices);
+      if (group.name) reserve(group.name);
+    }
+  };
+  const freeFace = name => !uniforms.has(silhouette(name.toLowerCase()));
+  const freeName = name => !names.has(name.toLowerCase());
+  place(([first]) => freeFace(first) && first);
+  place(choices => choices.find(freeFace));
+  place(([first]) => freeName(first) && first);
+  place(choices => choices.find(freeName) || choices[0]);
+}
+
 /** Assign callsigns in place without reordering the inventory. Shells are not agents. */
 export function assignAgentCallsigns(panels, customNames = null) {
   const list = Array.isArray(panels) ? panels : [];
   const prototype = customNames && typeof customNames === 'object' ? Object.getPrototypeOf(customNames) : undefined;
   const names = prototype === Object.prototype || prototype === null ? customNames : null;
   const groups = new Map();
+  const overrides = new Set();
+  const assigned = new Set();
   for (const panel of list) {
     if (!panel || typeof panel !== 'object' || panel.kind === 'shell') continue;
+    const override = names && [panel.block_id, panel.window_label, panel.repo_name]
+      .filter((key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(names, key))
+      .map((key) => names[key]).find((value) => string(value).trim());
+    if (override) {
+      overrides.add(panel);
+      panel.callsign = override;
+      assigned.add(override.trim().toLowerCase());
+    }
     const cwdName = string(panel.cwd).split(/[\\/]/).filter(Boolean).pop();
     const project = ([panel.repo_name, cwdName, panel.window_label, panel.title]
       .map((value) => string(value).trim()).find(Boolean) || 'workspace').toLowerCase();
@@ -152,28 +237,22 @@ export function assignAgentCallsigns(panels, customNames = null) {
     groups.get(key).members.push(panel);
   }
 
-  const usedByPool = new Map();
-  const ordered = [...groups.values()].sort((a, b) => compare(a.project, b.project) || compare(a.id, b.id));
-  for (const { project, id, members } of ordered) {
-    const pool = CALLSIGN_POOLS[strategy(id)[1]];
-    if (!usedByPool.has(pool)) usedByPool.set(pool, new Set());
-    const used = usedByPool.get(pool);
-    let name = poolCallsign(project, id, pool);
-    const start = pool.indexOf(name);
-    if (start !== -1 && id !== 'turing' && used.has(name)) {
-      for (let step = 1; step < pool.length; step++) {
-        const candidate = pool[(start + step) % pool.length];
-        if (!used.has(candidate)) { name = candidate; break; }
-      }
-    }
-    used.add(name);
+  const ordered = [...groups.values()].filter(group => group.members.some(panel => !overrides.has(panel)))
+    .sort((a, b) => compare(a.project, b.project) || compare(a.id, b.id));
+  allocateNames(ordered, assigned);
+  const nextOrdinal = new Map();
+  for (const { name, members } of ordered) {
     members.sort((a, b) => compare(string(a.block_id), string(b.block_id)) ||
       compare(string(a.host_id), string(b.host_id)) || compare(string(a.session_id), string(b.session_id)));
+    let ordinal = nextOrdinal.get(name) || 0;
     for (const [index, panel] of members.entries()) {
-      const override = names && [panel.block_id, panel.window_label, panel.repo_name]
-        .filter((key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(names, key))
-        .map((key) => names[key]).find((value) => string(value).trim());
-      panel.callsign = override || (members.length > 1 ? `${name} ${toRoman(index + 1)}` : name);
+      if (overrides.has(panel)) continue;
+      ordinal = Math.max(ordinal, members.length > 1 ? index + 1 : 0);
+      let candidate = ordinal ? `${name} ${toRoman(ordinal)}` : name;
+      while (assigned.has(candidate.toLowerCase())) candidate = `${name} ${toRoman(++ordinal)}`;
+      panel.callsign = candidate;
+      assigned.add(candidate.toLowerCase());
+      nextOrdinal.set(name, ++ordinal);
     }
   }
   return list;
