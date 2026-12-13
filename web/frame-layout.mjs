@@ -31,19 +31,26 @@ export function stageLayout(count, items = []) {
   return { lines, columns, tracks, spans, widths, weights, leaders };
 }
 
-// Remote navigation uses the very same seat widths as the portrait stage.
-export function wallLayout(items, width, height) {
+// Explicit Scroll pages use this limit before building a scene. Auto keeps
+// larger parties together in the regular roster.
+export function scrollCapacity(width, height) {
+  return width >= 1280 && width >= height * 1.5 ? 5 : 3;
+}
+
+// Remote navigation uses the same seat widths as the stage. Either style can
+// have a single row, so the renderer needs the artwork decision separately.
+export function wallLayout(items, width, height, mode = 'auto') {
   const count = items.length;
   // Narrow seats are useful only while the name, state and active phase fit.
   // Estimate a full-width glyph as two Latin letters. Use stable identity
   // fields so the stage does not switch modes on every new status message.
   const length = value => (value || '').replace(/[^\x00-\x7f]/g, 'xx').length;
   const five = count === 5;
-  const spread = count <= 3 || (count <= 5 && width >= 1280 && width >= height * 1.5 &&
-    items.every(item => length(item.name) <= (five ? 8 : 10) &&
+  const spread = count > 0 && mode !== 'standard' && count <= scrollCapacity(width, height) &&
+    (mode === 'scroll' || count <= 3 || items.every(item => length(item.name) <= (five ? 8 : 10) &&
       length(item.phase) <= (five ? 60 : 76) && length(item.role) <= (five ? 19 : 22) &&
       length(item.group) <= (five ? 19 : 22) && (item.crewSize || 0) <= (five ? 2 : 3)));
-  if (!spread) return stageLayout(count, items);
-  return { lines: 1, columns: count, tracks: count || 1, widths: [count],
+  if (!spread) return { ...stageLayout(count, items), featured: false };
+  return { featured: true, lines: 1, columns: count, tracks: count, widths: [count],
     spans: items.map(() => 1), weights: [1], leaders: false };
 }

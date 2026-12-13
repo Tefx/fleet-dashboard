@@ -64,7 +64,7 @@ async function boot() {
 
   function navigate(destination, group) {
     const url = new URL(location.href);
-    for (const key of ['mode', 'view', 'theme', 'embed', 'mount', 'group', 'pose', 'portrait']) url.searchParams.delete(key);
+    for (const key of ['mode', 'view', 'theme', 'layout', 'light', 'embed', 'mount', 'group', 'pose', 'portrait']) url.searchParams.delete(key);
     if (destination === 'tv') url.searchParams.set('mode', 'tv');
     if (destination === 'crew') url.searchParams.set('view', 'crew');
 

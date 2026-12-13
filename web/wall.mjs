@@ -2,6 +2,11 @@
 const tabs = ['Vectl', 'Inspect', 'Cito', 'Pulse', 'Hosts'];
 const groups = { persona: 'Persona', urgency: 'Urgency', session: 'Session', host: 'Host', mission: 'Mission', priority: 'Flat list' };
 const filters = { all: 'All', active: 'Active', urgent: 'Urgent', working: 'Working', wait: 'Waiting', idle: 'Idle' };
+const displayRows = [
+  ['theme', 'Theme', { light: 'Day', dark: 'Night', auto: 'Auto' }],
+  ['layout', 'Layout', { auto: 'Auto', scroll: 'Scroll', standard: 'Standard' }],
+  ['light', 'Paper light', { original: 'Original', soft: 'Soft', low: 'Low' }],
+];
 const states = {
   blocked: ['Needs input', 'warning'], error: ['Failed', 'danger'], unattended: ['Unattended', 'warning'],
   working: ['Working', 'good'], sub_wait: ['Waiting', 'violet'], rem_wait: ['Reminder', 'violet'],
@@ -524,7 +529,7 @@ export function createWall(context) {
   const onStage = span('wcount');
   let tallyKey;
   const summary = div('wsummary wflex');
-  const capacity = 24;
+  const rosterCapacity = 24;
   let turnAt = Infinity;
   const listeners = [];
   const on = (target, name, fn) => {
@@ -533,13 +538,20 @@ export function createWall(context) {
   };
   const html = document.documentElement;
   const now = () => performance.now();
-  let dark = context.theme === 'dark';
-  if (!embedded && !params.has('theme')) {
-    try {
-      const preference = localStorage.getItem('fleet.tv.theme');
-      if (preference) dark = preference === 'dark';
-    } catch { /* The wall can run without storage. */ }
+  const storagePrefix = embedded ? 'fleet.tv.tizen.' : 'fleet.tv.';
+  let shellTheme = params.get('theme');
+  let dark = context.theme === 'dark', temporary = false;
+  const display = {};
+  for (const [name, , choices] of displayRows) {
+    // The entry document resolves the theme before the first paint.
+    let value = name === 'theme' ? html.dataset.tvTheme || context.theme : params.get(name);
+    if (!value && name !== 'theme') {
+      try { value = window.localStorage.getItem(storagePrefix + name); } catch { /* Optional storage. */ }
+    }
+    const keys = Object.keys(choices);
+    display[name] = keys.includes(value) ? value : keys[0];
   }
+  const scrollLimit = () => layout.scrollCapacity(window.innerWidth, window.innerHeight);
   let snapshot = null, group = Object.keys(groups).includes(context.group) ? context.group : 'persona';
   let host = '', filter = 'all', page = 0, tab = 0, chip = 0, zone = 'stage';
   let rows = [], projects = [], selected, held = null, workKey = '', stageKey = '', tabsKey = '', chipsKey = '';
@@ -558,8 +570,11 @@ export function createWall(context) {
   let tf = focus.createFocusState(now());
   const live = () => connected && !lost && !snapshot?.stale;
   const pinned = () => tf.mode === 'user_pinned';
-  const pageSize = () => zone === 'work' ? 9 : rows.length > capacity ?
-    Math.ceil(rows.length / Math.ceil(rows.length / capacity)) : capacity;
+  function pageSize() {
+    if (zone === 'work') return 9;
+    const capacity = display.layout === 'scroll' ? scrollLimit() : rosterCapacity;
+    return rows.length > capacity ? Math.ceil(rows.length / Math.ceil(rows.length / capacity)) : capacity;
+  }
   const at = () => rows.findIndex(row => row === selected);
   const unread = p => graph.normalizePanelBindings(snapshot?.cito, p.panel_key)
     .reduce((sum, binding) => sum + (binding.unread_count || 0), 0);
@@ -607,21 +622,50 @@ export function createWall(context) {
         rows.push(p);
       }
     }
-    if (group === 'persona' && rows.length <= capacity && context.board.workshopOrder) {
+    if (group === 'persona' && rows.length <= rosterCapacity && context.board.workshopOrder) {
       rows = context.board.workshopOrder(rows, snapshot.cito, projects, layout.stageLayout(rows.length, seats(rows)).columns);
     }
     if (rows.length !== oldCount || rows[oldIndex]?.panel_key !== selected?.panel_key) preferredX = null;
   }
 
-  function theme(value, save = false) {
-    dark = value;
+  function nightTime() {
+    const hour = new Date().getHours();
+    return display.theme === 'auto' ? hour < 7 || hour >= 19 : display.theme === 'dark';
+  }
+
+  function applyDisplay() {
+    dark = nightTime();
+    html.dataset.tvTheme = display.theme;
+    wall.dataset.layout = display.layout;
+    wall.dataset.light = display.light;
     wall.classList.toggle('dark', dark);
     html.classList.toggle('theme-dark', dark);
     html.classList.toggle('dark', dark);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = dark ? '#0c2437' : '#f6ecd8';
-    if (save && !embedded) {
-      try { localStorage.setItem('fleet.tv.theme', dark ? 'dark' : 'light'); } catch { /* Optional persistence. */ }
+  }
+
+  function setDisplay(name, value) {
+    display[name] = value;
+    if (name === 'layout') preferredX = null;
+    const saved = embedded && name === 'theme' ? JSON.stringify({ base: shellTheme, choice: value }) : value;
+    try { window.localStorage.setItem(storagePrefix + name, saved); } catch { temporary = true; }
+    // An explicit change also updates a bookmarked override on this page.
+    if (!embedded && params.has(name) && window.history) {
+      const url = new URL(location.href);
+      url.searchParams.set(name, value);
+      window.history.replaceState(window.history.state, '', url.href);
+    }
+    applyDisplay();
+    refresh({ type: dialog ? 'pin' : 'activity' });
+  }
+
+  function syncClock() {
+    if (document.hidden) return;
+    clock.textContent = time(Date.now()).slice(0, 5);
+    if (display.theme === 'auto' && dark !== nightTime()) {
+      applyDisplay();
+      refresh();
     }
   }
 
@@ -666,7 +710,7 @@ export function createWall(context) {
     if (selected) page = Math.floor(at() / pageSize());
     else page = 0;
     if (zone === 'paging') {
-      if (rows.length <= capacity) zone = 'stage';
+      if (rows.length <= pageSize()) zone = 'stage';
       else if (!page) pageDirection = 1;
       else if ((page + 1) * pageSize() >= rows.length) pageDirection = -1;
     }
@@ -682,7 +726,7 @@ export function createWall(context) {
     mat.style.transform = 'translate(' + result.shift[0] + 'px,' + result.shift[1] + 'px)';
     setPower(dimmed);
     clearTimeout(timer);
-    if (rows.length <= capacity || pinned() || overlay || dialog || document.hidden || !live()) turnAt = Infinity;
+    if (rows.length <= pageSize() || pinned() || overlay || dialog || document.hidden || !live()) turnAt = Infinity;
     else if (!Number.isFinite(turnAt) || action) turnAt = now() + 20000;
     const nextAt = Math.min(turnAt, result.nextAt);
     if (!document.hidden && !lost && Number.isFinite(nextAt)) {
@@ -717,7 +761,7 @@ export function createWall(context) {
         role: role(p), group: captions.get(p)?.name, crewSize: context.board.companions(p).roles.length,
       }));
     }
-    return layout.wallLayout(options, window.innerWidth, window.innerHeight);
+    return layout.wallLayout(options, window.innerWidth, window.innerHeight, display.layout);
   }
 
   function position() {
@@ -743,7 +787,7 @@ export function createWall(context) {
       return select(first + Math.max(0, Math.min(width - 1, column + delta)));
     }
     if (line === 0 && delta < 0) {
-      if (rows.length <= capacity) return controls();
+      if (rows.length <= pageSize()) return controls();
       zone = 'paging';
       pageDirection = (page + 1) * pageSize() < rows.length ? 1 : -1;
       return refresh({ type: 'select', panelKey: selected.panel_key });
@@ -795,15 +839,19 @@ export function createWall(context) {
     refresh({ type: 'pin' });
   }
 
+  function hubSetup() {
+    if (dialog) closeSettings();
+    else refresh({ type: 'activity' });
+    post('fleet:open-hub-setup');
+  }
+
+  let sheetKey;
   function openSettings(options = null) {
-    if (!options && embedded) {
-      refresh({ type: 'activity' });
-      post('fleet:open-hub-setup');
-      return;
-    }
+    sheetKey = null;
     menu = options;
     drawer = menu ? Math.max(0, menu.entries.findIndex(([value]) => value === menu.current)) : 0;
-    dialog = div('wshade');
+    dialog = div(menu ? 'wshade' : 'wshade wdisplay');
+    dialog.onclick = event => { if (event.target === dialog) closeSettings(); };
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
     dialog.setAttribute('aria-label', menu?.title || 'Display and remote');
@@ -820,9 +868,11 @@ export function createWall(context) {
     refresh(action);
   }
 
-  function settings() {
-    const choices = menu ? menu.entries.map(([value, label]) => [
-      label, value === menu.current ? ico('CircleCheck') : '', () => {
+  function menuSheet() {
+    const sheet = div('wsheet wmenu', node('h2', '', menu.title), dim('↑ ↓  Choose     OK  Apply     Back  Cancel'));
+    menu.entries.forEach(([value, label], i) => {
+      const current = value === menu.current;
+      const choice = button('wchoice wline' + (drawer === i ? ' ring' : ''), () => {
         if (chip === 0) {
           group = value;
           context.setGroup?.(group);
@@ -834,24 +884,59 @@ export function createWall(context) {
         const item = rows.find(p => p.panel_key === selected?.panel_key) || rows[0];
         preferredX = null;
         closeSettings({ type: 'select', panelKey: item?.panel_key ?? null });
-      },
-    ]) : [
-      ['Theme', dark ? 'Dark' : 'Light', () => { theme(!dark, true); refresh({ type: 'pin' }); }],
-      ['Close settings', 'Back', () => closeSettings()],
-      ['Desktop view', '', context.exit],
-    ];
-    const sheet = menu ? div('wsheet wmenu', node('h2', '', menu.title), dim('↑ ↓  Choose     OK  Apply     Back  Cancel')) :
-      div('wsheet', node('h2', '', 'Display and remote'),
-        info('Agents', 'Move with the arrows. OK opens details. Press Up above the first row for controls.'),
-        info('Rotation', 'Use Pause or Resume above the agents, Play/Pause on the remote, or Space.'),
-        info('Workbench', 'Right changes view. OK switches projects. Left or Back returns to agents.'),
-        info('Paging', 'Use Channel + / − or Page Up / Down. Back releases a pin before leaving TV mode.'));
-    choices.forEach(([name, label, action], i) => {
-      const choice = button('wchoice wline' + (drawer === i ? ' ring' : ''), action, span('wcut', name), dim(label));
-      if (menu) choice.setAttribute('aria-pressed', String(menu.entries[i][0] === menu.current));
+      }, span('wcut', label), current && ico('CircleCheck'));
+      choice.setAttribute('aria-pressed', String(current));
       sheet.append(choice);
     });
-    replace(dialog, sheet);
+    return sheet;
+  }
+
+  function displaySheet() {
+    const sheet = div('wsheet', node('h2', '', 'Display and remote'),
+      dim('↑ ↓  Move      ← →  Change      Back  Done'));
+    const hints = {
+      theme: 'Auto uses Day from 07:00 to 19:00 local time.',
+      layout: display.layout === 'scroll' ? 'Up to ' + scrollLimit() + ' per page. Use CH ± to turn.' :
+        display.layout === 'standard' ? 'Portraits for up to 24 agents per page.' : 'Auto fits the scene to the team and its tasks.',
+      light: 'Adjusts Fleet only. TV backlight stays unchanged.',
+    };
+    displayRows.forEach(([name, label, options], i) => {
+      const choices = div('woptions');
+      choices.setAttribute('role', 'group');
+      choices.setAttribute('aria-label', label);
+      for (const [value, text] of Object.entries(options)) {
+        const selected = value === display[name];
+        const option = button('woption' + (drawer === i && selected ? ' ring' : ''), () => {
+          drawer = i;
+          setDisplay(name, value);
+        }, text);
+        option.setAttribute('aria-pressed', String(selected));
+        choices.append(option);
+      }
+      sheet.append(div('wsetting', span('wstrong', label), choices, dim(hints[name])));
+    });
+    const last = displayRows.length;
+    sheet.append(button('wchoice wline' + (drawer === last ? ' ring' : ''), () => closeSettings(), 'Done', dim('Back')),
+      button('wchoice wline' + (drawer === last + 1 ? ' ring' : ''), embedded ? hubSetup : context.exit,
+        embedded ? 'TV setup' : 'Desktop view', ico('ChevronRight')),
+      div('wremote-help', 'OK opens details. Right changes views. OK in Vectl switches plans. Play/Pause holds rotation.'));
+    if (temporary) sheet.append(span('w-warning', 'Preferences last for this session only.'));
+    return sheet;
+  }
+
+  function settings() {
+    const next = menu ? drawer : JSON.stringify([drawer, display, scrollLimit(), temporary]);
+    if (!menu) {
+      // Follow the stage through idle-strip docking and the TV pixel shift.
+      const box = main.getBoundingClientRect();
+      dialog.style.setProperty('--sheet-top', Math.floor(box.top) + 'px');
+      dialog.style.setProperty('--sheet-right', Math.floor(window.innerWidth - box.right) + 'px');
+      dialog.style.setProperty('--sheet-height', Math.ceil(box.bottom) - Math.floor(box.top) + 'px');
+    }
+    if (sheetKey !== next) {
+      sheetKey = next;
+      replace(dialog, menu ? menuSheet() : displaySheet());
+    }
     if (overlay || document.hidden) return;
     const choice = dialog.querySelector('.ring');
     choice.focus({ preventScroll: true });
@@ -903,18 +988,20 @@ export function createWall(context) {
     const delta = key === 'ArrowUp' || key === 'ArrowLeft' || key === 'ChannelUp' ? -1 : 1;
     if (dialog) {
       if (key === 'Back' || key === 'Setup') closeSettings();
-      else if (key === 'Enter') dialog.querySelector('.ring').click();
-      else if (key.startsWith('Arrow')) {
-        drawer = Math.max(0, Math.min(menu ? menu.entries.length - 1 : 2, drawer + delta));
+      else if (!menu && drawer < displayRows.length && (key === 'Enter' || key === 'ArrowLeft' || key === 'ArrowRight')) {
+        const [name, , choices] = displayRows[drawer];
+        const values = Object.keys(choices);
+        const index = (values.indexOf(display[name]) + delta + values.length) % values.length;
+        setDisplay(name, key === 'Enter' && name === 'theme' ? (dark ? 'light' : 'dark') : values[index]);
+      } else if (key === 'Enter') dialog.querySelector('.ring').click();
+      else if (vertical || menu && key.startsWith('Arrow')) {
+        drawer = Math.max(0, Math.min(menu ? menu.entries.length - 1 : displayRows.length + 1, drawer + delta));
         settings();
       }
       return;
     }
-    if (key === 'Setup') return openSettings();
-    if (key === 'Theme' && !embedded) {
-      theme(!dark, true);
-      return refresh({ type: 'activity' });
-    }
+    if (key === 'Setup') return embedded ? hubSetup() : openSettings();
+    if (key === 'Theme' && !embedded) return setDisplay('theme', dark ? 'light' : 'dark');
     if (quiet || dimmed) return select(Math.max(0, at()));
     if (key === 'Back') {
       if (zone === 'work') return leaveWork();
@@ -936,7 +1023,7 @@ export function createWall(context) {
     if (zone === 'top') {
       if (key === 'ArrowDown') return rows.length ? select(Math.max(0, at())) : work(4);
       if (key === 'Enter') return changeChip(chip);
-      if (!vertical) chip = Math.max(0, Math.min(chips.children.length - 1, chip + delta));
+      if (!vertical) chip = (chip + delta + chips.children.length) % chips.children.length;
       return refresh({ type: 'pin' });
     }
     if (zone === 'paging') {
@@ -996,7 +1083,7 @@ export function createWall(context) {
   function header() {
     const details = [
       ['Group', groups[group], 'UsersRound'], ['Show', filters[filter], 'ListFilter'], ['Host', host === '' ? 'All' : host, 'Server'],
-      ['', tf.paused ? 'Resume' : 'Pause', tf.paused ? 'Play' : 'Pause'], ['', embedded ? 'Setup' : 'Display', 'Settings2'],
+      ['', tf.paused ? 'Resume' : 'Pause', tf.paused ? 'Play' : 'Pause'], ['', 'Display', 'Settings2'],
     ];
     const next = JSON.stringify(details);
     if (next !== chipsKey) {
@@ -1007,7 +1094,7 @@ export function createWall(context) {
         item.title = [label, value].filter(Boolean).join(' ');
         item.setAttribute('aria-label', item.title);
         item.classList.toggle('filtered', (i === 1 && filter !== 'all') || (i === 2 && Boolean(host)));
-        if (label) item.setAttribute('aria-haspopup', 'dialog');
+        if (i !== 3) item.setAttribute('aria-haspopup', 'dialog');
         if (i === 3) item.setAttribute('aria-label', value + ' rotation');
         return item;
       }));
@@ -1129,9 +1216,11 @@ export function createWall(context) {
     const wide = zone !== 'work';
     const batch = rows.slice(start, start + countPerPage);
     const layout = pageLayout(batch);
-    const featured = wide && batch.length > 0 && layout.lines === 1;
+    const featured = wide && layout.featured;
+    const roomy = wide && !featured && batch.length > 0 && layout.lines === 1;
+    const detailed = featured || roomy;
     const narrow = featured && batch.length >= 4;
-    const items = batch.map(p => rowData(p, featured));
+    const items = batch.map(p => rowData(p, detailed));
     const tray = wide && resting.length > 0;
     const docked = tray && snapshot.hosts.length <= 2 && window.innerWidth > window.innerHeight;
     mat.classList.toggle('wdocked', docked);
@@ -1172,6 +1261,7 @@ export function createWall(context) {
       stage.classList.toggle('workshop', wide);
       stage.dataset.motion = items.length > 12 ? 'crowd' : items.length > 4 ? 'team' : 'full';
       stage.classList.toggle('wfeatured', featured);
+      stage.classList.toggle('wroomy', roomy);
       stage.dataset.print = featured ? cast.composition(batch) : '';
       stage.classList.toggle('wguild', stage.dataset.print === 'guild');
       stage.classList.toggle('wtable', stage.dataset.print === 'atelier');
@@ -1213,13 +1303,13 @@ export function createWall(context) {
         const tight = layout.weights[band] < .26;
         const role = item.grouping && group !== 'persona' && !badge && item.caption !== item.role ?
           span('wrole wcut', item.role) : null;
-        let side = !item.plan && group !== 'mission' ? span('wrepo wcut', item.subject) : null;
+        let side = !detailed && !item.plan && group !== 'mission' ? span('wrepo wcut', item.subject) : null;
         if (tight && item.crew.count) {
           side = span('wcrew-count wflex', ico('Network'), item.crew.count);
           side.title = item.crew.text;
           side.setAttribute('aria-label', side.title);
         }
-        const owner = item.follows && span('wowner wflex', symbol(ico, 'CornerDownRight', 'Following '), span('wcut', item.follows));
+        const owner = !detailed && item.follows && span('wowner wflex', symbol(ico, 'CornerDownRight', 'Following '), span('wcut', item.follows));
         // Each line has its own width budget. Long group captions and owner
         // names may shorten, but must never squeeze a callsign on another line.
         const identity = featured ? span('wagent-label', name, tag, state, role,
@@ -1228,13 +1318,13 @@ export function createWall(context) {
         const body = wide ? [
           span('wbookmark', ico('Send')),
           span('wagent wflex', span('station-pilot', art, mail, crew, seal), identity),
-          agentWork(item, featured, layout.lines >= 4),
-          featured ? span('wcontext', ...item.contextRows.map(([icon, value]) =>
+          agentWork(item, detailed, layout.lines >= 4),
+          detailed ? span('wcontext', ...item.contextRows.map(([icon, value]) =>
             span(icon === 'Network' ? 'wflex wteam-label' : icon === 'CircleDot' ? 'wflex wintent' : 'wflex',
               ico(icon), span('wcut', icon === 'Network' ? value.replace(/^Larva /, '') :
-              markdown.renderMarkdownInline(value)))), metricsFor(item, true, narrow)) : null,
-          !featured && !tight && item.crew.count ? span('wcrew wflex', ico('Network'), span('wcut', item.crew.text.replace(/^Larva /, ''))) : null,
-          !featured && metricsFor(item, false, false),
+              markdown.renderMarkdownInline(value)))), metricsFor(item, true, narrow || roomy)) : null,
+          !detailed && !tight && item.crew.count ? span('wcrew wflex', ico('Network'), span('wcut', item.crew.text.replace(/^Larva /, ''))) : null,
+          !detailed && metricsFor(item, false, false),
         ] : [art, span('wfill', span('wline', name, state), span('wline wsub',
           span('wcut', join(item.caption, item.subject)), span('wnumber', item.metric)))];
         const card = button('wrow ' + (wide ? 'wstation station' : 'wflex'), event => {
@@ -1610,7 +1700,7 @@ export function createWall(context) {
       zone === 'work' ? [['↑ ↓', 'Scroll'], ['→', 'Next view'], ['OK', !tab && canSwitchProject() ? 'Switch plan' : 'Next view'], ['←', 'Agents']] :
       [['← ↑ ↓ →', 'Move'], ['OK', 'Details'], ['⏯', tf.paused ? 'Resume' : 'Pause']];
     if (zone === 'stage' && rows.length > pageSize()) pairs.push(['CH ±', 'Page']);
-    if (zone === 'stage' && position().line === 0) pairs.push(['↑', rows.length > capacity ? 'Pages' : 'Controls']);
+    if (zone === 'stage' && position().line === 0) pairs.push(['↑', rows.length > pageSize() ? 'Pages' : 'Controls']);
     if (zone === 'stage' && resting.length && position().line === position().widths.length - 1) pairs.push(['↓', 'Idle']);
     pairs.push(['Back', idleReturn && zone === 'stage' ? 'All agents' : zone !== 'stage' && rows.length ? 'Return' : pinned() ? 'Auto' : embedded ? 'Exit' : 'Desktop']);
     return div('wkeys wflex', pairs.map(([key, desc]) => flex(node('kbd', '', key), desc)));
@@ -1695,9 +1785,11 @@ export function createWall(context) {
     if (data.type === 'fleet:tizen-key' && typeof data.key === 'string' && Number.isInteger(data.keyCode)) {
       overlay = false;
       commandEvent({ key: data.key, keyCode: data.keyCode });
-    } else if (data.type === 'fleet:set-theme' && ['dark', 'light'].includes(data.theme)) {
-      theme(data.theme === 'dark');
-      refresh();
+    } else if (data.type === 'fleet:set-theme' && ['dark', 'light'].includes(data.theme) && data.theme !== shellTheme) {
+      // The installed shell repeats its startup theme after every reconnect.
+      // Only a new selection in native Setup should replace a local override.
+      shellTheme = data.theme;
+      setDisplay('theme', shellTheme);
     }
   }
 
@@ -1713,7 +1805,7 @@ export function createWall(context) {
   }
 
   html.classList.add('tv');
-  theme(dark);
+  applyDisplay();
   const brand = () => ico('Send', 32);
   const logo = embedded ? div('wbrand wflex', brand(), 'Fleet') : button('wbrand wflex', context.exit, brand(), 'Fleet');
   if (!embedded) logo.setAttribute('aria-label', 'Return to desktop');
@@ -1727,15 +1819,13 @@ export function createWall(context) {
   on(document, 'keydown', commandEvent);
   on(window, 'resize', resize);
   on(scroll, 'scroll', cues);
-  on(document, 'visibilitychange', () => { measuredScene = null; refresh(); });
+  on(document, 'visibilitychange', () => { measuredScene = null; applyDisplay(); refresh(); });
   if (embedded) {
     on(window, 'message', receive);
     on(window, 'blur', () => { overlay = true; refresh(); });
     on(window, 'focus', () => { overlay = false; refresh(); });
   }
-  const clockTick = setInterval(() => {
-    if (!document.hidden) clock.textContent = time(Date.now()).slice(0, 5);
-  }, 10000);
+  const clockTick = setInterval(syncClock, 10000);
   update(null, { connected: false });
 
   function destroy() {

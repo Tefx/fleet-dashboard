@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stageLayout, wallLayout } from '../web/frame-layout.mjs';
+import { scrollCapacity, stageLayout, wallLayout } from '../web/frame-layout.mjs';
 
 const roster = (count, owns) => Object.freeze(Array.from({ length: count }, (_, i) =>
   Object.freeze({ key: i, plan: owns(i) ? { id: 'project-' + i } : null })));
@@ -85,4 +85,43 @@ test('continuous artwork expands only while a whole party fits the viewing dista
   assert.deepEqual(scene(4, { phase: 'Long stage title '.repeat(6) }), [2, 2]);
   assert.deepEqual(scene(4, {}, 1280, 1024), [2, 2]);
   assert.deepEqual(scene(6), [3, 3]);
+});
+
+test('Standard keeps small parties in one navigable row without painting a mural', () => {
+  for (let count = 1; count <= 3; count++) {
+    const items = roster(count, i => i === 0);
+    const standard = wallLayout(items, 1920, 1080, 'standard');
+    assert.equal(standard.featured, false);
+    assert.deepEqual(standard.widths, [count]);
+    assert.equal(standard.spans.length, count);
+    assert.equal(wallLayout(items, 1920, 1080).featured, true);
+  }
+  for (const mode of ['auto', 'standard', 'scroll']) {
+    assert.equal(wallLayout([], 1920, 1080, mode).featured, false);
+  }
+});
+
+test('Scroll keeps the panorama when long fields would make Auto use the roster', () => {
+  const items = [...roster(4, () => false), { name: 'Long callsign', crewSize: 3, plan: true }];
+  const auto = wallLayout(items, 1920, 1080, 'auto');
+  assert.equal(auto.featured, false);
+  assert.deepEqual(auto.widths, [3, 2]);
+  assert.deepEqual(wallLayout(items, 1920, 1080, 'unknown'), auto);
+  const scroll = wallLayout(items, 1920, 1080, 'scroll');
+  assert.equal(scroll.featured, true);
+  assert.deepEqual(scroll.widths, [5]);
+  assert.deepEqual(scroll.spans, [1, 1, 1, 1, 1]);
+});
+
+test('Scroll respects the screen limit and preserves every seat on an unpaged overflow', () => {
+  for (const [width, height, limit] of [[1280, 720, 5], [3840, 2160, 5], [1024, 576, 3], [1280, 1024, 3]]) {
+    assert.equal(scrollCapacity(width, height), limit);
+    const full = roster(limit, i => i < 3);
+    assert.equal(wallLayout(full, width, height, 'scroll').featured, true);
+    for (const count of [limit + 1, 10, 20, 24]) {
+      const items = roster(count, i => i < 3);
+      assert.deepEqual(wallLayout(items, width, height, 'scroll'),
+        { ...stageLayout(count, items), featured: false });
+    }
+  }
 });

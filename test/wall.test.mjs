@@ -635,6 +635,65 @@ test('large fleets turn pages without input and pause freezes even an idle page 
   assert.match(view('.chosen').textContent, /agent-0/);
 });
 
+test('a manual Scroll pages twenty seats and keeps the same seat through details and a return to Standard', t => {
+  const { controller, key, view, win, advance } = setup(t);
+  win.innerHeight = 1080;
+  const data = fleet();
+  data.panels.push(...Array.from({ length: 12 }, (_, i) => panel('extra-' + i)));
+  controller.update(data);
+  const seats = () => view('.wstage').querySelectorAll('.wstation').map(s => s.dataset.panelKey);
+  const all = seats();
+  assert.equal(all.length, 20);
+  const changeLayout = () => {
+    for (const step of ['F2', 'ArrowDown', 'ArrowRight', 'Back']) key(step);
+  };
+  changeLayout();
+  assert.equal(view('.wall').dataset.layout, 'scroll');
+  assert.ok(view('.wmural'));
+  assert.deepEqual(seats(), all.slice(0, 5));
+  key('Back');
+  advance(21000);
+  controller.update(data);
+  assert.deepEqual(seats(), all.slice(5, 10));
+  key('PageDown');
+  key('PageDown');
+  assert.deepEqual(seats(), all.slice(15));
+  const selected = view('.chosen').dataset.panelKey;
+  key('Enter');
+  key('Back');
+  assert.equal(view('.chosen').dataset.panelKey, selected);
+  changeLayout();
+  assert.equal(view('.wall').dataset.layout, 'standard');
+  assert.equal(view('.chosen').dataset.panelKey, selected);
+  assert.deepEqual(seats(), all);
+  assert.ok(!view('.wmural'));
+});
+
+test('embedded Display survives native theme replays, permits Setup and degrades to session preferences', t => {
+  const { controller, key, send, view, doc, messages } = setup(t, true);
+  controller.update(fleet());
+  const nativeTheme = theme => send({ type: 'fleet:set-theme', theme });
+  nativeTheme('light');
+  for (const step of ['ArrowUp', 'ArrowLeft', 'Enter']) key(step);
+  assert.equal(doc.activeElement.textContent, 'Day');
+  key('ArrowRight');
+  assert.equal(doc.activeElement.textContent, 'Night');
+  assert.match(view('.wsheet').textContent, /session only/);
+  nativeTheme('light');
+  assert.ok(view('.wall').classList.contains('dark'));
+  key('ArrowRight');
+  assert.equal(doc.activeElement.textContent, 'Auto');
+  nativeTheme('dark');
+  assert.equal(doc.activeElement.textContent, 'Night');
+  nativeTheme('light');
+  assert.equal(doc.activeElement.textContent, 'Day');
+  for (const step of ['ArrowDown', 'ArrowDown', 'ArrowLeft']) key(step);
+  assert.equal(view('.wall').dataset.light, 'low');
+  for (const step of ['ArrowDown', 'ArrowDown', 'Enter']) key(step);
+  assert.equal(messages.pop().type, 'fleet:open-hub-setup');
+  assert.ok(!view('.wsheet'));
+});
+
 test('television keeps a remote pin across fresh snapshots and pages without wrapping', t => {
   const { controller, key, view, doc, messages } = setup(t);
   const data = fleet();

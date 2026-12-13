@@ -155,10 +155,18 @@ For LAN access, bind to the hub's LAN IP with `--bind`; the default loopback lis
 | OK | Open Vectl for a plan reporter or Inspect for other agents. In Vectl, cycle projects when available. Otherwise advance to the next view. |
 | Channel + / − | Change pages without wrapping. A keyboard can use Page Up / Page Down. |
 | Play/Pause or `Space` | Toggle rotation. Live telemetry continues. |
-| Top controls | Move between Group, Show, Host, Pause or Resume, and Setup (Display in a browser). Press OK to open a menu, then Up or Down and OK to choose. Down returns to the agents. Tools or `F2` opens settings directly. |
+| Top controls | Move between Group, Show, Host, Pause or Resume, and Display. Left from Group wraps to Display. Press OK to open a menu. Down from the top bar returns to the agents. |
 | Back or `Esc` | Close an overlay, return to Overview, then release the pin or pause. At the root, Tizen offers Stay or Exit to TV. A standalone browser returns to the dashboard. |
 
-Tizen saves the theme on the TV across hub changes. **Screen Awake** supports **Smart**, **Always On** and **System Default**. Smart lets the system screensaver run once the display dims. In standalone browser TV mode, press `T` to switch themes.
+Open **Display** with Up from the first row, then Left and OK. If there are pages, press Up twice. Use Up and Down to choose a setting, Left and Right to change it, then Back to close. The stage updates as you choose. Settings are local to this device and hub address when storage is available.
+
+| Display setting | Choices |
+| --- | --- |
+| Theme | Day, Night or Auto. Auto uses the device clock, switching to Day at 07:00 and Night at 19:00. |
+| Layout | Auto fits the team and its tasks. Scroll keeps a continuous picture with up to five seats per wide page or three on narrower screens. Standard uses a portrait roster with up to 24 seats. |
+| Paper light | Original, Soft or Low. Soft and Low reduce the apparent brightness of Fleet. The TV backlight and system picture settings stay unchanged. |
+
+On Tizen, **Display → TV setup** or Tools opens the native settings. The shell theme travels across hubs. Changing it replaces the dashboard's theme override. **Screen Awake** supports **Smart**, **Always On** and **System Default**. Smart lets the system screensaver run once the display dims. In standalone browser TV mode, `F2` opens Display and `T` switches between Day and Night.
 
 ## Security model
 

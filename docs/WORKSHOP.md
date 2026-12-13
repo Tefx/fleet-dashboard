@@ -21,9 +21,13 @@ A station represents one session. A character indicates its role. The name, proj
 
 ## The illustrated TV workshop
 
-Use **Display → Theme** or **T** in a standalone TV browser. In the Tizen app, choose **Setup → Theme** to switch between Paper and Obsidian. The two scenes have separate daytime and nighttime illustrations.
+Open **Display** from the top bar on either Tizen or a TV browser. From Group, press Left and OK. Up and Down move between settings. Left and Right apply the new choice immediately. Back closes the panel. The side panel leaves the artwork visible at the selected brightness.
 
-One to three active agents share a continuous landscape. Four or five can share it on a wide display when the names, group labels, active phases and companion lists fit. Longer content falls back to two balanced rows. Larger groups use a portrait roster with extra height for plan owners. Ten seats typically use rows of four, three and three. Twenty seats use five rows of four. The remote follows the actual row breaks. The stage pages above 24 seats.
+**Theme** selects separate Day and Night illustrations. Auto uses device local time with Day from 07:00 until 19:00. **Paper light** offers Original, Soft and Low. The two reduced settings apply a stationary tint to Fleet. The sleep palette takes over during idle dimming. These settings leave the physical backlight and screen saver policy alone.
+
+**Layout** defaults to Auto. Standard keeps the portrait roster at any team size. Scroll keeps the panorama, splitting the team into pages of at most five seats on wide displays and three elsewhere. The page containing the selected agent stays in view when the layout changes. For a dedicated browser, a link such as `/?mode=tv&theme=auto&layout=scroll&light=soft` supplies initial choices. Valid values are `light|dark|auto`, `auto|scroll|standard` and `original|soft|low` respectively.
+
+In Auto, one to three active agents share a continuous landscape. Four or five can share it on a wide display when the names, group labels, active phases and companion lists fit. Longer content falls back to two balanced rows. Larger groups use a portrait roster with extra height for plan owners. Ten seats typically use rows of four, three and three. Twenty seats use five rows of four. The remote follows the actual row breaks. The stage pages above 24 seats.
 
 In the panorama, every task and its notes have separate rows. The seat with the least remaining space sets the height of the whole illustration. The stage measures again if wrapping, text metrics or the host area change. The name, role and task start at the same height across seats.
 

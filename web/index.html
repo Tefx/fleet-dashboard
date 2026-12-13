@@ -21,12 +21,22 @@
       const params = new URLSearchParams(location.search);
       const root = document.documentElement;
       const tv = params.get('mode') === 'tv';
+      const embedded = tv && params.get('embed') === 'tizen' && params.get('mount') && window.parent !== window;
       const guide = params.get('view') === 'crew' && !tv;
       let theme = params.get('theme');
-      if (!theme) {
-        try { theme = localStorage.getItem(tv ? 'fleet.tv.theme' : 'fleet.theme'); } catch (_) {}
+      try {
+        if (embedded) {
+          // A change in native Setup supersedes the dashboard override.
+          const saved = JSON.parse(localStorage.getItem('fleet.tv.tizen.theme'));
+          if (saved && saved.base === theme) theme = saved.choice;
+        } else if (!theme) theme = localStorage.getItem(tv ? 'fleet.tv.theme' : 'fleet.theme');
+      } catch (_) {}
+      if (tv) {
+        if (!['light', 'dark', 'auto'].includes(theme)) theme = embedded ? 'light' : 'dark';
+        root.dataset.tvTheme = theme;
       }
-      const dark = theme === 'dark' || (tv && !theme);
+      const hour = new Date().getHours();
+      const dark = theme === 'dark' || (tv && theme === 'auto' && (hour < 7 || hour >= 19));
       root.classList.toggle('tv', tv);
       root.classList.toggle('dark', dark);
       root.classList.toggle('theme-dark', dark);

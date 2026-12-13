@@ -2155,6 +2155,31 @@ test('Chromium Fleet fits nine projects on one TV frame and on the desktop', {
     })));
 });
 
+test('Chromium Fleet TV follows the local clock and keeps a small Standard roster readable', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withHub({ initialInventory: { spotlightPlan: plan, editInventory({ panels }) { delete panels.legacy; } } },
+  ({ base }) => withChromium(browser => withPage(browser, [1280, 720, true, 1, false], async page => {
+    const evening = await page.evaluate(() => new Date(2026, 5, 10, 19).getTime());
+    await page.clock.install({ time: evening - 30_000 });
+    await page.clock.pauseAt(evening - 12_000);
+    await openFleet(page, base, '?mode=tv&theme=light');
+    const stage = page.locator('.wstage');
+    await stage.locator('.wfigure').nth(1).waitFor();
+    await page.keyboard.press('F2');
+    await page.keyboard.press('ArrowLeft'); // Day to Auto
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowLeft'); // Auto to Standard
+    await page.keyboard.press('Escape');
+    await page.locator('.wall[data-layout="standard"]:not(.dark)').waitFor();
+    assert.equal(await stage.locator('.wmural').count(), 0);
+    assert.equal(await stage.locator('.station-pilot > .frame-portrait:visible').count(), 2);
+    await stage.locator('.plan-owner .wcontext').waitFor();
+    await assertStationAlignment(stage, 2);
+    await page.clock.fastForward(24_000);
+    await page.locator('html.theme-dark .wall.dark').waitFor();
+    await assertStationAlignment(stage, 2);
+  }))));
+
 test('Chromium Fleet TV fits the full fleet, pauses rotation, inspects an agent and changes theme', {
   skip: !playwrightModule, timeout: 25_000,
 }, () => withHub({ rich: true, initialInventory: { spotlightPlan: plan } }, ({ base, request }) =>
@@ -5082,6 +5107,52 @@ async function allowShellHealth(route, shellBase) {
   const response = await route.fetch();
   await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': shellBase } });
 }
+
+test('Chromium Fleet Tizen remembers Display choices and reaches every seat in paged Scroll', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withTizenShell(shellBase => withHub({ rich: true, initialInventory: overviewInventory() },
+  ({ base }) => withChromium(browser => withPage(browser, [1920, 1080, true, 1, false], async page => {
+    await observeTizenBridge(page, base);
+    await page.route(base + '/health', route => allowShellHealth(route, shellBase));
+    await page.goto(shellBase + '/index.html');
+    const frame = page.frameLocator('#dashboard iframe');
+    const stage = frame.locator('.wstage');
+    const seats = () => stage.locator('.wstation').evaluateAll(rows => rows.map(row => row.dataset.panelKey));
+    const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
+    await page.locator('#dashboard iframe[aria-hidden="false"]').waitFor();
+    await stage.locator('.wstation').nth(5).waitFor();
+    const all = await seats();
+    assert.equal(all.length, 6);
+    await press('ArrowUp', 'ArrowLeft');
+    await frame.locator('.wchip[title="Display"]:focus').waitFor();
+    await press('Enter');
+    await frame.getByRole('dialog', { name: 'Display and remote' }).waitFor();
+    const sheet = await frame.locator('.wdisplay .wsheet').boundingBox();
+    const stageBox = await stage.boundingBox();
+    const hosts = await frame.locator('.whosts').boundingBox();
+    assert.ok(sheet.x >= stageBox.x + stageBox.width && sheet.y + sheet.height <= hosts.y);
+    await press('ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowRight', 'Escape');
+    const choice = frame.locator('.wall.dark[data-layout="scroll"][data-light="soft"] .wfeatured.wpaged');
+    await choice.waitFor();
+    assert.notEqual(await frame.locator('.wall').evaluate(el => getComputedStyle(el, '::after').content), 'none');
+    await page.reload();
+    await page.locator('#dashboard iframe[aria-hidden="false"]').waitFor();
+    await choice.waitFor();
+    const first = await seats();
+    assert.equal(first.length, 3);
+    await assertStationAlignment(stage, first.length);
+    await press('PageDown');
+    await stage.locator('.wstage-top').filter({ hasText: '2 / 2' }).waitFor();
+    assert.deepEqual(first.concat(await seats()), all);
+    await assertStationAlignment(stage, 3);
+    const selected = () => stage.locator('.wstation.chosen').getAttribute('data-panel-key');
+    const before = await selected();
+    await press('ArrowUp', 'ArrowUp', 'ArrowLeft', 'Enter', 'ArrowDown', 'ArrowRight', 'Escape');
+    await frame.locator('.wall[data-layout="standard"] .wstage:not(.wpaged)').waitFor();
+    assert.deepEqual(await seats(), all);
+    assert.equal(await selected(), before);
+    await assertStationAlignment(stage, all.length);
+  })))));
 
 test('Chromium Fleet Tizen forwards remote input and restores the paused workbench after setup', {
   skip: !playwrightModule, timeout: 25_000,

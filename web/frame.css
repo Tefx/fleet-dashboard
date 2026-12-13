@@ -53,6 +53,61 @@
   --post: #ffab85;
 }
 .tv .wall.wall-dim { --ground: #08121c; --bg: var(--ground); --text: #abb4b3; }
+/* A single stationary glaze over the print. No full-screen filter pass or
+   changes to TV settings. The existing sleep palette handles deep idle. */
+.tv .wall[data-light="soft"]:not(.wall-dim):after,
+.tv .wall[data-light="low"]:not(.wall-dim):after {
+  content: '';
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  pointer-events: none;
+  z-index: 8;
+  background: rgba(22, 10, 0, .16);
+}
+.tv .wall[data-light="low"]:not(.wall-dim):after { background: rgba(16, 8, 0, .30); }
+.tv .wall.dark[data-light="soft"]:not(.wall-dim):after { background: rgba(4, 4, 0, .10); }
+.tv .wall.dark[data-light="low"]:not(.wall-dim):after { background: rgba(4, 4, 0, .22); }
+
+/* Cover the activity rail only. Leave the stage at its actual luminance
+   while comparing the three paper levels and the two illustrations. */
+.wall .wdisplay {
+  background: transparent;
+}
+.wall .wdisplay .wsheet {
+  position: absolute;
+  top: var(--sheet-top);
+  right: var(--sheet-right);
+  width: min(22.25vw, 39.55vh);
+  height: var(--sheet-height);
+  max-height: 96vh;
+  padding: .3em 0 .3em 1.08em;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  font-size: 1em;
+  display: flex;
+  flex-direction: column;
+}
+.wall .wdisplay .wsheet > * { flex: none; }
+.wall .wdisplay h2 { font: 700 1.55em/1.25 var(--font-serif); margin-bottom: .3em; }
+.wall .wdisplay .wdim, .wall .wremote-help { font-size: .87em; color: var(--fg2); }
+.wall .wdisplay .wsheet > .wdim { white-space: pre; margin-bottom: 1.05em; }
+.wall .wsetting { padding: .88em 0; border-top: 1px solid var(--line); }
+.wall .wsetting .wdim { display: block; }
+.wall .woptions { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .18em; margin: .56em .16em; }
+.wall .woption { text-align: center; padding: .53em 0; font-weight: 600; font-size: .95em; color: var(--fg2); }
+.wall .woption[aria-pressed="true"] { background: var(--tint); color: var(--accent); }
+.wall .woption.ring { color: var(--bg); background: var(--focus); outline-offset: .08em; outline-width: .09em; }
+.wall .wdisplay .wchoice { border-radius: 0; padding: .58em .64em; margin: .1em 0; font-weight: 650; }
+.wall .wdisplay .wchoice > svg { width: 1em; height: 1em; }
+.wall .wremote-help { border-top: 1px solid var(--line); margin-top: auto; padding-top: .8em; }
+@media (max-aspect-ratio: 1/1) {
+  .wall .wdisplay .wsheet {
+    top: auto; bottom: 2vh; right: 4.5vw;
+    width: 91vw; height: auto; max-height: 56vh; border: 1px solid var(--border); padding: 1em; font-size: 1.25em;
+  }
+  .wall .wsetting { padding: .45em 0; }
+}
 .wall .wreader {
   position: absolute;
   width: 1px;
@@ -273,13 +328,13 @@
 .wall .wparallel .wbranch { gap: .3em; }
 .wall .wparallel .wratio { flex: none; font-weight: 700; }
 .wall .wparallel .wbranch + .wbranch { border-left: 1px solid var(--border); padding-left: .46em; }
-.wall .wfeatured .wparallel {
+.wall .wfeatured .wparallel, .wall .wroomy .wparallel {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
   row-gap: .22em; padding: .08em 0;
 }
-.wall .wfeatured .wparallel > svg { align-self: start; }
-.wall .wfeatured .wparallel > .wratio { grid-column: 3; grid-row: 1; }
-.wall .wfeatured .wparallel .wbranch { grid-column: 2; justify-content: space-between; padding: 0; border: 0; }
+.wall .wfeatured .wparallel > svg, .wall .wroomy .wparallel > svg { align-self: start; }
+.wall .wfeatured .wparallel > .wratio, .wall .wroomy .wparallel > .wratio { grid-column: 3; grid-row: 1; }
+.wall .wfeatured .wparallel .wbranch, .wall .wroomy .wparallel .wbranch { grid-column: 2; justify-content: space-between; padding: 0; border: 0; }
 .wall .wsplit-meter .wmeter .wsteps { grid-column-end: 2; }
 .wall .wsplit-meter .wparallel { grid-area: 2 / 2 / 3 / -1; gap: .32em; font-size: .88em; }
 .wall .whorizon:empty, .wall .wmeta:empty, .wall .wresources:empty { display: none; }
@@ -660,7 +715,7 @@
 .wall .wfeatured .wcurrent, .wall .wfeatured .wsubject { font-size: 1.07em; }
 .wall .wfeatured .wstatement { font-size: 1.2em; -webkit-line-clamp: 2; }
 .wall .wfeatured .wmeta { font-size: 1em; }
-.wall .wfeatured .wcontext { display: grid; gap: .4em; color: var(--fg2); font-size: .95em; grid-template-columns: minmax(0,1fr); }
+.wall .wcontext { display: grid; gap: .4em; color: var(--fg2); font-size: .95em; grid-template-columns: minmax(0,1fr); }
 .wall .wfeatured .wcontext:empty { display: none; }
 .wall .wfeatured:not(.wcompact) .wcontext .wteam-label { color: var(--ink); }
 
@@ -747,6 +802,37 @@
 .wall .wstage:not(.wfeatured) .wlinework { grid-auto-rows: max-content; }
 .wall .wpacked .wrecent { max-width: 45%; }
 .wall .wstage:not(.wfeatured) .wnext { flex: 1; justify-content: flex-end; }
+/* A single Standard row retains the full task, team and memory summary. */
+.wall .wstage.wroomy .wstation, .wall .wstage.wroomy .wstation.wdelegating:not(.wtight) {
+  --badge: 7.6em;
+  grid-template-rows: max-content minmax(max-content, 1fr) max-content;
+  gap: 1em;
+  padding: 1em .86em .52em;
+  font-size: 1.1em;
+}
+.wall .wroomy .wstation .wagent { border-bottom: 1px solid var(--border); padding-bottom: 1.1em; }
+.wall .wroomy .wagent-label { gap: .32em; }
+.wall .wroomy .wstation .wstrong { font-size: 1.64em; }
+.wall .wroomy .wstation .wlinework { align-self: start; gap: .6em; }
+.wall .wroomy .wstation .wsubject { display: flex; color: var(--accent); font-weight: 670; grid-column: 1 / -1; }
+.wall .wroomy .wstation .winline-plan .wsubject { grid-column: 1 / 3; }
+.wall .wroomy .wcurrent {
+  grid-area: 2 / 1 / 3 / -1;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.wall .wroomy .wmeter .wsteps { grid-row: 3; }
+.wall .wroomy .wstatement { font-size: 1.23em; -webkit-line-clamp: 4; }
+.wall .wroomy .whorizon { flex-direction: column; align-items: stretch; }
+.wall .wstage.wroomy .wnext { justify-content: flex-start; }
+.wall .wroomy .wcontext { gap: .68em; }
+.wall .wroomy .wcontext > .wflex:not(.wresources) { align-items: flex-start; }
+.wall .wroomy .wcontext > .wflex:not(.wresources) .wcut {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.wall .wroomy .wresources { gap: .62em; border-top: 1px solid var(--line); padding-top: .7em; }
+.wall .wroomy .wresources .wage { margin-left: auto; }
 .wall .wstation.wshort { --badge: 3.89em; padding: .22em .55em; gap: .24em; }
 .wall .wstation.wmedium { --badge: 4.55em; gap: .31em; padding: .3em .55em; }
 .wall .wstation.wshort .wagent { gap: .58em; }
