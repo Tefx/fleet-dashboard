@@ -1,50 +1,3 @@
-// Keep each row balanced, including when the roster is a prime size. Stop
-// compressing once a tile only has room for identity, work and telemetry.
-export function stageGrid(count, width, height) {
-  const available = Math.max(1, count);
-  const limit = Math.max(3, Math.floor((width + 6) / 202));
-  const regular = Math.max(3, Math.floor((width + 10) / 277));
-  const capacity = Math.min(
-    available,
-    available === 4
-      ? 2
-      : available <= 9
-        ? 3
-        : Math.min(limit, Math.max(regular, Math.ceil(available / Math.max(1, Math.floor(height / 130))))),
-  );
-  const rows = Math.ceil(available / capacity);
-  const columns = Math.ceil(available / rows);
-  const gap = Math.max(6, Math.min(16, Math.floor((height / rows) * 0.058)));
-  const tile = Math.max(78, Math.floor((height - gap * (rows - 1)) / rows));
-  const cell = (width - gap * (columns - 1)) / columns;
-  const density =
-    tile < 115
-      ? 'mini'
-      : tile < 180
-        ? 'dense'
-        : tile >= 385 && count <= 3
-          ? 'solo'
-          : tile >= 205
-            ? 'roomy'
-            : 'regular';
-  // Use an integer grid for both the long and short rows.
-  const short = Math.floor(available / rows);
-  const tracks = columns === short ? columns : columns * short;
-  const full = (available % rows) * columns;
-  return {
-    rows,
-    columns,
-    gap,
-    tile,
-    cell,
-    density,
-    // Reserve space for identity and telemetry even when many plans run at once.
-    parallelRows: tile < 140 ? 0 : tile < (density === 'solo' ? 475 : 260) ? 1 : 2,
-    tracks,
-    span: (i) => tracks / (i < full ? columns : short),
-  };
-}
-
 export function syncChildren(parent, children) {
   const wanted = new Set(children);
   for (const child of Array.from(parent.childNodes)) {
@@ -80,6 +33,7 @@ export function createOverview({
   ageTag,
   elapsed = () => 0,
   presentation = (p) => ({ state: p.display_state, thinking: p.thinking }),
+  artwork,
   role,
   roleName,
   prose,
@@ -116,8 +70,6 @@ export function createOverview({
   let current = new Map();
   const pick = (p, ...args) => pickPanel(current.get(sessionKey(p)) || p, ...args);
   const goProject = (p) => openProject(current.get(sessionKey(p)) || p);
-  const stageDirty = () => { routesDirty = true; };
-
   let preview,
     openSignal = '',
     graph,
@@ -159,128 +111,6 @@ export function createOverview({
   }
   let scoped = false,
     inboxKey = null;
-  let measured, gridKey = '', gridSize = -1, routesDirty = true, routeKey = '', mailGeometry = '';
-  function geometry(n) {
-    if (!measured) {
-      const css = getComputedStyle(roster);
-      measured = [
-        roster.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight),
-        roster.clientHeight - parseFloat(css.paddingBottom) - parseFloat(css.paddingTop),
-      ];
-    }
-    return stageGrid(n, ...measured);
-  }
-  let alignStations = false, pendingMove;
-  const animations = new Map();
-  function invalidateGeometry() {
-    measured = null;
-    alignStations = true;
-    stageDirty();
-  }
-  function layoutChange() {
-    alignStations = true;
-    stageDirty();
-  }
-  function draw() {
-    // Match each row to its most detailed station before anchoring mail
-    // and routes. Read every natural size before writing any constraints.
-    if (alignStations) {
-      const bands = new Map();
-      const stations = [...roster.querySelectorAll('.station')];
-      for (const item of stations) item.querySelector('.ov-ident').style.flex = '';
-      for (const item of stations) {
-        const top = item.offsetTop;
-        const band = bands.get(top) || { height: Infinity, cells: [] };
-        const identity = item.querySelector('.ov-ident');
-        const height = identity.getBoundingClientRect().height;
-        band.height = Math.min(band.height, height);
-        band.cells.push({ identity, height });
-        bands.set(top, band);
-      }
-      for (const { height, cells } of bands.values()) {
-        for (const cell of cells) {
-          if (height > 0 && cell.height > height) cell.identity.style.flex = '0 0 ' + height + 'px';
-        }
-      }
-      alignStations = false;
-    }
-    if (routesDirty && (!animations.size || pendingMove)) {
-      routesDirty = false;
-      network.drawWorkshop(roster, graph, state.selected);
-    }
-    if (pendingMove) {
-      const { before, entering } = pendingMove;
-      pendingMove = null;
-      for (const item of roster.querySelectorAll('.station')) {
-        if (!item.animate) continue;
-        const old = before.get(item);
-        const next = item.getBoundingClientRect();
-        const x = old ? old.left - next.left : 0;
-        const y = old ? old.top - next.top : 8;
-        if (!entering.has(item) && (!old || (Math.abs(x) < 1 && Math.abs(y) < 1))) continue;
-        const start = { transform: `translate(${x}px, ${y}px)` };
-        if (entering.has(item)) start.opacity = .68;
-        const animation = item.animate([start, { transform: 'none', opacity: 1 }], {
-          duration: old ? 310 : 230,
-          easing: 'cubic-bezier(.22,.61,.36,1)',
-        });
-        animations.set(item, animation);
-        animation.onfinish = () => {
-          if (animations.get(item) === animation) animations.delete(item);
-          if (!animations.size && routesDirty && roster.isConnected) draw();
-        };
-      }
-    }
-  }
-  function arrange(items, grid = geometry(items.length)) {
-    const key = JSON.stringify([grid.rows, grid.tracks, grid.gap, grid.tile, grid.cell]);
-    if (gridKey !== key || gridSize !== items.length) {
-      gridKey = key;
-      gridSize = items.length;
-      layoutChange();
-      roster.style.setProperty('--bands', String(grid.rows));
-      roster.style.setProperty('--tracks', String(grid.tracks));
-      roster.style.setProperty('--gutter', grid.gap + 'px');
-      roster.style.setProperty('--portrait', Math.round(Math.min(grid.tile * .44, grid.cell * .3, 136)) + 'px');
-      roster.dataset.density = grid.density;
-      roster.dataset.motion = items.length > 12 ? 'crowd' : items.length > 4 ? 'team' : 'full';
-      roster.dataset.slim = String(grid.cell < 256);
-      roster.dataset.horizon = String(grid.tile >= 280 && grid.density === 'roomy');
-    }
-    items.forEach((item, i) => {
-      const span = 'span ' + grid.span(i);
-      if (item.style.gridColumn !== span) item.style.gridColumn = span;
-    });
-  }
-  let rosterOrder = [];
-  function mount(items, grid, motion) {
-    const changed = items.length !== rosterOrder.length || items.some((item, i) =>
-      item !== rosterOrder[i] || item.parentNode !== roster,
-    );
-    if (changed) {
-      layoutChange();
-      const animate = motion && items.length <= 12 && rosterOrder.some((item) => item.classList.contains('station'));
-      const before = new Map();
-      if (animate) {
-        for (const item of rosterOrder) if (item.isConnected) before.set(item, item.getBoundingClientRect());
-      }
-      for (const animation of animations.values()) animation.cancel();
-      animations.clear();
-      pendingMove = animate ? { before, entering: new Set(items.filter((item) => !before.has(item))) } : null;
-      rosterOrder = items;
-    }
-    if (grid) arrange(items, grid);
-    if (changed) {
-      const lines = grid && roster.querySelector('.workshop-lines');
-      syncChildren(roster, lines ? [...items, lines] : items);
-    }
-    const mail = items.filter((item) => item.classList.contains('station') && item.querySelector('.station-mail'));
-    const nextMail = mail.map((item) => item.dataset.panelKey).join('\n');
-    if (nextMail !== mailGeometry) {
-      mailGeometry = nextMail;
-      stageDirty();
-    }
-  }
   function prepare() {
     graph = auxModel();
     current = new Map(state.panels.map((p) => [sessionKey(p), p]));
@@ -307,15 +137,6 @@ export function createOverview({
         if (target && !recentMail.has(target)) recentMail.set(target, signal);
       }
       if (signal.unread && recipient && !unreadTo.has(recipient)) unreadTo.set(recipient, signal);
-    }
-    const nextRouteKey = JSON.stringify([
-      state.selected?.panel_key, graph.stale,
-      graph.actors?.map((a) => [a.id, a.kind, a.panel_key]),
-      graph.routes?.map((r) => [r.from, r.to, r.bidirectional, r.recent, r.unread]),
-    ]);
-    if (routeKey !== nextRouteKey) {
-      routeKey = nextRouteKey;
-      stageDirty();
     }
     if (inboxKey && sessionKey(state.selected) !== inboxKey) inboxKey = null;
     preview = null;
@@ -475,43 +296,47 @@ export function createOverview({
           recent.length > 1 ? '+' + (recent.length - 1) : null,
         )
       : null;
-    const trail = complete
+    const alert = urgent(owner) && owner.message;
+    const trail = alert || (complete
       ? owner.detail.in_flight[0]?.summary || owner.message
-      : now?.name || now?.id || (!after && owner.message);
+      : now?.name || now?.id || (!after && owner.message));
     const btn = b(
       'ov-project',
       () => togglePlan(row),
-      sp(
-        'ov-phase flex',
-        sp('ov-vectl flex', ico('ListTree', 14), 'Vectl'),
-        sp('ov-name truncate', name),
+      sp('ov-progress-line',
         sp(
-          'ov-title truncate ' + (complete ? 'good' : ''),
-          complete ? ico('CircleCheck', 14) : null,
-          phaseTitle,
+          'ov-phase flex',
+          sp('ov-vectl flex', ico('ListTree', 14), 'Vectl'),
+          sp('ov-name truncate', name),
+          sp(
+            'ov-title truncate ' + (complete ? 'good' : ''),
+            complete ? ico('CircleCheck', 14) : null,
+            phaseTitle,
+          ),
+          shown ? sp('ov-total', phaseTotals(a)) : null,
+          !concurrent.length && a && more ? sp('ov-parallel-summary flex', ico('Workflow', 13), overflow) : null,
+          !parallelRows && claims ? sp('ov-claims-compact accent', '+' + countWord(claims, 'claim')) : null,
+          ico(preview === row ? 'ChevronUp' : 'ChevronDown', 14, 'muted'),
         ),
-        shown ? sp('ov-total', phaseTotals(a)) : null,
-        !concurrent.length && a && more ? sp('ov-parallel-summary flex', ico('Workflow', 13), overflow) : null,
-        !parallelRows && claims ? sp('ov-claims-compact accent', '+' + countWord(claims, 'claim')) : null,
-        ico(preview === row ? 'ChevronUp' : 'ChevronDown', 14, 'muted'),
+        shown ? steps(a) : null,
       ),
-      shown ? steps(a) : null,
       parallelRows && claims
         ? sp('ov-other-claims flex', ico('Workflow', 13, 'accent'), countWord(claims, 'claim') + ' elsewhere')
         : null,
-      concurrent.map((t, i) => sp(
+      concurrent.length ? sp('ov-parallel-set', concurrent.map((t, i) => sp(
         'ov-parallel flex',
         ico('Workflow', 13, 'accent'),
         sp('ov-parallel-label', parallelLabel),
-        sp('truncate', join(t.id, t.name)),
+        sp('truncate ov-parallel-name', join(t.id, t.name)),
         sp('ov-total', phaseTotals(t)),
         i === concurrent.length - 1 ? overflow : null,
-      )),
+      ))) : null,
       sp(
         'ov-project-next flex',
         recentTag,
         trail
-          ? sp('truncate ov-task', ready ? 'Ready · ' : doing ? sp('ov-now', 'Now · ') : null, prose(trail))
+          ? sp('truncate ov-task' + (alert ? ' red' : ''),
+              !alert && ready ? 'Ready · ' : !alert && doing ? sp('ov-now', 'Now · ') : null, prose(trail))
           : null,
         after
           ? sp('flex ov-next', ico(next ? 'ArrowRight' : 'ListTree', 12),
@@ -547,12 +372,14 @@ export function createOverview({
     const primary = urgent(p) ? p.message : p.detail.in_flight[0]?.summary || p.message || p.detail.intent;
     const help = runCount(p);
     const slots = p.nunc?.slots || [];
+    const intent = p.detail.intent !== primary && p.detail.intent;
     const note =
-      slots[0]?.head || (p.detail.intent !== primary && p.detail.intent) || (!help && p.meta.branch);
+      slots[0]?.head || intent || (!help && p.meta.branch);
     const summary = b(
       'ov-task-text',
       () => pick(p),
       sp('truncate ' + (urgent(p) ? 'amber' : ''), prose(primary || shortStatus(p))),
+      artwork && slots.length && intent ? sp('ov-task-intent', prose(intent)) : null,
       note
         ? sp(
             'truncate ov-sub' + (slots[0]?.head || note === p.meta.branch ? ' ov-in-notes' : ''),
@@ -561,7 +388,7 @@ export function createOverview({
           )
         : null,
     );
-    summary.title = join(primary, note);
+    summary.title = join(primary, intent !== note && intent, note);
     const lead = row?.owner;
     const related = lead
       ? label(
@@ -616,21 +443,25 @@ export function createOverview({
     const btn = b(
       'ov-resources',
       () => inspect(p),
+      stage && artwork ? sp('ov-station-host flex', ico('Server', 12), sp('truncate', p.host_id)) : null,
       sp(
         'flex ov-metrics',
         !runs && !slots && !p.meta.rem && !unread ? sp('ov-repo truncate', p.repo_name) : null,
-        stage ? crew(team) : count('Workflow', 'Larva', runs),
-        count('NotebookText', 'Nunc', slots),
-        p.meta.rem
-          ? label(sp('ov-stat flex', ico('Bell', 12), p.meta.rem), countWord(p.meta.rem, 'reminder'))
-          : null,
+        sp('ov-extra-metrics flex',
+          stage ? crew(team) : count('Workflow', 'Larva', runs),
+          p.meta.rem
+            ? label(sp('ov-stat flex', ico('Bell', 12), p.meta.rem), countWord(p.meta.rem, 'reminder'))
+            : null),
+        count('NotebookText', 'Nunc', slots, 'ov-memory'),
         !stage && unread
           ? label(sp('ov-stat flex accent', ico('Mail', 13), unread), unread + ' unread')
           : null,
       ),
       sp(
         'flex ov-device',
-        sp('truncate ov-ctx', 'CTX ' + pct(p.meta.ctx)),
+        sp('ov-context-value flex',
+          stage && artwork ? ico('Gauge', 13, 'ov-gauge') : null,
+          sp('truncate ov-ctx', stage && artwork ? pct(p.meta.ctx) : 'CTX ' + pct(p.meta.ctx))),
         ageTag(p.age_sec, 'ov-age'),
         ico('ChevronRight', 14),
       ),
@@ -663,7 +494,7 @@ export function createOverview({
       if (step) add('ListChecks', 'Ready', step.name || step.id);
     }
     if (team.count) add('Workflow', 'Larva', crewTitle(team));
-    add('NotebookText', 'Nunc', p.nunc?.slots?.[0]?.head);
+    if (owned) add('NotebookText', 'Nunc', p.nunc?.slots?.[0]?.head);
     if (p.meta.branch && (!owned || !notes.length)) add('GitBranch', 'Branch', p.meta.branch);
     return notes.length ? b('ov-notes', () => inspect(p), notes.slice(0, 3)) : null;
   }
@@ -676,7 +507,7 @@ export function createOverview({
     return node;
   }
 
-  function agent(p, stage, groupName, small, groupSize, groupId, parallelRows = 2) {
+  function agent(p, stage, groupName, small, groupSize, groupId, parallelRows = 2, groupControl = null) {
     const id = sessionKey(p);
     let card = cards.get(id);
     if (!card || card.stage !== stage) {
@@ -688,14 +519,16 @@ export function createOverview({
       const ident = b('ov-ident flex', () => pick(p));
       const pilot = stage ? sp('station-pilot') : null;
       const location = sp('ov-sub truncate');
+      const repositoryName = sp('truncate');
+      const repository = sp('ov-station-repo flex', ico('FolderGit2', 13), repositoryName);
       if (stage) ident.append(pilot);
       ident.append(identity);
       ident.dataset.session = id;
       if (stage) line.dataset.panelKey = p.panel_key;
-      card = { stage, line, ident, pilot, head, identity, cap, railState, location, parts: {} };
+      card = { stage, line, ident, pilot, head, identity, cap, railState, location, repository, repositoryName, parts: {} };
       cards.set(id, card);
     }
-    const { line, ident, pilot, head, identity, cap, railState, location, parts } = card;
+    const { line, ident, pilot, head, identity, cap, railState, location, repository, repositoryName, parts } = card;
     const row = projectOf(p);
     const owner = row?.owner === p ? row : null;
     const shown = presentation(p);
@@ -722,7 +555,9 @@ export function createOverview({
 
     line.classList.toggle('ov-owner', Boolean(owner));
     line.classList.toggle('ov-selected', state.selected === p);
+    line.classList.toggle('ov-foldable', Boolean(groupControl));
     line.dataset.state = p.stale ? 'stale' : kind;
+    if (stage) line.dataset.activity = shown.state === 'delegating' || shown.thinking ? caption : '';
     setAttr(line, 'aria-label', join(p.callsign, roleName, p.host_id));
     setAttr(ident, 'aria-pressed', String(state.selected === p));
     ident.dataset.idx = state.panels.indexOf(p);
@@ -732,26 +567,34 @@ export function createOverview({
     );
     setText(head, p.callsign);
     setText(location, where);
+    if (stage) setText(repositoryName, owner?.name || p.repo_name || '—');
     const color = 'rail-state flex ' + (p.stale ? 'amber' : status[kind][2]);
     if (railState.className !== color) railState.className = color;
     cached(parts, 'state', [caption, badge, groupId, badge && groupSize], () => {
       railState.textContent = '';
       railState.append(
-        sp('signal-dot'),
+        stage && artwork && (p.stale || kind !== 'working' || shown.thinking || shown.state === 'delegating')
+          ? ico(p.stale ? 'WifiOff' : shown.thinking ? 'Brain' : shown.state === 'delegating' ? 'Workflow' :
+              status[kind][1], 13)
+          : sp('signal-dot'),
         badge ? ui.groupCaption(groupName, groupSize, groupId, 'group-state') : caption,
       );
       return railState;
     });
-    const persona = cached(parts, 'persona', [stage, badge, groupName, groupId, groupSize, roleName], () =>
-      !stage ? null : groupName && !badge
-        ? ui.groupCaption(groupName, groupSize, groupId, 'ov-persona')
-        : sp('ov-persona truncate', roleName),
-    );
-    syncChildren(identity, [cap, persona, location].filter(Boolean));
+    const persona = cached(parts, 'persona', [stage, badge, groupName, groupId, groupSize, roleName, state.group], () => {
+      if (!stage) return null;
+      const grouped = groupName && !badge;
+      const showRole = grouped && groupName !== roleName && !['persona', 'priority'].includes(state.group);
+      return sp('ov-persona-info',
+        showRole ? sp('ov-role-title truncate', roleName) : null,
+        grouped ? ui.groupCaption(groupName, groupSize, groupId, 'ov-persona') : sp('ov-persona truncate', roleName));
+    });
+    syncChildren(identity, [cap, persona, location, stage && artwork ? repository : null].filter(Boolean));
 
     const portrait = cached(parts, 'portrait', [
-      p.portraitId, p.portraitVariant, p.meta.persona, p.stale, kind, shown.thinking,
-    ], () => avatar(shownPanel, stage ? 'hero' : 'large'));
+      p.callsign, p.portraitId, p.portraitVariant, p.meta.persona,
+      artwork ? null : [p.stale, kind, shown.thinking],
+    ], () => avatar(shownPanel, stage ? 'hero' : 'large', artwork ? 'portrait' : undefined));
     const team = companions(p);
     const detail = visibleCrew(id, team.roles);
     if (stage) {
@@ -792,7 +635,7 @@ export function createOverview({
     const progressKey = owner && [
       row.name, row.scope, row.plan.complete, row.plan.active, row.parallel,
       row.parallelExtra, row.future[0], row.future.length, row.other.length, row.extra,
-      row.otherClaims, row.recent, parallelRows, preview === row, p.detail.in_flight[0]?.summary, p.message,
+      row.otherClaims, row.recent, parallelRows, preview === row, p.display_state, p.detail.in_flight[0]?.summary, p.message,
     ];
     const work = cached(parts, 'work', progressKey || [
       p.display_state, p.message, p.detail.in_flight[0]?.summary, p.detail.intent,
@@ -803,9 +646,9 @@ export function createOverview({
     ], () => stage && small ? notes(p, owner, { ...team, roles: detail }) : null);
     const resource = cached(parts, 'resources', [
       stage, p.callsign, stage ? Boolean(team.count) : runCount(p), memoryCount(p), p.meta.rem, nUnread(p), p.repo_name,
-      detail, team.unknown, Number.isFinite(p.age_sec),
+      detail, team.unknown, Number.isFinite(p.age_sec), stage && p.host_id,
     ], () => resources(p, stage, { ...team, roles: detail }));
-    setText(resource.querySelector('.ov-ctx'), 'CTX ' + pct(p.meta.ctx));
+    setText(resource.querySelector('.ov-ctx'), (stage && artwork ? '' : 'CTX ') + pct(p.meta.ctx));
     const crewNumber = resource.querySelector('.ov-crew-number');
     if (crewNumber) {
       setText(crewNumber, String(team.count));
@@ -829,15 +672,9 @@ export function createOverview({
       row.key, row.name, row.scope, row.plan.active, row.parallel, row.parallelExtra,
       row.future, row.other, row.extra, row.recent, row.otherClaims, state.windowMinutes,
     ], () => !stage && owner && preview === row ? stepPreview(row) : null);
-    const regions = [ident, mail, work, notesNode, resource, planWindow].filter(Boolean);
-    if (regions.length !== line.children.length || regions.some((node, i) => node !== line.children[i])) {
+    const regions = [ident, mail, work, notesNode, resource, groupControl, planWindow].filter(Boolean);
+    if (regions.length !== line.children.length || regions.some((node, i) => node !== line.children[i]))
       syncChildren(line, regions);
-      if (stage && (card.work !== work || Boolean(card.notesNode) !== Boolean(notesNode))) layoutChange();
-      if (stage && card.mailVisible !== Boolean(mail)) stageDirty();
-      card.work = work;
-      card.notesNode = notesNode;
-      card.mailVisible = Boolean(mail);
-    }
     return line;
   }
 
@@ -846,26 +683,53 @@ export function createOverview({
     const team = companions(p),
       slots = p.nunc?.slots || [];
     const focus = p.detail.intent || p.detail.in_flight[0]?.summary || p.message;
+    const row = projectOf(p);
+    const plan = row?.owner === p ? row : null;
+    const live = presentation(p);
+    const shown = live.state === 'delegating' ? 'working' : live.state;
+    const [, stateIcon, tone] = status[shown] || status.idle;
+    const caption = p.stale ? 'Stale' : live.state === 'delegating' ? 'Delegating' :
+      live.thinking && shown === 'working' ? 'Thinking' : shortStatus({ ...p, display_state: shown || p.display_state });
+    const statusTone = p.stale || ['sub_wait', 'rem_wait'].includes(shown) ? 'amber' : caption === 'Thinking' ? 'violet' : tone;
+    const portrait = artwork && !state.narrow
+      ? cached(contextParts, 'vignette', [sessionKey(p), p.callsign, p.kind, p.meta.persona], () => artwork.vignette(p))
+      : null;
+    const tracks = plan ? [plan.plan.active, ...plan.parallel].filter(Boolean) : [];
+    const planSummary = plan && !state.narrow && (tracks.length || plan.recent.length || plan.future.length)
+      ? b('ov-summary-plan', () => togglePlan(plan),
+          tracks.slice(0, 3).map((phase) => sp('ov-brief-track', sp('truncate', phase.name || phase.id),
+            phase.total > 0 ? steps(phase) : null, sp('ov-total', phaseTotals(phase)))),
+          plan.parallelExtra || tracks.length > 3
+            ? sp('small muted', '+' + (plan.parallelExtra + Math.max(0, tracks.length - 3)) + ' in progress')
+            : null,
+          sp('ov-brief-horizon flex',
+            plan.recent[0] ? sp('truncate good flex', ico('CircleCheck', 13), plan.recent[0].name || plan.recent[0].id) : null,
+            plan.future[0] ? sp('truncate accent flex', ico('ArrowRight', 13), 'Next · ' + (plan.future[0].name || plan.future[0].id)) : null))
+      : null;
     return el(
       'section',
       'ov-focus',
+      portrait,
       b(
         'ov-profile flex',
         () => inspect(p),
         avatar(p, 'large'),
         sp(
           'fill ov-cell',
-          el('strong', 'truncate', p.callsign),
+          sp('ov-profile-name flex', el('strong', 'truncate', p.callsign),
+            artwork ? sp('rail-state flex ' + statusTone,
+              ico(p.stale ? 'WifiOff' : stateIcon, 13), caption) : null),
           sp('ov-sub truncate', join(role(p), p.repo_name, p.meta.branch)),
         ),
         sp('ov-link flex', 'Inspect', ico('ChevronRight', 14)),
       ),
       urgent(p) ? ticket(p) : focus ? div('ov-intent', prose(focus)) : null,
+      planSummary,
       team.count
         ? b(
             'ov-info flex ov-team-label',
             () => inspect(p),
-            ico('Workflow', 14),
+            artwork && team.roles.length ? sp('ov-brief-cast flex', cast(team)) : ico('Workflow', 14),
             'Larva ' + team.count,
             sp('ov-roles', crewTitle(team)),
           )
@@ -1159,10 +1023,12 @@ export function createOverview({
     const p = state.selected;
     const previewKey = preview && [preview.key, preview.name, preview.scope, preview.plan.active, preview.parallel,
       preview.parallelExtra, preview.future, preview.other, preview.extra, preview.recent, preview.otherClaims, state.windowMinutes];
+    const owned = p && projectOf(p)?.owner === p ? projectOf(p) : null;
     const focusKey = p && [sessionKey(p), p.callsign, p.portraitId, p.portraitVariant, p.stale,
-      p.display_state, p.thinking, p.repo_name, p.host_id, p.meta, p.nunc?.slots,
-      companions(p), p.detail.intent, p.detail.in_flight[0]?.summary, p.message, state.connection.lost];
-    const briefing = state.narrow ? null : preview && !state.compact
+      presentation(p), p.repo_name, p.host_id, p.meta.branch, p.nunc?.slots,
+      companions(p), p.detail.intent, p.detail.in_flight[0]?.summary, p.message, state.connection.lost,
+      owned?.plan.active, owned?.parallel, owned?.parallelExtra, owned?.future[0], owned?.recent];
+    const briefing = state.narrow ? null : preview
       ? cached(contextParts, 'preview', previewKey, () => stepPreview(preview))
       : urgent(p || {}) ? focusCard(p) : cached(contextParts, 'focus', focusKey, () => focusCard(p));
     const empty = !state.panels.length
@@ -1178,11 +1044,7 @@ export function createOverview({
   }
   return {
     prepare,
-    geometry,
-    arrange,
-    mount,
-    invalidateGeometry,
-    draw,
+    graph: () => graph,
     agent,
     context,
     planCount,

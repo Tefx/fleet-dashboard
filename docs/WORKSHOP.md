@@ -9,15 +9,23 @@ A station represents one session. A character indicates its role. The name, proj
 | Situation | Expected behavior |
 | --- | --- |
 | Two or three active sessions | Expand the portraits and add useful task, team or memory context when space allows. |
-| Growing team | Balance the number of stations in each row. Narrow the gaps and reduce secondary text before shrinking names. TV distributes more than 24 stations across pages. |
+| Growing team | The desktop adds a register below the illustrated plan owners, then puts the full active roster in the register at higher counts. TV distributes more than 24 stations across pages. |
 | Blocked, failed or unattended | Keep the station on the floor. The attention control reaches the question and Rex location. |
 | Working or waiting | Keep the station on the floor, including subagent and reminder waits. |
 | Just finished | Show Done during the hub's five-minute window. Recent phase completions have their own observation window. |
 | Idle in a busy fleet | Put the character and name in the idle strip. A new task, reminder or unread receipt brings the session back. The phone puts these rows in a foldable At rest section. |
 | Idle with responsibilities | Keep incomplete plan owners, recent owner completions, active tools, in-flight work, child agents, reminders, stale sessions and unread inboxes visible. |
 | Everyone is idle | Keep the roster available. TV quiet mode requires the complete fleet to qualify. |
-| Searching or requesting a state | Include matching resting agents in the results. A compact desktop list shows the complete filtered roster. |
+| Searching or requesting a state | Include matching resting agents in the results. The Idle filter puts resting agents in the register when Compact is active. |
 | Missing or unreliable mail data | Do not infer a clear inbox from a dropped or stale feed. The optional integration may be disabled. |
+
+## Desktop Overview
+
+The layout selector offers **Auto**, **Workshop**, **Workshop & list**, and **Compact**. Workshop uses a shared painting. Workshop & list gives up to three plan owners a place at the top and puts the other sessions in a sortable register. Compact lists the entire active roster and puts the selected character in the inspector. Idle sessions keep their portraits in the tray. An explicit idle filter or search includes them in the results.
+
+Auto uses the viewport and active roster, allowing four painted seats and up to twelve split-view agents at 1440 × 900. A denser layout requires four seconds of sustained demand. A return to a looser layout requires twelve seconds. Incomplete inventory updates, search and filters do not change the automatic density. Manual choices apply immediately and persist in the Web browser. The live view preserves seat order and selection across ordinary updates.
+
+The color theme control selects **Day**, **Night**, or **Auto**. Auto uses the browser's local time, with Day from 07:00 until 19:00. This choice and the desktop layout preference are independent of the TV settings.
 
 ## The illustrated TV workshop
 

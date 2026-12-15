@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as planTools from '../src/core/plan-history.mjs';
 import { projects } from '../web/board.mjs';
-import { createOverview, stageGrid } from '../web/overview.mjs';
+import { createOverview } from '../web/overview.mjs';
 import { createPlanView } from '../web/plan-view.mjs';
 import { createWorkbench } from '../web/workbench.mjs';
 import * as ui from '../web/ui.mjs';
@@ -86,14 +86,13 @@ function fixture(t, override = {}) {
   return { props, owner, observer };
 }
 
-test('One project control shows parallel progress, compresses by height and expands on the phone', (t) => {
+test('One project control shows parallel progress and expands on the phone', (t) => {
   const { props, owner, observer } = fixture(t);
   const page = createOverview(props);
   page.prepare();
   assert.equal(page.agent(observer, false).all('ov-project').length, 0);
-  for (const [height, expected] of [[540, 2], [222, 1], [108, 0]]) {
-    const { parallelRows } = stageGrid(3, 960, height);
-    const card = page.agent(owner, true, '', false, 1, '', parallelRows);
+  for (const expected of [2, 1, 0]) {
+    const card = page.agent(owner, true, '', false, 1, '', expected);
     const [button] = card.all('ov-project');
     assert.equal(button.all('ov-parallel').length, expected);
     assert.equal(button.all('ov-parallel-more')[0].text, '+' + (3 - expected));

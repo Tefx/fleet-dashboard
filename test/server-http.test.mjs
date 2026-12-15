@@ -146,7 +146,9 @@ test('read-only routing, strict Host validation, and token auth', async (t) => {
     assert.match(denied, /^HTTP\/1\.1 401 /);
     assert.match(denied, /\r\nWWW-Authenticate: Bearer realm="fleet-hub"\r\n/i);
   }
-  for (const path of ['/', '/index.html', '/classic.html', '/api/plan-history.mjs', '/fleet.mjs', '/wall.css', '/health', '/styles.css', '/api/persona.mjs', '/api/sprites', '/api/snapshot', '/api/stream']) {
+  for (const path of ['/', '/index.html', '/classic.html', '/api/plan-history.mjs', '/fleet.mjs',
+    '/desktop-workshop.mjs', '/desktop-workshop.css', '/wall.css', '/health', '/styles.css',
+    '/api/persona.mjs', '/api/sprites', '/api/snapshot', '/api/stream']) {
     for (const method of ['GET', 'HEAD']) {
       const denied = await call(path, { method, headers: { origin: 'https://evil.example' } });
       assert.equal(denied.status, 401, `${method} ${path}`);

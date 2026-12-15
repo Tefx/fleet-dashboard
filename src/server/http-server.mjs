@@ -26,6 +26,8 @@ const ASSETS = new Map([
   ['/network.css', 'network.css'],
   ['/overview.mjs', 'overview.mjs'],
   ['/overview.css', 'overview.css'],
+  ['/desktop-workshop.mjs', 'desktop-workshop.mjs'],
+  ['/desktop-workshop.css', 'desktop-workshop.css'],
   ['/insights.mjs', 'insights.mjs'],
   ['/plan-view.mjs', 'plan-view.mjs'],
   ['/ui.mjs', 'ui.mjs'],

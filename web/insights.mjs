@@ -374,6 +374,7 @@ export function createInsights({
     );
     return c;
   }
+  const painted = new WeakMap();
   function spark(c) {
     if (!c.clientWidth) return;
     const wide = c.classList.contains('full-spark');
@@ -384,6 +385,9 @@ export function createInsights({
     const w = c.clientWidth,
       hh = c.clientHeight,
       scale = Math.min(2, window.devicePixelRatio || 1);
+    const key = [w, hh, scale, document.documentElement.classList.contains('dark')].join('/');
+    if (painted.get(c) === key) return;
+    painted.set(c, key);
     c.width = w * scale;
     c.height = hh * scale;
     const ctx = c.getContext('2d');
@@ -577,7 +581,8 @@ export function createInsights({
         'host-card',
         () => {
           if (state.view !== 'hosts') forward('hosts');
-          const target = detail.querySelectorAll('.host-full')[state.snapshot.hosts.indexOf(h)];
+          const index = state.snapshot.hosts.findIndex((host) => host.host_id === h.host_id);
+          const target = detail.querySelectorAll('.host-full')[index];
           if (target) {
             target.scrollIntoView({ block: 'start' });
             target.focus({ preventScroll: true });

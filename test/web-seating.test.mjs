@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { stageGrid } from '../web/overview.mjs';
+import { createDesktopLayout, desktopCapacity } from '../web/desktop-workshop.mjs';
 import { workshopLinks } from '../web/network.mjs';
 import { companions, workshopOrder } from '../web/board.mjs';
 
@@ -70,33 +70,36 @@ test('Unbound, ambiguous and off-roster endpoints cannot move agents, and large 
   assert.deepEqual(workshopOrder(large, network(large, [['worker-0', 'worker-36']]), [], 6), large);
 });
 
-test('small and dense workshops balance every row without a hidden last seat', () => {
-  for (const [width, height] of [
-    [830, 515],
-    [930, 660],
-    [1270, 810],
-    [1392, 790],
-    [1392, 420],
-  ]) {
-    for (let count = 1; count <= 24; count++) {
-      const layout = stageGrid(count, width, height);
-      const { rows, gap, tile, span, tracks } = layout;
-      assert.ok(rows * tile + (rows - 1) * gap <= height, 'fits ' + count);
-      let size = 0,
-        filled = 0;
-      for (let i = 0; i < count; i++) {
-        size += span(i);
-        assert.ok(Number.isInteger(size) && size <= tracks);
-        if (size === tracks) {
-          filled++;
-          size = 0;
-        }
-      }
-      assert.equal(filled, rows);
-      assert.equal(size, 0);
-      if (count <= 3) assert.equal(layout.density, 'solo');
-    }
-  }
+test('desktop layout keeps its bench through bursts and only widens after a longer dwell', () => {
+  let time = 0;
+  const layout = createDesktopLayout(() => time);
+  const capacity = desktopCapacity(1440, 900);
+  const choose = (count, choice = 'auto', reliable = true) => layout.choose(count, capacity, choice, reliable);
+  assert.equal(choose(0, 'auto', false), 'workshop');
+  assert.equal(choose(10), 'split', 'the first complete frame sizes immediately');
+  assert.equal(choose(20), 'split');
+  assert.equal(layout.deadline(), 4000);
+  time = 3000;
+  assert.equal(choose(10), 'split', 'the burst subsides before the threshold');
+  assert.equal(layout.deadline(), Infinity);
+  assert.equal(choose(20), 'split');
+  time = 6900;
+  assert.equal(choose(4), 'split', 'an opposite change starts its own dwell');
+  assert.equal(layout.deadline(), 18900);
+  time = 18900;
+  assert.equal(choose(4), 'workshop');
+  assert.equal(choose(20), 'workshop');
+  time = 22900;
+  assert.equal(choose(20), 'compact');
+  assert.equal(choose(0, 'auto', false), 'compact', 'partial frames cannot resize the stage');
+  assert.equal(choose(4), 'compact');
+  time = 34900;
+  assert.equal(choose(4), 'workshop');
+  assert.equal(choose(4, 'compact'), 'compact');
+  assert.equal(choose(20, 'workshop'), 'workshop');
+  assert.equal(choose(20), 'compact', 'returning to Auto is also explicit');
+  assert.equal(layout.choose(9, desktopCapacity(1080, 600), 'auto', true), 'compact');
+  assert.equal(layout.choose(9, desktopCapacity(1440, 900), 'auto', true), 'split');
 });
 
 test('companions reveal only roles, multiplicities and unreported slots', () => {

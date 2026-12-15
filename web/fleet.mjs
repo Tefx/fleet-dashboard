@@ -30,6 +30,7 @@ async function boot() {
     cast,
     stability,
     workshopScroll,
+    desktop,
   ] = await Promise.all([
     load('ui'),
     load('model'),
@@ -49,9 +50,10 @@ async function boot() {
     !tv && !guide && load('plan-view'),
     !tv && !guide && load('workbench'),
     tv && load('frame-layout'),
-    tv && load('frame-cast'),
+    !guide && load('frame-cast'),
     !guide && load('stage-stability'),
     tv && load('workshop-scroll'),
+    !tv && !guide && load('desktop-workshop'),
   ]);
   const root = document.getElementById('app');
   const history = planTools.createPlanHistory();
@@ -137,7 +139,11 @@ async function boot() {
   else if (guide) {
     const cleanup = view.mountGuide({ ...common, panels: () => snapshot?.panels || [] });
     surface = { update: cleanup.update, destroy: cleanup };
-  } else surface = view.createDashboard({ ...common, feed, navigate, overview, insights, plans, workbench });
+  } else {
+    const artwork = desktop.createDesktopArtwork(root, cast, personas, avatar, query);
+    surface = view.createDashboard({ ...common, avatar: artwork.avatar, artwork, desktop,
+      feed, navigate, overview, insights, plans, workbench });
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) history.clear();
     feed.connect();

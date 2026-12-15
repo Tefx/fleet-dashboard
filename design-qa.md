@@ -1,5 +1,29 @@
 # Fleet TV workshop · Visual QA
 
+## Desktop Web visual QA for 0.15.0
+
+The saved Web review pairs the approved 1586 × 992 renders with 1440 × 900 Chromium captures at device scale 1. The side-by-side comparisons normalize both to 900 pixels wide. A focused register comparison uses 1440 CSS pixels. The captures use synthetic telemetry and the shipped Fleet illustrations.
+
+| State | Full-view comparison | Result |
+| --- | --- | --- |
+| Four agents, Day | `Compare-04-Day.jpg` | Continuous mountain and desk painting with four aligned stations and two parallel plans. All four agents, their companions, the idle tray, and both hosts fit on the first screen. |
+| Ten agents, Night | `Compare-10-Night.jpg` | The three illustrated plan owners sit above seven rows. All ten remain visible with the selected agent's progress, directed Cito routes, and recent messages. |
+| Twenty agents, Day | `Compare-20-Day.jpg` | All twenty active rows, four distinct owner plans, selected portrait, directed Cito network, idle portraits, and host readings fit on the first screen. |
+
+The display text uses Iowan Old Style or Georgia. Task text uses the system sans-serif at a smaller size so the table can include the actual host and resource columns. The inspection compared warm paper, midnight blue, state contrast, outline icons, and the original portrait cutouts at reading size. The compact view keeps full plan titles, tooltips, and the phase preview available when the displayed lines elide. The side rail uses real route counts and the selected session's activity.
+
+| Priority | Initial finding | Verified fix |
+| --- | --- | --- |
+| P1 | Regular portraits were blank because the atlas position resolved outside the portrait. | Day and Night captures show the atlas on active agents, idle agents, companions and Cito peers. The selected large illustration loads from the matching character sheet. |
+| P2 | Compact telemetry overlapped, and the last active agent fell below the first screen at 1440 × 900. | Fixed metric columns and shorter owner rows keep names, tasks and counters separate. `Compare-20-Work-Rows.jpg` shows the same region at reading size, and the viewport check sees all twenty rows. |
+| P2 | The inspector could push Activity past the first screen in a shallow viewport. | The shorter compact view condenses the portrait and keeps full plan progress in the row and the project preview. The 1024 × 768 capture shows the first activity item and both host readings. The remaining five of twenty active agents are accessible in the roster scrollport. |
+
+Chromium exercised layout and theme persistence, filter changes, Cito selection, opening a plan and the inspector, returning to Overview, and the phone layout. Replay verified three brief 4 → 20 → 4 bursts, one sustained expansion and contraction, and eight Larva launches with intervening waits. It preserved the selected session and its portrait node throughout and reported zero page errors.
+
+**Final result** · passed
+
+## TV visual QA for 0.12.0
+
 Release 0.12.0 · final result: passed
 
 ## Visual references and captures

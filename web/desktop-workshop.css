@@ -1,0 +1,409 @@
+/* The interactive Web palette is loaded independently of the TV wall. */
+html.fleet-web {
+  --bg:#f9f2e4; --ground:#f9f2e4; --soft:#f2e9d8; --ink:#172e39;
+  --fg2:#34474c; --muted:#556361; --dim:#64716c;
+  --line:#e2d8c5; --border:#d5c7ad; --stroke:#ccbea6;
+  --accent:#205487; --primary:#2d6297; --focus:#174675; --route:#467599;
+  --wire:#91a19f; --tint:#e9ede1; --hover:#f0e7d6;
+  --good:#14654e; --green:#237b5f; --amber:#914411; --amberbg:#f6e6cc;
+  --amberline:#e3c398; --amberink:#693813; --danger:#a53128; --violet:#754a89; --blue:#265f96;
+  --cpu:#285c8c; --ram:#9a521d; --track:#e1d7c4; --meter-track:#dfd4be;
+  --chart-grid:#e5dacc; --current:#925521; --dots:#d9ceba;
+  --display-font: "Iowan Old Style", Georgia, serif;
+  --font: -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Arial,sans-serif;
+}
+html.fleet-web.dark {
+  --bg:#0e2536; --ground:#0e2536; --soft:#142e41; --ink:#f5ebd4;
+  --fg2:#d3deda; --muted:#aabcbd; --dim:#98afb4;
+  --line:#2b4555; --border:#3a5462; --stroke:#496273;
+  --accent:#f0ca82; --primary:#edc377; --focus:#ffe0a2; --route:#caa96d;
+  --wire:#6c8999; --tint:#1a3949; --hover:#173345;
+  --good:#83d6b7; --green:#74c9a8; --amber:#fac283; --amberbg:#332c28;
+  --amberline:#6a5040; --amberink:#ffdcaf; --danger:#ffa096; --violet:#d6b1ee; --blue:#a6ccfa;
+  --cpu:#a3c8ed; --ram:#f2c480; --track:#334e5d; --meter-track:#344d5b;
+  --chart-grid:#294456; --current:#a7cff0; --dots:#304758;
+}
+.fleet-web .brand {font:700 31px/1 var(--display-font);letter-spacing:-.035em;gap:9px}
+.fleet-web .brand .icon {stroke-width:1.65}
+.fleet-web .topnav .navitem[aria-current]:after {border-radius:0;height:2px}
+.fleet-web .navitem .badge {background:var(--tint);color:var(--accent)}
+.fleet-web .web-theme {width:43px;justify-content:center;gap:2px;border:0;padding:0}
+.fleet-web .web-theme .limit {display:none}
+.fleet-web .web-theme .icon:first-child {width:17px;height:17px}
+.fleet-web .web-theme .icon:last-of-type {width:10px;height:10px}
+.fleet-web #app {--scene:var(--frame-atelier-day)}
+.fleet-web.dark #app {--scene:var(--frame-atelier-night)}
+
+/* The miniature atlas supplies all regular portraits, even in the inspector
+   and network. Full artwork sheets are only used by visible painted seats. */
+.fleet-web .pilot.frame-portrait {
+  --mini-position:var(--mini-day);
+  display:block;flex:none;aspect-ratio:1;width:auto;background:var(--frame-mini) var(--col) var(--mini-position) / 500% 1400% no-repeat;
+  border:1px solid var(--border);border-radius:50%;image-rendering:auto;
+}
+.fleet-web.dark .pilot.frame-portrait {--mini-position:var(--mini-night)}
+.fleet-web .pilot.frame-portrait:before,.fleet-web .pilot.frame-portrait:after {display:none}
+.fleet-web .ov-ident>.frame-portrait {width:36px;height:36px}
+.fleet-web .person>.frame-portrait,.fleet-web .ov-profile>.frame-portrait {width:36px;height:36px}
+.fleet-web .dir-who .frame-portrait,.fleet-web .profile>.frame-portrait {height:38px;width:38px}
+.fleet-web .network-icon .frame-portrait,.fleet-web .peer .frame-portrait {width:100%;height:100%}
+.fleet-web .frame-portrait.frame-child,.fleet-web .frame-portrait.frame-tiny {width:20px;height:20px}
+.fleet-web .ov-profile-name {gap:8px;align-items:baseline}
+.fleet-web .ov-profile strong,.fleet-web .ov-heading h2,.fleet-web .ov-agent-cap strong {font-family:var(--display-font);letter-spacing:-.022em}
+.fleet-web .ov-profile-name .rail-state {font-size:12px;flex:none}
+.fleet-web .ov-brief-cast {gap:2px}
+.fleet-web .ov-brief-cast .pilot {width:25px;height:25px}
+.fleet-web .ov-summary-plan,.fleet-web .ov-vignette,.fleet-web .ov-task-intent {display:none}
+.fleet-web .steps>span.complete {background:var(--primary)}
+.fleet-web .ov-network .fleet-network,.fleet-web .mesh .fleet-network,.fleet-web .signals .fleet-network {background-image:none}
+.fleet-web .ov-network .network-human {background:var(--soft)}
+.fleet-web .ov-unread {white-space:nowrap}
+.fleet-web .ov-unread[aria-pressed=false] {color:var(--danger)}
+.fleet-web .ov-empty,.fleet-web .ov-agent-row>.ov-notes {color:var(--muted)}
+
+@media (min-width:1024px) {
+  .fleet-web #app {--top:53px;--bottom:28px;--hp:clamp(16px,1.6vw,30px)}
+  .fleet-web .appbar {gap:clamp(16px,2.4vw,42px)}
+  .fleet-web .topnav {gap:clamp(12px,1.6vw,26px)}
+  .fleet-web .topnav .icon {display:none}
+  .fleet-web #app[data-view=overview] .workspace {
+    grid-template-columns:minmax(0,1fr) clamp(322px,28.5vw,510px);
+    grid-template-rows:auto minmax(0,1fr) auto;
+    --ov-pad:clamp(12px,1.3vw,25px);
+  }
+  .fleet-web [data-view=overview] .workspace>.toolbar {grid-column:1/-1;border-bottom:1px solid var(--border)}
+  .fleet-web [data-view=overview] .workspace>.rail {grid-column:1;grid-row:2}
+  .fleet-web [data-view=overview] .workspace>.side {grid-column:2;grid-row:2}
+  .fleet-web [data-view=overview] .workspace>.ov-hosts {grid-row:3}
+  .fleet-web [data-view=overview] .toolbar-line,.fleet-web [data-view=overview] .query {height:44px}
+  .fleet-web [data-view=overview] .toolbar-line h2 {font:650 16px/1.2 var(--display-font);white-space:nowrap}
+  .fleet-web [data-view=overview] .toolbar-line>div:last-child {margin-right:0}
+  .fleet-web [data-view=overview] .roster-tools {gap:5px;flex:none}
+  .fleet-web .ov-glance {gap:2px;margin-left:12px;padding-left:8px;border-left:1px solid var(--border)}
+  .fleet-web .ov-glance-stat {padding:4px 6px;border-radius:4px;font-size:12px;white-space:nowrap;gap:5px}
+  .fleet-web .ov-glance-stat:hover,.fleet-web .ov-glance-stat[aria-pressed=true] {background:var(--tint)}
+  .fleet-web .ov-plan-count {font-size:12px;margin-left:7px;padding-left:10px}
+  .fleet-web .ov-layout {max-width:205px}
+  .fleet-web .ov-search {height:31px;gap:7px;border:1px solid var(--border);border-radius:5px;padding:0 7px 0 9px;
+    color:var(--muted);font-size:12px}
+  .fleet-web .ov-search:hover {background:var(--hover);color:var(--accent)}
+  .fleet-web [data-view=overview] .foot .summary,.fleet-web [data-view=overview] .foot .shortcuts {display:none}
+  .fleet-web [data-view=overview] .fine {margin-left:auto}
+  .fleet-web [data-view=overview] .foot {font-size:11px}
+  .fleet-web .ov-hosts .host-card {min-height:44px;padding-top:3px;padding-bottom:3px}
+  .fleet-web .ov-hosts .host-card canvas {height:29px;max-width:184px}
+  .fleet-web .ov-hosts .host-card .stack {flex-direction:row;align-items:center;gap:12px}
+  .fleet-web .ov-idle {gap:4px;padding-top:1px;padding-bottom:1px}
+  .fleet-web .ov-idle .idle-title {font-family:var(--display-font);font-size:15px}
+  .fleet-web .ov-idle .idle-agent {height:34px;padding:0 7px;border-radius:4px}
+  .fleet-web .ov-idle .idle-agent .pilot {opacity:.92;height:25px;width:25px}
+  .fleet-web .ov-idle .idle-repo {display:none}
+
+  .fleet-web .ov-stage {display:block;padding:10px var(--ov-pad) 4px;overflow-anchor:none;background:var(--bg)}
+  .fleet-web .ov-stage>.empty {margin:12px 0}
+  .fleet-web .ov-stage .ov-agent-row {border-radius:0}
+  .fleet-web .ov-stage .station-pilot:before,.fleet-web .ov-stage .station-pilot:after {display:none}
+  .fleet-web .ov-agent-row .ov-station-repo {display:flex;color:var(--accent);gap:4px;font-weight:620}
+  .fleet-web .ov-agent-row .station-group:before {display:none}
+  .fleet-web .ov-stage .ov-agent-row[data-state=blocked] .rail-state,
+  .fleet-web .ov-stage .ov-agent-row[data-state=unattended] .rail-state {color:var(--danger)}
+  .fleet-web .ov-stage .ov-agent-row[data-state=sub_wait] .rail-state,
+  .fleet-web .ov-stage .ov-agent-row[data-state=rem_wait] .rail-state {color:var(--amber)}
+  .fleet-web .ov-stage .ov-agent-row[data-activity=Thinking] .rail-state {color:var(--violet)}
+  .fleet-web .ov-stage .ov-mail {
+    transform:none;line-height:1;gap:3px;font-size:11px;border-radius:5px;min-height:19px;
+    padding:2px 4px;color:var(--accent);background:var(--bg);border:1px solid var(--border);
+  }
+  .fleet-web .ov-stage .ov-mail.incoming {color:var(--danger);border-color:var(--danger)}
+  .fleet-web .ov-stage .ov-mail .mail-count {padding:0;line-height:1;color:inherit;background:transparent}
+  .fleet-web .ov-stage .ov-mail:hover {background:var(--tint)}
+  .fleet-web .ov-stage .ov-mail:focus-visible {outline-offset:0}
+  .fleet-web .ov-stage .ov-peer .ov-agent-cap strong {color:var(--accent)}
+  .fleet-web #app .ov-stage .ov-stat .ov-stat-name,.fleet-web .ov-stage .ov-crew-name,.fleet-web .ov-stage .ov-larva {display:none}
+  .fleet-web .ov-stage .ov-crew {gap:3px;color:var(--accent);font-weight:640}
+  .fleet-web .ov-stage .ov-extra-metrics {white-space:nowrap}
+  .fleet-web .ov-context-value,.fleet-web .ov-station-host {gap:4px;color:var(--muted);white-space:nowrap}
+  .fleet-web .ov-context-value .icon {flex:none}
+  .fleet-web .ov-age {font-variant-numeric:tabular-nums;white-space:nowrap}
+
+  /* A single painted ground spans all columns. The character is the only
+     element lifted on selection. Text and workbench stay fixed. */
+  .fleet-web .ov-ensemble {
+    --scene-height:clamp(154px,27vh,291px);
+    --route-height:19px;
+    position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(var(--seats),minmax(0,1fr));
+    border-bottom:1px solid var(--border);overflow:hidden;
+  }
+  .fleet-web .ov-stage[data-layout=workshop]>.ov-ensemble:first-child {min-height:100%;border-bottom:0}
+  .fleet-web .ov-ensemble+.ov-ensemble {margin-top:12px}
+  .fleet-web .ov-landscape,.fleet-web .ov-vignette {
+    background:var(--scene) center top / 100% 126% no-repeat;
+  }
+  .fleet-web .ov-landscape {position:absolute;top:0;left:0;right:0;height:var(--scene-height);z-index:-1;pointer-events:none}
+  .fleet-web .ov-threads {position:absolute;top:var(--scene-height);left:0;right:0;height:var(--route-height);pointer-events:none}
+  .fleet-web .ov-threads svg {width:100%;height:100%;z-index:0;overflow:visible}
+  .fleet-web .ov-threads .workshop-link {stroke-width:1.15}
+  .fleet-web .ov-threads .workshop-link.linked {stroke-width:1.45}
+  .fleet-web .ov-threads .workshop-arrow {stroke-width:1.3}
+  .fleet-web .ov-ensemble .ov-agent-row {
+    display:flex;flex-direction:column;align-items:stretch;min-height:0;padding:0 clamp(9px,.95vw,17px) 5px;
+    gap:0;background:transparent;
+  }
+  .fleet-web .ov-ensemble .ov-agent-row+.ov-agent-row:not(:first-of-type):before {
+    display:block;left:0;right:auto;top:calc(var(--scene-height) + var(--route-height));bottom:0;width:1px;height:auto;
+  }
+  .fleet-web .ov-ensemble .ov-selected:after {display:none}
+  .fleet-web .ov-ensemble .ov-ident {display:flex;flex-direction:column;align-items:stretch;gap:0;position:relative}
+  .fleet-web .ov-ensemble .ov-ident:focus-visible {outline-offset:0}
+  .fleet-web .ov-ensemble .station-pilot {
+    --paint-size: min(calc(var(--scene-height) * 1.34), 121%);
+    isolation:auto;display:block;position:relative;min-width:0;width:100%;height:var(--scene-height);flex:none;
+  }
+  .fleet-web .ov-ensemble .station-pilot>.frame-portrait,.fleet-web .ov-vignette-figure>.frame-portrait {
+    position:absolute;top:4%;left:50%;width:var(--paint-size);height:96%;max-width:none;border:0;border-radius:0;
+    background:var(--figure) var(--col) var(--half) / 500% 200% no-repeat;
+    transform:translateX(-50%);transform-origin:50% 88%;
+  }
+  .fleet-web .ov-ensemble [data-artist]>.frame-portrait,.fleet-web .ov-vignette-figure[data-artist]>.frame-portrait {
+    background:var(--artisan) var(--offset) center / var(--spread) 100% no-repeat;
+  }
+  .fleet-web .ov-ensemble .turned>.frame-portrait,.fleet-web .ov-vignette-figure.turned>.frame-portrait {transform:translateX(-50%) scaleX(-1)}
+  .fleet-web .ov-ensemble .station-pilot>.pilot:not(.frame-portrait) {
+    position:absolute;left:50%;bottom:12%;height:52%;width:auto;transform:translateX(-50%);
+  }
+  .fleet-web .ov-ensemble .station-received .station-pilot>.pilot,.fleet-web .ov-ensemble .station-finished .station-pilot>.pilot {animation:none}
+  .fleet-web .ov-ensemble .ov-selected .station-pilot>.frame-portrait {
+    z-index:2;transform:translate(-50%,-3px) scale(1.035);filter:drop-shadow(3px 6px 4px rgba(26,21,15,.42));
+  }
+  .fleet-web .ov-ensemble .ov-selected .turned>.frame-portrait {transform:translate(-50%,-3px) scale(-1.035,1.035)}
+  .fleet-web .ov-ensemble .ov-agent-row[data-state=stale] .station-pilot>.pilot {opacity:.72}
+  .fleet-web .ov-companions {display:flex;position:absolute;left:1px;bottom:-8px;z-index:3;pointer-events:none}
+  .fleet-web .ov-companions .frame-portrait {height:24px;width:24px;border-color:var(--bg)}
+  .fleet-web .ov-companions .frame-portrait+.frame-portrait {margin-left:-5px}
+  .fleet-web .ov-ensemble .ov-mail {right:12px;top:calc(var(--scene-height) - 13px);z-index:4}
+  .fleet-web .ov-ensemble .ov-id-text {margin-top:var(--route-height);gap:2px;justify-content:flex-start;min-height:76px}
+  .fleet-web .ov-ensemble .ov-agent-cap {justify-content:space-between;align-items:baseline;gap:6px}
+  .fleet-web .ov-ensemble .ov-agent-cap strong {font-size:clamp(17px,1.65vw,27px);line-height:1.16}
+  .fleet-web .ov-ensemble .rail-state {font-size:clamp(10.5px,.90vw,13px);gap:4px}
+  .fleet-web .ov-ensemble .ov-selected .ov-agent-cap strong:before {
+    content:'';display:inline-block;width:8px;height:12px;margin-right:5px;vertical-align:2px;
+    clip-path:polygon(0 0,100% 0,100% 100%,50% 68%,0 100%);background:var(--primary);
+  }
+  .fleet-web .ov-ensemble .ov-persona {font:italic 14px/1.25 var(--display-font);min-height:17px;color:var(--fg2)}
+  .fleet-web .ov-ensemble .ov-persona-info {display:flex;align-items:center;gap:6px}
+  .fleet-web .ov-ensemble .ov-persona-info .ov-role-title {font:italic 14px/1.25 var(--display-font);flex:none;max-width:58%}
+  .fleet-web .ov-ensemble .ov-role-title+.ov-persona {font:11px/1.25 var(--font);color:var(--muted);min-height:0}
+  .fleet-web .ov-ensemble .ov-id-text>.ov-sub {display:none}
+  .fleet-web .ov-ensemble .ov-station-repo {margin-top:4px;border-top:1px solid var(--line);padding-top:5px;font-size:13px}
+  .fleet-web .ov-ensemble .ov-workload,.fleet-web .ov-ensemble .ov-assignment {align-items:flex-start;gap:3px}
+  .fleet-web .ov-ensemble .ov-project,.fleet-web .ov-ensemble .ov-task-text {justify-content:flex-start;gap:5px}
+  .fleet-web .ov-ensemble .ov-phase {font-size:clamp(12.5px,1.08vw,17px);gap:4px}
+  .fleet-web .ov-ensemble .ov-title {color:inherit;font-weight:640;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+    white-space:normal;overflow-wrap:anywhere}
+  .fleet-web .ov-ensemble .ov-vectl {font-size:0;gap:0}
+  .fleet-web .ov-ensemble .ov-name,.fleet-web .ov-ensemble .ov-phase>.icon {display:none}
+  .fleet-web .ov-ensemble .ov-open {width:19px;height:26px;margin-right:-2px}
+  .fleet-web .ov-ensemble .ov-project-next {display:grid;gap:3px;font-size:12px}
+  .fleet-web .ov-ensemble .ov-task {order:-1;color:var(--fg2);font-weight:620}
+  .fleet-web .ov-ensemble .ov-task.red {color:var(--danger)}
+  .fleet-web .ov-ensemble .ov-next {margin-left:0}
+  .fleet-web .ov-ensemble .ov-parallel,.fleet-web .ov-ensemble .ov-other-claims {font-size:12px}
+  .fleet-web .ov-ensemble .ov-parallel-label {display:none}
+  .fleet-web .ov-ensemble .ov-project .steps {min-width:0}
+  .fleet-web .ov-ensemble .ov-workload {flex-direction:column}
+  .fleet-web .ov-ensemble .ov-task-text {font-weight:650;color:var(--ink);font-size:clamp(13px,1.04vw,17px)}
+  .fleet-web .ov-ensemble .ov-task-text>span:first-child {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+    white-space:normal;overflow-wrap:anywhere}
+  .fleet-web .ov-ensemble .ov-task-text>.ov-sub {font-size:12px}
+  .fleet-web .ov-ensemble .ov-task-intent {
+    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;
+    font-size:13px;font-weight:450;color:var(--fg2);
+  }
+  .fleet-web .ov-ensemble .ov-lead {max-width:100%;margin-left:0;min-height:22px}
+  .fleet-web .ov-ensemble .ov-notes {display:grid;align-content:start;gap:4px;font-size:12px;margin-top:7px;margin-bottom:8px}
+  .fleet-web .ov-ensemble .ov-note {display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px;align-items:center}
+  .fleet-web .ov-ensemble .ov-note .muted {display:none}
+  .fleet-web .ov-ensemble .ov-resources {
+    display:flex;flex-flow:row wrap;align-items:center;min-height:31px;margin-top:auto;border-top:1px solid var(--line);
+    justify-content:space-between;gap:2px 6px;
+  }
+  .fleet-web .ov-ensemble .ov-metrics,.fleet-web .ov-ensemble .ov-device {gap:5px;font-size:11.5px}
+  .fleet-web .ov-ensemble .ov-station-host {min-width:0;font-size:11.5px;max-width:35%}
+  .fleet-web .ov-ensemble .ov-metrics .ov-cast,.fleet-web .ov-ensemble .ov-stat-name,
+  .fleet-web .ov-ensemble .ov-device>.icon,.fleet-web .ov-ensemble .ov-repo {display:none}
+  .fleet-web .ov-ensemble .ov-age {min-width:0}
+
+  .fleet-web .ov-stage[data-layout=split] .ov-ensemble {--scene-height:clamp(126px,20.6vh,224px);--route-height:16px}
+  .fleet-web .ov-stage[data-layout=split] .station-pilot {--paint-size:min(calc(var(--scene-height) * 1.64),118%)}
+  .fleet-web .ov-stage[data-layout=split] .ov-id-text {min-height:60px}
+  .fleet-web .ov-stage[data-layout=split] .ov-ensemble .ov-agent-cap strong {font-size:clamp(17px,1.5vw,23px)}
+  .fleet-web .ov-stage[data-layout=split] .ov-ensemble .ov-project {gap:3px;padding:2px 0 4px}
+  .fleet-web .ov-stage[data-layout=split] .ov-ensemble .ov-parallel-set {display:flex;gap:8px}
+  .fleet-web .ov-stage[data-layout=split] .ov-ensemble .ov-parallel {flex:1;min-width:0}
+  .fleet-web .ov-stage[data-layout=split] .ov-ensemble .ov-project-next {display:flex;flex-wrap:wrap;gap:2px 7px}
+  .fleet-web .ov-stage[data-layout=split] .ov-ensemble .ov-task {flex:1 0 100%}
+  .fleet-web .ov-stage[data-layout=split] .ov-ensemble .ov-notes {display:none}
+  .fleet-web .ov-stage[data-layout=split] .ov-ensemble .ov-task-intent {display:none}
+  .fleet-web .ov-stage[data-layout=split] .ov-ensemble .ov-resources {min-height:24px}
+  .fleet-web .ov-ensemble+.ov-register {margin-top:7px}
+
+  /* Explicit tracks keep the table aligned without rebuilding its rows. */
+  .fleet-web .ov-register {
+    --who:clamp(105px,11vw,185px); --persona:clamp(68px,7.1vw,122px);
+    --subject:clamp(53px,6.3vw,114px); --status:clamp(72px,7.1vw,113px);
+    --host:clamp(43px,4.5vw,83px); --crew:46px; --context:49px; --memory:35px; --age:31px;
+    --identity:calc(var(--who) + var(--persona) + var(--subject) + var(--status));
+    --metrics:calc(var(--host) + var(--crew) + var(--context) + var(--memory) + var(--age));
+  }
+  .fleet-web .ov-columns {
+    position:sticky;top:-10px;z-index:5;min-height:30px;display:grid;align-items:center;
+    grid-template-columns:var(--who) var(--persona) var(--subject) var(--status) minmax(0,1fr)
+      var(--host) var(--crew) var(--context) var(--memory) var(--age);
+    border-bottom:1px solid var(--border);padding:0 5px;background:var(--bg);
+    color:var(--muted);font-size:11.5px;line-height:1;font-weight:570;
+  }
+  .fleet-web .ov-columns>* {gap:4px;overflow:hidden;min-width:0;white-space:nowrap}
+  .fleet-web .ov-columns>*:first-child {padding-left:32px}
+  .fleet-web .ov-sort {min-height:24px}
+  .fleet-web .ov-sort .icon {opacity:.62}
+  .fleet-web .ov-sort[aria-pressed=true] {color:var(--accent)}
+  .fleet-web .ov-sort[data-direction="1"] .icon {transform:rotate(180deg)}
+  .fleet-web .ov-register .ov-agent-row {
+    min-height:29px;display:grid;grid-template-columns:var(--identity) minmax(0,1fr) var(--metrics);
+    gap:0;padding:0 5px;border-bottom:1px solid var(--line);
+  }
+  .fleet-web .ov-register .ov-agent-row:before {display:none}
+  .fleet-web .ov-register .ov-selected {background:var(--tint)}
+  .fleet-web .ov-register .ov-selected:after {
+    border-radius:0;top:0;bottom:auto;width:8px;height:10px;
+    clip-path:polygon(0 0,100% 0,100% 100%,50% 68%,0 100%);
+  }
+  .fleet-web .ov-register .ov-ident {
+    display:grid;align-content:center;align-items:center;
+    grid-template-columns:32px minmax(0,1fr) var(--persona) var(--subject) var(--status);gap:0;
+  }
+  .fleet-web .ov-register .station-pilot {grid-column:1;grid-row:1;width:25px;height:25px}
+  .fleet-web .ov-register .station-pilot>.pilot {width:100%;height:100%;max-width:none}
+  .fleet-web .ov-register .ov-id-text,.fleet-web .ov-register .ov-agent-cap {display:contents}
+  .fleet-web .ov-register .ov-id-text>.ov-sub,.fleet-web .ov-register .ov-companions {display:none}
+  .fleet-web .ov-register .ov-agent-cap strong {
+    grid-column:2;grid-row:1;font-size:clamp(13px,1.05vw,17px);line-height:1.23;padding-right:4px;
+  }
+  .fleet-web .ov-register .ov-persona-info {
+    grid-column:3;grid-row:1;min-width:0;font:italic 13px/1.1 var(--display-font);color:var(--fg2);padding-right:6px;
+  }
+  .fleet-web .ov-register .ov-role-title {display:block;font-size:12px}
+  .fleet-web .ov-register .ov-role-title+.ov-persona {font:10px/1.13 var(--font);color:var(--muted)}
+  .fleet-web .ov-register .ov-foldable .ov-persona-info {padding-right:18px}
+  .fleet-web .ov-register .ov-station-repo {grid-column:4;grid-row:1;padding-right:4px;font-size:12px}
+  .fleet-web .ov-register .ov-station-repo .icon,.fleet-web .ov-register .station-group-size {display:none}
+  .fleet-web .ov-register .rail-state {grid-column:5;grid-row:1;font-size:11.5px;gap:4px;overflow:hidden}
+  .fleet-web .ov-register .ov-mail {top:50%;left:16px;right:auto;transform:translateY(16%);font-size:9.5px;min-height:13px;padding:1px}
+  .fleet-web .ov-register .ov-mail .icon {width:10px;height:10px}
+  .fleet-web .ov-register .ov-fold {
+    width:17px;height:22px;position:absolute;top:50%;left:calc(var(--who) + var(--persona) - 14px);
+    transform:translateY(-50%);opacity:0;
+  }
+  .fleet-web .ov-register .ov-agent-row:hover .ov-fold,.fleet-web .ov-register .ov-fold:focus-visible {opacity:1}
+  .fleet-web .ov-register .group-line {min-height:30px;border-bottom:1px solid var(--line)}
+  .fleet-web .ov-register .ov-workload,.fleet-web .ov-register .ov-assignment {gap:3px;min-width:0;padding-right:6px}
+  .fleet-web .ov-register .ov-task-text {font-size:12.5px;padding:0;gap:0}
+  .fleet-web .ov-register .ov-task-text .ov-sub {display:none}
+  .fleet-web .ov-register .ov-lead {min-height:26px;max-width:29%;font-size:11px;margin-left:1px}
+  .fleet-web .ov-register .ov-project {gap:0;padding:2px 0;color:var(--fg2);line-height:1.15}
+  .fleet-web .ov-register .ov-progress-line {display:flex;align-items:center;gap:6px}
+  .fleet-web .ov-register .ov-phase {flex:1;min-width:0;font-size:12.5px;gap:4px;line-height:1.2}
+  .fleet-web .ov-register .ov-title {color:var(--ink);font-weight:620}
+  .fleet-web .ov-register .ov-parallel,.fleet-web .ov-register .ov-parallel .ov-total,
+  .fleet-web .ov-register .ov-project-next,.fleet-web .ov-register .ov-other-claims,
+  .fleet-web .ov-register .ov-phase>.ov-total {font-size:11px;line-height:1.16}
+  .fleet-web .ov-register .ov-parallel-set {display:flex;align-items:center;gap:9px}
+  .fleet-web .ov-register .ov-parallel {flex:0 1 auto;min-width:0;gap:4px}
+  .fleet-web .ov-register .ov-project-next {display:flex;gap:5px}
+  .fleet-web .ov-register .ov-recent,.fleet-web .ov-register .ov-next {max-width:31%;gap:2px}
+  .fleet-web .ov-register .ov-recent-title,.fleet-web .ov-register .ov-recent .small {display:none}
+  .fleet-web .ov-register .ov-task {flex:1}
+  .fleet-web .ov-register .ov-vectl,.fleet-web .ov-register .ov-name,.fleet-web .ov-register .ov-parallel-label,
+  .fleet-web .ov-register .ov-phase>.icon,.fleet-web .ov-register .ov-metrics .ov-cast,.fleet-web .ov-register .ov-stat-name,
+  .fleet-web .ov-register .ov-repo,.fleet-web .ov-register .ov-device>.icon {display:none}
+  .fleet-web .ov-register .ov-project .steps {flex:0 1 64px;height:4px;min-width:28px}
+  .fleet-web .ov-register .ov-open {width:18px;height:24px}
+  .fleet-web .ov-register .ov-resources {
+    display:grid;align-items:center;grid-template-columns:var(--host) var(--crew) var(--context) var(--memory) var(--age);gap:0;
+  }
+  .fleet-web .ov-register .ov-metrics,.fleet-web .ov-register .ov-device {display:contents}
+  .fleet-web .ov-register .ov-station-host {grid-column:1;grid-row:1;font-size:11.5px;padding-right:4px}
+  .fleet-web .ov-register .ov-extra-metrics {grid-column:2;grid-row:1;gap:4px}
+  .fleet-web .ov-register .ov-context-value {grid-column:3;grid-row:1;font-size:11.5px}
+  .fleet-web .ov-register .ov-memory {grid-column:4;grid-row:1}
+  .fleet-web .ov-register .ov-age {grid-column:5;grid-row:1;min-width:0;text-align:left;font-size:11.5px}
+  .fleet-web .ov-register .ov-stat,.fleet-web .ov-register .ov-crew {gap:3px;font-size:11px}
+  .fleet-web .ov-register .ov-stat .icon {width:12px;height:12px}
+  .fleet-web .ov-register .ov-notes,.fleet-web .ov-register .ov-crew-name,.fleet-web .ov-register .ov-larva {display:none}
+
+  .fleet-web .ov-vignette {position:relative;overflow:hidden;height:clamp(90px,13.1vh,142px);margin:0 0 3px}
+  .fleet-web .ov-vignette-figure {position:absolute;top:0;bottom:0;left:42%;width:51%;--paint-size: 100%}
+  .fleet-web .ov-vignette-figure>.frame-portrait {top:3%;height:clamp(132px,18vh,190px)}
+  .fleet-web [data-view=overview][data-layout=compact] .ov-vignette {display:block}
+  .fleet-web [data-view=overview][data-layout=compact] .ov-profile>.frame-portrait {display:none}
+  .fleet-web .ov-side {padding-top:10px}
+  .fleet-web .ov-profile {min-height:46px}
+  .fleet-web .ov-profile strong {font-size:clamp(20px,1.46vw,26px)}
+  .fleet-web .ov-heading {min-height:35px}
+  .fleet-web .ov-heading h2 {font-size:18px}
+  .fleet-web .ov-intent {font-size:13.5px}
+  .fleet-web .ov-focus .decision {padding:6px 9px 0}
+  .fleet-web .ov-focus .decision .ask {font-size:14px;line-height:1.25;margin:3px 0 5px}
+  .fleet-web .ov-focus .rex {min-height:27px}
+  .fleet-web .ov-network {min-height:181px}
+  .fleet-web .ov-busy-network {min-height:clamp(192px,25vh,240px)}
+  .fleet-web .ov-activity {min-height:122px}
+  .fleet-web [data-view=overview][data-layout=compact] .ov-summary-plan {display:grid;gap:2px;width:100%;margin:5px 0;padding:3px 0}
+  .fleet-web .ov-brief-track {display:grid;grid-template-columns:minmax(0,1.1fr) minmax(25%,1.25fr) 29px;align-items:center;gap:8px;font-size:12px}
+  .fleet-web .ov-brief-track .steps {min-width:0}
+  .fleet-web .ov-brief-track .ov-total {text-align:right;font-size:12px}
+  .fleet-web .ov-brief-horizon {gap:12px;font-size:11.5px}
+  .fleet-web .ov-brief-horizon .flex {gap:4px}
+  .fleet-web .ov-brief-horizon:empty {display:none}
+}
+@media(min-width:1024px) and (min-height:810px) {
+  .fleet-web [data-view=overview][data-layout=split] .ov-summary-plan {display:grid;gap:2px;width:100%;margin:4px 0}
+}
+@media(min-width:1024px) and (max-height:800px) {
+  .fleet-web [data-view=overview][data-layout=compact] .ov-summary-plan {display:none}
+}
+@media(min-width:1024px) and (max-width:1280px) {
+  .fleet-web .ov-glance-stat {padding:4px}
+  .fleet-web .ov-plan-count,.fleet-web [data-view=overview] .group-jump {font-size:11px}
+  .fleet-web .ov-register {--who:clamp(94px,10.3vw,132px);--persona:clamp(55px,6.05vw,78px);--subject:clamp(48px,5.8vw,74px);--status:79px}
+  .fleet-web .ov-register .ov-agent-cap strong {font-size:13px}
+  .fleet-web .ov-register .ov-persona-info {font-size:12px}
+  .fleet-web .ov-register .ov-lead {max-width:22%}
+}
+@media(min-width:1024px) and (max-width:1100px) {
+  .fleet-web .ov-search>span,.fleet-web .ov-search kbd {display:none}
+  .fleet-web .ov-host-filter:not(.filtered) .limit {display:none}
+  .fleet-web .ov-glance {margin-left:7px;padding-left:4px}
+  .fleet-web .ov-plan-count {padding-left:5px}
+  .fleet-web .ov-register {--crew:37px;--context:42px;--memory:28px;--age:25px}
+  .fleet-web .ov-register .ov-station-host .icon {display:none}
+  .fleet-web .ov-register .ov-parallel-set {gap:5px}
+  .fleet-web .ov-register .ov-parallel-set .icon {display:none}
+}
+@media(min-width:1024px) and (max-height:760px) {
+  .fleet-web .ov-ensemble {--scene-height:clamp(116px,21.5vh,162px);--route-height:17px}
+  .fleet-web .ov-ensemble .ov-id-text {min-height:67px}
+  .fleet-web .ov-ensemble .ov-notes {margin:5px 0;gap:2px}
+  .fleet-web .ov-ensemble .ov-task-intent {-webkit-line-clamp:1}
+  .fleet-web .ov-ensemble .ov-project {gap:3px;padding-bottom:4px}
+  .fleet-web .ov-ensemble .ov-parallel-set {gap:2px}
+  .fleet-web [data-view=overview][data-layout=compact] .ov-vignette {height:77px}
+  .fleet-web .ov-activity {min-height:100px}
+  .fleet-web .ov-stage[data-layout=split] .ov-ensemble .ov-workload,.fleet-web .ov-stage[data-layout=split] .ov-ensemble .ov-notes {min-height:65px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .fleet-web:not(.paused):not(.lost) .ov-ensemble .station-pilot>.frame-portrait {transition:transform .23s ease-out}
+}
+@media(prefers-reduced-motion:reduce) {
+  .fleet-web .ov-stage * {scroll-behavior:auto;animation:none;transition:none}
+}

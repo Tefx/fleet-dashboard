@@ -36,17 +36,22 @@
         root.dataset.tvTheme = theme;
       }
       const hour = new Date().getHours();
-      const dark = theme === 'dark' || (tv && theme === 'auto' && (hour < 7 || hour >= 19));
+      const web = !tv && !guide;
+      if (web && !['light', 'dark', 'auto'].includes(theme)) theme = 'auto';
+      const dark = theme === 'dark' || ((tv || web) && theme === 'auto' && (hour < 7 || hour >= 19));
       root.classList.toggle('tv', tv);
+      root.classList.toggle('fleet-web', web);
+      if (web) root.dataset.webTheme = theme;
       root.classList.toggle('dark', dark);
       root.classList.toggle('theme-dark', dark);
       root.classList.toggle('embed-tizen', tv && params.get('embed') === 'tizen');
-      if (dark) document.querySelector('meta[name="theme-color"]').content = '#161c27';
+      if (dark || web) document.querySelector('meta[name="theme-color"]').content =
+        web ? (dark ? '#0e2536' : '#f9f2e4') : '#161c27';
       const query = params.has('token') ? '?' + new URLSearchParams({ token: params.get('token') }) : '';
       if (query) for (const link of document.querySelectorAll('link')) link.href += query;
       const styles = ['fleet.css', 'personas.css'];
       if (!guide) styles.push('network.css');
-      if (!guide && !tv) styles.push('overview.css');
+      if (web) styles.push('overview.css', 'desktop-workshop.css');
       if (tv) styles.push('wall.css', 'frame.css', 'frame-rail.css');
       if (guide) styles.push('guide.css');
       const loaded = styles.map(file => new Promise((resolve, reject) => {

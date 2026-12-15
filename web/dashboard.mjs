@@ -25,6 +25,8 @@ export function createDashboard({
   plans,
   workbench,
   stability,
+  artwork,
+  desktop,
 }) {
   const {
     el,
@@ -61,6 +63,13 @@ export function createDashboard({
   const { phaseHorizon, phaseInProgress } = planTools;
   const { sessionKey } = model;
   const stage = stability.createStageStability({ key: sessionKey });
+  const layout = desktop.createDesktopLayout();
+  const desktopCapacity = () => desktop.desktopCapacity(innerWidth, innerHeight);
+  let layoutChoice = params.get('layout');
+  try {
+    if (layoutChoice == null) layoutChoice = localStorage.getItem('fleet.web.layout');
+  } catch {}
+  if (!Object.prototype.hasOwnProperty.call(desktop.layouts, layoutChoice)) layoutChoice = 'auto';
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const prose = (t) => markdown.renderMarkdownInline(String(t || ''));
   const role = (p) => roleName(p.meta.persona);
@@ -76,7 +85,8 @@ export function createDashboard({
     view: params.get('view') || 'overview',
     expanded: false,
     previewKey: null,
-    compact: false,
+    layout: 'workshop',
+    sorting: null,
     route: null,
     unreadOnly: false,
     onlyPlan: false,
@@ -96,7 +106,9 @@ export function createDashboard({
     shelf: false,
     collapsed: true,
   };
-  let dark = theme === 'dark',
+  const html = document.documentElement;
+  let themeChoice = html.dataset.webTheme || theme,
+    dark = theme === 'dark',
     pinKey = '',
     hasUserSelection = false,
     initialView = true,
@@ -138,13 +150,26 @@ export function createDashboard({
     );
   const increment = (p) => planTools.progressCount(planActivity(p));
   const freeze = () => feed.pause(!state.connection.paused);
-  const toggleTheme = () => {
-    dark = !dark;
+  function isNight() {
+    const hour = new Date().getHours();
+    return themeChoice === 'dark' || themeChoice === 'auto' && (hour < 7 || hour >= 19);
+  }
+  function useTheme(choice) {
+    themeChoice = choice;
+    html.dataset.webTheme = choice;
+    dark = isNight();
     try {
-      localStorage.setItem('fleet.theme', dark ? 'dark' : 'light');
+      localStorage.setItem('fleet.theme', choice);
     } catch {}
+    if (params.has('theme')) {
+      const url = new URL(location.href);
+      url.searchParams.delete('theme');
+      params.delete('theme');
+      window.history.replaceState(window.history.state, '', url.href);
+    }
     rerender();
-  };
+  }
+  const toggleTheme = () => useTheme(dark ? 'light' : 'dark');
   function emptyState() {
     if (state.connection.authRequired) return 'Access denied. Open the authorized dashboard URL.';
     if (state.snapshot.omitted_sections?.includes('inventory')) return 'Inventory omitted from this update.';
@@ -431,7 +456,7 @@ export function createDashboard({
     painting = true;
     requestAnimationFrame(() => {
       painting = false;
-      if (onStage()) overviewPage.draw();
+      if (onStage()) desktopStage.draw();
       root.querySelectorAll('canvas.spark').forEach(spark);
       root.querySelectorAll('.fleet-network').forEach((n) => n.draw());
     });
@@ -589,6 +614,16 @@ export function createDashboard({
   ])
     n.setAttribute('aria-label', name);
   roster.tabIndex = side.tabIndex = detail.tabIndex = 0;
+  const desktopStage = desktop.createDesktopStage({
+    roster, ui, network, artwork, syncChildren: overview.syncChildren,
+    sort(key) {
+      const previous = state.sorting;
+      state.sorting = previous?.key === key
+        ? previous.direction === 1 ? { key, direction: -1 } : null
+        : { key, direction: 1 };
+      renderRoster();
+    },
+  });
   const pos = new Map(),
     detailKey = () => state.view + (state.view === 'plan' ? pinKey : '');
   function show(next) {
@@ -631,21 +666,24 @@ export function createDashboard({
   const foldKey = (p) => board.groupId(p, state.group);
   const folded = (id) => !state.q.trim() && folds.has(id);
   const directoryVisible = () => state.view === 'stage' && !state.narrow;
+  function restingPanel(p) {
+    const project = projectOf(p);
+    const owner = project?.owner === p;
+    return stage.shouldRest(p, !(owner && project.recent.length) && board.isResting(p, nUnread(p), owner));
+  }
+  function canRest() {
+    return !state.connection.lost && !state.snapshot.omitted_sections?.includes('cito') &&
+      !focus.isCitoUncertain(state.cito);
+  }
   function stageRest(rows) {
     if (
       (!onStage() && !(state.narrow && state.view === 'overview')) ||
       state.q.trim() ||
       state.filter !== 'all' ||
-      state.connection.lost ||
-      state.snapshot.omitted_sections?.includes('cito') ||
-      focus.isCitoUncertain(state.cito)
+      !canRest()
     )
       return [];
-    const resting = rows.filter((p) => {
-      const project = projectOf(p);
-      const owner = project?.owner === p;
-      return stage.shouldRest(p, !(owner && project.recent.length) && board.isResting(p, nUnread(p), owner));
-    });
+    const resting = rows.filter(restingPanel);
     return resting.length < rows.length ? resting : [];
   }
   function partition(rows, arrange = true) {
@@ -659,7 +697,7 @@ export function createDashboard({
     if (arrange) out = stage.order(out, {
       scope: JSON.stringify([state.group, state.q, state.host, state.filter]),
       arrange: state.group === 'persona' && onStage()
-        ? (panels) => board.workshopOrder(panels, state.cito, projects, overviewPage.geometry(panels.length).columns)
+        ? (panels) => board.workshopOrder(panels, state.cito, projects, desktopCapacity().seats)
         : undefined,
     });
     if (!rest.length || state.view !== 'overview') return [out, rest];
@@ -691,7 +729,7 @@ export function createDashboard({
         renderRoster();
         if (state.view === 'stage' && !state.narrow) renderMain();
         const region = inList ? detail : roster;
-        [...region.querySelectorAll('.group-line')]
+        [...region.querySelectorAll('.group-line,.ov-fold')]
           .find((h) => h.dataset.groupId === id)
           ?.focus({ preventScroll: true });
       },
@@ -951,10 +989,10 @@ export function createDashboard({
   }
   function move(d, auto = false) {
     const [groups, rest] = partition(matches());
-    let rows = groups
-      .filter((g) => onStage() || !folded(g[2]))
-      .flatMap((g) => g[1])
-      .concat(onStage() || directoryVisible() || state.shelf ? rest : []);
+    let rows = onStage()
+      ? [...rail.querySelectorAll('[data-idx]')].map((node) => state.panels[Number(node.dataset.idx)]).filter(Boolean)
+      : groups.filter((g) => !folded(g[2])).flatMap((g) => g[1])
+          .concat(directoryVisible() || state.shelf ? rest : []);
     if (auto && rows.some((p) => p.display_state !== 'idle'))
       rows = rows.filter((p) => p.display_state !== 'idle');
     const i = rows.indexOf(state.selected);
@@ -1010,7 +1048,7 @@ export function createDashboard({
     toolbar.querySelector('input')?.focus();
   }
   function brandMark() {
-    return ico('Fleet', 30);
+    return ico('Send', 30);
   }
   function renderNav(target, small) {
     const routes = small
@@ -1067,7 +1105,7 @@ export function createDashboard({
       stat.length === 1 && stat[0].display_state === 'blocked'
         ? '1 needs input'
         : countWord(stat.length, 'alert');
-    const stamp = JSON.stringify([state.view, state.narrow, dark, state.cito.unread_count,
+    const stamp = JSON.stringify([state.view, state.narrow, dark, themeChoice, state.cito.unread_count,
       name, paused, lost, title, lost && state.snapshot.generated_at_ms]);
     if (stamp === headerStamp) return;
     headerStamp = stamp;
@@ -1091,14 +1129,21 @@ export function createDashboard({
     pause.disabled = lost;
     const controls = div('controls flex', alert, sp('divide'), list);
     const guide = () => navigate('crew', state.group);
-    if (!state.narrow)
+    if (!state.narrow) {
+      const themePicker = chooser('Color theme', dark ? 'Moon' : 'Sun',
+        { auto: 'Auto', light: 'Day', dark: 'Night' }, themeChoice, (choice) => {
+          useTheme(choice);
+          appbar.querySelector('[aria-label="Color theme"]')?.focus({ preventScroll: true });
+          return true;
+        });
+      themePicker.classList.add('web-theme');
       controls.append(
         pause,
         iconBtn('UsersRound', 'Persona guide', guide),
-        iconBtn(dark ? 'Sun' : 'Moon', dark ? 'Light theme' : 'Dark theme', toggleTheme),
+        themePicker,
         iconBtn('Monitor', 'Wallboard mode', () => navigate('tv', state.group)),
       );
-    else {
+    } else {
       const more = iconBtn('Ellipsis', 'More options', () => {
         extra.hidden = !extra.hidden;
         more.setAttribute('aria-expanded', String(!extra.hidden));
@@ -1144,12 +1189,18 @@ export function createDashboard({
       ['idle', 'Idle'],
     ];
     const counts = Object.create(null);
+    let observedCrew = 0, observedReminders = 0;
     for (const p of state.panels) {
       const key = p.display_state.includes('wait') ? 'wait' : p.display_state;
       counts[key] = (counts[key] || 0) + 1;
+      observedCrew += runCount(p);
+      observedReminders += p.meta.rem || 0;
     }
+    const crew = state.snapshot.summary.subagents ?? observedCrew;
+    const reminders = state.snapshot.summary.reminders ?? observedReminders;
+    const unreadCount = state.cito.unread_count;
     const stamp = JSON.stringify([state.filter, ...actions.map(([key]) => counts[key]),
-      state.snapshot.summary.subagents, state.snapshot.summary.reminders, state.cito.unread_count]);
+      crew, reminders, unreadCount]);
     const clockText = state.snapshot.v ? time(state.snapshot.generated_at_ms + elapsed() * 1000) : '';
     if (stamp === footerStamp) {
       const clock = foot.querySelector('.clock');
@@ -1175,28 +1226,28 @@ export function createDashboard({
       ),
     );
     const extras =
-      !state.snapshot.summary.subagents && !state.snapshot.summary.reminders && !state.cito.unread_count
+      !crew && !reminders && !unreadCount
         ? null
         : div(
             'flex extras',
-            b(
+            crew ? b(
               'flex',
               () => changeFilter('children'),
               ico('Workflow', 14),
-              (state.snapshot.summary.subagents ?? 0) + ' subagents',
-            ),
-            b(
+              countWord(crew, 'subagent'),
+            ) : null,
+            reminders ? b(
               'flex',
               () => changeFilter('reminders'),
               ico('Bell', 14),
-              (state.snapshot.summary.reminders ?? 0) + ' reminders',
-            ),
-            b(
+              countWord(reminders, 'reminder'),
+            ) : null,
+            unreadCount ? b(
               'flex',
               () => openCito(null, true),
               ico('Mail', 14),
-              (state.cito.unread_count ?? '—') + ' unread',
-            ),
+              unreadCount + ' unread',
+            ) : null,
           );
     const hints = div(
       'flex shortcuts',
@@ -1222,35 +1273,70 @@ export function createDashboard({
     fill(foot, stats, extras, hints, clock);
   }
   function onStage() {
-    return state.view === 'overview' && !state.narrow && !state.compact;
+    return state.view === 'overview' && !state.narrow;
+  }
+  function resolveLayout() {
+    if (!onStage()) return;
+    // Search and filters keep the current workspace steady. Full inventory
+    // determines density, including the idle grace period used by the tray.
+    const all = state.panels.length;
+    const active = canRest() ? state.panels.filter((p) => !restingPanel(p)).length : all;
+    const reliable = Boolean(state.snapshot.v && !state.snapshot.bootstrapping &&
+      state.snapshot.summary.complete_inventory !== false && !state.connection.lost && !state.connection.paused &&
+      !state.snapshot.omitted_sections?.includes('inventory') && !state.snapshot.omitted_sections?.includes('cito'));
+    state.layout = layout.choose(active || all, desktopCapacity(), layoutChoice, reliable);
+    root.dataset.layout = state.layout;
+  }
+  function useLayout(choice) {
+    layoutChoice = choice;
+    try {
+      localStorage.setItem('fleet.web.layout', choice);
+    } catch {}
+    if (params.has('layout')) {
+      const url = new URL(location.href);
+      url.searchParams.delete('layout');
+      params.delete('layout');
+      window.history.replaceState(window.history.state, '', url.href);
+    }
+    rerender();
+  }
+  function glance(panels) {
+    const totals = { working: 0, wait: 0, urgent: 0, done: 0, idle: 0 };
+    for (const panel of panels) {
+      const { state: status } = stage.display(panel);
+      const key = urgent(panel) ? 'urgent' : status.includes('wait') ? 'wait' : status === 'delegating' ? 'working' : status;
+      if (Object.prototype.hasOwnProperty.call(totals, key)) totals[key]++;
+    }
+    return totals;
   }
   let toolbarStamp;
   function renderToolbar() {
     const visible = matches();
     const groups = onStage() && state.group !== 'priority' && !state.searching ? partition(visible, false)[0] : [];
     const planCount = state.view === 'overview' && visible.filter((p) => projectOf(p)?.owner === p).length;
-    const stamp = JSON.stringify([state.view, state.group, state.compact, state.narrow, state.searching, state.q,
+    const overviewStats = onStage() ? glance(state.panels) : null;
+    const stamp = JSON.stringify([state.view, state.group, state.layout, layoutChoice, state.narrow, state.searching, state.q,
       state.host, state.filter, state.mobileFilters, backStack[backStack.length - 1]?.view,
-      visible.length, planCount, groups.map(([name, members, id]) => [name, members.length, id]),
-      state.mobileFilters && state.snapshot.hosts.map((h) => h.host_id)]);
+      visible.length, planCount, overviewStats, groups.map(([name, members, id]) => [name, members.length, id]),
+      (onStage() || state.mobileFilters) && state.snapshot.hosts.map((h) => h.host_id)]);
     if (stamp === toolbarStamp) return;
     toolbarStamp = stamp;
-    const switchLayout =
-      state.view === 'overview' && !state.narrow
-        ? iconBtn(
-            state.compact ? 'PanelsTopLeft' : 'List',
-            state.compact ? 'Show agent stage' : 'Show compact list',
-            () => {
-              state.compact = !state.compact;
-              state.previewKey = null;
-              roster.scrollTop = 0;
-              rerender();
-              toolbar.querySelector('.ov-layout')?.focus({ preventScroll: true });
-            },
-            'ov-layout',
-          )
-        : null;
-    const searchBtn = iconBtn('Search', 'Search agents  /', () => search(true));
+    const switchLayout = onStage()
+      ? chooser('Overview layout', state.layout === 'compact' ? 'List' : 'PanelsTopLeft', desktop.layouts, layoutChoice,
+          (choice) => {
+            useLayout(choice);
+            toolbar.querySelector('[aria-label="Overview layout"]')?.focus({ preventScroll: true });
+            return true;
+          })
+      : null;
+    if (switchLayout) {
+      switchLayout.classList.add('ov-layout');
+      if (layoutChoice === 'auto') switchLayout.querySelector('.limit').textContent = 'Auto · ' + desktop.layouts[state.layout];
+      switchLayout.title = 'Overview layout · ' + desktop.layouts[state.layout];
+    }
+    const searchBtn = onStage()
+      ? label(b('ov-search flex', () => search(true), ico('Search', 15), sp('', 'Search'), el('kbd', '', '/')), 'Search agents  /')
+      : iconBtn('Search', 'Search agents  /', () => search(true));
     const flt = iconBtn(
       'ListFilter',
       'Filter agents',
@@ -1262,6 +1348,16 @@ export function createDashboard({
       state.filter !== 'all' || state.host !== '' || state.mobileFilters ? 'current' : '',
     );
     flt.setAttribute('aria-expanded', String(state.mobileFilters));
+    const hostOptions = () => Object.fromEntries([
+      ['', 'All hosts'],
+      ...state.snapshot.hosts.map((h) => [h.host_id, h.host_id]),
+    ]);
+    const hostPicker = () => chooser('Filter by host', 'Server', hostOptions(), state.host, (id) => {
+      state.host = id;
+    });
+    const hostControl = onStage() && !state.searching && (state.snapshot.hosts.length > 1 || state.host)
+      ? hostPicker() : null;
+    if (hostControl) hostControl.classList.add('ov-host-filter');
     let jump = null;
     if (groups.length > 1) {
       const options = { 0: countWord(groups.length, 'group') };
@@ -1280,16 +1376,23 @@ export function createDashboard({
       });
       jump.classList.add('group-jump');
     }
+    const counts = overviewStats && div('ov-glance flex',
+      Object.entries(overviewStats).filter(([key, value]) => value > 0 || state.filter === key).map(([key, value]) =>
+        press(b('flex ov-glance-stat ' + ({ working: 'good', wait: 'amber', urgent: 'red', done: 'blue' }[key] || 'muted'),
+          () => changeFilter(key), sp('signal-dot'),
+          value + ' ' + (key === 'wait' ? 'waiting' : key === 'urgent' ? value === 1 ? 'alert' : 'alerts' : key)),
+        state.filter === key)));
     let heading = div(
       'line toolbar-line',
       div(
         'flex',
-        el('h2', '', 'Agents'),
-        sp('total', visible.length),
+        el('h2', '', onStage() ? (visible.length - (state.filter === 'all' && !state.host ?
+          stageRest(visible).length : 0)) + (state.filter === 'all' && !state.host ? ' on stage' : ' agents') : 'Agents'),
+        onStage() ? counts : sp('total', visible.length),
         state.view === 'overview' ? overviewPage.planCount(visible) : null,
         jump,
       ),
-      div('flex roster-tools', groupPicker(), switchLayout, searchBtn, flt),
+      div('flex roster-tools', groupPicker(), hostControl, flt, switchLayout, searchBtn),
     );
     if (state.searching) {
       const input = el('input', '');
@@ -1314,16 +1417,7 @@ export function createDashboard({
     const selectors = state.mobileFilters
       ? div(
           'filters',
-          chooser(
-            'Filter by host',
-            'Server',
-            Object.fromEntries([
-              ['', 'All hosts'],
-              ...state.snapshot.hosts.map((h) => [h.host_id, h.host_id]),
-            ]),
-            state.host,
-            (v) => (state.host = v),
-          ),
+          hostControl ? null : hostPicker(),
           chooser('Filter by state', 'CircleDashed', filters, state.filter, (v) => (state.filter = v)),
           b('link small', reset, 'Reset'),
         )
@@ -1484,9 +1578,30 @@ export function createDashboard({
     for (const key of idleChips.keys()) if (!current.has(key)) idleChips.delete(key);
     overview.syncChildren(idle, [idleTitle, ...chips]);
   }
+  const byText = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+  function sortGroup(panels) {
+    const sorting = state.sorting;
+    if (!sorting || state.layout === 'workshop') return panels;
+    const compareValue = (panel) => sorting.key === 'project' ? projectOf(panel)?.name || panel.repo_name || '' :
+      sorting.key === 'host' ? panel.host_id : panel.callsign;
+    return [...panels].sort((a, b) => sorting.direction * byText.compare(compareValue(a), compareValue(b)));
+  }
+  const compactFolds = new Map();
+  function compactFold(name, id) {
+    let control = compactFolds.get(id);
+    if (!control) {
+      control = iconBtn('ChevronDown', 'Collapse ' + name, () => {
+        folds.add(id);
+        renderRoster();
+        [...roster.querySelectorAll('.group-line')].find((row) => row.dataset.groupId === id)?.focus({ preventScroll: true });
+      }, 'ov-fold');
+      control.dataset.groupId = id;
+      control.setAttribute('aria-expanded', 'true');
+      compactFolds.set(id, control);
+    }
+    return control;
+  }
   function renderRoster() {
-    const stageBefore = roster.classList.contains('ov-stage');
-    const idleWasHidden = idle.hidden;
     const stage = onStage();
     roster.classList.toggle('ov-stage', stage);
     roster.classList.toggle('workshop', stage);
@@ -1495,23 +1610,47 @@ export function createDashboard({
       items = [];
     roster.dataset.group = state.group;
     idle.hidden = !stage || !others.length;
-    if (stage !== stageBefore || idle.hidden !== idleWasHidden) overviewPage.invalidateGeometry();
     if (!idle.hidden) renderIdle(others);
     else if (idle.firstChild) idle.textContent = '';
     const count = visible.length - others.length;
-    const grid = stage ? overviewPage.geometry(count) : null;
+    const noMatches = () => state.panels.length
+      ? div('empty', 'No matching agents', b('link', reset, 'Clear filters'))
+      : div('empty', emptyState());
+    if (stage) {
+      const entries = [];
+      const useFolds = state.layout === 'compact' && state.group !== 'priority';
+      if (compactFolds.size > 2 * state.panels.length + 12) compactFolds.clear();
+      for (const [name, ls, id] of groups) {
+        if (useFolds && folded(id)) {
+          entries.push({ node: foldHeading(name, ls, id), collapsed: true });
+          continue;
+        }
+        for (const [i, p] of sortGroup(ls).entries()) {
+          const control = useFolds && name && ls.length > 1 && !i && !state.q.trim() ? compactFold(name, id) : null;
+          entries.push({ panel: p, node: overviewPage.agent(p, true, name, true, ls.length, id, 2, control) });
+        }
+      }
+      desktopStage.mount(entries, {
+        mode: state.layout, seats: desktopCapacity().seats, automatic: layoutChoice === 'auto', grouping: state.group,
+        selected: state.selected, graph: overviewPage.graph(),
+        reduced: reducedMotion.matches || state.connection.paused || state.connection.lost || document.hidden,
+        sorting: state.sorting, empty: entries.length ? null : noMatches(),
+      });
+      paint();
+      return;
+    }
     for (const [name, ls, id] of groups) {
-      if (!stage && name) items.push(foldHeading(name, ls, id));
-      if (!stage && folded(id)) continue;
+      if (name) items.push(foldHeading(name, ls, id));
+      if (folded(id)) continue;
       items.push(
         ...ls.map((p) =>
           state.view === 'overview'
-            ? overviewPage.agent(p, stage, name, count <= 3, ls.length, id, grid?.parallelRows)
+            ? overviewPage.agent(p, false, name, count <= 3, ls.length, id)
             : person(p),
         ),
       );
     }
-    if (!stage && others.length) {
+    if (others.length) {
       const head = b(
         'shelf flex',
         () => {
@@ -1534,17 +1673,11 @@ export function createDashboard({
       items.push(head);
       if (state.shelf) items.push(...others.map((p) => person(p, true)));
     }
-    if (!items.length)
-      items.push(
-        state.panels.length
-          ? div('empty', 'No matching agents', b('link', reset, 'Clear filters'))
-          : div('empty', emptyState()),
-      );
+    if (!items.length) items.push(noMatches());
     if (state.narrow && state.view === 'overview' && visible.length) items.push(overviewPage.context());
     const prev = roster.scrollTop;
     if (state.view === 'overview') {
-      overviewPage.mount(items, grid, stage && stageBefore && !reducedMotion.matches && !state.connection.paused &&
-        !state.connection.lost && !document.hidden);
+      overview.syncChildren(roster, items);
       paint();
     } else fill(roster, ...items);
     if (roster.scrollTop !== prev) roster.scrollTop = prev;
@@ -1803,6 +1936,22 @@ export function createDashboard({
     paint();
   }
 
+  const hostCards = new Map();
+  function renderLoads() {
+    loads.hidden = state.view !== 'overview' || !state.snapshot.hosts.length;
+    if (loads.hidden) return;
+    const next = new Map();
+    for (const h of state.snapshot.hosts) {
+      const stamp = JSON.stringify([h, state.connection.lost, state.snapshot.bootstrapping]);
+      const previous = hostCards.get(h.host_id);
+      const card = previous?.stamp === stamp ? previous : { stamp, node: hostSummary(h, false) };
+      next.set(h.host_id, card);
+    }
+    hostCards.clear();
+    for (const [id, card] of next) hostCards.set(id, card);
+    overview.syncChildren(loads, [...next.values()].map(({ node }) => node));
+  }
+
   function rerender() {
     if (!state.narrow && state.view === 'inspect') state.view = 'plan';
     const offsets = new Map(
@@ -1820,7 +1969,6 @@ export function createDashboard({
     const name = focused?.getAttribute('aria-label');
     const start = focused?.type === 'search' ? focused.selectionStart : null,
       end = focused?.type === 'search' ? focused.selectionEnd : null;
-    const html = document.documentElement;
     for (const [token, enabled] of Object.entries({
       dark,
       'theme-dark': dark,
@@ -1829,13 +1977,13 @@ export function createDashboard({
       lost: state.connection.lost,
     }))
       html.classList.toggle(token, Boolean(enabled));
-    document.querySelector('meta[name="theme-color"]').content = dark ? '#161c27' : '#ffffff';
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#0e2536' : '#f9f2e4';
     root.dataset.view = state.view;
+    resolveLayout();
     const homeView = state.view === 'overview';
     rail.hidden = state.narrow && state.view !== 'stage' && !homeView;
     dock.hidden = homeView;
-    loads.hidden = !homeView || !state.snapshot.hosts.length;
-    fill(loads, ...(loads.hidden ? [] : state.snapshot.hosts.map((h) => hostSummary(h, false))));
+    renderLoads();
     if (homeView) overviewPage.prepare();
     side.setAttribute('aria-label', homeView && !state.expanded ? 'Agent context' : 'Inspector');
     side.hidden = state.narrow && state.view !== 'inspect';
@@ -1843,9 +1991,9 @@ export function createDashboard({
     bottom.hidden = !state.narrow;
     nav.hidden = state.narrow;
     renderHeader();
-    const toolbarParent = !state.narrow && state.view === 'stage' ? center : rail;
+    const toolbarParent = onStage() ? main : !state.narrow && state.view === 'stage' ? center : rail;
     if (toolbar.parentElement !== toolbarParent)
-      toolbarParent.insertBefore(toolbar, toolbarParent === center ? detail : roster);
+      toolbarParent.insertBefore(toolbar, toolbarParent === main ? rail : toolbarParent === center ? detail : roster);
     renderLeft();
     renderMain();
     renderContext();
@@ -1856,9 +2004,10 @@ export function createDashboard({
       n.scrollTop = offset;
     });
     side.scrollTop = prev;
-    roster.scrollTop = scroll;
+    if (!onStage()) roster.scrollTop = scroll;
     renderFooter();
     paint();
+    schedulePresentation();
     if (region && ref >= 0 && focused !== document.activeElement) {
       const candidates = [...region.querySelectorAll(query)];
       const next =
@@ -1949,6 +2098,7 @@ export function createDashboard({
     emptyState,
     side,
     roster,
+    artwork,
   });
   const { home, toggleLocked } = plans.createPlanView({
     ui,
@@ -2105,18 +2255,16 @@ export function createDashboard({
       lastWidth = innerWidth;
       lastHeight = innerHeight;
       state.narrow = innerWidth < 1024;
-      overviewPage.invalidateGeometry();
       rerender();
     });
   });
-  if (typeof ResizeObserver === 'function') {
-    new ResizeObserver(() => {
-      overviewPage.invalidateGeometry();
-      if (onStage()) renderRoster();
-    }).observe(roster);
-  }
+  if (typeof ResizeObserver === 'function') new ResizeObserver(paint).observe(roster);
 
   function tick() {
+    if (!document.hidden && dark !== isNight()) {
+      dark = isNight();
+      rerender();
+    }
     if (document.hidden || !state.connection.connected) return;
     const sec = elapsed();
     root.querySelectorAll('[data-sec]').forEach((t) => {
@@ -2151,7 +2299,7 @@ export function createDashboard({
   function schedulePresentation() {
     clearTimeout(presentationTimer);
     if (state.connection.paused || state.connection.lost || document.hidden) return;
-    const deadline = stage.deadline();
+    const deadline = Math.min(stage.deadline(), onStage() ? layout.deadline() : Infinity);
     if (!Number.isFinite(deadline)) return;
     presentationTimer = setTimeout(advancePresentation, Math.ceil(Math.max(0, deadline - performance.now())));
   }
@@ -2161,8 +2309,9 @@ export function createDashboard({
       presentationTimer = setTimeout(advancePresentation, 250);
       return;
     }
-    if (stage.advance() && state.view === 'overview') rerender();
-    schedulePresentation();
+    const changed = stage.advance();
+    if (state.view === 'overview' && (changed || onStage() && layout.deadline() <= performance.now())) rerender();
+    else schedulePresentation();
   }
   function requestFlush() {
     if (pendingFrame !== null) return;
@@ -2235,7 +2384,6 @@ export function createDashboard({
     const previous = state.selected,
       key = omittedSelection || sessionKey(previous);
     state.connection = connection;
-    schedulePresentation();
     if (snapshot && snapshot !== state.snapshot) {
       state.snapshot = snapshot;
       state.panels = snapshot.panels;
