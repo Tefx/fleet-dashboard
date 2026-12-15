@@ -45,6 +45,18 @@ export function stageGrid(count, width, height) {
   };
 }
 
+export function syncChildren(parent, children) {
+  const wanted = new Set(children);
+  for (const child of Array.from(parent.childNodes)) {
+    if (!wanted.has(child)) child.remove();
+  }
+  let cursor = parent.firstChild;
+  for (const child of children) {
+    if (child === cursor) cursor = cursor.nextSibling;
+    else parent.insertBefore(child, cursor);
+  }
+}
+
 // Each session owns one position. Project progress belongs only to its orchestrator.
 export function createOverview({
   state,
@@ -57,16 +69,17 @@ export function createOverview({
   recentFor,
   auxModel,
   auxTime,
-  canDockCito,
   avatar,
-  pick,
-  goProject,
+  pick: pickPanel,
+  goProject: openProject,
   forward,
   openCito,
   rerender,
   inspector,
   ticket,
   ageTag,
+  elapsed = () => 0,
+  presentation = (p) => ({ state: p.display_state, thinking: p.thinking }),
   role,
   roleName,
   prose,
@@ -94,32 +107,88 @@ export function createOverview({
     readable,
     pct,
     time,
+    ago,
   } = ui;
   const join = (...values) => values.filter(Boolean).join(' · ');
   const claimLabel = (count) => countWord(count, 'step') + ' claimed in other phases';
   const recent = (p) => recentFor(p, state.windowMinutes);
+  const cards = new Map();
+  let current = new Map();
+  const pick = (p, ...args) => pickPanel(current.get(sessionKey(p)) || p, ...args);
+  const goProject = (p) => openProject(current.get(sessionKey(p)) || p);
+  const stageDirty = () => { routesDirty = true; };
 
   let preview,
     openSignal = '',
     graph,
     history = [];
+  const listeners = new Map(), recentMail = new Map(), unreadTo = new Map();
+  const visibleTeams = new Map();
+  let crewTimer;
+  function scheduleCrew() {
+    clearTimeout(crewTimer);
+    const deadline = Math.min(Infinity, ...Array.from(visibleTeams.values(), (entry) => entry.deadline));
+    if (!Number.isFinite(deadline)) return;
+    crewTimer = setTimeout(() => {
+      const now = performance.now();
+      for (const entry of visibleTeams.values()) {
+        if (entry.deadline <= now) {
+          entry.roles = entry.next;
+          entry.key = entry.nextKey;
+          entry.deadline = Infinity;
+        }
+      }
+      if (state.view === 'overview' && !document.hidden) rerender();
+      scheduleCrew();
+    }, Math.ceil(Math.max(0, deadline - performance.now())));
+  }
+  function visibleCrew(id, roles) {
+    const key = JSON.stringify(roles);
+    let entry = visibleTeams.get(id);
+    if (!entry) {
+      entry = { key, roles, nextKey: key, next: roles, deadline: Infinity };
+      visibleTeams.set(id, entry);
+    } else if (key !== entry.nextKey) {
+      entry.nextKey = key;
+      entry.next = roles;
+      if (key === entry.key) entry.deadline = Infinity;
+      else if (!Number.isFinite(entry.deadline)) entry.deadline = performance.now() + 400;
+      scheduleCrew();
+    }
+    return entry.roles;
+  }
   let scoped = false,
     inboxKey = null;
+  let measured, gridKey = '', gridSize = -1, routesDirty = true, routeKey = '', mailGeometry = '';
   function geometry(n) {
-    const css = getComputedStyle(roster);
-    return stageGrid(
-      n,
-      roster.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight),
-      roster.clientHeight - parseFloat(css.paddingBottom) - parseFloat(css.paddingTop),
-    );
+    if (!measured) {
+      const css = getComputedStyle(roster);
+      measured = [
+        roster.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight),
+        roster.clientHeight - parseFloat(css.paddingBottom) - parseFloat(css.paddingTop),
+      ];
+    }
+    return stageGrid(n, ...measured);
   }
-  let alignStations = false;
+  let alignStations = false, pendingMove;
+  const animations = new Map();
+  function invalidateGeometry() {
+    measured = null;
+    alignStations = true;
+    stageDirty();
+  }
+  function layoutChange() {
+    alignStations = true;
+    stageDirty();
+  }
   function draw() {
     // Match each row to its most detailed station before anchoring mail
     // and routes. Read every natural size before writing any constraints.
     if (alignStations) {
       const bands = new Map();
-      for (const item of roster.querySelectorAll('.station')) {
+      const stations = [...roster.querySelectorAll('.station')];
+      for (const item of stations) item.querySelector('.ov-ident').style.flex = '';
+      for (const item of stations) {
         const top = item.offsetTop;
         const band = bands.get(top) || { height: Infinity, cells: [] };
         const identity = item.querySelector('.ov-ident');
@@ -135,27 +204,119 @@ export function createOverview({
       }
       alignStations = false;
     }
-    network.drawWorkshop(roster, graph, state.selected);
+    if (routesDirty && (!animations.size || pendingMove)) {
+      routesDirty = false;
+      network.drawWorkshop(roster, graph, state.selected);
+    }
+    if (pendingMove) {
+      const { before, entering } = pendingMove;
+      pendingMove = null;
+      for (const item of roster.querySelectorAll('.station')) {
+        if (!item.animate) continue;
+        const old = before.get(item);
+        const next = item.getBoundingClientRect();
+        const x = old ? old.left - next.left : 0;
+        const y = old ? old.top - next.top : 8;
+        if (!entering.has(item) && (!old || (Math.abs(x) < 1 && Math.abs(y) < 1))) continue;
+        const start = { transform: `translate(${x}px, ${y}px)` };
+        if (entering.has(item)) start.opacity = .68;
+        const animation = item.animate([start, { transform: 'none', opacity: 1 }], {
+          duration: old ? 310 : 230,
+          easing: 'cubic-bezier(.22,.61,.36,1)',
+        });
+        animations.set(item, animation);
+        animation.onfinish = () => {
+          if (animations.get(item) === animation) animations.delete(item);
+          if (!animations.size && routesDirty && roster.isConnected) draw();
+        };
+      }
+    }
   }
   function arrange(items, grid = geometry(items.length)) {
-    alignStations = items.length > 1;
-    roster.style.setProperty('--bands', String(grid.rows));
-    roster.style.setProperty('--tracks', String(grid.tracks));
-    roster.style.setProperty('--gutter', grid.gap + 'px');
-    roster.style.setProperty(
-      '--portrait',
-      Math.round(Math.min(grid.tile * 0.44, grid.cell * 0.3, 136)) + 'px',
-    );
-    roster.dataset.density = grid.density;
-    roster.dataset.motion = items.length > 12 ? 'crowd' : items.length > 4 ? 'team' : 'full';
-    roster.dataset.slim = String(grid.cell < 256);
-    roster.dataset.horizon = String(grid.tile >= 280 && grid.density === 'roomy');
+    const key = JSON.stringify([grid.rows, grid.tracks, grid.gap, grid.tile, grid.cell]);
+    if (gridKey !== key || gridSize !== items.length) {
+      gridKey = key;
+      gridSize = items.length;
+      layoutChange();
+      roster.style.setProperty('--bands', String(grid.rows));
+      roster.style.setProperty('--tracks', String(grid.tracks));
+      roster.style.setProperty('--gutter', grid.gap + 'px');
+      roster.style.setProperty('--portrait', Math.round(Math.min(grid.tile * .44, grid.cell * .3, 136)) + 'px');
+      roster.dataset.density = grid.density;
+      roster.dataset.motion = items.length > 12 ? 'crowd' : items.length > 4 ? 'team' : 'full';
+      roster.dataset.slim = String(grid.cell < 256);
+      roster.dataset.horizon = String(grid.tile >= 280 && grid.density === 'roomy');
+    }
     items.forEach((item, i) => {
-      item.style.gridColumn = 'span ' + grid.span(i);
+      const span = 'span ' + grid.span(i);
+      if (item.style.gridColumn !== span) item.style.gridColumn = span;
     });
+  }
+  let rosterOrder = [];
+  function mount(items, grid, motion) {
+    const changed = items.length !== rosterOrder.length || items.some((item, i) =>
+      item !== rosterOrder[i] || item.parentNode !== roster,
+    );
+    if (changed) {
+      layoutChange();
+      const animate = motion && items.length <= 12 && rosterOrder.some((item) => item.classList.contains('station'));
+      const before = new Map();
+      if (animate) {
+        for (const item of rosterOrder) if (item.isConnected) before.set(item, item.getBoundingClientRect());
+      }
+      for (const animation of animations.values()) animation.cancel();
+      animations.clear();
+      pendingMove = animate ? { before, entering: new Set(items.filter((item) => !before.has(item))) } : null;
+      rosterOrder = items;
+    }
+    if (grid) arrange(items, grid);
+    if (changed) {
+      const lines = grid && roster.querySelector('.workshop-lines');
+      syncChildren(roster, lines ? [...items, lines] : items);
+    }
+    const mail = items.filter((item) => item.classList.contains('station') && item.querySelector('.station-mail'));
+    const nextMail = mail.map((item) => item.dataset.panelKey).join('\n');
+    if (nextMail !== mailGeometry) {
+      mailGeometry = nextMail;
+      stageDirty();
+    }
   }
   function prepare() {
     graph = auxModel();
+    current = new Map(state.panels.map((p) => [sessionKey(p), p]));
+    if (!state.snapshot.omitted_sections?.includes('inventory')) {
+      for (const id of cards.keys()) {
+        if (current.has(id)) continue;
+        cards.delete(id);
+        visibleTeams.delete(id);
+      }
+    }
+    const actorPanels = new Map();
+    listeners.clear();
+    recentMail.clear();
+    unreadTo.clear();
+    for (const actor of graph.actors) {
+      if (!actor.panel_key || actor.kind === 'human') continue;
+      actorPanels.set(actor.id, actor.panel_key);
+      if (!listeners.has(actor.panel_key)) listeners.set(actor.panel_key, []);
+      listeners.get(actor.panel_key).push(actor.id);
+    }
+    for (const signal of graph.signals || []) {
+      const [sender, recipient] = graph.pair(signal).map((id) => actorPanels.get(id));
+      for (const target of [sender, recipient]) {
+        if (target && !recentMail.has(target)) recentMail.set(target, signal);
+      }
+      if (signal.unread && recipient && !unreadTo.has(recipient)) unreadTo.set(recipient, signal);
+    }
+    const nextRouteKey = JSON.stringify([
+      state.selected?.panel_key, graph.stale,
+      graph.actors?.map((a) => [a.id, a.kind, a.panel_key]),
+      graph.routes?.map((r) => [r.from, r.to, r.bidirectional, r.recent, r.unread]),
+    ]);
+    if (routeKey !== nextRouteKey) {
+      routeKey = nextRouteKey;
+      stageDirty();
+    }
     if (inboxKey && sessionKey(state.selected) !== inboxKey) inboxKey = null;
     preview = null;
     history = [];
@@ -273,6 +434,7 @@ export function createOverview({
     side.focus({ preventScroll: true });
   }
   function togglePlan(row) {
+    row = projectOf(current.get(sessionKey(row.owner))) || row;
     const key = preview === row ? null : row.key;
     state.expanded = false;
     pick(row.owner, false, key, true);
@@ -302,12 +464,14 @@ export function createOverview({
     const last = recent[0];
     const now = doing || ready;
     const recentLabel = last && join(last.id, last.name);
+    const recentAge = last && ageTag((state.snapshot.generated_at_ms - last.ts) / 1000, 'small');
+    if (recentAge) recentAge.dataset.ts = String(last.ts);
     const recentTag = last
       ? sp(
           'ov-recent flex good',
           ico('CircleCheck', 13),
           sp('truncate', last.id, last.name ? sp('ov-recent-title', ' · ' + last.name) : null),
-          ageTag((state.snapshot.generated_at_ms - last.ts) / 1000, 'small'),
+          recentAge,
           recent.length > 1 ? '+' + (recent.length - 1) : null,
         )
       : null;
@@ -426,8 +590,7 @@ export function createOverview({
   function cast(team) {
     return team.roles.slice(0, 3).map((r) => avatar({ persona: r.persona }, 'child', 'portrait'));
   }
-  function crew(p) {
-    const team = companions(p);
+  function crew(team) {
     if (!team.count) return null;
     // One portrait per distinct specialty, with the exact headcount beside it.
     const faces = cast(team);
@@ -435,14 +598,14 @@ export function createOverview({
       sp(
         'ov-crew flex',
         faces.length ? sp('ov-cast flex', faces) : ico('Workflow', 14),
-        sp('ov-crew-count', sp('ov-larva', 'Larva '), team.count),
+        sp('ov-crew-count', sp('ov-larva', 'Larva '), sp('ov-crew-number', team.count)),
         sp('ov-crew-name truncate', crewTitle(team)),
       ),
       'Larva ' + team.count + ' · ' + crewTitle(team),
     );
   }
 
-  function resources(p, stage) {
+  function resources(p, stage, team = companions(p)) {
     const runs = runCount(p),
       slots = memoryCount(p),
       unread = nUnread(p);
@@ -456,7 +619,7 @@ export function createOverview({
       sp(
         'flex ov-metrics',
         !runs && !slots && !p.meta.rem && !unread ? sp('ov-repo truncate', p.repo_name) : null,
-        stage ? crew(p) : count('Workflow', 'Larva', runs),
+        stage ? crew(team) : count('Workflow', 'Larva', runs),
         count('NotebookText', 'Nunc', slots),
         p.meta.rem
           ? label(sp('ov-stat flex', ico('Bell', 12), p.meta.rem), countWord(p.meta.rem, 'reminder'))
@@ -475,7 +638,7 @@ export function createOverview({
     btn.title = join(
       'Inspect ' + p.callsign,
       runs && 'Larva ' + runs,
-      runs && crewTitle(companions(p)),
+      runs && crewTitle(team),
       slots && 'Nunc ' + slots,
       p.meta.rem && countWord(p.meta.rem, 'reminder'),
       unread && unread + ' unread',
@@ -485,7 +648,7 @@ export function createOverview({
     return btn;
   }
 
-  function notes(p, owned) {
+  function notes(p, owned, team = companions(p)) {
     const notes = [];
     function add(icon, title, body) {
       if (body) notes.push(sp('ov-note', ico(icon, 15), sp('muted', title), sp('truncate', prose(body))));
@@ -499,124 +662,182 @@ export function createOverview({
       const step = upcoming[hasClaim ? 0 : 1];
       if (step) add('ListChecks', 'Ready', step.name || step.id);
     }
-    const team = companions(p);
     if (team.count) add('Workflow', 'Larva', crewTitle(team));
     add('NotebookText', 'Nunc', p.nunc?.slots?.[0]?.head);
     if (p.meta.branch && (!owned || !notes.length)) add('GitBranch', 'Branch', p.meta.branch);
     return notes.length ? b('ov-notes', () => inspect(p), notes.slice(0, 3)) : null;
   }
 
+  function cached(parts, name, value, create) {
+    const key = JSON.stringify(value);
+    if (parts[name]?.key === key) return parts[name].node;
+    const node = create();
+    parts[name] = { key, node };
+    return node;
+  }
+
   function agent(p, stage, groupName, small, groupSize, groupId, parallelRows = 2) {
-    const row = projectOf(p),
-      isOwner = row?.owner === p;
-    const badge = stage && state.group === 'urgency' && !p.stale && groupName === shortStatus(p);
-    const location = stage
+    const id = sessionKey(p);
+    let card = cards.get(id);
+    if (!card || card.stage !== stage) {
+      const line = el('article', 'ov-agent-row' + (stage ? ' station' : ''));
+      const head = el('strong', 'truncate');
+      const identity = sp('ov-id-text');
+      const railState = sp('rail-state flex');
+      const cap = sp('ov-agent-cap flex', head, railState);
+      const ident = b('ov-ident flex', () => pick(p));
+      const pilot = stage ? sp('station-pilot') : null;
+      const location = sp('ov-sub truncate');
+      if (stage) ident.append(pilot);
+      ident.append(identity);
+      ident.dataset.session = id;
+      if (stage) line.dataset.panelKey = p.panel_key;
+      card = { stage, line, ident, pilot, head, identity, cap, railState, location, parts: {} };
+      cards.set(id, card);
+    }
+    const { line, ident, pilot, head, identity, cap, railState, location, parts } = card;
+    const row = projectOf(p);
+    const owner = row?.owner === p ? row : null;
+    const shown = presentation(p);
+    const kind = shown.state === 'delegating' ? 'working' : shown.state;
+    const shownPanel = { ...p, display_state: kind, thinking: shown.thinking };
+    const caption = p.stale ? 'Stale' : shown.state === 'delegating'
+      ? 'Delegating'
+      : shown.thinking && kind === 'working' ? 'Thinking' : shortStatus(shownPanel);
+    const badge = stage && state.group === 'urgency' && !p.stale && groupName === caption;
+    const where = stage
       ? join(
           !badge && !['persona', 'priority'].includes(state.group) && role(p),
           state.group !== 'mission' && p.repo_name,
           !['host', 'session'].includes(state.group) && p.host_id,
         )
       : join(state.group === 'persona' ? p.repo_name : role(p), p.host_id);
-    const portrait = avatar(p, stage ? 'hero' : 'large');
-    const ident = press(
-      b(
-        'ov-ident flex',
-        () => pick(p),
-        stage
-          ? sp('station-pilot', portrait, runCount(p) ? sp('ov-companions', cast(companions(p))) : null)
-          : portrait,
-        sp(
-          'ov-id-text',
-          sp(
-            'ov-agent-cap flex',
-            el('strong', 'truncate', p.callsign),
-            sp(
-              'rail-state flex ' + (p.stale ? 'amber' : status[p.display_state][2]),
-              sp('signal-dot'),
-              p.stale
-                ? 'Stale'
-                : badge
-                  ? ui.groupCaption(groupName, groupSize, groupId, 'group-state')
-                  : shortStatus(p),
-            ),
-          ),
-          stage
-            ? groupName && !badge
-              ? ui.groupCaption(groupName, groupSize, groupId, 'ov-persona')
-              : sp('ov-persona truncate', role(p))
-            : null,
-          sp('ov-sub truncate', location),
-        ),
-      ),
-      state.selected === p,
-    );
+    const roleName = role(p);
+    const setText = (node, value) => {
+      if (node.textContent !== value) node.textContent = value;
+    };
+    const setAttr = (node, name, value) => {
+      if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+    };
+
+    line.classList.toggle('ov-owner', Boolean(owner));
+    line.classList.toggle('ov-selected', state.selected === p);
+    line.dataset.state = p.stale ? 'stale' : kind;
+    setAttr(line, 'aria-label', join(p.callsign, roleName, p.host_id));
+    setAttr(ident, 'aria-pressed', String(state.selected === p));
     ident.dataset.idx = state.panels.indexOf(p);
-    ident.dataset.session = sessionKey(p);
     ident.title = join(
-      p.callsign,
-      stage && groupName && groupName !== role(p) && groupName,
-      role(p),
-      p.host_id,
-      p.repo_name,
-      p.meta.branch,
-      p.session_label,
-      shortStatus(p),
+      p.callsign, stage && groupName && groupName !== roleName && groupName, roleName,
+      p.host_id, p.repo_name, p.meta.branch, p.session_label, caption,
     );
-    const unread = nUnread(p);
-    const ids = stage
-      ? graph.actors.filter((a) => a.panel_key === p.panel_key && a.kind !== 'human').map((a) => a.id)
-      : [];
-    const latest =
-      ids.length &&
-      graph.signals.find((s) =>
-        unread ? s.unread && ids.includes(graph.pair(s)[1]) : graph.pair(s).some((id) => ids.includes(id)),
+    setText(head, p.callsign);
+    setText(location, where);
+    const color = 'rail-state flex ' + (p.stale ? 'amber' : status[kind][2]);
+    if (railState.className !== color) railState.className = color;
+    cached(parts, 'state', [caption, badge, groupId, badge && groupSize], () => {
+      railState.textContent = '';
+      railState.append(
+        sp('signal-dot'),
+        badge ? ui.groupCaption(groupName, groupSize, groupId, 'group-state') : caption,
       );
-    const description = latest && graph.pair(latest).map(graph.name).join(' → ');
-    const mail =
-      stage && (unread || latest)
-        ? label(
-            b(
-              'station-mail ov-mail' + (unread && !graph.stale ? ' incoming' : ''),
-              () => {
-                state.expanded = false;
-                pick(p);
-                // The envelope belongs to a recipient. A generic actor filter also
-                // includes mail the agent sent that somebody else has not yet read.
-                inboxKey = sessionKey(p);
-                state.route = ids.length === 1 ? ids : null;
-                state.unreadOnly = !!unread && !graph.stale;
-                rerender();
-                const ledger = side.querySelector('#overview-ledger');
-                ledger?.querySelector('.ov-messages')?.scrollTo(0, 0);
-                ledger?.querySelector('.ov-signal, .ov-clear')?.focus({ preventScroll: true });
-              },
-              ico('Mail', 15),
-              unread || null,
-            ),
-            join(
-              'Cito for ' + p.callsign,
-              unread && unread + ' unread',
-              description,
-              graph.stale && 'Last known',
-            ),
-          )
-        : null;
-    const line = el(
-      'article',
-      'ov-agent-row' + (isOwner ? ' ov-owner' : '') + (state.selected === p ? ' ov-selected' : ''),
-      ident,
-      mail,
-      isOwner ? progress(row, parallelRows) : workload(p, row),
-      stage && small ? notes(p, isOwner && row) : null,
-      resources(p, stage),
-      !stage && isOwner && preview === row ? stepPreview(row) : null,
+      return railState;
+    });
+    const persona = cached(parts, 'persona', [stage, badge, groupName, groupId, groupSize, roleName], () =>
+      !stage ? null : groupName && !badge
+        ? ui.groupCaption(groupName, groupSize, groupId, 'ov-persona')
+        : sp('ov-persona truncate', roleName),
     );
+    syncChildren(identity, [cap, persona, location].filter(Boolean));
+
+    const portrait = cached(parts, 'portrait', [
+      p.portraitId, p.portraitVariant, p.meta.persona, p.stale, kind, shown.thinking,
+    ], () => avatar(shownPanel, stage ? 'hero' : 'large'));
+    const team = companions(p);
+    const detail = visibleCrew(id, team.roles);
     if (stage) {
-      line.classList.add('station');
-      line.dataset.panelKey = p.panel_key;
+      const followers = cached(parts, 'followers', detail, () =>
+        detail.length ? sp('ov-companions', cast({ roles: detail })) : null,
+      );
+      syncChildren(pilot, [portrait, followers].filter(Boolean));
+      const beat = portrait.style.getPropertyValue('--portrait-beat');
+      if (pilot.style.getPropertyValue('--portrait-beat') !== beat) pilot.style.setProperty('--portrait-beat', beat);
+    } else syncChildren(ident, [portrait, identity]);
+
+    let mail = null;
+    if (stage) {
+      const unread = nUnread(p);
+      const ids = listeners.get(p.panel_key) || [];
+      const latest = (unread ? unreadTo : recentMail).get(p.panel_key);
+      const description = latest && graph.pair(latest).map(graph.name).join(' → ');
+      if (unread || latest) {
+        if (!card.mail) card.mail = b('station-mail ov-mail', null, ico('Mail', 15), sp('mail-count'));
+        mail = card.mail;
+        mail.classList.toggle('incoming', Boolean(unread && !graph.stale));
+        setText(mail.lastChild, unread ? String(unread) : '');
+        label(mail, join('Cito for ' + p.callsign, unread && unread + ' unread', description, graph.stale && 'Last known'));
+        mail.onclick = () => {
+          state.expanded = false;
+          pick(p);
+          // A station envelope belongs to its recipient.
+          inboxKey = id;
+          state.route = ids.length === 1 ? ids : null;
+          state.unreadOnly = !!unread && !graph.stale;
+          rerender();
+          const ledger = side.querySelector('#overview-ledger');
+          ledger?.querySelector('.ov-messages')?.scrollTo(0, 0);
+          ledger?.querySelector('.ov-signal, .ov-clear')?.focus({ preventScroll: true });
+        };
+      }
     }
-    line.dataset.state = p.stale ? 'stale' : p.display_state;
-    line.setAttribute('aria-label', join(p.callsign, role(p), p.host_id));
+    const progressKey = owner && [
+      row.name, row.scope, row.plan.complete, row.plan.active, row.parallel,
+      row.parallelExtra, row.future[0], row.future.length, row.other.length, row.extra,
+      row.otherClaims, row.recent, parallelRows, preview === row, p.detail.in_flight[0]?.summary, p.message,
+    ];
+    const work = cached(parts, 'work', progressKey || [
+      p.display_state, p.message, p.detail.in_flight[0]?.summary, p.detail.intent,
+      runCount(p), p.nunc?.slots?.[0]?.head, p.meta.branch, sessionKey(row?.owner), row?.owner?.callsign, row?.name,
+    ], () => owner ? progress(row, parallelRows) : workload(p, row));
+    const notesNode = cached(parts, 'notes', [
+      stage, small, owner?.plan.active, team.count, detail, team.unknown, p.nunc?.slots?.[0]?.head, p.meta.branch,
+    ], () => stage && small ? notes(p, owner, { ...team, roles: detail }) : null);
+    const resource = cached(parts, 'resources', [
+      stage, p.callsign, stage ? Boolean(team.count) : runCount(p), memoryCount(p), p.meta.rem, nUnread(p), p.repo_name,
+      detail, team.unknown, Number.isFinite(p.age_sec),
+    ], () => resources(p, stage, { ...team, roles: detail }));
+    setText(resource.querySelector('.ov-ctx'), 'CTX ' + pct(p.meta.ctx));
+    const crewNumber = resource.querySelector('.ov-crew-number');
+    if (crewNumber) {
+      setText(crewNumber, String(team.count));
+      label(crewNumber.closest('.ov-crew'), 'Larva ' + team.count + ' · ' + crewTitle({ ...team, roles: detail }));
+    }
+    const age = resource.querySelector('.ov-age');
+    if (age && Number.isFinite(p.age_sec)) {
+      age.dataset.sec = p.age_sec;
+      setText(age, ago(p.age_sec + elapsed()));
+    }
+    setAttr(resource, 'aria-label', resource.title = join(
+      'Inspect ' + p.callsign,
+      runCount(p) && 'Larva ' + runCount(p),
+      runCount(p) && crewTitle({ ...team, roles: detail }),
+      memoryCount(p) && 'Nunc ' + memoryCount(p),
+      p.meta.rem && countWord(p.meta.rem, 'reminder'),
+      nUnread(p) && nUnread(p) + ' unread',
+      'Context ' + pct(p.meta.ctx),
+    ));
+    const planWindow = cached(parts, 'preview', !stage && owner && preview === row && [
+      row.key, row.name, row.scope, row.plan.active, row.parallel, row.parallelExtra,
+      row.future, row.other, row.extra, row.recent, row.otherClaims, state.windowMinutes,
+    ], () => !stage && owner && preview === row ? stepPreview(row) : null);
+    const regions = [ident, mail, work, notesNode, resource, planWindow].filter(Boolean);
+    if (regions.length !== line.children.length || regions.some((node, i) => node !== line.children[i])) {
+      syncChildren(line, regions);
+      if (stage && (card.work !== work || Boolean(card.notesNode) !== Boolean(notesNode))) layoutChange();
+      if (stage && card.mailVisible !== Boolean(mail)) stageDirty();
+      card.work = work;
+      card.notesNode = notesNode;
+      card.mailVisible = Boolean(mail);
+    }
     return line;
   }
 
@@ -680,38 +901,64 @@ export function createOverview({
     target?.focus({ preventScroll: true });
   }
   function topology(z) {
-    const chart = network.createNetwork({
-      cito: z,
-      panels: state.panels,
-      avatar,
-      focusPanel: state.selected,
-      selected: z.selection,
-      select: filter,
-      controlsId: 'overview-ledger',
-    });
-    chart.dataset.scroll = 'network';
     const omitted = z.topology.omitted_active_routes;
-    return el(
-      'section',
-      'ov-network' + (z.actors.length > 10 ? ' ov-busy-network' : ''),
-      heading(
-        'Cito network',
-        null,
-        link(join(countWord(z.actors.length, 'peer'), countWord(z.routes.length, 'route')), () =>
-          openCito(state.route, state.unreadOnly),
+    const panels = new Map(state.panels.map((panel) => [panel.panel_key, panel]));
+    const humans = new Set(z.actors.filter((actor) => actor.kind === 'human').map((actor) => actor.id));
+    const key = [
+      z.status, z.stale, omitted, z.selection,
+      z.actors.map((actor) => {
+        const p = panels.get(actor.panel_key);
+        return [actor.id, actor.kind, actor.panel_key, actor.label, actor.hub, z.name(actor.id),
+          p?.repo_name, p?.host_id, p?.portraitId, p?.portraitVariant];
+      }),
+      z.routes.map((r) => [r.from, r.to, r.bidirectional, r.unread, r.pairUnread, r.laneUnread]),
+      z.signals.filter((s) => humans.has(s.toActor) && s.toActor !== s.fromActor).map((s) => s.fromActor),
+    ];
+    const section = cached(contextParts, 'topology', key, () => {
+      const chart = network.createNetwork({
+        cito: z,
+        panels: state.panels,
+        avatar,
+        focusPanel: state.selected,
+        selected: z.selection,
+        select: filter,
+        controlsId: 'overview-ledger',
+      });
+      chart.dataset.scroll = 'network';
+      const drawChart = chart.draw;
+      let width, height;
+      chart.draw = () => {
+        if (chart.clientWidth === width && chart.clientHeight === height) return;
+        width = chart.clientWidth;
+        height = chart.clientHeight;
+        drawChart();
+      };
+      return el(
+        'section',
+        'ov-network' + (z.actors.length > 10 ? ' ov-busy-network' : ''),
+        heading(
+          'Cito network',
+          null,
+          link(join(countWord(z.actors.length, 'peer'), countWord(z.routes.length, 'route')), () =>
+            openCito(state.route, state.unreadOnly),
+          ),
         ),
-      ),
-      z.status || omitted
-        ? div('muted small', join(z.status, omitted && countWord(omitted, 'route') + ' omitted'))
-        : null,
-      chart,
-    );
+        z.status || omitted
+          ? div('muted small', join(z.status, omitted && countWord(omitted, 'route') + ' omitted'))
+          : null,
+        chart,
+      );
+    });
+    section.querySelector('.fleet-network').focusPanel(state.selected);
+    return section;
   }
 
   function signal(s, z) {
     const pair = z.pair(s),
       key = JSON.stringify([s.sig || s.id, s.ts, ...pair]);
     const expanded = key === openSignal;
+    const age = auxTime(s.ts);
+    if (age.dataset.sec !== undefined) age.dataset.ts = String(s.ts);
     const row = b(
       'ov-signal',
       () => {
@@ -729,7 +976,7 @@ export function createOverview({
           ico('ArrowRight', 13, 'muted'),
           sp('truncate', z.name(pair[1])),
         ),
-        auxTime(s.ts),
+        age,
       ),
       sp('ov-body' + (expanded ? '' : ' truncate'), prose(s.text || 'Preview unavailable')),
     );
@@ -742,20 +989,33 @@ export function createOverview({
     const progress = e.kind === 'vectl_progress';
     const title = p?.callsign || e.actor;
     const message = e.action && title ? title + ' ' + e.action : e.text || readable(e.to);
+    const age = Number.isFinite(e.ts)
+      ? ageTag(Math.max(0, (state.snapshot.generated_at_ms - e.ts) / 1000), 'small muted')
+      : null;
+    if (age) age.dataset.ts = String(e.ts);
     const row = el(
       p ? 'button' : 'div',
       'ov-event flex',
       ico(progress || e.to === 'done' ? 'CircleCheck' : 'Activity', 14, progress ? 'good' : 'muted'),
       sp('truncate fill', message),
-      Number.isFinite(e.ts)
-        ? ageTag(Math.max(0, (state.snapshot.generated_at_ms - e.ts) / 1000), 'small muted')
-        : null,
+      age,
     );
     row.title = join(message, e.reason, Number.isFinite(e.ts) && time(e.ts));
-    if (p) row.onclick = () => (progress && projectOf(p)?.owner ? togglePlan(projectOf(p)) : pick(p));
+    if (p) row.onclick = () => {
+      const panel = current.get(sessionKey(p)) || p;
+      if (progress && projectOf(panel)?.owner) togglePlan(projectOf(panel));
+      else pick(panel);
+    };
     return row;
   }
   function activity(z) {
+    const labels = z.actors.map((a) => [a.id, a.panel_key, z.name(a.id)]);
+    const actors = state.panels.map((p) => [p.panel_key, sessionKey(p), p.callsign, projectOf(p)?.owner?.panel_key]);
+    const key = [sessionKey(state.selected), inboxKey, state.route, state.unreadOnly, scoped, openSignal,
+      labels, actors, z.selection, z.omitted, z.status, z.count, z.signals, state.snapshot.events];
+    return cached(contextParts, 'activity', key, () => renderActivity(z));
+  }
+  function renderActivity(z) {
     const p = state.selected;
     const ids = new Set(z.actors.filter((a) => p && a.panel_key === p.panel_key).map((a) => a.id));
     const timeline = [];
@@ -887,6 +1147,7 @@ export function createOverview({
     section.id = 'overview-ledger';
     return section;
   }
+  const contextParts = {}, contextBox = div('ov-side');
   function context() {
     if (state.expanded && state.selected && !state.narrow)
       return div(
@@ -895,18 +1156,32 @@ export function createOverview({
         inspector(state.selected),
       );
     const z = graph;
-    return div(
-      'ov-side',
-      state.narrow ? null : preview && !state.compact ? stepPreview(preview) : focusCard(state.selected),
-      canDockCito() && (z.actors.length || z.routes.length) ? topology(z) : null,
+    const p = state.selected;
+    const previewKey = preview && [preview.key, preview.name, preview.scope, preview.plan.active, preview.parallel,
+      preview.parallelExtra, preview.future, preview.other, preview.extra, preview.recent, preview.otherClaims, state.windowMinutes];
+    const focusKey = p && [sessionKey(p), p.callsign, p.portraitId, p.portraitVariant, p.stale,
+      p.display_state, p.thinking, p.repo_name, p.host_id, p.meta, p.nunc?.slots,
+      companions(p), p.detail.intent, p.detail.in_flight[0]?.summary, p.message, state.connection.lost];
+    const briefing = state.narrow ? null : preview && !state.compact
+      ? cached(contextParts, 'preview', previewKey, () => stepPreview(preview))
+      : urgent(p || {}) ? focusCard(p) : cached(contextParts, 'focus', focusKey, () => focusCard(p));
+    const empty = !state.panels.length
+      ? cached(contextParts, 'empty', emptyState(), () => div('muted small', emptyState()))
+      : null;
+    syncChildren(contextBox, [
+      briefing,
+      (z.actors.length || z.routes.length) ? topology(z) : null,
       activity(z),
-      !state.panels.length ? div('muted small', emptyState()) : null,
-    );
+      empty,
+    ].filter(Boolean));
+    return contextBox;
   }
   return {
     prepare,
     geometry,
     arrange,
+    mount,
+    invalidateGeometry,
     draw,
     agent,
     context,

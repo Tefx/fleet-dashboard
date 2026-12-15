@@ -351,8 +351,20 @@
   padding: .06em .25em; min-height: 0; font-size: .86em; gap: .19em;
   background: var(--bg); color: var(--post); border-radius: .25em; border: 1px solid var(--post);
 }
-.wall .wcompanions { display: flex; position: absolute; left: -.4em; bottom: -.28em; }
+.wall .wcompanions { display: flex; align-items: flex-end; position: absolute; left: -.4em; bottom: -.28em; }
 .wall .wstation .wcompanions .pilot { width: 1.5em; height: 1.5em; border: 1px solid var(--bg); margin-left: -.26em; }
+.wall .wcrew-overflow {
+  min-width: 1.35em;
+  margin-left: .13em;
+  padding: 0 .18em;
+  border: 1px solid var(--line);
+  border-radius: .55em;
+  background: var(--bg);
+  color: var(--fg2);
+  font-size: .72em;
+  font-weight: 650;
+  text-align: center;
+}
 
 /* The foreground is a row of independently addressed cast members. */
 .wall .wfeatured {
@@ -560,7 +572,7 @@
 }
 .wall .wtable .wmural:before { left: 0; }
 .wall .wtable .wmural:after { right: 0; background-position: right bottom; }
-.wall .wtable .wmural .wfigure {
+.wall .wtable .wmural .wfigure[data-artist] {
   --pose-top: .07;
   --pose-height: .98;
   --reach: calc(100% * (var(--desk) - var(--pose-top)) / var(--pose-height));
@@ -656,18 +668,18 @@
   --hands: 100% var(--reach), 81% var(--reach), 79.5% 74.5%, 73% 74.8%,
     68% 74.3%, 65% var(--reach), 62% 75%, 65% 76.7%, 64% 79.5%, 57% 87%, 54% 99%, 0% 100%;
 }
-.wall .wtable .wmural .wfigure.lifted {
+.wall .wtable .wmural .wfigure[data-artist].lifted {
   z-index: 4;
   transform: scale(1.035);
   filter: drop-shadow(.18em .26em .13em rgba(20,15,10,.57));
 }
 .wall .wtable[data-size="5"] .wmural { --pose-width: 122%; }
 .wall .wtable .wmural .wfigure[data-artist="35"]:before,
-.wall .wtable .wmural .wfigure > .frame-portrait {
+.wall .wtable .wmural .wfigure[data-artist] > .frame-portrait {
   width: var(--pose-width, 114%); max-width: calc(var(--scene) * 1.05);
   left: -50%; right: -50%; margin: auto;
 }
-.wall .wtable .wmural .wfigure > .frame-portrait {
+.wall .wtable .wmural .wfigure[data-artist] > .frame-portrait {
   background: var(--artisan) var(--offset) center / var(--spread) 100% no-repeat;
   clip-path: polygon(0 0, 100% 0, var(--hands));
 }
@@ -692,7 +704,7 @@
 .wall .wfeatured .wstation.ring .wagent-label, .wall .wfeatured .wstation:focus .wagent-label {
   border-color: var(--focus); background: linear-gradient(transparent calc(100% - .13em), var(--focus) 0);
 }
-.wall .wfeatured .wstrong { grid-area: 1 / 1; font-size: 2.02em; }
+.wall .wfeatured .wstrong { grid-area: 1 / 1; align-self: start; font-size: 2.02em; }
 .wall .wfeatured .wstate { grid-area: 1 / 2; font-size: 1.05em; }
 .wall .wfeatured .wctx { grid-area: 2 / 2; font-size: 1em; color: var(--fg2); gap: .22em; justify-self: end; }
 .wall .wfeatured .wsub { font-size: 1.13em; grid-area: 2 / 1; }
@@ -933,6 +945,90 @@
 @keyframes frame-claim { 0%, 100% { opacity: .56; } 50% { opacity: 1; } }
 
 @keyframes frame-notice { 0%, 68%, 100% { transform: scale(1); } 84% { transform: scale(1.12); } }
+
+/* Seat offsets keep cards and artwork aligned as buffered figures move
+   into view. The scenery is only slightly wider than the viewport. */
+.wall .wscroll-scene .wscroll-viewport {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: pan-y;
+}
+.wall .wscroll-scene .wscroll-viewport > .wstation,
+.wall .wscroll-scene .wscroll-seat {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100% / var(--scroll-columns, 5));
+  height: 100%;
+  transform: translateX(calc(var(--seat-shift, 0) * 100%));
+}
+.wall .wscroll-scene .wscroll-seat:focus-within,
+.wall .wscroll-scene .wscroll-seat[data-lifted="true"] { z-index: 4; }
+.wall .wscroll-scene .wscroll-mural {
+  align-items: initial;
+  background: none;
+}
+/* One continuous stretch of wood underneath the silhouettes. The view of
+   the mountains moves a little as the foreground advances a whole seat. */
+.wall .wscroll-scene .wscroll-viewport .wscroll-mural:before {
+  position: absolute;
+  content: '';
+  pointer-events: none;
+  display: block;
+  width: 116%;
+  height: 100%;
+  top: 0;
+  left: 0;
+  border: 0;
+  z-index: 0;
+  --panorama: var(--frame-atelier-day);
+  background: var(--panorama) center top / 100% calc(100% * .82 / .6354) no-repeat;
+  transform: translateX(calc(-13.79% * var(--scroll-progress, .5)));
+}
+.wall.dark .wscroll-scene .wscroll-viewport .wscroll-mural:before { --panorama: var(--frame-atelier-night); }
+.wall .wscroll-scene .wscroll-viewport .wscroll-mural:after {
+  position: absolute;
+  content: '';
+  display: block;
+  bottom: 0;
+  left: 0;
+  height: .24em;
+  width: 100%;
+  z-index: 5;
+  border: 0;
+  background: linear-gradient(var(--edge) 0 30%, var(--brass) 30% 58%, var(--wood) 58%);
+}
+.wall .wscroll-scene .wscroll-seat > .wfigure {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  margin: 0;
+}
+.wall .wscroll-scene.wtable .wscroll-seat > .wfigure[data-artist] {
+  max-width: none;
+  min-width: 0;
+}
+.wall .wscroll-scene .wscroll-seat > .wfigure:not([data-artist]) > .pilot:not(.frame-portrait) {
+  position: absolute;
+  width: 76%;
+  height: 86%;
+  bottom: 6%;
+  left: 12%;
+}
+.wall .wscroll-scene .wscroll-viewport .workshop-lines { z-index: 1; }
+.wall .wscroll-scene .wscroll-viewport > .wstation[aria-hidden="true"] { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .wall:not(.paused) .wscroll-scene:not([data-scroll-jump="true"]) .wscroll-viewport > .wstation,
+  .wall:not(.paused) .wscroll-scene:not([data-scroll-jump="true"]) .wscroll-seat,
+  .wall:not(.paused) .wscroll-scene:not([data-scroll-jump="true"]) .wscroll-viewport .wscroll-mural:before {
+    transition: transform .34s cubic-bezier(.22,.7,.27,1);
+  }
+}
+
 @media (forced-colors: active) {
   .tv .wall button:focus, .tv .wall .ring { outline: 3px solid Highlight; outline-offset: -3px; }
 }

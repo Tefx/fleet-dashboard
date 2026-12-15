@@ -9,6 +9,8 @@ import * as planTools from '../src/core/plan-history.mjs';
 import * as persona from '../src/core/persona.mjs';
 import * as graph from '../web/cito-graph.mjs';
 import * as board from '../web/board.mjs';
+import * as stability from '../web/stage-stability.mjs';
+import * as workshopScroll from '../web/workshop-scroll.mjs';
 
 const panel = (id, state = 'working', role = 'engineer') => ({
   panel_key: id, session_id: id, callsign: id, host_id: 'workstation', display_state: state, meta: { persona: role },
@@ -77,7 +79,13 @@ class Element extends EventTarget {
   }
   setAttribute(name, value) { this.attrs.set(name, value); }
   removeAttribute(name) { this.attrs.delete(name); }
-  append(...children) { for (const el of children) { el.parentNode = this; this.children.push(el); } }
+  append(...children) { for (const el of children) this.insertBefore(el, null); }
+  insertBefore(el, reference) {
+    if (el === reference) return;
+    if (el.parentNode) el.remove();
+    el.parentNode = this;
+    this.children.splice(reference ? this.children.indexOf(reference) : this.children.length, 0, el);
+  }
   remove() {
     this.parentNode.children = this.parentNode.children.filter(el => el !== this);
     this.parentNode = null;
@@ -101,15 +109,15 @@ class Element extends EventTarget {
   click() { this.onclick(); }
 }
 
-function setup(t, embedded = false) {
+function setup(t, embedded = false, options = '') {
   const root = new Element('div');
   const messages = [];
   const doc = Object.assign(new EventTarget(), { activeElement: null, hidden: false, documentElement: new Element('html'),
     createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
     createTextNode: () => new Element('text'), querySelector: () => null });
   const parent = { postMessage: data => messages.push(data) };
-  const win = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }), parent, innerWidth: 1920 });
-  Object.assign(globalThis, { document: doc, window: win, location: { search: embedded ? '?embed=tizen&mount=test' : '?theme=light' },
+  const win = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }), parent, innerWidth: 1920, innerHeight: 1080 });
+  Object.assign(globalThis, { document: doc, window: win, location: { search: (embedded ? '?embed=tizen&mount=test' : '?theme=light') + options },
     getComputedStyle: () => ({ rowGap: '10px', paddingBottom: '6px' }),
     cancelAnimationFrame: () => {} });
   const fake = () => new Element('svg');
@@ -137,7 +145,8 @@ function setup(t, embedded = false) {
   const advance = ms => { offset += ms; };
   t.mock.method(performance, 'now', () => offset);
   const controller = createWall({ root, layout, cast, personas: { portraitId: p => p.meta?.persona || 'general' }, ico: fake, avatar: fake, planFor: p => p?.plan, recentFor: p => p.plan.recent_phases || [], roleName: id => id,
-    focus, board, network, widgets, persona, planTools, graph, markdown: { renderMarkdownInline: s => s }, exit() { messages.push('desktop'); } });
+    focus, board, network, widgets, persona, planTools, graph, stability, workshopScroll,
+    markdown: { renderMarkdownInline: s => s }, exit() { messages.push('desktop'); } });
   t.after(() => {
     controller.destroy();
     for (const name of ['window', 'document', 'location', 'cancelAnimationFrame', 'getComputedStyle']) delete globalThis[name];
@@ -166,7 +175,7 @@ function fleet() {
 }
 
 test('the overview keeps the whole fleet visible while selection changes and opens detail on demand', t => {
-  const { controller, key, view, doc, advance, draws } = setup(t);
+  const { controller, key, view, doc, advance, draws } = setup(t, false, '&layout=standard');
   const data = fleet();
   data.panels[0].message = 'Review needed';
   data.panels[1].display_state = 'blocked';
@@ -297,7 +306,7 @@ test('twenty TV seats retain independent rows and Cito geometry during live task
   assert.equal(workshops[workshops.length - 1].model.stale, true);
 });
 
-test('changes in letter width and measured panorama height invalidate route clearance without remounting the scene', t => {
+test('changes in letter width and task copy keep the featured portrait and its station mounted', t => {
   const { controller, view, workshops, key, doc } = setup(t);
   const data = fleet();
   data.panels = data.panels.slice(0, 3);
@@ -316,10 +325,9 @@ test('changes in letter width and measured panorama height invalidate route clea
   controller.update(data);
   assert.equal(view('.station-mail').textContent, '12');
   assert.equal(workshops.length, first + 1);
-  view('.wfeatured').querySelector('.wlinework').clientHeight += 100;
   data.panels[2].message = 'Updated task';
   controller.update(data);
-  assert.equal(workshops.length, first + 2);
+  assert.match(view('.wstage').textContent, /Updated task/);
   assert.equal(view('.wmural'), scene);
   assert.equal(view('.lifted'), selected);
   assert.equal(view('.chosen'), doc.activeElement);
@@ -410,7 +418,7 @@ test('compact overview keeps nine projects on screen, with scoped names and deta
 });
 
 test('only owners show Vectl progress, while linked agents and unowned reports retain their details', t => {
-  const { controller, view, key } = setup(t);
+  const { controller, view, key } = setup(t, false, '&layout=standard');
   const data = fleet();
   const owner = data.panels[0];
   owner.cwd = '/workspace/example';
@@ -459,7 +467,7 @@ test('host telemetry survives navigation, stale readings, duplicate labels and a
 });
 
 test('TV balances every row through 24 stations and adds session context on small stages', t => {
-  const { controller, view } = setup(t);
+  const { controller, view } = setup(t, false, '&layout=standard');
   const data = fleet();
   data.panels[0].detail.intent = 'Review the handoff';
   data.panels.push(...Array.from({ length: 16 }, (_, i) => panel('agent-' + (i + 8))));
@@ -487,7 +495,7 @@ test('TV balances every row through 24 stations and adds session context on smal
 });
 
 test('arrows navigate the actual seats, retaining a column across a narrower last row', t => {
-  const { controller, key, view, doc } = setup(t);
+  const { controller, key, view, doc } = setup(t, false, '&layout=standard');
   const data = fleet();
   controller.update(data);
   function move(direction, id) {
@@ -560,7 +568,7 @@ test('small companions expose counts and roles on the stage and retain run detai
     { persona: 'reviewer' }, { persona: 'planner' },
   ];
   controller.update(data);
-  assert.equal(view('.wcompanions').children.length, 2);
+  assert.equal(view('.wcompanions').querySelectorAll('.frame-child').length, 2);
   assert.match(view('.wspot').textContent, /Larva 4.*2× reviewer.*planner.*\+1/);
   assert.doesNotMatch(view('.wmain').textContent, /private-run|test-tool|test-phase|test-model/);
   key('ArrowRight');
@@ -574,7 +582,7 @@ test('small companions expose counts and roles on the stage and retain run detai
 });
 
 test('the idle strip keeps active agents together and returns to the prior seat with Back', t => {
-  const { controller, key, view, doc } = setup(t);
+  const { controller, key, view, doc } = setup(t, false, '&layout=standard');
   const data = fleet();
   data.panels.push(...Array.from({ length: 20 }, (_, i) => panel('agent-' + (i + 8), 'idle')));
   controller.update(data);
@@ -635,13 +643,13 @@ test('large fleets turn pages without input and pause freezes even an idle page 
   assert.match(view('.chosen').textContent, /agent-0/);
 });
 
-test('a manual Scroll pages twenty seats and keeps the same seat through details and a return to Standard', t => {
+test('a manual Scroll pans through twenty seats with a bounded painting window and persistent selection', t => {
   const { controller, key, view, win, advance } = setup(t);
   win.innerHeight = 1080;
   const data = fleet();
   data.panels.push(...Array.from({ length: 12 }, (_, i) => panel('extra-' + i)));
   controller.update(data);
-  const seats = () => view('.wstage').querySelectorAll('.wstation').map(s => s.dataset.panelKey);
+  const seats = () => view('.wstage').querySelectorAll('.wstation').filter(s => s.dataset.inView !== 'false').map(s => s.dataset.panelKey);
   const all = seats();
   assert.equal(all.length, 20);
   const changeLayout = () => {
@@ -651,12 +659,13 @@ test('a manual Scroll pages twenty seats and keeps the same seat through details
   assert.equal(view('.wall').dataset.layout, 'scroll');
   assert.ok(view('.wmural'));
   assert.deepEqual(seats(), all.slice(0, 5));
+  assert.equal(view('.wscroll-index').querySelectorAll('.windex-seat').length, 20);
+  assert.ok(!view('.wpage'));
   key('Back');
-  advance(21000);
+  advance(45000);
   controller.update(data);
-  assert.deepEqual(seats(), all.slice(5, 10));
-  key('PageDown');
-  key('PageDown');
+  assert.deepEqual(seats(), all.slice(0, 5));
+  for (let step = 0; step < 8; step++) key('PageDown');
   assert.deepEqual(seats(), all.slice(15));
   const selected = view('.chosen').dataset.panelKey;
   key('Enter');
@@ -689,7 +698,7 @@ test('embedded Display survives native theme replays, permits Setup and degrades
   assert.equal(doc.activeElement.textContent, 'Day');
   for (const step of ['ArrowDown', 'ArrowDown', 'ArrowLeft']) key(step);
   assert.equal(view('.wall').dataset.light, 'low');
-  for (const step of ['ArrowDown', 'ArrowDown', 'Enter']) key(step);
+  for (const step of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter']) key(step);
   assert.equal(messages.pop().type, 'fleet:open-hub-setup');
   assert.ok(!view('.wsheet'));
 });
@@ -763,7 +772,7 @@ test('television keeps a remote pin across fresh snapshots and pages without wra
 });
 
 test('Tizen checks mount and parent, preserves pause under overlays, reports loss and reannounces readiness', t => {
-  const { controller, key, view, send, messages, win, parent, doc } = setup(t, true);
+  const { controller, key, view, send, messages, win, parent, doc } = setup(t, true, '&layout=standard');
   const data = fleet();
   assert.deepEqual(messages, []);
   controller.update(data);
@@ -969,13 +978,13 @@ test('panoramic seats use the same remote order and preserve artwork across age-
   assert.equal(view('.chosen').dataset.panelKey, seats[3].dataset.panelKey);
   data.panels[0].callsign = 'A much longer custom callsign';
   controller.update(data);
-  assert.ok(!view('.wfeatured'));
-  assert.equal(view('.wstage').dataset.lines, '2');
+  assert.equal(view('.wfeatured'), stage);
+  assert.equal(view('.wstage').dataset.lines, '1');
   assert.equal(view('.chosen').dataset.panelKey, seats[3].dataset.panelKey);
 });
 
-test('a real thinking signal takes precedence over an instrument, never over attention or stale data', t => {
-  const { controller, view } = setup(t);
+test('a sustained thinking signal takes precedence over an instrument, with immediate attention and stale data', t => {
+  const { controller, view, advance } = setup(t);
   const data = fleet();
   const p = panel('sample', 'working', 'forgemaster');
   data.panels = [p];
@@ -983,6 +992,9 @@ test('a real thinking signal takes precedence over an instrument, never over att
   controller.update(data);
   assert.equal(view('.wseal').title, 'Working');
   p.thinking = true;
+  controller.update(data);
+  assert.equal(view('.wseal').title, 'Working');
+  advance(1200);
   controller.update(data);
   assert.equal(view('.wseal').title, 'Thinking');
   assert.ok(view('.station').classList.contains('wthinking'));
@@ -995,4 +1007,75 @@ test('a real thinking signal takes precedence over an instrument, never over att
   controller.update(data);
   assert.equal(view('.wseal').title, 'Stale');
   assert.ok(!view('.station').classList.contains('wthinking'));
+});
+
+test('rapid launches update the Larva count without changing seats, portrait nodes or the scroll', t => {
+  const { controller, key, view, advance } = setup(t, false, '&layout=scroll');
+  const data = fleet();
+  const p = data.panels[0];
+  p.display_state = 'working';
+  p.meta.sub = 0;
+  p.detail.subagents = [];
+  controller.update(data);
+  key('ArrowRight');
+  key('ArrowLeft');
+  const scene = view('.wmural');
+  const initial = view('.wstage').querySelectorAll('.wstation');
+  const figures = scene.querySelectorAll('.wfigure');
+  for (let i = 1; i <= 10; i++) {
+    advance(140);
+    p.meta.tool = 'larva_subagent';
+    p.display_state = 'working';
+    controller.update(data);
+    advance(140);
+    p.display_state = 'sub_wait';
+    p.meta.sub = i;
+    p.meta.tool = 'larva_subagent_wait';
+    controller.update(data);
+    assert.equal(view('.wseal').title, 'Delegating');
+    assert.equal(view('.wcrew-overflow').textContent, String(i));
+    assert.deepEqual(view('.wstage').querySelectorAll('.wstation'), initial);
+    assert.deepEqual(scene.querySelectorAll('.wfigure'), figures);
+    assert.equal(view('.chosen'), initial[0]);
+  }
+  advance(3100);
+  controller.update(data);
+  assert.equal(view('.wseal').title, 'Waiting');
+  p.display_state = 'error';
+  controller.update(data);
+  assert.equal(view('.wseal').title, 'Failed');
+  assert.equal(view('.chosen'), initial[0]);
+});
+
+test('Auto waits out a count burst while manual Scroll reveals distant seats directly from the index', t => {
+  const { controller, key, view, doc, advance } = setup(t);
+  const data = fleet();
+  controller.update(data);
+  assert.ok(view('.wscroll-viewport'));
+  data.panels.push(panel('joining'));
+  controller.update(data);
+  assert.ok(view('.wscroll-viewport'));
+  assert.equal(view('.wscroll-index').querySelectorAll('.windex-seat').length, 9);
+  const added = data.panels.pop();
+  advance(3000);
+  controller.update(data);
+  assert.ok(view('.wscroll-viewport'));
+  key('ArrowDown');
+  key('ArrowRight');
+  key('ArrowRight');
+  assert.equal(doc.activeElement, view('.wscroll-index').querySelectorAll('.windex-seat')[2]);
+  key('Enter');
+  const selected = view('.chosen');
+  data.panels.push(added);
+  controller.update(data);
+  advance(4000);
+  controller.update(data);
+  assert.ok(!view('.wscroll-viewport'));
+  assert.equal(view('.chosen'), selected);
+  data.panels.pop();
+  controller.update(data);
+  advance(15000);
+  controller.update(data);
+  assert.ok(view('.wscroll-viewport'));
+  assert.equal(view('.chosen'), selected);
 });

@@ -133,7 +133,7 @@ On macOS and Linux, a native hub can replace a verified older-version fleet hub 
 
 ## TV, kiosk, and Tailnet access
 
-The wallboard fits up to 24 agents on one screen, grouped by Persona by default. Larger teams use balanced pages. In automatic mode, pages advance every 20 seconds. Manual focus and Pause hold the current page. Vectl progress appears at the owning orchestrator’s station. **Following** identifies other agents observing that project. The Cito map highlights the selected agent’s connections, with alerts and recent activity below. A host strip keeps CPU, RAM and load visible even in detail views. Group, Show and Host affect only the roster.
+The wallboard is grouped by Persona by default. Small teams share a continuous workshop. Larger teams use the Standard roster, which fits up to 24 agents per screen. Scroll mode has an avatar index for inspecting any agent across the workshop. Manual focus and Pause hold the current view. Vectl progress appears at the owning orchestrator’s station. **Following** identifies other agents observing that project. The Cito map highlights the selected agent’s connections, with alerts and recent activity below. A host strip keeps CPU, RAM and load visible even in detail views. Group, Show and Host affect only the roster.
 
 Selection rotates through active agents every 12 seconds and prioritizes urgent sessions every 10 seconds. Selecting an agent pins it for 90 seconds of inactivity. Pause holds the selection until you resume. After three minutes of verified inactivity, an unpinned wallboard shows resting characters. It dims after ten minutes. Missing inventory, stale telemetry, active or waiting sessions, and unread or uncertain Cito data prevent these idle transitions. A small periodic position shift reduces burn-in.
 
@@ -150,10 +150,10 @@ For LAN access, bind to the hub's LAN IP with `--bind`; the default loopback lis
 
 | Remote | Action |
 | --- | --- |
-| Arrows | Move to a neighboring station. Up from the first row reaches the controls, passing through page buttons when present. In details, Up and Down scroll, Right advances views and Left returns to the workshop. |
+| Arrows | Move to a neighboring station. On an overflowing scroll, Down reaches the avatar index. Up from the first row reaches the controls, passing through page buttons when present. In details, Up and Down scroll, Right advances views and Left returns to the workshop. |
 | Idle strip | From the bottom row, press Down and OK. Back restores the previous seat. The temporary view also closes when its pin expires. Choose Show → Idle for a persistent filter. |
 | OK | Open Vectl for a plan reporter or Inspect for other agents. In Vectl, cycle projects when available. Otherwise advance to the next view. |
-| Channel + / − | Change pages without wrapping. A keyboard can use Page Up / Page Down. |
+| Channel + / − | Pan the scroll or change roster pages without wrapping. A keyboard can use Page Up / Page Down. |
 | Play/Pause or `Space` | Toggle rotation. Live telemetry continues. |
 | Top controls | Move between Group, Show, Host, Pause or Resume, and Display. Left from Group wraps to Display. Press OK to open a menu. Down from the top bar returns to the agents. |
 | Back or `Esc` | Close an overlay, return to Overview, then release the pin or pause. At the root, Tizen offers Stay or Exit to TV. A standalone browser returns to the dashboard. |
@@ -163,8 +163,9 @@ Open **Display** with Up from the first row, then Left and OK. If there are page
 | Display setting | Choices |
 | --- | --- |
 | Theme | Day, Night or Auto. Auto uses the device clock, switching to Day at 07:00 and Night at 19:00. |
-| Layout | Auto fits the team and its tasks. Scroll keeps a continuous picture with up to five seats per wide page or three on narrower screens. Standard uses a portrait roster with up to 24 seats. |
+| Layout | Auto keeps a continuous scroll for smaller teams. Scroll shows up to five seats at once on wide screens or three on narrower screens, with an index for the full team. Standard uses a portrait roster with up to 24 seats per screen. |
 | Paper light | Original, Soft or Low. Soft and Low reduce the apparent brightness of Fleet. The TV backlight and system picture settings stay unchanged. |
+| Long scroll | Stay holds the view and can surface a sustained alert, Tour browses the workshop, and Manual gives the viewer camera control. |
 
 On Tizen, **Display → TV setup** or Tools opens the native settings. The shell theme travels across hubs. Changing it replaces the dashboard's theme override. **Screen Awake** supports **Smart**, **Always On** and **System Default**. Smart lets the system screensaver run once the display dims. In standalone browser TV mode, `F2` opens Display and `T` switches between Day and Night.
 

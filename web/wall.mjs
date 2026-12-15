@@ -6,6 +6,7 @@ const displayRows = [
   ['theme', 'Theme', { light: 'Day', dark: 'Night', auto: 'Auto' }],
   ['layout', 'Layout', { auto: 'Auto', scroll: 'Scroll', standard: 'Standard' }],
   ['light', 'Paper light', { original: 'Original', soft: 'Soft', low: 'Low' }],
+  ['camera', 'Long scroll', { smart: 'Stay', tour: 'Tour', fixed: 'Manual' }],
 ];
 const states = {
   blocked: ['Needs input', 'warning'], error: ['Failed', 'danger'], unattended: ['Unattended', 'warning'],
@@ -82,6 +83,19 @@ function button(cls, action, ...kids) {
 function replace(el, ...kids) {
   el.textContent = '';
   el.append(...kids.filter(Boolean));
+}
+
+// Preserve mounted buttons, artwork and focus when the visible seats change.
+function reconcile(parent, children) {
+  const keep = new Set(children);
+  for (const child of Array.from(parent.children)) if (!keep.has(child)) child.remove();
+  children.forEach((child, i) => {
+    if (parent.children[i] !== child) parent.insertBefore(child, parent.children[i] || null);
+  });
+}
+
+function textOf(el, value) {
+  if (el.textContent !== String(value)) el.textContent = value;
 }
 
 function progress(phase) {
@@ -468,7 +482,7 @@ function activityItems(snapshot, nameFor, selected, context) {
 
 const cue = {
   working: 'Zap', idle: 'Moon', done: 'CircleCheck', error: 'CircleAlert', sub_wait: 'Hourglass',
-  rem_wait: 'Bell', blocked: 'MessageCircleQuestion', unattended: 'TriangleAlert', stale: 'WifiOff',
+  rem_wait: 'Bell', blocked: 'MessageCircleQuestion', unattended: 'TriangleAlert', stale: 'WifiOff', delegating: 'Workflow',
 };
 
 function stateGlyph(status, thinking, role) {
@@ -490,7 +504,7 @@ function symbol(ico, icon, label) {
 }
 
 export function createWall(context) {
-  const { layout, cast, personas } = context;
+  const { layout, cast, personas, stability, workshopScroll } = context;
   const avatar = (panel, kind, pose) => cast.illustratedAvatar(panel, kind, pose, personas, context.avatar);
   const { root, ico, roleName, recentFor, planTools, focus, widgets, graph, persona, markdown } = context;
   const params = new URLSearchParams(location.search);
@@ -506,6 +520,10 @@ export function createWall(context) {
   const wall = div('wall', mat);
   cast.mountArtwork(wall, context.query);
   const stage = div('wstage');
+  const viewport = div('wscroll-viewport');
+  const indexRail = div('wscroll-index');
+  indexRail.setAttribute('role', 'group');
+  indexRail.setAttribute('aria-label', 'Browse all agents on the scroll');
   const head = div('wtop wline');
   const scroll = div('wscroll');
   const bar = div('wtabs wflex');
@@ -532,9 +550,9 @@ export function createWall(context) {
   const rosterCapacity = 24;
   let turnAt = Infinity;
   const listeners = [];
-  const on = (target, name, fn) => {
-    target.addEventListener(name, fn);
-    listeners.push(() => target.removeEventListener(name, fn));
+  const on = (target, name, fn, options) => {
+    target.addEventListener(name, fn, options);
+    listeners.push(() => target.removeEventListener(name, fn, options));
   };
   const html = document.documentElement;
   const now = () => performance.now();
@@ -555,10 +573,17 @@ export function createWall(context) {
   let snapshot = null, group = Object.keys(groups).includes(context.group) ? context.group : 'persona';
   let host = '', filter = 'all', page = 0, tab = 0, chip = 0, zone = 'stage';
   let rows = [], projects = [], selected, held = null, workKey = '', stageKey = '', tabsKey = '', chipsKey = '';
-  const stations = [];
-  let mural = null;
+  let stations = [];
+  const cards = new Map(), figures = new Map(), indexSeats = new Map();
+  let mural = null, viewportState, scrollScene = false, sceneMode, indexFocus, seekCenter = false;
+  let previousTarget, restingKey, trayButton, heading, empty, previousSeatKeys;
+  let tourDirection = 1, cameraAt = Infinity, cameraHold = 0, lastAttention = -Infinity;
+  let pendingAttention = new Map(), offscreenUrgent = new Set(), sceneMotionUntil = 0;
   let pinnedSession = '';
   const sessionKey = context.model?.sessionKey || (p => p ? JSON.stringify([p.panel_key, p.session_id, p.meta?.sid]) : '');
+  const staged = stability.createStageStability({ key: sessionKey, state, now });
+  const layoutChoice = stability.createLayoutHysteresis({ now });
+  const feedback = context.network.createStationFeedback?.({ root, sessionKey, isCitoUncertain: focus.isCitoUncertain });
   let ambientKey, sideKey, activityKey, mapKey, mapSize, mapView, workshopKey, summaryKey, hostKey;
   const byAgent = new Map(), captions = new Map();
   let resting = [], idleReturn = null;
@@ -566,18 +591,21 @@ export function createWall(context) {
   let preferredX = null, pageDirection = 1;
   let connected = false, lost = false, auth = false, announced = false, destroyed = false;
   let lastNotice = -Infinity;
-  let pausedOnLoad = context.paused, timer, lastPower, resizeFrame, viewportKey = '';
+  let pausedOnLoad = context.paused, timer, lastPower, resizeFrame, updateFrame, routeTimer, viewportKey = '';
+  let observation, connection, lastAttentionState, prepared, lastPainted;
+  let swipe, suppressClickUntil = 0, wheelDistance = 0, wheelAt = -Infinity;
   let tf = focus.createFocusState(now());
   const live = () => connected && !lost && !snapshot?.stale;
   const pinned = () => tf.mode === 'user_pinned';
   function pageSize() {
     if (zone === 'work') return 9;
-    const capacity = display.layout === 'scroll' ? scrollLimit() : rosterCapacity;
+    if (sceneMode === 'scroll') return Math.max(rows.length, 1);
+    const capacity = rosterCapacity;
     return rows.length > capacity ? Math.ceil(rows.length / Math.ceil(rows.length / capacity)) : capacity;
   }
   const at = () => rows.findIndex(row => row === selected);
-  const unread = p => graph.normalizePanelBindings(snapshot?.cito, p.panel_key)
-    .reduce((sum, binding) => sum + (binding.unread_count || 0), 0);
+  let bindings = new Map();
+  const unread = p => bindings.get(p.panel_key) || 0;
   const role = p => roleName(p.meta?.persona) || 'Engineering';
   const associated = p => byAgent.get(p);
   function holdProject(entry, linked) {
@@ -594,10 +622,13 @@ export function createWall(context) {
 
   function rebuild() {
     const oldIndex = at(), oldCount = rows.length;
-    projects = context.board.projects(snapshot.panels, planTools, recentFor);
-    byAgent.clear();
-    for (const entry of projects) {
-      for (const p of entry.observers) byAgent.set(p, entry);
+    if (prepared !== snapshot) {
+      prepared = snapshot;
+      bindings = new Map(snapshot.panels.map(p => [p.panel_key, graph.normalizePanelBindings(snapshot.cito, p.panel_key)
+        .reduce((sum, binding) => sum + (binding.unread_count || 0), 0)]));
+      projects = context.board.projects(snapshot.panels, planTools, recentFor);
+      byAgent.clear();
+      for (const entry of projects) for (const p of entry.observers) byAgent.set(p, entry);
     }
     const calm = p => {
       const project = associated(p);
@@ -608,24 +639,27 @@ export function createWall(context) {
     const buckets = context.board.wallGroups(input, group, filter, host, roleName);
     const all = buckets.flatMap(([, members]) => members);
     const canRest = filter === 'all' && !lost && !omitted(snapshot, 'cito') && !focus.isCitoUncertain(snapshot.cito);
-    resting = canRest ? all.filter(p => !(pinned() && sessionKey(p) === pinnedSession) && calm(p)) : [];
+    resting = canRest ? all.filter(p => !(pinned() && sessionKey(p) === pinnedSession) &&
+      staged.shouldRest(p, calm(p))) : [];
     if (resting.length === all.length) resting = [];
     if (!resting.length && zone === 'idle') zone = 'stage';
     const asleep = new Set(resting);
     captions.clear();
     rows = [];
-    const onStage = resting.length ?
+    const visibleGroups = resting.length ?
       context.board.groupPanels(all.filter(p => !asleep.has(p)), group, roleName) : buckets;
-    for (const [name, visible, id] of onStage) {
+    const order = staged.order(visibleGroups, {
+      scope: JSON.stringify([group, filter, host, Boolean(idleReturn)]),
+      arrange: group === 'persona' && context.board.workshopOrder ?
+        panels => context.board.workshopOrder(panels, snapshot.cito, projects, scrollLimit()) : undefined,
+    });
+    for (const [name, visible, id] of order) {
       for (const p of visible) {
         if (name) captions.set(p, { name, id, size: visible.length });
         rows.push(p);
       }
     }
-    if (group === 'persona' && rows.length <= rosterCapacity && context.board.workshopOrder) {
-      rows = context.board.workshopOrder(rows, snapshot.cito, projects, layout.stageLayout(rows.length, seats(rows)).columns);
-    }
-    if (rows.length !== oldCount || rows[oldIndex]?.panel_key !== selected?.panel_key) preferredX = null;
+    if (rows.length !== oldCount || sessionKey(rows[oldIndex]) !== sessionKey(selected)) preferredX = null;
   }
 
   function nightTime() {
@@ -648,6 +682,7 @@ export function createWall(context) {
   function setDisplay(name, value) {
     display[name] = value;
     if (name === 'layout') preferredX = null;
+    if (name === 'camera') cameraAt = Infinity;
     const saved = embedded && name === 'theme' ? JSON.stringify({ base: shellTheme, choice: value }) : value;
     try { window.localStorage.setItem(storagePrefix + name, saved); } catch { temporary = true; }
     // An explicit change also updates a bookmarked override on this page.
@@ -676,15 +711,75 @@ export function createWall(context) {
     }
   }
 
+  function resolveScene() {
+    const desired = layout.wallLayout(seats(rows), window.innerWidth, window.innerHeight, display.layout).featured ?
+      'scroll' : 'standard';
+    const scope = [display.layout, group, filter, host, scrollLimit(), Boolean(idleReturn), Boolean(rows.length)].join('/');
+    sceneMode = layoutChoice.choose(desired, { scope, expandDelay: 15000, collapseDelay: 4000 });
+  }
+
+  const overflowing = () => sceneMode === 'scroll' && rows.length > scrollLimit() && zone !== 'work';
+
+  function camera(action) {
+    if (sceneMode !== 'scroll' || zone === 'work' || !rows.length) {
+      cameraAt = Infinity;
+      pendingAttention.clear();
+      offscreenUrgent.clear();
+      if (sceneMode !== 'scroll') viewportState = null;
+      return null;
+    }
+    const timestamp = now();
+    const keys = rows.map(sessionKey);
+    const columns = Math.min(scrollLimit(), keys.length);
+    const target = sessionKey(rows.find(p => p.panel_key === action?.panelKey)) || sessionKey(selected);
+    const opts = { selected: target, reveal: action?.type === 'select' && zone === 'stage', center: seekCenter };
+    seekCenter = false;
+    let view = workshopScroll.workshopViewport(keys, columns, viewportState, opts);
+    const canMove = overflowing() && live() && !document.hidden && !overlay && !dialog && zone === 'stage';
+    const visible = new Set(keys.slice(view.first, view.last));
+    const outside = new Set(rows.filter(p => !p.stale && urgent(p) && !visible.has(sessionKey(p))).map(sessionKey));
+    for (const key of pendingAttention.keys()) if (!outside.has(key)) pendingAttention.delete(key);
+    for (const key of outside) if (!offscreenUrgent.has(key)) pendingAttention.set(key, timestamp + 1800);
+    offscreenUrgent = outside;
+    let moveTo;
+    if (action?.type === 'back') cameraHold = timestamp + 20000;
+    const eligible = canMove && !action && !tf.paused && (!pinned() || timestamp >= tf.releaseAt);
+    const mayMove = eligible && timestamp >= cameraHold;
+    if (!canMove || pinned() || display.camera !== 'tour') cameraAt = Infinity;
+    else if (!Number.isFinite(cameraAt)) cameraAt = timestamp + 40000;
+    if (mayMove && display.camera !== 'fixed' && timestamp >= lastAttention + 60000) {
+      moveTo = rows.find(p => (pendingAttention.get(sessionKey(p)) ?? Infinity) <= timestamp);
+      if (moveTo) {
+        pendingAttention.delete(sessionKey(moveTo));
+        lastAttention = timestamp;
+        cameraAt = display.camera === 'tour' ? timestamp + 40000 : Infinity;
+      }
+    }
+    if (!moveTo && mayMove && timestamp >= cameraAt && !rows.some(p => !p.stale && urgent(p))) {
+      const max = keys.length - columns;
+      if (view.offset === 0) tourDirection = 1;
+      if (view.offset === max) tourDirection = -1;
+      const offset = Math.max(0, Math.min(max, view.offset + tourDirection));
+      moveTo = rows[offset + Math.floor(columns / 2)];
+      cameraAt = timestamp + 40000;
+    } else if (timestamp >= cameraAt) cameraAt = timestamp + 40000;
+    if (moveTo) view = workshopScroll.workshopViewport(keys, columns, view, { selected: sessionKey(moveTo), center: true });
+    if (viewportState?.offset !== view.offset || view.jump) stage.dataset.scrollJump = String(view.jump);
+    viewportState = view;
+    return moveTo || null;
+  }
+
   function advance(action) {
-    const previous = tf;
+    const previous = tf, cameraTarget = camera(action);
     // Filters may change the carousel, but must never certify an idle fleet.
     const canRest = live() && !snapshot.panels.some(p => p.stale || ['working', 'sub_wait', 'rem_wait'].includes(state(p)) || urgent(p));
     // Keep auto-focus inside the current page. Fleet-wide alerts and idle
     // eligibility still reflect every agent, including those off screen.
     const size = pageSize();
     let visible = rows;
-    if (rows.length > size && zone === 'stage' && !pinned()) {
+    if (viewportState && sceneMode === 'scroll' && zone !== 'work') {
+      visible = rows.slice(viewportState.first, viewportState.last);
+    } else if (rows.length > size && zone === 'stage' && !pinned()) {
       const pages = Math.ceil(rows.length / size);
       page %= pages;
       if (!action && live() && !document.hidden && !overlay && !dialog && now() >= turnAt) {
@@ -693,6 +788,8 @@ export function createWall(context) {
       }
       visible = rows.slice(page * size, (page + 1) * size);
     }
+    if (cameraTarget) tf = { ...tf, panelKey: cameraTarget.panel_key };
+    // A newly selected seat can be just outside the previous view.
     const result = focus.updateFocus(tf, { now: now(), snapshot: { ...snapshot, panels: visible },
       sseConnected: canRest, action, overlayOpen: overlay || Boolean(dialog) });
     tf = lost && !action ? previous : result.state;
@@ -714,6 +811,7 @@ export function createWall(context) {
       else if (!page) pageDirection = 1;
       else if ((page + 1) * pageSize() >= rows.length) pageDirection = -1;
     }
+    if (zone === 'index' && !overflowing()) zone = 'stage';
     if (!rows.length && zone === 'stage') zone = 'top';
     if (pausedOnLoad && selected) {
       pausedOnLoad = false;
@@ -728,13 +826,16 @@ export function createWall(context) {
     clearTimeout(timer);
     if (rows.length <= pageSize() || pinned() || overlay || dialog || document.hidden || !live()) turnAt = Infinity;
     else if (!Number.isFinite(turnAt) || action) turnAt = now() + 20000;
-    const nextAt = Math.min(turnAt, result.nextAt);
+    const watchAttention = !pinned() && overflowing() && display.camera !== 'fixed' ?
+      Math.max(cameraHold, lastAttention + 60000, Math.min(...pendingAttention.values())) : Infinity;
+    const nextAt = Math.min(turnAt, result.nextAt, staged.deadline(), layoutChoice.deadline(), cameraAt,
+      watchAttention > now() ? watchAttention : Infinity);
     if (!document.hidden && !lost && Number.isFinite(nextAt)) {
       timer = setTimeout(() => refresh(), Math.max(1, Math.ceil(nextAt - now())));
     }
   }
 
-  function select(index, column = null) {
+  function select(index, column = null, center = false) {
     preferredX = column;
     held = null;
     if (!rows.length) {
@@ -744,6 +845,7 @@ export function createWall(context) {
       return;
     }
     zone = 'stage';
+    seekCenter = center;
     tab = 0;
     const target = rows[Math.min(rows.length - 1, Math.max(0, index))];
     refresh({ type: 'select', panelKey: target.panel_key });
@@ -754,14 +856,7 @@ export function createWall(context) {
   }
 
   function pageLayout(batch) {
-    const options = seats(batch);
-    if (batch.length === 4 || batch.length === 5) {
-      batch.forEach((p, i) => Object.assign(options[i], {
-        name: title(p), phase: options[i].plan ? associated(p).plan.active?.name : '',
-        role: role(p), group: captions.get(p)?.name, crewSize: context.board.companions(p).roles.length,
-      }));
-    }
-    return layout.wallLayout(options, window.innerWidth, window.innerHeight, display.layout);
+    return layout.wallLayout(seats(batch), window.innerWidth, window.innerHeight, zone === 'work' ? 'standard' : sceneMode);
   }
 
   function position() {
@@ -781,6 +876,15 @@ export function createWall(context) {
 
   function move(key, delta) {
     if (!selected) return select(0);
+    if (sceneMode === 'scroll') {
+      if (key === 'ArrowLeft' || key === 'ArrowRight') return select(at() + delta);
+      if (delta < 0) return controls();
+      if (overflowing()) {
+        indexFocus = sessionKey(selected);
+        zone = 'index';
+        return refresh({ type: 'pin' });
+      }
+    }
     const { widths, line, first, column } = position();
     const width = widths[line];
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
@@ -805,6 +909,7 @@ export function createWall(context) {
   }
 
   function turnPage(delta) {
+    if (overflowing()) return select(Math.max(0, at()) + delta * Math.max(1, scrollLimit() - 2), null, true);
     const first = (page + delta) * pageSize();
     if (first >= 0 && first < rows.length) select(first);
     else refresh({ type: 'activity' });
@@ -896,9 +1001,11 @@ export function createWall(context) {
       dim('↑ ↓  Move      ← →  Change      Back  Done'));
     const hints = {
       theme: 'Auto uses Day from 07:00 to 19:00 local time.',
-      layout: display.layout === 'scroll' ? 'Up to ' + scrollLimit() + ' per page. Use CH ± to turn.' :
-        display.layout === 'standard' ? 'Portraits for up to 24 agents per page.' : 'Auto fits the scene to the team and its tasks.',
+      layout: display.layout === 'scroll' ? 'Move across the workshop with ← →.' :
+        display.layout === 'standard' ? 'Portraits for up to 24 agents at a glance.' : 'Uses the full roster for larger teams.',
       light: 'Adjusts Fleet only. TV backlight stays unchanged.',
+      camera: display.camera === 'smart' ? 'Stays in place and brings sustained alerts into view.' :
+        display.camera === 'tour' ? 'Moves between views with time to read each one.' : 'Moves only when you navigate.',
     };
     displayRows.forEach(([name, label, options], i) => {
       const choices = div('woptions');
@@ -1005,7 +1112,7 @@ export function createWall(context) {
     if (quiet || dimmed) return select(Math.max(0, at()));
     if (key === 'Back') {
       if (zone === 'work') return leaveWork();
-      if (zone === 'idle') return select(at());
+      if (zone === 'idle' || zone === 'index') return select(at());
       if (idleReturn && (zone === 'stage' || !rows.length)) return leaveIdle();
       if (zone === 'paging' || zone === 'top' && selected && pinned()) return select(Math.max(0, at()));
       if (pinned()) return refresh({ type: 'back' });
@@ -1017,8 +1124,22 @@ export function createWall(context) {
     if (key === 'MediaPlayPause') return togglePause();
     if (zone === 'idle') {
       if (key === 'Enter') return showIdle();
-      if (key === 'ArrowUp') return select(at());
+      if (key === 'ArrowUp') {
+        if (!overflowing()) return select(at());
+        zone = 'index';
+        indexFocus = sessionKey(selected);
+        return refresh({ type: 'pin' });
+      }
       return;
+    }
+    if (zone === 'index') {
+      const index = rows.findIndex(p => sessionKey(p) === indexFocus);
+      if (key === 'Enter') return select(Math.max(0, index), null, true);
+      if (key === 'ArrowUp') return select(at());
+      if (key === 'ArrowDown') {
+        if (resting.length) zone = 'idle';
+      } else indexFocus = sessionKey(rows[Math.max(0, Math.min(rows.length - 1, index + delta))]);
+      return refresh({ type: 'pin' });
     }
     if (zone === 'top') {
       if (key === 'ArrowDown') return rows.length ? select(Math.max(0, at())) : work(4);
@@ -1062,17 +1183,22 @@ export function createWall(context) {
   }
 
   function mark(target) {
-    const prior = wall.querySelector('.wmat .ring');
-    if (prior !== target) prior?.classList.remove('ring');
-    if (target) target.classList.add('ring');
-    // Only an explicit selection moves a figure. Auto rotation stays still.
-    if (mural) {
-      const index = stations.findIndex(station => station.row === target);
-      if (mural.active !== index) {
-        mural.children[mural.active]?.classList.remove('lifted');
-        mural.children[index]?.classList.add('lifted');
-        mural.active = index;
+    if (previousTarget !== target) {
+      previousTarget?.classList.remove('ring');
+      target?.classList.add('ring');
+      previousTarget = target;
+    }
+    const lifted = target && zone === 'stage' ? figures.get(sessionKey(selected)) : null;
+    if (mural && mural.active !== lifted) {
+      if (mural.active) {
+        mural.active.figure.classList.remove('lifted');
+        delete mural.active.slot.dataset.lifted;
       }
+      if (lifted && mural.parentNode) {
+        lifted.figure.classList.add('lifted');
+        lifted.slot.dataset.lifted = 'true';
+      }
+      mural.active = lifted || null;
     }
     if (!overlay && !dialog && !document.hidden) {
       if (target && target !== document.activeElement) target.focus({ preventScroll: true });
@@ -1099,12 +1225,13 @@ export function createWall(context) {
         return item;
       }));
     }
+    const attention = snapshot.panels.some(p => urgent(p) && !p.stale);
     const text = auth ? 'Sign in required' : lost ? 'Offline' : !snapshot.panels.length && snapshot.bootstrapping ? 'Connecting' :
       !connected ? 'Reconnecting' : snapshot.stale ? 'Stale' : tf.paused ? 'Paused' : pinned() ? 'Pinned' :
-        tf.mode === 'auto_preempt' ? 'Attention' : 'Auto';
+        attention ? 'Attention' : 'Auto';
     if (mode.textContent !== text) {
       replace(mode, ico(!live() ? 'WifiOff' : tf.paused ? 'Pause' : 'Radio'), span('', text));
-      mode.className = 'wmode wflex w-' + (!live() || tf.mode === 'auto_preempt' ? 'warning' : pinned() ? 'accent' : 'good');
+      mode.className = 'wmode wflex w-' + (!live() || attention ? 'warning' : pinned() ? 'accent' : 'good');
     }
     const reachable = snapshot.hosts.filter(h => h.reachable && !h.stale).length;
     const total = snapshot.hosts.length;
@@ -1140,9 +1267,16 @@ export function createWall(context) {
     clock.textContent = time(Date.now()).slice(0, 5);
   }
 
+  function stageStatus(p) {
+    const observed = staged.display(p);
+    if (p.stale) return { state: 'stale', thinking: false, status: 'Stale', tone: 'warning' };
+    const [status, tone] = observed.thinking ? ['Thinking', 'accent'] :
+      observed.state === 'delegating' ? ['Delegating', 'good'] : states[observed.state] || ['Unknown', 'muted'];
+    return { ...observed, status, tone };
+  }
+
   function rowData(p, featured) {
     const meta = p.meta || {};
-    const [status, tone] = describe(p);
     const entry = associated(p);
     const owns = entry?.owner?.panel_key === p.panel_key;
     const crew = team(p, context);
@@ -1170,9 +1304,7 @@ export function createWall(context) {
       }
     }
     return { key: p.panel_key, name: title(p), persona: meta.persona, variant: p.portraitVariant, contextRows,
-      alerts, crew, state: p.stale ? 'stale' : state(p),
-      thinking: !p.stale && state(p) === 'working' && p.thinking === true,
-      status, tone, caption, grouping, role: role(p), subject: owns ? join(entry.name, entry.scope) : repo(p),
+      alerts, crew, ...stageStatus(p), caption, grouping, role: role(p), subject: owns ? join(entry.name, entry.scope) : repo(p),
       host: p.host_id, location: locationOf(p), branch: meta.branch, elapsed: age(p.age_sec), follows: !owns && entry?.owner && title(entry.owner),
       message: message || note || '—', note: message && note, linked, ctx, counts,
       metric: p.stale ? 'Last known' : alerts ? alerts + ' unread' : ctx,
@@ -1210,97 +1342,110 @@ export function createWall(context) {
       span('wflex wmeta', detail));
   }
 
-  function roster() {
-    const countPerPage = pageSize();
-    const start = page * countPerPage;
-    const wide = zone !== 'work';
-    const batch = rows.slice(start, start + countPerPage);
-    const layout = pageLayout(batch);
-    const featured = wide && layout.featured;
-    const roomy = wide && !featured && batch.length > 0 && layout.lines === 1;
-    const detailed = featured || roomy;
-    const narrow = featured && batch.length >= 4;
-    const items = batch.map(p => rowData(p, detailed));
-    const tray = wide && resting.length > 0;
-    const docked = tray && snapshot.hosts.length <= 2 && window.innerWidth > window.innerHeight;
-    mat.classList.toggle('wdocked', docked);
-    // Keep the scene and its neighbours mounted while a session reports new
-    // work. Only the current page is retained. A reused panel is a new seat.
-    const paging = rows.length > countPerPage;
-    const next = JSON.stringify([wide, featured, docked, layout, rows.length, resting.length, page, group, filter, host,
-      !batch.length && snapshot.bootstrapping, !wide && !paging && items.filter(item => item.state === 'working').length,
-      batch.map(p => [sessionKey(p), p.callsign, p.meta?.persona, p.persona, p.portraitId, p.portraitVariant, p.kind, p.human]),
-      tray && resting.slice(0, 8).map(p => [p.panel_key, title(p), p.meta?.persona, p.portraitVariant, repo(p)])]);
-    const reframe = next !== stageKey;
-    let heading;
-    if (reframe) {
-      stations.length = 0;
-      measuredScene = null;
-      stageKey = next;
-      const pageButton = (delta, disabled) => {
-        const btn = button('wpage', () => turnPage(delta), ico(delta > 0 ? 'ChevronRight' : 'ChevronLeft'));
-        btn.setAttribute('aria-label', delta > 0 ? 'Next page' : 'Previous page');
-        btn.disabled = disabled;
-        return btn;
-      };
-      const navigation = flex(pageButton(-1, !page), (page + 1) + ' / ' + Math.max(1, Math.ceil(rows.length / countPerPage)),
-        pageButton(1, start + countPerPage >= rows.length));
-      const summary = rows.length > countPerPage ? navigation : dim(items.filter(item => item.state === 'working').length + ' working');
-      heading = div('wstage-top wline', node('h2', '', 'Agents', dim('  ' + (rows.length + resting.length))), summary);
-      const lines = wide ? layout.lines : Math.max(items.length, 7);
-      stage.style.gridTemplateColumns = wide ? 'repeat(' + layout.tracks + ', minmax(0, 1fr))' : 'minmax(0, 1fr)';
-      const bands = layout.weights.map(w => 'minmax(0, ' + w + 'fr)').join(' ');
-      stage.style.gridTemplateRows = wide ? (paging ? '2em ' : '') + bands + (tray ? docked ? ' 2.66em' : ' 2.25em' : '') :
-        'var(--wheading) repeat(' + lines + ', minmax(0, 1fr))';
-      stage.dataset.lines = String(lines);
-      stage.dataset.size = String(batch.length);
-      stage.dataset.group = group;
-      stage.classList.toggle('wpaged', paging);
-      stage.classList.toggle('has-idle', tray);
-      stage.classList.toggle('wleaders', layout.leaders);
-      stage.classList.toggle('workshop', wide);
-      stage.dataset.motion = items.length > 12 ? 'crowd' : items.length > 4 ? 'team' : 'full';
-      stage.classList.toggle('wfeatured', featured);
-      stage.classList.toggle('wroomy', roomy);
-      stage.dataset.print = featured ? cast.composition(batch) : '';
-      stage.classList.toggle('wguild', stage.dataset.print === 'guild');
-      stage.classList.toggle('wtable', stage.dataset.print === 'atelier');
-      stage.classList.toggle('wsingle', featured && items.length === 1);
-      stage.classList.toggle('wsparse', wide && layout.lines === 2);
-      stage.classList.toggle('wcompact', wide && layout.columns >= 4);
-      stage.classList.toggle('wpacked', wide && layout.lines >= 4);
-      stage.classList.toggle('wcrowded', wide && layout.columns >= 5);
-      stage.classList.toggle('wdense', !wide && items.length === countPerPage);
-    }
-    const keys = items.map(item => JSON.stringify({ ...item, elapsed: Boolean(item.elapsed) }));
-    if (reframe || keys.some((key, i) => key !== stations[i].key)) {
-      measuredScene = null;
-      sceneObserver?.disconnect();
-      let band = 0, first = 0;
-      const nodes = items.map((item, local) => {
-        const i = start + local;
-        if (local >= first + layout.widths[band]) first += layout.widths[band++];
-        const previous = stations[local];
-        if (previous?.key === keys[local]) return previous.row;
-        const name = span('wstrong wcut', item.name);
-        const badge = wide && group === 'urgency' && item.caption === item.status && item.grouping && context.ui?.groupCaption;
-        const glyph = stateGlyph(item.state, item.thinking, item.persona);
-        const state = span('wstate w-' + item.tone, !featured && ico(glyph), badge ?
-          badge(item.caption, item.grouping.size, item.grouping.id, 'group-state') : item.status);
-        const seal = featured && span('wseal w-' + item.tone, ico(glyph));
-        if (seal) seal.title = item.status;
-        const art = featured ? null : avatar(rows[i], wide ? 'hero' : 'large');
-        const mail = wide && item.alerts ? span('station-mail', ico('Mail'), number(item.alerts)) : null;
-        if (mail) mail.setAttribute('aria-label', number(item.alerts) + ' unread');
-        const crew = wide && item.crew.roles.length ? span('wcompanions', item.crew.roles
-          .slice(0, featured && !narrow ? 4 : layout.columns > 4 ? 2 : 3).map(r => avatar(r, 'child', 'portrait'))) : null;
-        if (crew) {
-          crew.title = item.crew.text;
-          crew.setAttribute('aria-label', crew.title);
+  function part(record, name, values, build) {
+    const key = JSON.stringify(values);
+    let current = record.parts.get(name);
+    if (current?.key === key) return current.node;
+    const next = build();
+    if (current?.node && next && current.node.parentNode) current.node.replaceWith(next);
+    current = { key, node: next };
+    record.parts.set(name, current);
+    return next;
+  }
+
+  function positionIdentity(p) {
+    return [p.callsign, p.meta?.persona, p.persona, p.portraitId, p.portraitVariant, p.kind, p.human];
+  }
+
+  function stationFor(p, item, geometry) {
+    const key = sessionKey(p);
+    let record = cards.get(key);
+    if (!record) {
+      const row = button('wrow', event => {
+        if (suppressClickUntil > now()) return;
+        const index = rows.findIndex(panel => sessionKey(panel) === key);
+        if (index === -1) return;
+        if (event?.target?.closest('.wlinework')) {
+          selected = rows[index];
+          held = null;
+          return work(associated(selected) ? 0 : 1);
         }
+        if (index === at() && zone === 'stage') command('Enter');
+        else select(index);
+      });
+      record = { row, key, parts: new Map(), pilot: span('station-pilot'),
+        bookmark: span('wbookmark', ico('Send')) };
+      record.agent = span('wagent wflex', record.pilot);
+      cards.set(key, record);
+    }
+    const { row, pilot } = record;
+    const { wide, featured, roomy, detailed, narrow, columns, width, band, first, weight, packed, spanCount, shift } = geometry;
+    const tight = weight < .26;
+    if (record.wide !== wide) {
+      record.wide = wide;
+      for (const name of ['name', 'status', 'compact', 'identity']) record.parts.delete(name);
+    }
+    const styleKey = JSON.stringify([geometry, item.state, item.thinking, item.name.length, item.crew.count > 0,
+      Boolean(item.plan), (item.plan?.current?.length || 0) > 24]);
+    if (record.styleKey !== styleKey) {
+      record.styleKey = styleKey;
+      const oldWide = row.classList.contains('wstation');
+      if (oldWide !== wide || !row.classList.contains('wflex') && !wide) {
+        row.classList.toggle('wflex', !wide);
+        row.classList.toggle('wstation', wide);
+        row.classList.toggle('station', wide);
+      }
+      row.dataset.panelKey = item.key;
+      row.dataset.state = item.state;
+      row.style.gridColumn = wide ? 'span ' + spanCount : '';
+      if (shift != null) row.style.setProperty('--seat-shift', shift);
+      row.dataset.band = String(band);
+      row.dataset.width = String(width);
+      for (const [name, flag] of [
+        ['first', first], ['plan-owner', Boolean(item.plan)], ['wshort', weight < .37],
+        ['wmedium', weight >= .30 && weight < .37], ['wlong', item.name.length > (width === 5 ? 6 : 9)],
+        ['wcompact-name', item.name.length > 13], ['wlong-phase', (item.plan?.current?.length || 0) > 24],
+        ['wtight', tight], ['wmini', weight < .218], ['wthinking', item.thinking], ['wdelegating', item.crew.count > 0],
+      ]) row.classList.toggle(name, wide && flag);
+    }
+    const glyph = stateGlyph(item.state, item.thinking, item.persona);
+    const badge = wide && group === 'urgency' && item.caption === item.status && item.grouping && context.ui?.groupCaption;
+    const stateNode = part(record, 'status', [glyph, featured, item.status, item.tone, badge && item.grouping], () =>
+      span('wstate w-' + item.tone, featured ? null : ico(glyph),
+        badge ? badge(item.caption, item.grouping.size, item.grouping.id, 'group-state') : item.status));
+    const art = part(record, 'portrait', [featured, wide, positionIdentity(p)], () => featured ? null : avatar(p, wide ? 'hero' : 'large'));
+    if (art?.dataset) {
+      const pose = item.thinking ? 'think' : item.state;
+      if (art.dataset.pose !== pose) art.dataset.pose = pose;
+    }
+    const name = part(record, 'name', item.name, () => span('wstrong wcut', item.name));
+    let result;
+    if (!wide) {
+      const info = part(record, 'compact', [item.name, item.status, item.tone, item.caption, item.subject, item.metric], () =>
+        span('wfill', span('wline', name, stateNode), span('wline wsub',
+          span('wcut', join(item.caption, item.subject)), span('wnumber', item.metric))));
+      result = [art, info];
+    } else {
+      const mail = part(record, 'mail', item.alerts, () => {
+        if (!item.alerts) return null;
+        const mark = span('station-mail', ico('Mail'), number(item.alerts));
+        mark.setAttribute('aria-label', number(item.alerts) + ' unread');
+        return mark;
+      });
+      const limit = featured && !narrow ? 4 : columns > 4 ? 2 : 3;
+      const crew = crewBadge(record, item.crew, limit);
+      const seal = part(record, 'seal', [featured, glyph, item.tone, item.status], () => {
+        if (!featured) return null;
+        const mark = span('wseal w-' + item.tone, ico(glyph));
+        mark.title = item.status;
+        return mark;
+      });
+      reconcile(pilot, [art, mail, crew, seal].filter(Boolean));
+      const identity = part(record, 'identity', [featured, narrow, detailed, tight, group, item.grouping,
+        item.name, item.role, item.status, item.tone, item.caption, item.ctx, item.subject, item.follows,
+        Boolean(item.plan), tight && item.crew], () => {
         const tag = badge ? span('wcut wsub', item.role) : item.grouping && context.ui?.groupCaption ?
           context.ui.groupCaption(item.caption, item.grouping.size, item.grouping.id, 'wsub') : span('wcut wsub', item.caption);
-        const tight = layout.weights[band] < .26;
         const role = item.grouping && group !== 'persona' && !badge && item.caption !== item.role ?
           span('wrole wcut', item.role) : null;
         let side = !detailed && !item.plan && group !== 'mission' ? span('wrepo wcut', item.subject) : null;
@@ -1309,117 +1454,373 @@ export function createWall(context) {
           side.title = item.crew.text;
           side.setAttribute('aria-label', side.title);
         }
-        const owner = !detailed && item.follows && span('wowner wflex', symbol(ico, 'CornerDownRight', 'Following '), span('wcut', item.follows));
-        // Each line has its own width budget. Long group captions and owner
-        // names may shorten, but must never squeeze a callsign on another line.
-        const identity = featured ? span('wagent-label', name, tag, state, role,
-          !narrow && item.ctx && span('wctx wflex', symbol(ico, 'Gauge', 'CTX'), item.ctx)) :
-          span('wagent-label', line(name, side), line(tag, role), line(state, owner));
-        const body = wide ? [
-          span('wbookmark', ico('Send')),
-          span('wagent wflex', span('station-pilot', art, mail, crew, seal), identity),
-          agentWork(item, detailed, layout.lines >= 4),
-          detailed ? span('wcontext', ...item.contextRows.map(([icon, value]) =>
-            span(icon === 'Network' ? 'wflex wteam-label' : icon === 'CircleDot' ? 'wflex wintent' : 'wflex',
-              ico(icon), span('wcut', icon === 'Network' ? value.replace(/^Larva /, '') :
-              markdown.renderMarkdownInline(value)))), metricsFor(item, true, narrow || roomy)) : null,
-          !detailed && !tight && item.crew.count ? span('wcrew wflex', ico('Network'), span('wcut', item.crew.text.replace(/^Larva /, ''))) : null,
-          !detailed && metricsFor(item, false, false),
-        ] : [art, span('wfill', span('wline', name, state), span('wline wsub',
-          span('wcut', join(item.caption, item.subject)), span('wnumber', item.metric)))];
-        const card = button('wrow ' + (wide ? 'wstation station' : 'wflex'), event => {
-          if (event?.target?.closest('.wlinework')) {
-            selected = rows[i];
-            held = null;
-            return work(associated(selected) ? 0 : 1);
-          }
-          if (i === at() && zone === 'stage') command('Enter');
-          else select(i);
-        }, ...body);
-        if (wide) {
-          card.dataset.panelKey = item.key;
-          card.dataset.state = item.state;
-          card.style.gridColumn = 'span ' + layout.spans[local];
-          card.dataset.band = String(band);
-          card.dataset.width = String(layout.widths[band]);
-          card.classList.toggle('first', first === local);
-          card.classList.toggle('plan-owner', Boolean(item.plan));
-          card.classList.toggle('wshort', layout.weights[band] < .37);
-          card.classList.toggle('wmedium', layout.weights[band] >= .30 && layout.weights[band] < .37);
-          card.classList.toggle('wlong', item.name.length > (layout.widths[band] === 5 ? 6 : 9));
-          card.classList.toggle('wcompact-name', item.name.length > 13);
-          card.classList.toggle('wlong-phase', (item.plan?.current?.length || 0) > 24);
-          card.classList.toggle('wtight', tight);
-          card.classList.toggle('wmini', layout.weights[band] < .218);
-          card.classList.toggle('wthinking', item.thinking);
-          card.classList.toggle('wdelegating', item.crew.count > 0);
-          card.title = join(item.name, item.caption, item.status, item.subject, item.plan?.current || item.message,
-            item.plan?.next, item.plan?.finished, item.crew.text, item.ctx, item.alerts ? item.alerts + ' unread' : '');
-        }
-        previous?.row.replaceWith(card);
-        stations[local] = { key: keys[local], row: card, elapsed: card.querySelector('.wage'), alerts: item.alerts };
-        return card;
+        const owner = !detailed && item.follows ?
+          span('wowner wflex', symbol(ico, 'CornerDownRight', 'Following '), span('wcut', item.follows)) : null;
+        const ctx = !narrow && item.ctx ? span('wctx wflex', symbol(ico, 'Gauge', 'CTX'), item.ctx) : null;
+        return span('wagent-label', featured ? [name, tag, stateNode, role, ctx] :
+          [line(name, side), line(tag, role), line(stateNode, owner)]);
       });
-      if (!items.length) nodes.push(div('wempty', snapshot.bootstrapping ? 'Connecting to Fleet…' :
-        host !== '' || filter !== 'all' ? 'No agents match. Change Show or Host above.' : 'No agents reported.'));
-      if (reframe && tray) {
-        const preview = resting.slice(0, 8);
-        const trayButton = button('widle wflex', showIdle, ico('Moon'), 'Idle ' + resting.length,
-          preview.map(p => {
-            const occupant = span('idle-agent wflex', avatar(p, 'tiny', 'sleep'),
-              preview.length <= 5 ? span('wcut', title(p)) : null);
-            occupant.title = join(title(p), role(p), repo(p));
-            return occupant;
-          }),
-          resting.length > preview.length ? dim('+' + (resting.length - preview.length)) : null, ico('ChevronRight'));
-        trayButton.setAttribute('aria-label', 'Show ' + resting.length + ' idle agents');
-        nodes.push(trayButton);
+      reconcile(record.agent, [pilot, identity]);
+      const work = part(record, 'work',
+        [detailed, packed, item.subject, item.plan, item.message, item.linked, item.note, item.follows, item.contextRows.length],
+        () => agentWork(item, detailed, packed));
+      const contextLines = part(record, 'notes', [detailed, item.contextRows], () => detailed ?
+        span('wcontext', ...item.contextRows.map(([icon, value]) =>
+          span(icon === 'Network' ? 'wflex wteam-label' : icon === 'CircleDot' ? 'wflex wintent' : 'wflex',
+            ico(icon), span('wcut', icon === 'Network' ? value.replace(/^Larva /, '') :
+              markdown.renderMarkdownInline(value))))) : null);
+      const metrics = part(record, 'metrics', [detailed, narrow || roomy, item.host, item.location, item.branch,
+        item.ctx, item.counts.filter(metric => metric[1] !== 'Larva'), Boolean(item.elapsed)], () =>
+        metricsFor(item, detailed, narrow || roomy));
+      if (contextLines) {
+        if (metrics.parentNode !== contextLines) contextLines.append(metrics);
       }
-      if (reframe) {
-        // The picture spans all seats. The buttons still own the hit areas,
-        // mail anchors and accessible names, even when shoulders overlap.
-        const print = stage.dataset.print;
-        mural = featured ? div('wmural', batch.map((p, i) => {
-          const index = cast.framePortrait(p);
-          const facing = !print && cast.facingInward(index, i, batch.length);
-          const figure = span(facing ? 'wfigure turned' : 'wfigure', avatar(p, 'hero', 'portrait'));
-          if (print === 'atelier') cast.placeArtisan(figure, index, i, batch.length);
-          return figure;
-        })) : null;
-        if (mural) {
-          mural.setAttribute('aria-hidden', 'true');
-          if (!print) mural.append(cast.engraving('west'), cast.engraving('east'));
-        }
-        replace(stage, !wide || paging ? heading : null, mural, ...nodes);
+      const crewLine = part(record, 'crew line', [detailed, tight, item.crew.text], () =>
+        !detailed && !tight && item.crew.count ?
+          span('wcrew wflex', ico('Network'), span('wcut', item.crew.text.replace(/^Larva /, ''))) : null);
+      result = [record.bookmark, record.agent, work, contextLines, crewLine, !detailed && metrics];
+      const text = join(item.name, item.caption, item.status, item.subject, item.plan?.current || item.message,
+        item.plan?.next, item.plan?.finished, item.crew.text, item.ctx, item.alerts ? item.alerts + ' unread' : '');
+      if (row.title !== text) row.title = text;
+      const elapsed = metrics.querySelector('.wage');
+      if (elapsed && elapsed.title !== 'Age ' + item.elapsed) {
+        elapsed.title = 'Age ' + item.elapsed;
+        elapsed.setAttribute('aria-label', elapsed.title);
+        textOf(elapsed.querySelector('.wcut'), item.elapsed);
       }
-      if (featured && sceneObserver) {
-        for (const { row } of stations) {
-          sceneObserver.observe(row);
-          for (const part of row.querySelectorAll('.wagent-label, .wlinework, .wcontext')) sceneObserver.observe(part);
-        }
+      if (featured) observeStation(record, [row, identity, work, contextLines].filter(Boolean));
+    }
+    if (!featured) observeStation(record, []);
+    reconcile(row, result.filter(Boolean));
+    record.alerts = item.alerts;
+    return record;
+  }
+
+  function crewBadge(record, crew, limit) {
+    if (!crew.count) return null;
+    const signature = JSON.stringify([crew, limit]);
+    if (!record.crew) record.crew = { node: span('wcompanions'), portraits: new Map(), count: span('wcrew-overflow') };
+    const badge = record.crew;
+    if (signature !== badge.signature) {
+      badge.signature = signature;
+      const portraits = new Map();
+      for (const role of crew.roles.slice(0, limit)) {
+        const name = role.persona;
+        portraits.set(name, badge.portraits.get(name) || avatar(role, 'child', 'portrait'));
+      }
+      badge.portraits = portraits;
+      textOf(badge.count, crew.count);
+      reconcile(badge.node, [...portraits.values(), badge.count]);
+      badge.node.title = crew.text;
+      badge.node.setAttribute('aria-label', crew.text);
+    }
+    return badge.node;
+  }
+
+  function figureFor(p, index, count, print, moving) {
+    const key = sessionKey(p);
+    let record = figures.get(key);
+    const identity = JSON.stringify(positionIdentity(p));
+    if (!record || record.identity !== identity) {
+      const figure = span('wfigure', avatar(p, 'hero', 'portrait'));
+      record = { identity, figure, slot: span('wscroll-seat'), home: index };
+      figures.set(key, record);
+    }
+    const { figure, slot } = record;
+    const pose = (moving ? 'scroll' : print) + '/' + (moving ? record.home : index) + '/' + (moving ? 0 : count);
+    if (record.pose !== pose) {
+      record.pose = pose;
+      figure.classList.remove('turned');
+      delete figure.dataset.artist;
+      // Faces stay oriented to their original side when the camera moves.
+      const castIndex = cast.framePortrait(p);
+      const artisan = print === 'atelier' && !p.human && p.kind !== 'shell' &&
+        cast.placeArtisan(figure, castIndex, moving ? record.home : index, count);
+      if (!artisan && (moving || !print)) figure.classList.toggle('turned', cast.facingInward(castIndex, moving ? record.home : index, count));
+    }
+    if (record.stale !== Boolean(p.stale)) {
+      record.stale = Boolean(p.stale);
+      figure.classList.toggle('stale', record.stale);
+    }
+    if (!moving) return figure;
+    if (figure.parentNode !== slot) slot.append(figure);
+    slot.style.setProperty('--seat-shift', index - viewportState.offset);
+    return slot;
+  }
+
+  function trayFor(show) {
+    if (!show) return null;
+    const preview = resting.slice(0, 8);
+    const key = JSON.stringify([resting.length, preview.map(p => [sessionKey(p), positionIdentity(p), title(p), repo(p)])]);
+    if (key === restingKey) return trayButton;
+    restingKey = key;
+    if (!trayButton) trayButton = button('widle wflex', showIdle);
+    replace(trayButton, ico('Moon'), span('', 'Idle ' + resting.length), ...preview.map(p => {
+      const face = span('idle-agent wflex', avatar(p, 'tiny', 'sleep'), preview.length <= 5 ? span('wcut', title(p)) : null);
+      face.title = join(title(p), role(p), repo(p));
+      return face;
+    }), resting.length > preview.length ? dim('+' + (resting.length - preview.length)) : null, ico('ChevronRight'));
+    trayButton.setAttribute('aria-label', 'Show ' + resting.length + ' idle agents');
+    return trayButton;
+  }
+
+  function scrollIndex() {
+    const peers = new Set();
+    if (!omitted(snapshot, 'cito') && selected && !focus.isCitoUncertain(snapshot.cito)) {
+      const all = new Set(rows.map(p => p.panel_key));
+      for (const route of context.network.workshopLinks?.(snapshot.cito, all, selected.panel_key) || []) {
+        if (route.focused) peers.add(route.a === selected.panel_key ? route.b : route.a);
+      }
+    }
+    const children = rows.map((p, index) => {
+      const key = sessionKey(p);
+      let seat = indexSeats.get(key);
+      if (!seat) {
+        const selectSeat = () => select(rows.findIndex(panel => sessionKey(panel) === key), null, true);
+        seat = { row: button('windex-seat', selectSeat), parts: new Map() };
+        indexSeats.set(key, seat);
+      }
+      const { row } = seat;
+      const status = stageStatus(p);
+      const glyph = stateGlyph(status.state, status.thinking, p.meta?.persona);
+      const entry = associated(p);
+      const project = entry?.owner === p ? entry : null;
+      const active = project?.plan.active;
+      const running = project?.parallel || [];
+      const hasProgress = active?.total > 0;
+      const percent = hasProgress ? Math.max(0, Math.min(100, 100 * (active.done || 0) / active.total)) : 0;
+      const alerts = unread(p);
+      const linked = peers.has(p.panel_key);
+      const label = join(title(p), status.status, project?.name || repo(p), active && phaseTitle(active),
+        active && phaseCount(active), ...running.map(phase => join(phaseTitle(phase), phaseCount(phase))),
+        alerts ? count(alerts, 'unread message') : '', linked ? 'Cito route with ' + title(selected) : '');
+      if (row.title !== label) {
+        row.title = label;
+        row.setAttribute('aria-label', label);
+      }
+      const inView = index >= viewportState.first && index < viewportState.last;
+      const pressed = inView && p === selected;
+      if (row.dataset.inView !== String(inView)) row.dataset.inView = String(inView);
+      if (row.dataset.state !== status.state) row.dataset.state = status.state;
+      if (seat.pressed !== pressed) {
+        row.setAttribute('aria-pressed', String(pressed));
+        seat.pressed = pressed;
+      }
+      row.tabIndex = -1;
+      const face = part(seat, 'face', positionIdentity(p), () => avatar(p, 'tiny', 'portrait'));
+      const seal = part(seat, 'seal', [glyph, status.tone], () => span('windex-state w-' + status.tone, ico(glyph)));
+      const caption = part(seat, 'caption', title(p), () => span('windex-name wcut', title(p)));
+      const mail = part(seat, 'mail', Boolean(alerts), () => alerts ? span('windex-signal', ico('Mail')) : null);
+      const link = part(seat, 'route', linked, () => linked ? span('windex-link', ico('Workflow')) : null);
+      const meter = part(seat, 'progress', [Boolean(active || project?.plan.complete), percent], () => {
+        if (!active && !project?.plan.complete) return null;
+        const fill = node('i', '');
+        fill.style.width = (project?.plan.complete ? 100 : percent) + '%';
+        return span('windex-progress', fill);
+      });
+      reconcile(row, [face, caption, seal, mail, link, meter].filter(Boolean));
+      return row;
+    });
+    if (zone === 'index' && !rows.some(p => sessionKey(p) === indexFocus)) indexFocus = sessionKey(selected) || sessionKey(rows[0]);
+    if (!indexRail.pan) indexRail.pan = [-1, 1].map(delta => {
+      const control = button('wscroll-pan', () => turnPage(delta), ico(delta < 0 ? 'ChevronLeft' : 'ChevronRight'));
+      control.setAttribute('aria-label', delta < 0 ? 'Pan left' : 'Pan right');
+      return control;
+    });
+    const [left, right] = indexRail.pan;
+    left.disabled = viewportState.first === 0;
+    right.disabled = viewportState.last === rows.length;
+    reconcile(indexRail, [left, ...children, right]);
+    return indexRail;
+  }
+
+  function animateLayout(before, activeNodes, featured, figuresOnly = false) {
+    if (!before || !before.size) return;
+    for (const node of activeNodes) node.reflowAnimation?.cancel();
+    const after = new Map(activeNodes.map(node => [node, node.getBoundingClientRect()]));
+    for (const [node, to] of after) {
+      const from = before.get(node);
+      if (!from || !Number.isFinite(from.left) || !Number.isFinite(to.left)) continue;
+      const x = from.left - to.left, y = from.top - to.top;
+      if (Math.abs(x) < 1 && Math.abs(y) < 1) continue;
+      const transform = figuresOnly ? getComputedStyle(node).transform : 'none';
+      const rest = transform && transform !== 'none' ? ' ' + transform : '';
+      node.reflowAnimation = node.animate?.([{ transform: 'translate(' + x + 'px,' + y + 'px)' + rest }, { transform: transform || 'none' }],
+        { duration: 340, easing: 'cubic-bezier(.2,.68,.22,1)' });
+      if (node.reflowAnimation) sceneMotionUntil = now() + 350;
+    }
+    if (featured || figuresOnly) return;
+    for (const [node, from] of before) {
+      if (after.has(node) || !node.animate || !node.cloneNode || !from.width || stage.querySelector('.wdeparture')) continue;
+      const base = stage.getBoundingClientRect();
+      const exit = node.cloneNode(true);
+      exit.classList.remove('station', 'ring', 'chosen');
+      exit.classList.add('wdeparture');
+      exit.setAttribute('aria-hidden', 'true');
+      exit.disabled = true;
+      exit.tabIndex = -1;
+      Object.assign(exit.style, { position: 'absolute', pointerEvents: 'none', left: from.left - base.left + 'px',
+        top: from.top - base.top + 'px', width: from.width + 'px', height: from.height + 'px', zIndex: '4' });
+      stage.append(exit);
+      const animation = exit.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(.45em)' }],
+        { duration: 180, fill: 'both', easing: 'ease-out' });
+      animation.onfinish = () => exit.remove();
+      animation.oncancel = animation.onfinish;
+    }
+  }
+
+  function roster() {
+    const countPerPage = pageSize();
+    const start = page * countPerPage;
+    const wide = zone !== 'work';
+    const batch = rows.slice(start, start + countPerPage);
+    const metrics = pageLayout(batch);
+    const featured = wide && metrics.featured;
+    const roomy = wide && !featured && batch.length > 0 && metrics.lines === 1;
+    const detailed = featured || roomy;
+    const narrow = featured && metrics.columns >= 4;
+    const paging = rows.length > countPerPage;
+    const tray = wide && resting.length > 0;
+    const docked = tray && snapshot.hosts.length <= 2 && window.innerWidth > window.innerHeight;
+    mat.classList.toggle('wdocked', docked);
+    const overflow = featured && overflowing();
+    scrollScene = featured && (overflow || scrollScene && batch.length === scrollLimit());
+    const first = scrollScene ? viewportState.start : 0;
+    const last = scrollScene ? viewportState.end : batch.length;
+    const windowed = batch.slice(first, last);
+    const print = featured ? scrollScene ? 'atelier' : cast.composition(batch) : '';
+    const weights = metrics.weights.map(w => 'minmax(0, ' + w + 'fr)').join(' ');
+    const lines = wide ? metrics.lines : Math.max(batch.length, 7);
+    const next = JSON.stringify([wide, featured, scrollScene, overflow, docked, weights, tray, paging, page, group, print,
+      metrics.widths, windowed.map(sessionKey), viewportState?.offset, batch.length, !batch.length && snapshot.bootstrapping]);
+    const reframe = next !== stageKey;
+    const moving = reframe && wide && stageKey && !scrollScene && !media.matches && !wall.classList.contains('paused') && batch.length <= 12;
+    const before = moving ? new Map(stations.map(record => [record.row, record.row.getBoundingClientRect()])) : null;
+    const beforeFigures = moving && featured && mural ? new Map(Array.from(figures.values())
+      .filter(art => art.figure.parentNode === mural).map(art => [art.figure, art.figure.getBoundingClientRect()])) : null;
+    const oldSeatKeys = new Set(stations.map(record => record.key));
+    if (reframe) {
+      measuredScene = null;
+      stageKey = next;
+      stage.style.gridTemplateColumns = wide && !scrollScene ? 'repeat(' + metrics.tracks + ', minmax(0, 1fr))' : 'minmax(0, 1fr)';
+      stage.style.gridTemplateRows = wide ? (paging ? '2em ' : '') + weights + (overflow ? ' 2.65em' : '') +
+        (tray ? docked ? ' 2.66em' : ' 2.25em' : '') : 'var(--wheading) repeat(' + lines + ', minmax(0, 1fr))';
+      stage.dataset.lines = String(lines);
+      stage.dataset.size = String(metrics.columns);
+      stage.dataset.group = group;
+      stage.dataset.motion = windowed.length > 12 ? 'crowd' : windowed.length > 4 ? 'team' : 'full';
+      stage.dataset.print = print;
+      for (const [name, flag] of [
+        ['wpaged', paging], ['has-idle', tray], ['wleaders', metrics.leaders], ['workshop', wide],
+        ['wfeatured', featured], ['wroomy', roomy], ['wguild', print === 'guild'], ['wtable', print === 'atelier'],
+        ['wsingle', featured && batch.length === 1], ['wsparse', wide && metrics.lines === 2], ['wcompact', wide && metrics.columns >= 4],
+        ['wpacked', wide && metrics.lines >= 4], ['wcrowded', wide && metrics.columns >= 5], ['wdense', !wide && batch.length === countPerPage],
+        ['wscroll-scene', scrollScene],
+      ]) stage.classList.toggle(name, Boolean(flag));
+    }
+    if (scrollScene) {
+      stage.style.setProperty('--scroll-columns', metrics.columns);
+      stage.style.setProperty('--scroll-progress', viewportState.progress);
+      stage.dataset.scrollLeft = String(viewportState.first > 0);
+      stage.dataset.scrollRight = String(viewportState.last < rows.length);
+      if (reframe && oldSeatKeys.size && viewport.animate && !media.matches && !wall.classList.contains('paused') && stage.dataset.scrollJump !== 'true') {
+        sceneMotionUntil = now() + 350;
       }
     }
     const selectedIndex = at();
-    let active;
-    stations.forEach((station, i) => {
-      const { row, elapsed } = station;
-      if (mural && station.stale !== Boolean(batch[i].stale)) {
-        station.stale = Boolean(batch[i].stale);
-        mural.children[i].classList.toggle('stale', station.stale);
+    let active, band = 0, bandStart = 0;
+    stations = windowed.map((p, index) => {
+      const local = index + first;
+      if (!featured) while (local >= bandStart + metrics.widths[band] && band < metrics.lines - 1) bandStart += metrics.widths[band++];
+      const geometry = { wide, featured, roomy, detailed, narrow, columns: metrics.columns,
+        width: metrics.widths[band], band, first: scrollScene ? local === viewportState.first : local === bandStart,
+        weight: metrics.weights[band], packed: metrics.lines >= 4, spanCount: metrics.spans[local],
+        shift: scrollScene ? local - viewportState.offset : null };
+      const record = stationFor(p, rowData(p, detailed), geometry);
+      const pressed = start + local === selectedIndex;
+      if (pressed !== record.pressed) {
+        record.row.classList.toggle('chosen', pressed);
+        record.row.setAttribute('aria-pressed', String(pressed));
+        record.pressed = pressed;
       }
-      if (elapsed && elapsed.title !== 'Age ' + items[i].elapsed) {
-        elapsed.title = 'Age ' + items[i].elapsed;
-        elapsed.setAttribute('aria-label', elapsed.title);
-        elapsed.querySelector('.wcut').textContent = items[i].elapsed;
+      const inView = !scrollScene || local >= viewportState.first && local < viewportState.last;
+      record.row.tabIndex = inView ? 0 : -1;
+      if (scrollScene) {
+        if (record.row.dataset.inView !== String(inView)) {
+          record.row.dataset.inView = String(inView);
+          record.row.setAttribute('aria-hidden', String(!inView));
+        }
+      } else if (record.row.dataset.inView != null) {
+        delete record.row.dataset.inView;
+        record.row.removeAttribute('aria-hidden');
       }
-      const pressed = start + i === selectedIndex;
-      if (pressed !== station.pressed) {
-        row.classList.toggle('chosen', pressed);
-        row.setAttribute('aria-pressed', String(pressed));
-        station.pressed = pressed;
-      }
-      if (pressed) active = row;
+      if (pressed && inView) active = record.row;
+      return record;
     });
+    if (!mural && featured) {
+      mural = div('wmural');
+      mural.setAttribute('aria-hidden', 'true');
+    }
+    if (mural) mural.classList.toggle('wscroll-mural', scrollScene);
+    const painting = featured ? windowed.map((p, i) => figureFor(p, i + first, batch.length, print, scrollScene)) : [];
+    if (featured && !print && !scrollScene) {
+      mural.engraving = mural.engraving || [cast.engraving('west'), cast.engraving('east')];
+      painting.push(...mural.engraving);
+    }
+    if (featured) reconcile(mural, painting);
+    const panes = stations.map(record => record.row);
+    let header = null;
+    if (!wide || paging) {
+      const key = JSON.stringify([page, paging, batch.length, rows.length, resting.length]);
+      if (heading?.key !== key) {
+        const pageButton = (delta, disabled) => {
+          const btn = button('wpage', () => turnPage(delta), ico(delta > 0 ? 'ChevronRight' : 'ChevronLeft'));
+          btn.setAttribute('aria-label', delta > 0 ? 'Next page' : 'Previous page');
+          btn.disabled = disabled;
+          return btn;
+        };
+        const navigation = flex(pageButton(-1, !page), (page + 1) + ' / ' + Math.max(1, Math.ceil(rows.length / countPerPage)),
+          pageButton(1, start + countPerPage >= rows.length));
+        heading = { key, working: dim('') };
+        heading.node = div('wstage-top wline', node('h2', '', 'Agents', dim('  ' + (rows.length + resting.length))),
+          paging ? navigation : heading.working);
+      }
+      if (!paging) textOf(heading.working, batch.filter(p => state(p) === 'working').length + ' working');
+      header = heading.node;
+    }
+    if (!batch.length) {
+      empty = empty || div('wempty');
+      textOf(empty, snapshot.bootstrapping ? 'Connecting to Fleet…' :
+        host !== '' || filter !== 'all' ? 'No agents match. Change Show or Host above.' : 'No agents reported.');
+      panes.push(empty);
+    }
+    const previousLines = stage.querySelector('.workshop-lines');
+    const paintLayer = featured ? [mural] : [];
+    if (scrollScene) reconcile(viewport, [...paintLayer, ...panes, previousLines].filter(Boolean));
+    reconcile(stage, [header, ...(scrollScene ? [viewport] : [...paintLayer, ...panes]), overflow && scrollIndex(),
+      trayFor(tray), !scrollScene && previousLines].filter(Boolean));
+    if (reframe) {
+      animateLayout(before, panes, featured);
+      if (beforeFigures?.size) animateLayout(beforeFigures, painting.filter(art => art.classList.contains('wfigure')), true, true);
+      if (!media.matches && !wall.classList.contains('paused') && oldSeatKeys.size && windowed.length <= 12) {
+        const priorKeys = previousSeatKeys || oldSeatKeys;
+        for (const record of stations) {
+          if (priorKeys.has(record.key)) continue;
+          const entrance = featured ? figures.get(record.key)?.figure : record.pilot;
+          entrance?.animate?.([{ opacity: .2, transform: 'translateY(.65em)' }, { opacity: 1, transform: 'none' }],
+            { duration: 370, easing: 'cubic-bezier(.17,.72,.25,1)' });
+        }
+      }
+    }
+    previousSeatKeys = new Set(rows.map(sessionKey));
+    const liveKeys = new Set([...snapshot.panels, ...rows].map(sessionKey));
+    const mounted = new Set(stations.map(record => record.key));
+    for (const [key, record] of cards) if (!mounted.has(key)) {
+      observeStation(record, []);
+      if (!liveKeys.has(key) || scrollScene) cards.delete(key);
+    }
+    for (const key of figures.keys()) if (!liveKeys.has(key) || scrollScene && !mounted.has(key)) figures.delete(key);
+    for (const key of indexSeats.keys()) if (!liveKeys.has(key)) indexSeats.delete(key);
     return active;
   }
 
@@ -1476,16 +1877,32 @@ export function createWall(context) {
 
   // TV engines can underreport scroll overflow. Measure the natural text
   // boxes and resize only the shared painting to avoid a feedback loop.
-  let measuredScene, sceneRoom;
-  const sceneObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
-    if (destroyed || quiet || !mural) return;
-    const previous = sceneRoom;
+  let measuredScene, sceneRoom, fitFrame, roomTimer;
+  const sceneObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(queueFit) : null;
+
+  function observeStation(record, elements) {
+    if (!sceneObserver) return;
+    const before = record.observed || [];
+    const previous = new Set(before);
+    const current = new Set(elements);
+    for (const element of before) if (!current.has(element)) sceneObserver.unobserve(element);
+    for (const element of elements) if (!previous.has(element)) sceneObserver.observe(element);
+    record.observed = elements;
+  }
+
+  function queueFit() {
+    if (destroyed || quiet || fitFrame != null || !stage.classList.contains('wfeatured')) return;
     measuredScene = null;
-    fitScene();
-    if (previous !== sceneRoom) workshop();
-  }) : null;
+    fitFrame = requestAnimationFrame(() => {
+      fitFrame = null;
+      const previous = sceneRoom;
+      fitScene();
+      if (previous !== sceneRoom) workshop();
+    });
+  }
+
   function fitScene() {
-    if (!stage.classList.contains('wfeatured') || !stage.clientHeight) return;
+    if (!stage.classList.contains('wfeatured') || !stage.clientHeight || document.hidden) return;
     const key = [stageKey, stage.clientHeight, stage.clientWidth];
     if (measuredScene && key.every((value, i) => value === measuredScene[i])) return;
     measuredScene = key;
@@ -1499,18 +1916,36 @@ export function createWall(context) {
       const fixed = work.bottom - pilot.bottom + notes.height + parseFloat(style.rowGap) + parseFloat(style.paddingBottom);
       room = Math.min(room, row.getBoundingClientRect().height - fixed);
     }
-    const limit = Math.floor(room) - 2;
+    const limit = Math.max(0, Math.floor(room) - 2);
+    if (!Number.isFinite(room)) return;
     if (!Number.isFinite(limit) || limit === sceneRoom) return;
-    sceneRoom = limit;
-    stage.style.setProperty('--scene-room', limit + 'px');
+    clearTimeout(roomTimer);
+    const setRoom = () => {
+      sceneRoom = limit;
+      stage.style.setProperty('--scene-room', limit + 'px');
+    };
+    // Reserve room immediately when copy grows. Wait for the text to settle
+    // before returning that space to the illustration.
+    if (sceneRoom == null || limit < sceneRoom) setRoom();
+    else roomTimer = setTimeout(() => {
+      if (destroyed || document.hidden) return;
+      setRoom();
+      workshop();
+    }, 900);
   }
 
   // The host strip can change the floor height. Draw only after it has been
   // measured and only when geometry, selection or topology actually changes.
   function workshop() {
     if (!mapView || quiet || zone === 'work') {
-      if (workshopKey) stage.querySelector('.workshop-lines')?.remove();
+      stage.querySelector('.workshop-lines')?.remove();
       workshopKey = null;
+      return;
+    }
+    if (now() < sceneMotionUntil && !media.matches && !wall.classList.contains('paused')) {
+      stage.querySelector('.workshop-lines')?.remove();
+      clearTimeout(routeTimer);
+      routeTimer = setTimeout(() => { workshopKey = null; workshop(); }, Math.ceil(sceneMotionUntil - now()) + 20);
       return;
     }
     const c = snapshot.cito;
@@ -1531,7 +1966,9 @@ export function createWall(context) {
   function activityOverview() {
     const items = activityItems(snapshot, mapView?.nameFor, selected, context);
     const p = selected, m = p?.meta || {};
-    const [status, tone] = p ? describe(p) : tf.panelKey ? ['Selected agent unavailable', 'warning'] : ['No agent selected', 'muted'];
+    const shown = p && stageStatus(p);
+    const [status, tone] = shown ? [shown.status, shown.tone] :
+      tf.panelKey ? ['Selected agent unavailable', 'warning'] : ['No agent selected', 'muted'];
     const stale = !live() || p?.stale;
     const label = p ? join(title(p), stale ? 'Last known' : status) : status;
     const detail = p && (urgent(p) ? p.message || m.blocked_kind : p.detail?.intent || p.message);
@@ -1544,7 +1981,7 @@ export function createWall(context) {
     if (next === activityKey) return;
     activityKey = next;
     const focus = div('wspot', line(flex(span('wbookmark', ico('Send')), node('h2', 'wcut', p ? title(p) : label),
-      p && span('wstate w-' + tone, ico(stale ? 'WifiOff' : stateGlyph(state(p), p.thinking, m.persona)), stale ? 'Last known' : status)),
+      p && span('wstate w-' + tone, ico(stale ? 'WifiOff' : stateGlyph(shown.state, shown.thinking, m.persona)), stale ? 'Last known' : status)),
       dim(p ? age(p.age_sec) : '')),
       div('wcopy', markdown.renderMarkdownInline(copy)),
       crew || m.rem ? div('wflex wdim', crew && symbol(ico, 'Network', 'Larva '), crew && span('wcut', crew.replace(/^Larva /, '')),
@@ -1695,13 +2132,15 @@ export function createWall(context) {
 
   function keyGuide() {
     const pairs = zone === 'top' ? [['← →', 'Control'], ['OK', chip === 3 ? tf.paused ? 'Resume' : 'Pause' : 'Open'], ['↓', rows.length ? 'Agents' : 'Hosts']] :
-      zone === 'idle' ? [['↑', 'Agents'], ['OK', 'Show idle agents']] :
+      zone === 'idle' ? [['↑', overflowing() ? 'Index' : 'Agents'], ['OK', 'Show idle agents']] :
+      zone === 'index' ? [['← →', 'Browse'], ['OK', 'Bring into view'], ['↑', 'Agents']] :
       zone === 'paging' ? [['← →', 'Page'], ['OK', pageDirection > 0 ? 'Next page' : 'Previous page'], ['↑', 'Controls'], ['↓', 'Agents']] :
       zone === 'work' ? [['↑ ↓', 'Scroll'], ['→', 'Next view'], ['OK', !tab && canSwitchProject() ? 'Switch plan' : 'Next view'], ['←', 'Agents']] :
       [['← ↑ ↓ →', 'Move'], ['OK', 'Details'], ['⏯', tf.paused ? 'Resume' : 'Pause']];
-    if (zone === 'stage' && rows.length > pageSize()) pairs.push(['CH ±', 'Page']);
+    if (zone === 'stage' && overflowing()) pairs.push(['CH ±', 'Pan'], ['↓', 'Index']);
+    else if (zone === 'stage' && rows.length > pageSize()) pairs.push(['CH ±', 'Page']);
     if (zone === 'stage' && position().line === 0) pairs.push(['↑', rows.length > pageSize() ? 'Pages' : 'Controls']);
-    if (zone === 'stage' && resting.length && position().line === position().widths.length - 1) pairs.push(['↓', 'Idle']);
+    if (zone === 'stage' && !overflowing() && resting.length && position().line === position().widths.length - 1) pairs.push(['↓', 'Idle']);
     pairs.push(['Back', idleReturn && zone === 'stage' ? 'All agents' : zone !== 'stage' && rows.length ? 'Return' : pinned() ? 'Auto' : embedded ? 'Exit' : 'Desktop']);
     return div('wkeys wflex', pairs.map(([key, desc]) => flex(node('kbd', '', key), desc)));
   }
@@ -1718,6 +2157,8 @@ export function createWall(context) {
 
   function refresh(action) {
     if (destroyed || !snapshot) return;
+    if (staged.advance()) rebuild();
+    resolveScene();
     advance(action);
     // The temporary idle view follows the remote pin. Explicit Show filters
     // stay selected until changed via the top controls.
@@ -1725,6 +2166,7 @@ export function createWall(context) {
       idleReturn = null;
       filter = 'all';
       rebuild();
+      resolveScene();
       advance();
     }
     wall.classList.toggle('wall-dim', dimmed);
@@ -1748,9 +2190,10 @@ export function createWall(context) {
       if (!main.parentNode) replace(mat, head, main, loads, footer);
       const row = roster();
       present();
-      fitScene();
+      if (!measuredScene) fitScene();
       const target = zone === 'work' ? bench : zone === 'top' ? chips.children[chip] :
-        zone === 'idle' ? stage.querySelector('.widle') : zone === 'paging' ? stage.querySelectorAll('.wpage')[pageDirection > 0 ? 1 : 0] : row;
+        zone === 'idle' ? trayButton : zone === 'paging' ? stage.querySelectorAll('.wpage')[pageDirection > 0 ? 1 : 0] :
+          zone === 'index' ? indexSeats.get(indexFocus)?.row : row;
       mark(pinned() ? target || chips.children[0] : null);
     }
     workshop();
@@ -1758,7 +2201,10 @@ export function createWall(context) {
     if (dialog) settings();
   }
 
-  function update(next, status = {}) {
+  function paintObservation() {
+    updateFrame = null;
+    const next = observation;
+    const status = connection;
     if (destroyed) return;
     const wasLost = lost, wasAuth = auth;
     connected = status.connected ?? Boolean(next);
@@ -1775,8 +2221,30 @@ export function createWall(context) {
       post('fleet:ready');
     }
     if (host !== '' && !snapshot.hosts.some(h => h.host_id === host) && !omitted(snapshot, 'inventory')) host = '';
+    // Recovery can replace a trimmed frame at the same revision.
+    prepared = null;
     rebuild();
     refresh();
+    feedback?.(snapshot, status);
+    lastPainted = snapshot;
+  }
+
+  function update(next, status = {}) {
+    if (destroyed) return;
+    if (next) staged.observe(next.panels, { retainMissing: Boolean(next.stale || status.lost ||
+      next.summary?.complete_inventory === false || omitted(next, 'inventory')) });
+    observation = next;
+    const connectionChanged = !connection || ['connected', 'lost', 'authRequired'].some(name => status[name] !== connection[name]);
+    connection = status;
+    const attention = JSON.stringify(next?.panels.filter(p => urgent(p) || p.stale)
+      .map(p => [sessionKey(p), state(p), Boolean(p.stale)]));
+    const immediate = !lastPainted || connectionChanged || status.lost || status.authRequired ||
+      attention !== lastAttentionState || typeof requestAnimationFrame !== 'function';
+    lastAttentionState = attention;
+    if (immediate) {
+      if (updateFrame != null) cancelAnimationFrame(updateFrame);
+      paintObservation();
+    } else if (updateFrame == null) updateFrame = requestAnimationFrame(paintObservation);
   }
 
   function receive(event) {
@@ -1819,6 +2287,33 @@ export function createWall(context) {
   on(document, 'keydown', commandEvent);
   on(window, 'resize', resize);
   on(scroll, 'scroll', cues);
+  on(viewport, 'wheel', event => {
+    const dx = event.shiftKey ? event.deltaY : event.deltaX;
+    if (!overflowing() || !dx || !event.shiftKey && Math.abs(dx) < Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    const at = now();
+    if (at - wheelAt > 200) wheelDistance = 0;
+    wheelAt = at;
+    wheelDistance += dx * (event.deltaMode === 1 ? 18 : 1);
+    if (Math.abs(wheelDistance) < 70) return;
+    const direction = Math.sign(wheelDistance);
+    wheelDistance = 0;
+    const target = viewportState.first + Math.floor(viewportState.columns / 2) + direction;
+    select(target, null, true);
+  }, { passive: false });
+  on(viewport, 'pointerdown', event => {
+    if (overflowing() && event.pointerType === 'touch') swipe = { x: event.clientX, y: event.clientY, id: event.pointerId };
+  });
+  on(viewport, 'pointercancel', () => { swipe = null; });
+  on(viewport, 'pointerup', event => {
+    if (!swipe || swipe.id !== event.pointerId) return;
+    const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) < Math.max(36, Math.abs(dy))) return;
+    suppressClickUntil = now() + 500;
+    const steps = Math.max(1, Math.round(Math.abs(dx) / (viewport.clientWidth / viewportState.columns)));
+    select(viewportState.first + Math.floor(viewportState.columns / 2) - Math.sign(dx) * steps, null, true);
+  });
   on(document, 'visibilitychange', () => { measuredScene = null; applyDisplay(); refresh(); });
   if (embedded) {
     on(window, 'message', receive);
@@ -1835,7 +2330,11 @@ export function createWall(context) {
     clearInterval(clockTick);
     hideGuide();
     clearTimeout(timer);
+    clearTimeout(roomTimer);
+    clearTimeout(routeTimer);
     cancelAnimationFrame(resizeFrame);
+    cancelAnimationFrame(fitFrame);
+    cancelAnimationFrame(updateFrame);
     wall.remove();
     html.classList.remove('tv');
   }

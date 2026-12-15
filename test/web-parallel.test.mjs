@@ -14,9 +14,26 @@ class Element {
   attributes = {};
   className = '';
   classList = { add: (name) => { this.className += ' ' + name; }, toggle() {} };
-  append(...items) { this.children.push(...items); }
+  style = { getPropertyValue: () => '', setProperty() {} };
+  parentNode = null;
+  get childNodes() { return this.children; }
+  get firstChild() { return this.children[0] || null; }
+  get nextSibling() { return this.parentNode?.children[this.parentNode.children.indexOf(this) + 1] || null; }
+  append(...items) { for (const item of items) if (item instanceof Element) this.insertBefore(item, null); }
   prepend(...items) { this.children.unshift(...items); }
+  insertBefore(item, before) {
+    item.remove();
+    item.parentNode = this;
+    this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, item);
+  }
+  remove() {
+    if (!this.parentNode) return;
+    this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1);
+    this.parentNode = null;
+  }
+  getAttribute(name) { return this.attributes[name] ?? null; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
+  querySelector(selector) { return this.all(selector.slice(1))[0] || null; }
   all(cls) {
     return this.children.flatMap((n) => n.className.split(' ').includes(cls) ? [n] : n.all(cls));
   }
@@ -64,7 +81,7 @@ function fixture(t, override = {}) {
     recentFor: () => [], reportedPlans: () => [owner], tracked: () => owner,
     observers: () => panels, samePlan: () => true, increment: () => 0,
     avatar: node, ageTag: node, role: (p) => p.roleClass, prose: (s) => s,
-    companions: () => ({}), auxModel: () => ({ actors: [] }), nUnread: () => 0,
+    companions: () => ({ count: 0, roles: [], unknown: 0 }), auxModel: () => ({ actors: [] }), nUnread: () => 0,
   };
   return { props, owner, observer };
 }
@@ -90,6 +107,24 @@ test('One project control shows parallel progress, compresses by height and expa
   assert.match(parallel.text, /In parallel.*Verify.*4\/7.*Metrics.*0\/3.*Docs.*3\/6/);
   assert.match(upcoming.text, /Up next.*Deploy/);
   assert.doesNotMatch(upcoming.text, /Verify|Metrics|Docs/);
+});
+
+test('A live telemetry update preserves the seated identity and untouched plan controls', (t) => {
+  const { props, owner } = fixture(t);
+  const page = createOverview(props);
+  page.prepare();
+  const before = page.agent(owner, true, 'Orchestrator', false, 1, 'orchestrator');
+  const [identity] = before.all('ov-ident');
+  const [project] = before.all('ov-project');
+  const [resources] = before.all('ov-resources');
+  owner.meta.ctx = 35;
+  page.prepare();
+  const after = page.agent(owner, true, 'Orchestrator', false, 1, 'orchestrator');
+  assert.equal(after, before);
+  assert.equal(after.all('ov-ident')[0], identity);
+  assert.equal(after.all('ov-project')[0], project);
+  assert.equal(after.all('ov-resources')[0], resources);
+  assert.equal(resources.all('ov-ctx')[0].text, 'CTX 35%');
 });
 
 test('Vectl keeps each concurrent phase out of Next and attaches steps only to the lead phase', (t) => {

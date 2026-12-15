@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assignAgentCallsigns, CALLSIGN_POOLS, personaCallsign } from '../src/core/persona.mjs';
-import { composition, framePortrait } from '../web/frame-cast.mjs';
+import { composition, framePortrait, placeArtisan } from '../web/frame-cast.mjs';
 import { portraits } from '../web/personas.mjs';
 
 const names = [
@@ -57,6 +57,21 @@ test('Working poses compose by identity across repeats and any seat order, never
     { persona: 'unknown' }, { persona: 'tester' }, { persona: 'architect', callsign: 'Euclid' }]) {
     assert.equal(composition([crew[0], guest]), '');
   }
+});
+
+test('A mixed scroll uses working poses only for supported artists and updates their facing', () => {
+  const facing = new Set();
+  const style = new Map();
+  const figure = { dataset: {}, style: { setProperty: (key, value) => style.set(key, value) },
+    classList: { toggle: (key, enabled) => enabled ? facing.add(key) : facing.delete(key) } };
+  assert.equal(placeArtisan(figure, 25, 1, 8), false);
+  assert.equal(figure.dataset.artist, undefined);
+  assert.equal(placeArtisan(figure, 4, 0, 8), true);
+  assert.equal(figure.dataset.artist, '4');
+  assert.equal(style.get('--artisan'), 'var(--frame-builders)');
+  assert.equal(facing.has('turned'), true);
+  assert.equal(placeArtisan(figure, 4, 7, 8), true);
+  assert.equal(facing.has('turned'), false);
 });
 
 test('All named pools have explicit portraits and the hub chooses role-compatible identities', () => {

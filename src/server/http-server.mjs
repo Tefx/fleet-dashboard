@@ -32,6 +32,8 @@ const ASSETS = new Map([
   ['/model.mjs', 'model.mjs'],
   ['/wall.mjs', 'wall.mjs'],
   ['/frame-layout.mjs', 'frame-layout.mjs'],
+  ['/stage-stability.mjs', 'stage-stability.mjs'],
+  ['/workshop-scroll.mjs', 'workshop-scroll.mjs'],
   ['/frame-cast.mjs', 'frame-cast.mjs'],
   ['/frame-mini.webp', 'frame-mini.webp'],
   ['/frame-tools.webp', 'frame-tools.webp'],

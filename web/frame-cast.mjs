@@ -81,13 +81,16 @@ export function composition(panels) {
 }
 
 export function placeArtisan(figure, index, seat, count) {
-  const [sheet, x, width, left] = artisans.get(index);
+  const pose = artisans.get(index);
+  if (!pose) return false;
+  const [sheet, x, width, left] = pose;
   figure.style.setProperty('--artisan', 'var(--frame-' + sheet + ')');
   figure.dataset.artist = String(index);
   figure.style.setProperty('--spread', 2172 * 100 / width + '%');
   figure.style.setProperty('--offset', x * 100 / (2172 - width) + '%');
   const side = 2 * seat - count + 1;
-  if (side && (side > 0) !== left) figure.classList.add('turned');
+  figure.classList.toggle('turned', Boolean(side && (side > 0) !== left));
+  return true;
 }
 
 // Stage the ensemble around a common center without changing seating or

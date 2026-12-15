@@ -28,6 +28,8 @@ async function boot() {
     workbench,
     layout,
     cast,
+    stability,
+    workshopScroll,
   ] = await Promise.all([
     load('ui'),
     load('model'),
@@ -48,6 +50,8 @@ async function boot() {
     !tv && !guide && load('workbench'),
     tv && load('frame-layout'),
     tv && load('frame-cast'),
+    !guide && load('stage-stability'),
+    tv && load('workshop-scroll'),
   ]);
   const root = document.getElementById('app');
   const history = planTools.createPlanHistory();
@@ -64,7 +68,7 @@ async function boot() {
 
   function navigate(destination, group) {
     const url = new URL(location.href);
-    for (const key of ['mode', 'view', 'theme', 'layout', 'light', 'embed', 'mount', 'group', 'pose', 'portrait']) url.searchParams.delete(key);
+    for (const key of ['mode', 'view', 'theme', 'layout', 'light', 'camera', 'embed', 'mount', 'group', 'pose', 'portrait']) url.searchParams.delete(key);
     if (destination === 'tv') url.searchParams.set('mode', 'tv');
     if (destination === 'crew') url.searchParams.set('view', 'crew');
 
@@ -72,11 +76,6 @@ async function boot() {
     location.assign(url.href);
   }
 
-  const stationFeedback = !guide && network.createStationFeedback({
-    root,
-    sessionKey: model.sessionKey,
-    isCitoUncertain: focus.isCitoUncertain,
-  });
   let surface;
   const feed = transport.createFeed({
     query,
@@ -97,7 +96,6 @@ async function boot() {
       if (connection.lost || connection.paused) history.clear();
       online = connection.connected;
       if (!document.hidden) surface.update(snapshot, connection);
-      if (stationFeedback) stationFeedback(snapshot, connection);
     },
   });
   root.textContent = '';
@@ -115,6 +113,7 @@ async function boot() {
     personas,
     planTools,
     model,
+    stability,
     theme,
     avatar,
     roleName,
@@ -134,7 +133,7 @@ async function boot() {
     },
     exit: () => navigate('dashboard', params.get('group')),
   };
-  if (tv) surface = view.createWall({ ...common, layout, cast, query });
+  if (tv) surface = view.createWall({ ...common, layout, cast, workshopScroll, query });
   else if (guide) {
     const cleanup = view.mountGuide({ ...common, panels: () => snapshot?.panels || [] });
     surface = { update: cleanup.update, destroy: cleanup };

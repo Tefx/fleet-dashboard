@@ -73,18 +73,22 @@ test('empty pages and all roster sizes through 24 preserve balanced full rows an
   }
 });
 
-test('continuous artwork expands only while a whole party fits the viewing distance', () => {
+test('Auto keeps a scroll for small teams without reacting to live fields', () => {
   const scene = (n, item = {}, width = 1920, height = 1080) =>
     wallLayout([...roster(n - 1, i => i === 0), item], width, height).widths;
   assert.deepEqual(scene(3, { name: 'Extended session label' }, 1024, 576), [3]);
   assert.deepEqual(scene(4, { name: 'Daedalus', role: 'Architect' }, 1280, 720), [4]);
   assert.deepEqual(scene(5, { name: 'Glint', role: 'Frontend', crewSize: 2 }), [5]);
-  assert.deepEqual(scene(5, { crewSize: 3 }), [3, 2]);
-  assert.deepEqual(scene(5, { name: 'Wang Zhenyi' }), [3, 2]);
+  assert.deepEqual(scene(5, { crewSize: 24 }), [5]);
+  assert.deepEqual(scene(5, { name: 'Wang Zhenyi' }), [5]);
   assert.deepEqual(scene(5, { phase: 'Verify service rollout and rollback readiness' }), [5]);
-  assert.deepEqual(scene(4, { phase: 'Long stage title '.repeat(6) }), [2, 2]);
-  assert.deepEqual(scene(4, {}, 1280, 1024), [2, 2]);
-  assert.deepEqual(scene(6), [3, 3]);
+  assert.deepEqual(scene(4, { phase: 'Long stage title '.repeat(6) }), [4]);
+  assert.deepEqual(scene(4, {}, 1280, 1024), [3]);
+  assert.deepEqual(scene(5, {}, 1280, 1024), [3]);
+  assert.deepEqual(scene(6, {}, 1280, 1024), [3, 3]);
+  assert.deepEqual(scene(6), [5]);
+  assert.deepEqual(scene(8), [5]);
+  assert.deepEqual(scene(9), [3, 3, 3]);
 });
 
 test('Standard keeps small parties in one navigable row without painting a mural', () => {
@@ -101,18 +105,6 @@ test('Standard keeps small parties in one navigable row without painting a mural
   }
 });
 
-test('Scroll keeps the panorama when long fields would make Auto use the roster', () => {
-  const items = [...roster(4, () => false), { name: 'Long callsign', crewSize: 3, plan: true }];
-  const auto = wallLayout(items, 1920, 1080, 'auto');
-  assert.equal(auto.featured, false);
-  assert.deepEqual(auto.widths, [3, 2]);
-  assert.deepEqual(wallLayout(items, 1920, 1080, 'unknown'), auto);
-  const scroll = wallLayout(items, 1920, 1080, 'scroll');
-  assert.equal(scroll.featured, true);
-  assert.deepEqual(scroll.widths, [5]);
-  assert.deepEqual(scroll.spans, [1, 1, 1, 1, 1]);
-});
-
 test('Scroll respects the screen limit and preserves every seat on an unpaged overflow', () => {
   for (const [width, height, limit] of [[1280, 720, 5], [3840, 2160, 5], [1024, 576, 3], [1280, 1024, 3]]) {
     assert.equal(scrollCapacity(width, height), limit);
@@ -120,8 +112,12 @@ test('Scroll respects the screen limit and preserves every seat on an unpaged ov
     assert.equal(wallLayout(full, width, height, 'scroll').featured, true);
     for (const count of [limit + 1, 10, 20, 24]) {
       const items = roster(count, i => i < 3);
-      assert.deepEqual(wallLayout(items, width, height, 'scroll'),
-        { ...stageLayout(count, items), featured: false });
+      const scene = wallLayout(items, width, height, 'scroll');
+      assert.equal(scene.featured, true);
+      assert.equal(scene.overflow, true);
+      assert.equal(scene.columns, limit);
+      assert.deepEqual(scene.widths, [limit]);
+      assert.deepEqual(scene.spans, Array(count).fill(1));
     }
   }
 });

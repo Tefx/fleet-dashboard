@@ -924,8 +924,9 @@ function featuredRoute(group, link, seats, tracks) {
 
 export function drawWorkshop(stage, cito, selected) {
   if (!stage.getBoundingClientRect) return;
+  const viewport = stage.classList.contains('wscroll-scene') ? stage.querySelector('.wscroll-viewport') || stage : stage;
   const old = stage.querySelector('.workshop-lines');
-  const cards = stage.querySelectorAll('.station[data-panel-key]');
+  const cards = Array.from(viewport.querySelectorAll('.station[data-panel-key]')).filter(card => card.dataset.inView !== 'false');
   const tv = stage.classList.contains('wstage');
   // TV portraits and mail use CSS positioning. Skip the entire geometry pass
   // for a human-only feed or when every other endpoint is off this page.
@@ -935,7 +936,7 @@ export function drawWorkshop(stage, cito, selected) {
     old?.remove();
     return;
   }
-  const base = stage.getBoundingClientRect();
+  const base = viewport.getBoundingClientRect();
   const featured = stage.classList.contains('wfeatured');
   const seats = new Map(),
     rows = new Map();
@@ -975,8 +976,8 @@ export function drawWorkshop(stage, cito, selected) {
     old?.remove();
     return;
   }
-  const width = stage.clientWidth,
-    height = Math.max(stage.clientHeight, ...Array.from(seats.values(), (s) => s.y + s.radius));
+  const width = viewport.clientWidth,
+    height = Math.max(viewport.clientHeight, ...Array.from(seats.values(), (s) => s.y + s.radius));
   const lines = svg('svg', { class: 'workshop-lines', width, height, 'aria-hidden': 'true' });
   const stale = !!cito?.stale;
   const tracks = featured ? featuredLanes(links, seats) : 0;
@@ -1016,6 +1017,9 @@ export function drawWorkshop(stage, cito, selected) {
     arrow(length - port(to), 1);
     if (link.both) arrow(port(from), -1);
   }
-  if (old) old.replaceWith(lines);
-  else stage.append(lines);
+  if (old?.parentNode === viewport) old.replaceWith(lines);
+  else {
+    old?.remove();
+    viewport.append(lines);
+  }
 }

@@ -31,26 +31,20 @@ export function stageLayout(count, items = []) {
   return { lines, columns, tracks, spans, widths, weights, leaders };
 }
 
-// Explicit Scroll pages use this limit before building a scene. Auto keeps
-// larger parties together in the regular roster.
+// Keep the same legible seat widths as the fully visible illustrations.
 export function scrollCapacity(width, height) {
   return width >= 1280 && width >= height * 1.5 ? 5 : 3;
 }
 
-// Remote navigation uses the same seat widths as the stage. Either style can
-// have a single row, so the renderer needs the artwork decision separately.
+// Auto reserves the full roster for larger parties. The caller can apply
+// hysteresis to this choice using the explicit Scroll and Standard modes.
 export function wallLayout(items, width, height, mode = 'auto') {
   const count = items.length;
-  // Narrow seats are useful only while the name, state and active phase fit.
-  // Estimate a full-width glyph as two Latin letters. Use stable identity
-  // fields so the stage does not switch modes on every new status message.
-  const length = value => (value || '').replace(/[^\x00-\x7f]/g, 'xx').length;
-  const five = count === 5;
-  const spread = count > 0 && mode !== 'standard' && count <= scrollCapacity(width, height) &&
-    (mode === 'scroll' || count <= 3 || items.every(item => length(item.name) <= (five ? 8 : 10) &&
-      length(item.phase) <= (five ? 60 : 76) && length(item.role) <= (five ? 19 : 22) &&
-      length(item.group) <= (five ? 19 : 22) && (item.crewSize || 0) <= (five ? 2 : 3)));
-  if (!spread) return { ...stageLayout(count, items), featured: false };
-  return { featured: true, lines: 1, columns: count, tracks: count, widths: [count],
-    spans: items.map(() => 1), weights: [1], leaders: false };
+  const capacity = scrollCapacity(width, height);
+  const autoLimit = capacity === 5 ? 8 : 5;
+  const featured = count > 0 && mode !== 'standard' && (mode === 'scroll' || count <= autoLimit);
+  if (!featured) return { ...stageLayout(count, items), featured: false };
+  const columns = Math.min(count, capacity);
+  return { featured, lines: 1, columns, tracks: columns, widths: [columns],
+    spans: items.map(() => 1), weights: [1], leaders: false, capacity, overflow: count > columns };
 }

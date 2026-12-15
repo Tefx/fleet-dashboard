@@ -228,7 +228,7 @@
   }
   .ov-stage .ov-agent-row:before,.ov-stage .ov-selected:after{display:none}
   .ov-stage .ov-agent-row:hover{background:var(--floor-light)}
-  .ov-stage .ov-selected{border-color:var(--primary);background:var(--floor-light)}
+  .ov-stage .ov-selected{background:var(--floor-light)}
   .ov-stage .ov-selected .steps>span:not(.current):not(.complete){background:var(--track)}
   .ov-stage .ov-ident{gap:clamp(10px,.8vw,18px);flex:1 1 100%;min-height:0;padding:3px 0}
   .ov-stage .ov-ident .station-pilot{width:var(--portrait);height:100%;max-height:var(--portrait)}
@@ -383,6 +383,12 @@
 .ov-stage .ov-assignment,.ov-stage .ov-workload{border-top:1px solid var(--border);border-radius:11px 11px 0 0;padding-top:2px}
 .ov-stage .ov-resources{border-bottom:3px solid var(--stroke);border-radius:0 0 11px 11px}
 .ov-stage .ov-selected .ov-resources{border-bottom-color:var(--primary)}
+.ov-stage .ov-selected .station-pilot>.pilot{transform:translateY(-2px)}
+@media(prefers-reduced-motion:no-preference){
+  .ov-stage .station-pilot>.pilot{transition:transform .19s ease-out}
+}
+.ov-stage[data-motion=crowd] .station:not(.ov-selected) .pilot *,
+.ov-stage[data-motion=crowd] .station:not(.ov-selected) .station-pilot:after{animation:none}
 .ov-stage .ov-mail{transform:translate(-50%,-50%);right:auto;font-size:12px;min-height:23px}
 .ov-stage .ov-mail:not(.incoming){color:var(--accent);background:var(--bg);border-color:var(--stroke)}
 .ov-stage .ov-mail:hover,.ov-stage .ov-mail:focus-visible{background:var(--ink);color:var(--bg)}

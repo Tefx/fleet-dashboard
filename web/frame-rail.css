@@ -147,6 +147,100 @@
   margin-top: .08em;
 }
 
+/* The index always covers the full scroll, including seats outside the
+   painting window. Contiguous bronze strokes mark the visible columns. */
+.wall .wscroll-index {
+  grid-area: 2 / 1;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+  padding: 0 .14em;
+}
+.wall .wscroll-index .windex-seat {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) .83em;
+  place-items: center;
+  flex: 0 1 6.4em;
+  height: 2.55em;
+  padding: 0 .16em .25em;
+  color: var(--fg2);
+}
+.wall .wscroll-index .windex-seat:after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: .14em;
+}
+.wall .wscroll-index .windex-seat[data-in-view="true"]:after { background: var(--gold); }
+.wall .wscroll-index .windex-seat > .pilot {
+  width: min(100%, 1.44em);
+  height: 1.44em;
+  opacity: .82;
+}
+.wall .wscroll-index .windex-name {
+  display: block;
+  max-width: 100%;
+  font: 600 .7em/1.1 var(--font-sans);
+}
+.wall .wscroll-index .windex-seat[data-in-view="true"] > .pilot,
+.wall .wscroll-index .windex-seat[aria-pressed="true"] > .pilot,
+.wall .wscroll-index .windex-seat:hover > .pilot,
+.wall .wscroll-index .windex-seat.ring > .pilot,
+.wall .wscroll-index .windex-seat:focus > .pilot { opacity: 1; }
+.wall .wscroll-index .windex-seat[aria-pressed="true"] {
+  color: var(--accent);
+  background: linear-gradient(to top, var(--tint), transparent);
+}
+.wall .wscroll-index .windex-seat:hover,
+.wall .wscroll-index .windex-seat.ring,
+.wall .wscroll-index .windex-seat:focus {
+  background: var(--tint);
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+.wall .wscroll-index .windex-link,
+.wall .wscroll-index .windex-signal,
+.wall .wscroll-index .windex-state {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: .84em;
+  height: .84em;
+  right: max(.08em, calc(50% - 1.24em));
+  border-radius: 50%;
+  background: var(--bg);
+}
+.wall .wscroll-index .windex-state { top: .73em; }
+.wall .wscroll-index .windex-signal { top: .05em; color: var(--post); }
+.wall .wscroll-index .windex-link { top: .73em; right: auto; left: max(.08em, calc(50% - 1.24em)); color: var(--accent); }
+.wall .wscroll-index .windex-signal svg, .wall .wscroll-index .windex-link svg,
+.wall .wscroll-index .windex-state svg { width: 86%; height: 86%; }
+.wall .wscroll-index .windex-progress {
+  position: absolute;
+  bottom: .22em;
+  left: 12%;
+  width: 76%;
+  height: .15em;
+  overflow: hidden;
+  border-radius: .08em;
+  background: var(--meter-track);
+}
+.wall .wscroll-index .windex-progress > i { display: block; height: 100%; background: var(--accent); }
+.wall .wscroll-index .wscroll-pan {
+  flex: 0 0 1.64em;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.wall .wscroll-index .wscroll-pan > svg { width: 1em; height: 1em; }
+.wall .wscroll-index .wscroll-pan:focus { outline-offset: -1px; outline-width: 1px; }
+
 @media (max-aspect-ratio: 1/1) {
   .wall .overview .woverview { grid-template-rows: minmax(0, 1fr); border-left: 0; padding-left: 0; }
   .wall .overview .woverview > * { padding: 0 .7em; }

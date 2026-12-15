@@ -1336,7 +1336,7 @@ test('Chromium Fleet groups stations and lets desktop and TV users reach every r
     await resting.nth(1).waitFor();
 
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await openFleet(page, base, '?mode=tv');
+    await openFleet(page, base, '?mode=tv&layout=standard');
     const tv = '.wstage .wrow';
     const idle = page.locator('.wstage .widle');
     await idle.waitFor();
@@ -1404,7 +1404,13 @@ test('Chromium Fleet workshop connects actual listeners and opens their mail dir
       await page.setViewportSize({ width: 1920, height: 1080 });
       await openFleet(page, base, '?mode=tv');
       await page.locator('.wstage .workshop-link').first().waitFor({ state: 'attached' });
-      assert.equal(await page.locator('.wstage .workshop-link').count(), routes.length);
+      const onScreen = new Set(await page.locator('.wstage .wstation[data-in-view="true"]')
+        .evaluateAll(rows => rows.map(row => row.dataset.panelKey)));
+      const actors = new Map(cito.actors.map(a => [a.id, a.panel_key]));
+      const localRoutes = routes.filter(r => onScreen.has(actors.get(r.from)) && onScreen.has(actors.get(r.to)));
+      assert.ok(localRoutes.length > 0 && localRoutes.length < routes.length);
+      assert.equal(await page.locator('.wstage .workshop-link').count(), localRoutes.length);
+      assert.equal(await page.locator('.wnetwork .network-route').count(), cito.routes.length);
       assert.ok(await page.locator('.wstage .station-mail').count() > 0);
     })));
 });
@@ -1461,7 +1467,7 @@ async function assertStationAlignment(stage, count) {
       errors.push('stage');
     const selectors = ['.station-pilot', tv ? '.wagent-label .wstrong' : '.ov-agent-cap strong',
       tv ? '.wlinework' : '.ov-assignment, .ov-workload'];
-    const cards = node.querySelectorAll(tv ? '.wstation' : '.ov-agent-row');
+    const cards = node.querySelectorAll(tv ? '.wstation:not([data-in-view="false"])' : '.ov-agent-row');
     for (const card of cards) {
       const box = card.getBoundingClientRect(), id = card.dataset.panelKey;
       if (overflows(card) || !inside(box, bounds)) errors.push('tile: ' + id);
@@ -1710,10 +1716,10 @@ test('Chromium Fleet TV layers a five-person party in remote order and loads onl
 });
 
 test('Chromium Fleet stage fits live changes from two to 24 agents and back without losing the selected owner', {
-  skip: !playwrightModule, timeout: 35_000,
+  skip: !playwrightModule, timeout: 65_000,
 }, () => {
   const longTitle = 'Verify service rollout and rollback readiness';
-  const inventory = count => ({
+  const inventory = (count, alert) => ({
     spotlightPlan: { ...plan, project: 'Release handoff', active: { ...active, name: longTitle },
       total_phases: 5, total_steps: 17, done_steps: 7, rem_total_steps: 16, rem_done_steps: 6, rem_claimed_steps: 3,
       pipeline: [
@@ -1733,10 +1739,13 @@ test('Chromium Fleet stage fits live changes from two to 24 agents and back with
       for (let i = 2; i < count; i++) {
         const id = 'worker-' + i;
         panels[id] = { ...worker, window_id: id, window_index: i + 5, foreground: { cwd: '/home/alice/' + id },
-          records: worker.records.map(r => r.id !== 'pi/meta' ? r : { ...r, msg: JSON.stringify({
-            ...JSON.parse(r.msg), sid: id, persona: roles[i % roles.length],
-            last: 'Review the workflow and verify every release requirement before handing off to the service owner',
-          }) }),
+          records: worker.records.map(r => {
+            if (id === alert && r.state) return { ...r, state: 'blocked', title: 'Review the rollback procedure' };
+            if (r.id !== 'pi/meta') return r;
+            return { ...r, msg: JSON.stringify({ ...JSON.parse(r.msg), sid: id, persona: roles[i % roles.length],
+              last: 'Review the workflow and verify every release requirement before handing off to the service owner',
+            }) };
+          }),
         };
       }
     },
@@ -1760,7 +1769,7 @@ test('Chromium Fleet stage fits live changes from two to 24 agents and back with
         await assertFleetWidth(page);
       }
       await page.setViewportSize({ width: 1920, height: 1080 });
-      await openFleet(page, base, '?mode=tv');
+      await openFleet(page, base, '?mode=tv&layout=standard');
       for (const count of [2, 1, 4, 5, 6, 10, 12, 20, 24, 3]) {
         if (count !== 2) await updateInventory(inventory(count));
         await page.waitForFunction(n => document.querySelectorAll('.wstage .wstation').length === n, count);
@@ -1787,6 +1796,101 @@ test('Chromium Fleet stage fits live changes from two to 24 agents and back with
           await assertFleetWidth(tablet);
         });
       }
+      const scroll = page.locator('.wstage.wscroll-scene');
+      const featured = page.locator('.wstage.wfeatured');
+      const index = page.locator('.wscroll-index .windex-seat');
+      await openFleet(page, base, '?mode=tv&layout=auto');
+      await featured.waitFor();
+      await updateInventory(inventory(9));
+      await index.nth(8).waitFor();
+      await updateInventory(inventory(3));
+      await index.first().waitFor({ state: 'detached' });
+      assert.ok(await featured.isVisible(), 'a short burst across the threshold keeps Scroll');
+      await updateInventory(inventory(10));
+      await index.nth(9).waitFor();
+      await page.locator('.wstage:not(.wfeatured) .wstation').nth(9).waitFor();
+      await updateInventory(inventory(3));
+      await page.waitForFunction(() => document.querySelectorAll('.wstage:not(.wfeatured) .wstation').length === 3);
+      await featured.waitFor({ timeout: 18_000 });
+      await updateInventory({ ...inventory(8), panelState: 'working', blockedKind: null });
+      await index.nth(7).waitFor();
+      const buffered = scroll.locator('.wstation[data-in-view="false"]').first();
+      const outsideKey = await buffered.getAttribute('data-panel-key');
+      const [, outsideId] = JSON.parse(outsideKey);
+      assert.match(outsideId, /^worker-/);
+      const outside = scroll.locator('.wstation[data-panel-key=' + JSON.stringify(outsideKey) + ']');
+      await updateInventory({ ...inventory(8, outsideId), panelState: 'working', blockedKind: null });
+      await outside.locator('.wstate').filter({ hasText: /^Needs input$/ }).waitFor();
+      await page.waitForFunction(key => Array.from(document.querySelectorAll('.wstation.chosen')).some(
+        card => card.dataset.panelKey === key && card.dataset.inView === 'true'), outsideKey);
+      await updateInventory(inventory(24));
+      await openFleet(page, base, '?mode=tv&layout=scroll');
+      await index.nth(23).waitFor();
+      const rendered = scroll.locator('.wstation');
+      assert.ok(await rendered.count() <= 7, 'keep only the viewport and its adjacent seats mounted');
+      await assertStationAlignment(scroll, 5);
+      await index.last().click();
+      await page.locator('.wstage.wscroll-scene[data-scroll-right="false"]').waitFor();
+      assert.equal(await index.last().getAttribute('data-in-view'), 'true');
+      assert.equal(await index.last().getAttribute('aria-pressed'), 'true');
+      assert.ok(await rendered.count() <= 7);
+      await assertStationAlignment(scroll, 5);
+      await assertFleetWidth(page);
+    })));
+});
+
+test('Chromium Fleet TV absorbs a launch burst without rebuilding seated agents and shows an alert immediately', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => {
+  const inventory = (crew, tool, blocked = false) => {
+    const settings = overviewInventory();
+    return {
+      ...settings, panelState: blocked ? 'blocked' : 'working', blockedKind: blocked ? blocker : null,
+      panelSub: crew, summaryOnly: true, reason: blocked ? 'Approve rollback?' : undefined,
+      editInventory(snapshot, host) {
+        settings.editInventory(snapshot, host);
+        if (host !== 'buildbox') return;
+        const meta = snapshot.panels.panel.records.find(r => r.id === 'pi/meta');
+        meta.msg = JSON.stringify({ ...JSON.parse(meta.msg), tool });
+      },
+    };
+  };
+  return withHub({ rich: true, initialInventory: inventory(0, 'read') }, ({ base, updateInventory }) =>
+    withChromium(browser => withPage(browser, viewports[1], async page => {
+      await openFleet(page, base, '?mode=tv&layout=scroll');
+      const stage = page.locator('.wstage.wscroll-scene');
+      const owner = stage.locator('.wstation[data-panel-key=' + JSON.stringify(panelKey) + ']');
+      await owner.locator('.wstate').filter({ hasText: /^Working$/ }).waitFor();
+      await owner.evaluate((row) => {
+        const stage = row.closest('.wstage');
+        const read = () => [...stage.querySelectorAll('.wstation')];
+        const witness = { rows: read(), mural: stage.querySelector('.wmural'), shifts: read().map(
+          card => card.style.getPropertyValue('--seat-shift')), labels: [row.dataset.state] };
+        const observer = new MutationObserver(() => {
+          if (row.dataset.state !== witness.labels[witness.labels.length - 1]) witness.labels.push(row.dataset.state);
+        });
+        observer.observe(row, { attributes: true, attributeFilter: ['data-state'] });
+        window.stageWitness = witness;
+      });
+      await updateInventory(inventory(1, 'larva_subagent'));
+      await owner.locator('.wstate').filter({ hasText: /^Delegating$/ }).waitFor();
+      for (let count = 2; count <= 10; count++) {
+        await updateInventory(inventory(count, count % 2 ? 'larva_subagent' : 'larva_subagent_wait'));
+        await owner.locator('.wcrew-overflow').filter({ hasText: new RegExp('^' + count + '$') }).waitFor();
+        assert.equal(await owner.getAttribute('data-state'), 'delegating');
+      }
+      await updateInventory(inventory(10, 'larva_subagent_wait', true));
+      await owner.locator('.wstate').filter({ hasText: /^Needs input$/ }).waitFor({ timeout: 2500 });
+      const witness = await stage.evaluate((node) => {
+        const initial = window.stageWitness, visible = [...node.querySelectorAll('.wstation')];
+        return { retainedRows: visible.length === initial.rows.length && visible.every((row, i) => row === initial.rows[i]),
+          retainedMural: initial.mural === node.querySelector('.wmural'), shifts: visible.map(
+            card => card.style.getPropertyValue('--seat-shift')), from: initial.shifts, labels: initial.labels };
+      });
+      assert.equal(witness.retainedRows, true);
+      assert.equal(witness.retainedMural, true);
+      assert.deepEqual(witness.shifts, witness.from);
+      assert.deepEqual(witness.labels, ['working', 'delegating', 'blocked']);
     })));
 });
 
@@ -2141,7 +2245,7 @@ test('Chromium Fleet fits nine projects on one TV frame and on the desktop', {
   };
   return withHub({ rich: true, initialInventory, denseTvMesh: true }, ({ base, request }) =>
     withChromium(browser => withPage(browser, viewports[1], async page => {
-      await openFleet(page, base, '?mode=tv');
+      await openFleet(page, base, '?mode=tv&layout=standard');
       const snapshot = await (await request('/api/snapshot')).json();
       assert.equal(snapshot.panels.length, 9);
       await assertFleetOverview(page, snapshot);
@@ -2185,7 +2289,7 @@ test('Chromium Fleet TV fits the full fleet, pauses rotation, inspects an agent 
 }, () => withHub({ rich: true, initialInventory: { spotlightPlan: plan } }, ({ base, request }) =>
   withChromium(browser => withPage(browser, viewports[1], async page => {
     const snapshot = await (await request('/api/snapshot')).json();
-    await openFleet(page, base, '?mode=tv');
+    await openFleet(page, base, '?mode=tv&layout=standard');
     const mode = page.locator('.wmode');
     await mode.filter({ hasText: /^Attention$/ }).waitFor();
     await page.locator('.wrow[aria-pressed="true"] .cast-vectl-orchestrator').waitFor();
@@ -5108,7 +5212,7 @@ async function allowShellHealth(route, shellBase) {
   await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': shellBase } });
 }
 
-test('Chromium Fleet Tizen remembers Display choices and reaches every seat in paged Scroll', {
+test('Chromium Fleet Tizen remembers Display choices and navigates the continuous scroll', {
   skip: !playwrightModule, timeout: 25_000,
 }, () => withTizenShell(shellBase => withHub({ rich: true, initialInventory: overviewInventory() },
   ({ base }) => withChromium(browser => withPage(browser, [1920, 1080, true, 1, false], async page => {
@@ -5117,12 +5221,12 @@ test('Chromium Fleet Tizen remembers Display choices and reaches every seat in p
     await page.goto(shellBase + '/index.html');
     const frame = page.frameLocator('#dashboard iframe');
     const stage = frame.locator('.wstage');
-    const seats = () => stage.locator('.wstation').evaluateAll(rows => rows.map(row => row.dataset.panelKey));
+    const seats = () => stage.locator('.wstation:not([data-in-view="false"])')
+      .evaluateAll(rows => rows.map(row => row.dataset.panelKey));
+    const index = stage.locator('.wscroll-index .windex-seat');
     const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
     await page.locator('#dashboard iframe[aria-hidden="false"]').waitFor();
-    await stage.locator('.wstation').nth(5).waitFor();
-    const all = await seats();
-    assert.equal(all.length, 6);
+    await index.nth(5).waitFor();
     await press('ArrowUp', 'ArrowLeft');
     await frame.locator('.wchip[title="Display"]:focus').waitFor();
     await press('Enter');
@@ -5132,23 +5236,32 @@ test('Chromium Fleet Tizen remembers Display choices and reaches every seat in p
     const hosts = await frame.locator('.whosts').boundingBox();
     assert.ok(sheet.x >= stageBox.x + stageBox.width && sheet.y + sheet.height <= hosts.y);
     await press('ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowRight', 'Escape');
-    const choice = frame.locator('.wall.dark[data-layout="scroll"][data-light="soft"] .wfeatured.wpaged');
+    const choice = frame.locator('.wall.dark[data-layout="scroll"][data-light="soft"] .wfeatured.wscroll-scene');
     await choice.waitFor();
     assert.notEqual(await frame.locator('.wall').evaluate(el => getComputedStyle(el, '::after').content), 'none');
     await page.reload();
     await page.locator('#dashboard iframe[aria-hidden="false"]').waitFor();
     await choice.waitFor();
     const first = await seats();
-    assert.equal(first.length, 3);
+    assert.equal(first.length, 5);
     await assertStationAlignment(stage, first.length);
     await press('PageDown');
-    await stage.locator('.wstage-top').filter({ hasText: '2 / 2' }).waitFor();
-    assert.deepEqual(first.concat(await seats()), all);
-    await assertStationAlignment(stage, 3);
+    await stage.locator('.wstation[data-in-view="true"]').nth(4).waitFor();
+    assert.equal(await stage.getAttribute('data-scroll-right'), 'false');
+    const second = await seats();
+    assert.deepEqual(second.slice(0, -1), first.slice(1));
+    const all = [...first, second[second.length - 1]];
+    assert.equal(new Set(all).size, 6);
+    await assertStationAlignment(stage, second.length);
+    await press('ArrowDown');
+    await stage.locator('.windex-seat:focus').waitFor();
+    await press('ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'Enter');
+    assert.deepEqual(await seats(), first);
+    await press('PageDown');
     const selected = () => stage.locator('.wstation.chosen').getAttribute('data-panel-key');
     const before = await selected();
-    await press('ArrowUp', 'ArrowUp', 'ArrowLeft', 'Enter', 'ArrowDown', 'ArrowRight', 'Escape');
-    await frame.locator('.wall[data-layout="standard"] .wstage:not(.wpaged)').waitFor();
+    await press('ArrowUp', 'ArrowLeft', 'Enter', 'ArrowDown', 'ArrowRight', 'Escape');
+    await frame.locator('.wall[data-layout="standard"] .wstage:not(.wfeatured)').waitFor();
     assert.deepEqual(await seats(), all);
     assert.equal(await selected(), before);
     await assertStationAlignment(stage, all.length);

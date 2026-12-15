@@ -24,6 +24,7 @@ export function createDashboard({
   network,
   plans,
   workbench,
+  stability,
 }) {
   const {
     el,
@@ -59,6 +60,8 @@ export function createDashboard({
   } = ui;
   const { phaseHorizon, phaseInProgress } = planTools;
   const { sessionKey } = model;
+  const stage = stability.createStageStability({ key: sessionKey });
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const prose = (t) => markdown.renderMarkdownInline(String(t || ''));
   const role = (p) => roleName(p.meta.persona);
   const overlays = Object.create(null),
@@ -99,7 +102,11 @@ export function createDashboard({
     initialView = true,
     notice = '';
   const bind = (p) => graph.normalizePanelBindings(state.cito, p.panel_key);
-  const nUnread = (p) => bind(p).reduce((sum, row) => sum + (row.unread_count || 0), 0);
+  let unread = new Map();
+  function nUnread(p) {
+    if (!unread.has(p.panel_key)) unread.set(p.panel_key, bind(p).reduce((sum, row) => sum + (row.unread_count || 0), 0));
+    return unread.get(p.panel_key);
+  }
   // One index for the roster, project picker, inspector and keyboard navigation.
   // Keep raw panel keys intact for the producer's history and receipt traces.
   let projects = [];
@@ -425,8 +432,8 @@ export function createDashboard({
     requestAnimationFrame(() => {
       painting = false;
       if (onStage()) overviewPage.draw();
-      document.querySelectorAll('canvas.spark').forEach(spark);
-      document.querySelectorAll('.fleet-network').forEach((n) => n.draw());
+      root.querySelectorAll('canvas.spark').forEach(spark);
+      root.querySelectorAll('.fleet-network').forEach((n) => n.draw());
     });
   }
 
@@ -637,28 +644,24 @@ export function createDashboard({
     const resting = rows.filter((p) => {
       const project = projectOf(p);
       const owner = project?.owner === p;
-      return !(owner && project.recent.length) && board.isResting(p, nUnread(p), owner);
+      return stage.shouldRest(p, !(owner && project.recent.length) && board.isResting(p, nUnread(p), owner));
     });
     return resting.length < rows.length ? resting : [];
   }
   function partition(rows, arrange = true) {
     const rest = state.view === 'overview' ? stageRest(rows) : rows.filter(reserve);
     const offstage = new Set(rest);
-    const out = board.groupPanels(
+    let out = board.groupPanels(
       rows.filter((p) => !offstage.has(p)),
       state.group,
       roleName,
     );
-    if (arrange && state.group === 'persona' && onStage()) {
-      const grouped = out.flatMap((g) => g[1]);
-      const { columns } = overviewPage.geometry(grouped.length);
-      const positions = board.workshopOrder(grouped, state.cito, projects, columns);
-      let i = 0;
-      for (const g of out) {
-        g[1] = positions.slice(i, i + g[1].length);
-        i += g[1].length;
-      }
-    }
+    if (arrange) out = stage.order(out, {
+      scope: JSON.stringify([state.group, state.q, state.host, state.filter]),
+      arrange: state.group === 'persona' && onStage()
+        ? (panels) => board.workshopOrder(panels, state.cito, projects, overviewPage.geometry(panels.length).columns)
+        : undefined,
+    });
     if (!rest.length || state.view !== 'overview') return [out, rest];
     const resting = board.groupPanels(rest, state.group, roleName).flatMap(([, members]) => members);
     if (onStage()) return [out, resting];
@@ -1041,9 +1044,8 @@ export function createDashboard({
     );
   }
 
+  let headerStamp;
   function renderHeader() {
-    renderNav(nav, false);
-    renderNav(bottom, true);
     const stat = state.panels.filter(urgent),
       { paused, connected, lost, authRequired } = state.connection;
     const name = authRequired
@@ -1061,19 +1063,20 @@ export function createDashboard({
                 : state.snapshot.stale
                   ? 'Stale inventory'
                   : 'Live';
-    const home = b(
-      'brand',
-      () => {
-        backStack.length = 0;
-        show('overview');
-      },
-      brandMark(),
-      'Fleet',
-    );
     const title =
       stat.length === 1 && stat[0].display_state === 'blocked'
         ? '1 needs input'
         : countWord(stat.length, 'alert');
+    const stamp = JSON.stringify([state.view, state.narrow, dark, state.cito.unread_count,
+      name, paused, lost, title, lost && state.snapshot.generated_at_ms]);
+    if (stamp === headerStamp) return;
+    headerStamp = stamp;
+    renderNav(nav, false);
+    renderNav(bottom, true);
+    const home = b('brand', () => {
+      backStack.length = 0;
+      show('overview');
+    }, brandMark(), 'Fleet');
     const alert =
       stat.length && !lost ? b('attention flex', attend, ico('CircleAlert', 15), sp('', title)) : null;
     const list = sp('connection flex' + (name !== 'Live' ? ' uncertain' : ''), sp('dot'), name);
@@ -1132,6 +1135,7 @@ export function createDashboard({
       );
   }
 
+  let footerStamp;
   function renderFooter() {
     const actions = [
       ['working', 'Working'],
@@ -1139,6 +1143,20 @@ export function createDashboard({
       ['done', 'Done'],
       ['idle', 'Idle'],
     ];
+    const counts = Object.create(null);
+    for (const p of state.panels) {
+      const key = p.display_state.includes('wait') ? 'wait' : p.display_state;
+      counts[key] = (counts[key] || 0) + 1;
+    }
+    const stamp = JSON.stringify([state.filter, ...actions.map(([key]) => counts[key]),
+      state.snapshot.summary.subagents, state.snapshot.summary.reminders, state.cito.unread_count]);
+    const clockText = state.snapshot.v ? time(state.snapshot.generated_at_ms + elapsed() * 1000) : '';
+    if (stamp === footerStamp) {
+      const clock = foot.querySelector('.clock');
+      if (clock.textContent !== clockText) clock.textContent = clockText;
+      return;
+    }
+    footerStamp = stamp;
     const stats = div(
       'flex summary',
       actions.map(([key, txt]) =>
@@ -1149,11 +1167,7 @@ export function createDashboard({
             ico(status[key === 'wait' ? 'sub_wait' : key][1], 13),
             sp(
               '',
-              state.panels.filter((p) =>
-                key === 'wait' ? p.display_state.includes('wait') : p.display_state === key,
-              ).length +
-                ' ' +
-                txt,
+              (counts[key] || 0) + ' ' + txt,
             ),
           ),
           state.filter === key,
@@ -1203,14 +1217,24 @@ export function createDashboard({
       'flex fine',
       ico('Eye', 14),
       'Read-only',
-      sp('mono clock', state.snapshot.v ? time(state.snapshot.generated_at_ms + elapsed() * 1000) : ''),
+      sp('mono clock', clockText),
     );
     fill(foot, stats, extras, hints, clock);
   }
   function onStage() {
     return state.view === 'overview' && !state.narrow && !state.compact;
   }
+  let toolbarStamp;
   function renderToolbar() {
+    const visible = matches();
+    const groups = onStage() && state.group !== 'priority' && !state.searching ? partition(visible, false)[0] : [];
+    const planCount = state.view === 'overview' && visible.filter((p) => projectOf(p)?.owner === p).length;
+    const stamp = JSON.stringify([state.view, state.group, state.compact, state.narrow, state.searching, state.q,
+      state.host, state.filter, state.mobileFilters, backStack[backStack.length - 1]?.view,
+      visible.length, planCount, groups.map(([name, members, id]) => [name, members.length, id]),
+      state.mobileFilters && state.snapshot.hosts.map((h) => h.host_id)]);
+    if (stamp === toolbarStamp) return;
+    toolbarStamp = stamp;
     const switchLayout =
       state.view === 'overview' && !state.narrow
         ? iconBtn(
@@ -1239,30 +1263,30 @@ export function createDashboard({
     );
     flt.setAttribute('aria-expanded', String(state.mobileFilters));
     let jump = null;
-    if (onStage() && state.group !== 'priority' && !state.searching) {
-      const [groups] = partition(matches(), false);
-      if (groups.length > 1) {
-        const options = { 0: countWord(groups.length, 'group') };
-        groups.forEach(([name, members], i) => {
-          options[i + 1] = name + ' · ' + members.length;
-        });
-        jump = chooser('Jump to group', 'Layers', options, '0', (value) => {
-          const first = groups[Number(value) - 1]?.[1][0];
-          if (!first) return;
-          pick(first);
-          auxFocus(roster.querySelector('[aria-pressed=true][data-idx]'));
-          return true;
-        });
-        jump.classList.add('group-jump');
-      }
+    if (groups.length > 1) {
+      const options = { 0: countWord(groups.length, 'group') };
+      groups.forEach(([name, members], i) => {
+        options[i + 1] = name + ' · ' + members.length;
+      });
+      jump = chooser('Jump to group', 'Layers', options, '0', (value) => {
+        const id = groups[Number(value) - 1]?.[2];
+        const first = partition(matches())[0].find((group) => group[2] === id)?.[1][0];
+        if (!first) return;
+        // A memoized toolbar can keep its native select after navigation.
+        jump.querySelector('select').value = '0';
+        pick(first);
+        auxFocus(roster.querySelector('[aria-pressed=true][data-idx]'));
+        return true;
+      });
+      jump.classList.add('group-jump');
     }
     let heading = div(
       'line toolbar-line',
       div(
         'flex',
         el('h2', '', 'Agents'),
-        sp('total', matches().length),
-        state.view === 'overview' ? overviewPage.planCount(matches()) : null,
+        sp('total', visible.length),
+        state.view === 'overview' ? overviewPage.planCount(visible) : null,
         jump,
       ),
       div('flex roster-tools', groupPicker(), switchLayout, searchBtn, flt),
@@ -1433,35 +1457,47 @@ export function createDashboard({
     item.dataset.session = sessionKey(p);
     return item;
   }
+  const idleChips = new Map();
+  const idleTitle = sp('idle-title flex', ico('Moon', 15), sp('idle-count'));
+  function renderIdle(others) {
+    idleTitle.lastChild.textContent = 'Idle ' + others.length;
+    const chips = [];
+    for (const p of others) {
+      const key = sessionKey(p);
+      const look = JSON.stringify([p.portraitId, p.portraitVariant, p.callsign, p.repo_name, p.host_id, role(p)]);
+      let record = idleChips.get(key);
+      if (record?.look !== look) {
+        const button = b('idle-agent flex', null, avatar(p, 'tiny', 'sleep'),
+          sp('truncate', p.callsign), sp('idle-repo truncate', p.repo_name));
+        button.dataset.session = key;
+        label(button, [p.callsign, role(p), p.repo_name, p.host_id, 'Idle'].join(' · '));
+        record = { button, look };
+        idleChips.set(key, record);
+      }
+      const chip = record.button;
+      chip.onclick = () => pick(p);
+      chip.dataset.idx = state.panels.indexOf(p);
+      press(chip, p === state.selected);
+      chips.push(chip);
+    }
+    const current = new Set(state.panels.map(sessionKey));
+    for (const key of idleChips.keys()) if (!current.has(key)) idleChips.delete(key);
+    overview.syncChildren(idle, [idleTitle, ...chips]);
+  }
   function renderRoster() {
+    const stageBefore = roster.classList.contains('ov-stage');
+    const idleWasHidden = idle.hidden;
+    const stage = onStage();
+    roster.classList.toggle('ov-stage', stage);
+    roster.classList.toggle('workshop', stage);
     const visible = matches(),
       [groups, others] = partition(visible),
       items = [];
     roster.dataset.group = state.group;
-    const stage = onStage();
-    roster.classList.toggle('ov-stage', stage);
-    roster.classList.toggle('workshop', stage);
     idle.hidden = !stage || !others.length;
-    if (!idle.hidden) {
-      const left = idle.scrollLeft;
-      const chips = others.map((p) => {
-        const chip = press(
-          b(
-            'idle-agent flex',
-            () => pick(p),
-            avatar(p, 'tiny', 'sleep'),
-            sp('truncate', p.callsign),
-            sp('idle-repo truncate', p.repo_name),
-          ),
-          p === state.selected,
-        );
-        chip.dataset.idx = state.panels.indexOf(p);
-        chip.dataset.session = sessionKey(p);
-        return label(chip, [p.callsign, role(p), p.repo_name, p.host_id, 'Idle'].join(' · '));
-      });
-      fill(idle, sp('idle-title flex', ico('Moon', 15), 'Idle ' + others.length), ...chips);
-      idle.scrollLeft = left;
-    } else idle.textContent = '';
+    if (stage !== stageBefore || idle.hidden !== idleWasHidden) overviewPage.invalidateGeometry();
+    if (!idle.hidden) renderIdle(others);
+    else if (idle.firstChild) idle.textContent = '';
     const count = visible.length - others.length;
     const grid = stage ? overviewPage.geometry(count) : null;
     for (const [name, ls, id] of groups) {
@@ -1475,7 +1511,6 @@ export function createDashboard({
         ),
       );
     }
-    if (stage) overviewPage.arrange(items, grid);
     if (!stage && others.length) {
       const head = b(
         'shelf flex',
@@ -1507,9 +1542,12 @@ export function createDashboard({
       );
     if (state.narrow && state.view === 'overview' && visible.length) items.push(overviewPage.context());
     const prev = roster.scrollTop;
-    fill(roster, ...items);
-    if (state.view === 'overview') paint();
-    roster.scrollTop = prev;
+    if (state.view === 'overview') {
+      overviewPage.mount(items, grid, stage && stageBefore && !reducedMotion.matches && !state.connection.paused &&
+        !state.connection.lost && !document.hidden);
+      paint();
+    } else fill(roster, ...items);
+    if (roster.scrollTop !== prev) roster.scrollTop = prev;
   }
   function renderLeftResults() {
     if (directoryVisible()) renderMain();
@@ -1707,6 +1745,12 @@ export function createDashboard({
     );
   }
   function renderMain() {
+    if (state.view === 'overview') {
+      if (detail.firstChild) detail.textContent = '';
+      if (mesh.firstChild) mesh.textContent = '';
+      mesh.hidden = true;
+      return;
+    }
     const t = detail.scrollTop;
     const goBack = backStack.length
       ? b(
@@ -1742,9 +1786,8 @@ export function createDashboard({
         ? div('note line', 'Outside current filters', b('link', reset, 'Clear filters'))
         : null;
     if (side.hidden) side.textContent = '';
-    else
-      fill(
-        side,
+    else {
+      const contents = [
         state.narrow && backStack.length ? b('go-back flex link', back, ico('ArrowLeft', 14), 'Back') : null,
         notice ? div('note muted', notice) : null,
         hint,
@@ -1753,7 +1796,10 @@ export function createDashboard({
           : state.selected
             ? inspector(state.selected)
             : div('empty', emptyState()),
-      );
+      ].filter(Boolean);
+      if (state.view === 'overview') overview.syncChildren(side, contents);
+      else fill(side, ...contents);
+    }
     paint();
   }
 
@@ -1813,10 +1859,10 @@ export function createDashboard({
     roster.scrollTop = scroll;
     renderFooter();
     paint();
-    if (region && ref >= 0 && !focused.isConnected) {
+    if (region && ref >= 0 && focused !== document.activeElement) {
       const candidates = [...region.querySelectorAll(query)];
       const next =
-        (selectedId &&
+        (focused.isConnected && focused) || (selectedId &&
           [...(region === roster || region === idle ? rail : region).querySelectorAll('[data-session]')].find(
             (x) => x.dataset.session === selectedId,
           )) ||
@@ -1886,7 +1932,6 @@ export function createDashboard({
     recentFor,
     auxModel,
     auxTime,
-    canDockCito,
     avatar,
     pick,
     goProject,
@@ -1896,6 +1941,8 @@ export function createDashboard({
     inspector,
     ticket,
     ageTag,
+    elapsed,
+    presentation: stage.display,
     role,
     roleName,
     prose,
@@ -2058,15 +2105,25 @@ export function createDashboard({
       lastWidth = innerWidth;
       lastHeight = innerHeight;
       state.narrow = innerWidth < 1024;
+      overviewPage.invalidateGeometry();
       rerender();
     });
   });
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      overviewPage.invalidateGeometry();
+      if (onStage()) renderRoster();
+    }).observe(roster);
+  }
 
   function tick() {
     if (document.hidden || !state.connection.connected) return;
     const sec = elapsed();
     root.querySelectorAll('[data-sec]').forEach((t) => {
-      const val = (t.dataset.duration === '1' ? dur : ago)(Number(t.dataset.sec) + sec);
+      const age = t.dataset.ts === undefined
+        ? Number(t.dataset.sec) + sec
+        : Math.max(0, (state.snapshot.generated_at_ms - Number(t.dataset.ts)) / 1000 + sec);
+      const val = (t.dataset.duration === '1' ? dur : ago)(age);
       if (t.textContent !== val) t.textContent = val;
     });
     const clock = foot.querySelector('.clock');
@@ -2083,11 +2140,37 @@ export function createDashboard({
   // Postpone live frame replacement through pointer gestures, native menu
   // selection and text selection. Apply only the latest frame when released.
   let pending = null,
+    pendingFrame = null,
     pointer = false,
     deferred,
     selecting = null,
     composing = false,
     omittedSelection;
+  let observed, presentationTimer;
+  const feedback = network.createStationFeedback({ root, sessionKey, isCitoUncertain: focus.isCitoUncertain });
+  function schedulePresentation() {
+    clearTimeout(presentationTimer);
+    if (state.connection.paused || state.connection.lost || document.hidden) return;
+    const deadline = stage.deadline();
+    if (!Number.isFinite(deadline)) return;
+    presentationTimer = setTimeout(advancePresentation, Math.ceil(Math.max(0, deadline - performance.now())));
+  }
+  function advancePresentation() {
+    if (document.hidden || state.connection.paused || state.connection.lost) return;
+    if (interacting()) {
+      presentationTimer = setTimeout(advancePresentation, 250);
+      return;
+    }
+    if (stage.advance() && state.view === 'overview') rerender();
+    schedulePresentation();
+  }
+  function requestFlush() {
+    if (pendingFrame !== null) return;
+    pendingFrame = requestAnimationFrame(() => {
+      pendingFrame = null;
+      flush();
+    });
+  }
   document.addEventListener('compositionstart', () => {
     composing = true;
   });
@@ -2152,6 +2235,7 @@ export function createDashboard({
     const previous = state.selected,
       key = omittedSelection || sessionKey(previous);
     state.connection = connection;
+    schedulePresentation();
     if (snapshot && snapshot !== state.snapshot) {
       state.snapshot = snapshot;
       state.panels = snapshot.panels;
@@ -2166,12 +2250,14 @@ export function createDashboard({
       associations.clear();
       for (const row of projects) for (const p of row.observers) associations.set(p, row);
       state.cito = snapshot.cito;
+      unread = new Map();
       // A size-capped SSE frame may be followed immediately by the full
       // observation. Keep selection identity and pinning across that gap.
       if (snapshot.omitted_sections?.includes('inventory')) {
         omittedSelection = key;
         state.selected = null;
         rerender();
+        feedback(snapshot, connection);
         return;
       }
       omittedSelection = undefined;
@@ -2204,16 +2290,25 @@ export function createDashboard({
       if (state.selected && reserve(state.selected) && !onStage()) state.shelf = true;
     }
     rerender();
+    feedback(snapshot, connection);
   }
   return {
     update(snapshot, connection) {
+      const current = pending || state;
       if (
-        state.snapshot === snapshot &&
-        Object.keys(connection).every((k) => connection[k] === state.connection[k])
+        current.snapshot === snapshot &&
+        Object.keys(connection).every((k) => connection[k] === current.connection[k])
       )
         return;
+      if (snapshot && snapshot !== observed) {
+        observed = snapshot;
+        stage.observe(snapshot.panels, {
+          retainMissing: connection.lost || snapshot.omitted_sections?.includes('inventory') ||
+            snapshot.summary.complete_inventory === false,
+        });
+      }
       pending = { snapshot, connection };
-      flush();
+      requestFlush();
     },
   };
 }
