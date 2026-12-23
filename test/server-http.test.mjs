@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, open, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -11,10 +12,12 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { createGunzip, gunzipSync } from 'node:zlib';
 import { createCitoCollector } from '../src/collectors/cito-collector.mjs';
 import { normalizeFleetSnapshot } from '../src/core/normalize.mjs';
 import { getSpritePayload } from '../src/core/sprites.mjs';
 import { createHttpServer } from '../src/server/http-server.mjs';
+import { applyDelta } from '../web/feed.mjs';
 
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const host = { host_id: 'workstation', reachable: true, complete_inventory: true };
@@ -66,8 +69,8 @@ async function fixture(t, source, options = {}) {
     for await (const chunk of socket) chunks.push(chunk);
     return Buffer.concat(chunks).toString();
   }
-  async function stream(opts) {
-    const req = start('/api/stream', opts);
+  async function stream(opts, path = '/api/stream') {
+    const req = start(path, opts);
     const [res] = await once(req, 'response');
     t.after(() => req.destroy());
     return { req, res };
@@ -704,6 +707,83 @@ test('maxClients accepts both endpoints of 1..64 and rejects out-of-range or non
   assert.equal(JSON.parse((await call('/health')).body).max_clients, 64);
 });
 
+test('telemetry negotiates gzip, including HEAD, wildcard and explicit quality weights', async (t) => {
+  const telemetry = source({ panels: busyRoster });
+  const { call } = await fixture(t, telemetry);
+  const raw = await call('/api/snapshot', {}, null);
+  assert.equal(raw.headers.vary, 'Accept-Encoding');
+  assert.equal(raw.headers['content-encoding'], undefined);
+  const get = await call('/api/snapshot', { headers: { 'accept-encoding': 'br, GZIP' } }, null);
+  assert.equal(get.headers['content-encoding'], 'gzip');
+  assert.equal(Number(get.headers['content-length']), get.body.length);
+  assert.deepEqual(gunzipSync(get.body), raw.body);
+  assert.ok(get.body.length < raw.body.length);
+  const before = telemetry.wakes.length;
+  for (const [accept, expected] of [
+    ['gzip', 'gzip'], ['br, *;q=0.8', 'gzip'], ['gzip;q=0.7, identity;q=0.1', 'gzip'],
+    ['gzip;q=0, *', undefined], ['br', undefined], ['gzip;q=0.5, identity;q=1', undefined],
+  ]) {
+    for (const path of ['/api/snapshot', '/api/stream']) {
+      const head = await call(path, { method: 'HEAD', headers: { 'accept-encoding': accept } });
+      assert.equal(head.status, 200);
+      assert.equal(head.headers.vary, 'Accept-Encoding');
+      assert.equal(head.headers['content-encoding'], expected);
+      if (path === '/api/snapshot') {
+        assert.equal(Number(head.headers['content-length']), expected ? get.body.length : raw.body.length);
+      }
+      assert.equal(head.body, '');
+    }
+  }
+  for (const path of ['/api/snapshot', '/api/stream']) {
+    const refused = await call(path, { headers: { 'accept-encoding': 'br, *;q=0' } });
+    assert.equal(refused.status, 406);
+    assert.equal(refused.headers.vary, 'Accept-Encoding');
+  }
+  assert.equal(telemetry.wakes.length, before);
+  assert.deepEqual(telemetry.changes, []);
+});
+
+test('gzip streams flush snapshots and heartbeats while the connection stays open', async (t) => {
+  const telemetry = source({ panels: busyRoster });
+  const { stream } = await fixture(t, telemetry, { heartbeatMs: 40 });
+  const { req, res } = await stream({ headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(res.headers['content-encoding'], 'gzip');
+  assert.equal(res.headers.vary, 'Accept-Encoding');
+  const decoder = createGunzip();
+  t.after(() => decoder.destroy());
+  const frames = readFrames(res.pipe(decoder));
+  const snapshots = () => frames.filter(({ wire }) => wire.startsWith('id:'));
+  await until(() => snapshots().length === 1);
+  assert.equal(snapshotMessage(snapshots()[0]).panels.length, busyRoster.length);
+  telemetry.publish({ panels: [panel('newest')] });
+  await until(() => frames.some(({ wire }) => wire.startsWith(': heartbeat ')));
+  await until(() => snapshots().length === 2);
+  assert.equal(snapshotMessage(snapshots()[1]).panels[0].block_id, 'newest');
+  req.destroy();
+  await until(() => telemetry.changes.at(-1) === 0);
+});
+
+test('a backpressured compressed stream releases its slot at the stall deadline', async (t) => {
+  // Distinct payloads keep the compressed frame larger than the socket buffer.
+  const panels = roster(100, 'working', { state: 'working' }).map((p) => ({
+    ...p, detail: { preview: randomBytes(1_200).toString('base64') },
+  }));
+  const telemetry = source({ panels });
+  const { server, start } = await fixture(t, telemetry, { maxClients: 1, stallMs: 80, heartbeatMs: 10 });
+  let writing;
+  server.prependOnceListener('request', (_req, res) => {
+    writing = res;
+    res.socket.cork();
+  });
+  const request = start('/api/stream', { headers: { 'accept-encoding': 'gzip' } });
+  const failed = once(request, 'error');
+  await until(() => writing?.writableNeedDrain);
+  telemetry.publish({ panels: [panel('newest')] });
+  assert.equal((await failed)[0].code, 'ECONNRESET');
+  await until(() => telemetry.changes.at(-1) === 0);
+  assert.deepEqual(telemetry.changes, [1, 0]);
+});
+
 test('SSE reserves before wake, HEAD only checks capacity, and updates coalesce at 1 Hz', async (t) => {
   const gate = deferred();
   const telemetry = source({ collector_mode: 'idle_sleep' }, () => gate.promise);
@@ -744,6 +824,38 @@ test('SSE reserves before wake, HEAD only checks capacity, and updates coalesce 
   req.destroy();
   await until(() => telemetry.changes.at(-1) === 0);
   assert.equal((await call('/api/stream', { method: 'HEAD' })).status, 200);
+});
+
+test('compact SSE reconstructs the legacy frame from each viewer’s last delivered revision', async (t) => {
+  const panels = roster(30, 'editor', { state: 'working', message: 'Review release notes' });
+  const telemetry = source({ panels });
+  const { stream } = await fixture(t, telemetry, { authToken: 'example-token' });
+  const route = '/api/stream?token=example-token&format=delta-v1';
+  const firstFrame = async (path, opts) => {
+    const { res } = await stream(opts, path);
+    const frames = readFrames(res);
+    const initial = snapshotMessage(await until(() => frames[0]));
+    return { frames, initial };
+  };
+  const legacy = await firstFrame('/api/stream?token=example-token');
+  const early = await firstFrame(route);
+  telemetry.publish({ panels: panels.map((p, i) => i === 3 ? { ...p, message: 'Check output' } : p) });
+  const late = await firstFrame(route);
+  telemetry.publish({ panels: panels.map((p, i) => i === 3 ? { ...p, message: 'Build complete', detail: { v: 1 } } : p) });
+  const full = await until(() => legacy.frames[1] && snapshotMessage(legacy.frames[1]));
+  assert.ok(late.initial.snapshot_rev > early.initial.snapshot_rev);
+  for (const { frames, initial } of [early, late]) {
+    const { wire } = await until(() => frames[1]);
+    const match = /^id: (\d+)\nevent: delta\ndata: (.+)$/.exec(wire);
+    assert.ok(match);
+    const delta = JSON.parse(match[2]);
+    assert.equal(Number(match[1]), full.seq);
+    assert.equal(delta.base_rev, initial.snapshot_rev);
+    assert.deepEqual(applyDelta(initial, delta), full);
+    assert.ok(Buffer.byteLength(wire) < Buffer.byteLength(legacy.frames[1].wire) / 4);
+  }
+  const reconnect = await firstFrame(route, { headers: { 'last-event-id': String(early.initial.seq) } });
+  assert.deepEqual(reconnect.initial, full);
 });
 
 test('SSE sheds idle details first, then non-focused optional fields, without changing snapshot storage', async (t) => {
@@ -803,6 +915,20 @@ test('SSE marks an oversized base inventory incomplete rather than violating the
 });
 
 const busyRoster = roster(100, 'working', { state: 'working', detail: { v: 1, preview: 'x'.repeat(1_600) } });
+
+test('the stream size cap includes the unattached shell inventory', async (t) => {
+  const telemetry = source();
+  const initial = telemetry.collector.getSnapshot();
+  const shells = roster(200, 'shell', { kind: 'shell', cwd: '/workspace/' + 'x'.repeat(1400) });
+  telemetry.collector.getSnapshot = () => ({ ...initial, shells });
+  const { call, stream } = await fixture(t, telemetry);
+  const frames = readFrames((await stream(undefined, '/api/stream?format=delta-v1')).res);
+  const snapshot = snapshotMessage(await until(() => frames[0]));
+  assert.deepEqual(snapshot.shells, []);
+  assert.ok(snapshot.omitted_sections.includes('inventory'));
+  assert.equal(snapshot.summary.complete_inventory, false);
+  assert.deepEqual(JSON.parse((await call('/api/snapshot')).body).shells, shells);
+});
 
 test('drain resumes writes with only the latest pending snapshot', async (t) => {
   const telemetry = source({ panels: busyRoster });

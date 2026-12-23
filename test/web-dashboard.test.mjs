@@ -127,8 +127,8 @@ function streamFixture(t) {
     close() {
       this.closed = true;
     }
-    send(next) {
-      const event = new Event('snapshot');
+    send(next, type = 'snapshot') {
+      const event = new Event(type);
       event.data = JSON.stringify(next);
       this.dispatchEvent(event);
     }
@@ -164,7 +164,7 @@ function streamFixture(t) {
 
 test('A newer SSE revision wins a race with fallback and truncation recovery', async (t) => {
   const { streams, requests, latest } = streamFixture(t);
-  assert.equal(streams[0].url, '/api/stream?token=example');
+  assert.equal(streams[0].url, '/api/stream?token=example&format=delta-v1');
   streams[0].send({ ...base, snapshot_rev: 1, frame_truncated: true, omitted_sections: ['events'] });
   assert.equal(requests[0].signal.aborted, true);
   assert.equal(requests[1].url, '/api/snapshot?token=example');
@@ -202,4 +202,66 @@ test('A full snapshot restores missing sections. Pausing freezes the last good f
   assert.equal(latest().connection.connected, true);
   assert.equal(latest().connection.authRequired, false);
   assert.equal(latest().snapshot.snapshot_rev, 1);
+});
+
+test('Delta frames use the SSE baseline across HTTP recovery and replace only changed branches', async (t) => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { streams, requests, latest } = streamFixture(t);
+  const [source] = streams;
+  const partial = { ...base, snapshot_rev: 1, frame_truncated: true, omitted_sections: ['events'],
+    events: [], panels: [{ ...agent, title: 'Review' }] };
+  source.send(partial);
+  const first = latest().snapshot;
+  requests[1].reply({ ...partial, snapshot_rev: 3, frame_truncated: false, omitted_sections: [],
+    panels: [{ ...agent, title: 'Ready' }], events: [{ id: 'a' }] });
+  await setImmediate();
+  const recovered = latest().snapshot;
+  source.send({ base_rev: 1, snapshot_rev: 2, changes: [[['panels', 0, 'title'], 'Build']] }, 'delta');
+  source.send({ base_rev: 2, snapshot_rev: 3, changes: [[['panels', 0, 'title'], 'Ready']] }, 'delta');
+  assert.equal(latest().snapshot, recovered);
+  source.send({ base_rev: 3, snapshot_rev: 4, changes: [[['generated_at_ms'], 2000]] }, 'delta');
+  const next = latest().snapshot;
+  assert.equal(next.snapshot_rev, 4);
+  assert.equal(next.panels[0].title, 'Ready');
+  assert.equal(next.frame_truncated, true);
+  assert.deepEqual(next.events, []);
+  assert.equal(next.hosts, first.hosts);
+  assert.equal(first.panels[0].title, 'Review');
+  assert.equal(recovered.generated_at_ms, 1000);
+  now = 14999;
+  t.mock.timers.tick(14999);
+  assert.equal(requests.length, 2, 'successive oversized observations wait for the recovery interval');
+  now++;
+  t.mock.timers.tick(1);
+  assert.equal(requests.length, 3);
+  requests[2].reply({ ...base, snapshot_rev: 4, events: [{ id: 'b' }] });
+  await setImmediate();
+  assert.deepEqual(latest().snapshot.events, [{ id: 'b' }]);
+});
+
+test('Invalid delta bases or paths close the connection and preserve the last complete observation', (t) => {
+  const { feed, streams, latest } = streamFixture(t);
+  for (const delta of [
+    { base_rev: 0, snapshot_rev: 2, changes: [] },
+    { base_rev: 1, snapshot_rev: 1, changes: [] },
+    { base_rev: 1, snapshot_rev: 2, changes: [[['hosts', 99], {}]] },
+    { base_rev: 1, snapshot_rev: 2, changes: [[['hosts', '0'], {}]] },
+    { base_rev: 1, snapshot_rev: 2, changes: [[['hosts', 0, '__proto__'], {}]] },
+    { base_rev: 1, snapshot_rev: 2, changes: [[['summary', 'constructor', 'prototype'], {}]] },
+    { base_rev: 1, snapshot_rev: 2, changes: [[['v'], 8]] },
+  ]) {
+    const source = streams[streams.length - 1];
+    source.send({ ...base, snapshot_rev: 1 });
+    const last = latest().snapshot;
+    source.send(delta, 'delta');
+    assert.ok(source.closed);
+    assert.equal(latest().connection.lost, true);
+    assert.equal(latest().snapshot, last);
+    feed.connect();
+  }
+  const unseeded = streams[streams.length - 1];
+  unseeded.send({ base_rev: 1, snapshot_rev: 2, changes: [] }, 'delta');
+  assert.ok(unseeded.closed);
 });

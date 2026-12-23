@@ -9,6 +9,7 @@ export const ready = Promise.all([
   import('./roster.mjs' + query),
   import('./workbench.mjs' + query),
   import('/api/plan-history.mjs' + query),
+  import('./feed.mjs' + query),
 ]).then((modules) => start(...modules));
 
 const states = { idle: 'Idle', working: 'Work', sub_wait: 'Sub', rem_wait: 'Wait', done: 'Done',
@@ -65,7 +66,7 @@ function replace(node, ...children) {
 
 function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCitoUncertain }, canvasWidgets,
   { hasCito, renderCito, normalizePanelBindings, updateCitoAges }, persona,
-  { createStatusIcon }, markdown, { createRoster }, { createWorkbench }, { phaseHorizon }) {
+  { createStatusIcon }, markdown, { createRoster }, { createWorkbench }, { phaseHorizon }, stream) {
   const { bakeSprites, spriteDataUrl, paintSprite, paintCompanionStrip, paintHostRack, paintHistory, spritePose } = canvasWidgets;
   const { personaArchetype, personaCallsign, personaMonogram, formatRoleLabel } = persona;
   const { renderMarkdownInline, stripMarkdown } = markdown;
@@ -885,7 +886,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     connection = paused ? 'Paused' : snapshot ? 'Reconnecting…' : 'Connecting…';
     refresh();
     if (document.hidden || paused) return;
-    const source = new EventSource('/api/stream' + query);
+    const source = stream.openSnapshotStream(query);
     const run = { source, fallback: new AbortController(), streamLive: false, revision: -1, nextRecovery: 0 };
     feed = run;
     let attemptNotified = false;
@@ -939,7 +940,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       }
       const revision = run.attempted = run.revision;
       const abort = run.recovery = new AbortController();
-      run.nextRecovery = now() + 1000;
+      run.nextRecovery = now() + 15000;
       const deadline = setTimeout(() => abort.abort(), 4000);
       fetch('/api/snapshot' + query, { signal: abort.signal }).then(async (response) => {
         if (!response.ok) return;
@@ -956,22 +957,19 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     // EventSource discards comment heartbeats. Only a valid observation
     // verifies liveness, independently of the fallback and recovery requests.
     watchdog();
-    source.addEventListener('snapshot', (event) => {
+    stream.listenForSnapshots(source, validSnapshot, (next) => {
       if (feed !== run) return;
-      let next;
-      try { next = JSON.parse(event.data); } catch { return; }
-      if (!validSnapshot(next) || (next.snapshot_rev ?? -1) < run.revision) return;
       run.streamLive = true;
       run.fallback.abort();
       watchdog();
       // A full observation of this revision already includes every section.
-      if (next.snapshot_rev !== undefined && next.snapshot_rev === run.revision &&
-          next.frame_truncated && !snapshot?.frame_truncated) refresh();
+      const recovered = next.snapshot_rev === run.revision && next.frame_truncated && !snapshot?.frame_truncated;
+      if ((next.snapshot_rev ?? -1) < run.revision || recovered) refresh();
       else commit(next);
       // The shell parks in its lost phase until this mount reannounces readiness.
       readyFromObservation();
       recover();
-    });
+    }, restart);
     // Retire the whole attempt on SSE failure. A fallback may bootstrap the
     // shell only while its own attempt is still current.
     source.onerror = restart;

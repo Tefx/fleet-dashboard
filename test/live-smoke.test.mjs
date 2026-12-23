@@ -4614,7 +4614,7 @@ test('Chromium settles the boxed-in reciprocal Cito cycle without long tasks', {
     // rendering path, with the full Workbench and dashboard styles mounted.
     const snapshot = { ...await (await request('/api/snapshot')).json(), cito };
     await page.route(`${base}/api/snapshot`, (route) => route.fulfill({ json: snapshot }));
-    await page.route(`${base}/api/stream`, (route) => route.fulfill({ contentType: 'text/event-stream',
+    await page.route(`${base}/api/stream?format=delta-v1`, (route) => route.fulfill({ contentType: 'text/event-stream',
       body: `event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n` }));
     await page.setViewportSize({ width: 734, height: 680 });
     await page.goto(classicUrl(base));
@@ -5031,7 +5031,7 @@ test('Chromium shows an unbroken STALE badge for empty SQLite Cito, but stays qu
       await withPage(browser, viewports[3], (page) => checkCito(page, false));
       if (emptySqlite) await withPage(browser, viewports[8], async (page) => {
         await page.clock.install();
-        await page.route('**/api/stream', () => {}); // Snapshot boot succeeds before the SSE watchdog expires.
+        await page.route('**/api/stream?format=delta-v1', () => {}); // Snapshot boot succeeds before the SSE watchdog expires.
         await page.goto(classicUrl(base));
         await page.locator('#fleet-counts [data-counter="working"][data-count="0"]').waitFor();
         await page.clock.fastForward(36_000);
@@ -5568,7 +5568,7 @@ test('Chromium Tizen boot waits for authorized data while SSE stalls', {
           await route.fulfill({ status: 401, headers: { 'access-control-allow-origin': shellBase } });
         } else await allowShellHealth(route, shellBase);
       });
-      await page.route('**/api/stream', async (route) => {
+      await page.route('**/api/stream?format=delta-v1', async (route) => {
         streamStarted.resolve();
         if (status === 'health 401') {
           await failStream.promise;
@@ -5625,7 +5625,7 @@ test('Chromium boots the token-protected dashboard standalone and through Tizen 
   ({ base, request, updateInventory, server }) => withChromium(async (browser) => {
     const token = 'fixture+token';
     const query = `?${new URLSearchParams({ token })}`;
-    const streamURL = `${base}/api/stream${query}`;
+    const streamURL = `${base}/api/stream${query}&format=delta-v1`;
     const snapshotURL = `${base}/api/snapshot${query}`;
     const waitForHttp = (page, url, status = 200) => page.waitForResponse((res) => res.url() === url && res.status() === status);
     assert.equal((await request('/health', { headers: {} })).status, 401);
@@ -5839,7 +5839,7 @@ test('Chromium Tizen retries a reachable 503 outage and hot-swaps after address 
       page.setDefaultTimeout(8_000);
       page.on('pageerror', (error) => errors.push(error.message));
       await observeTizenBridge(page, base, { recent: [replacement] });
-      await page.route(`${base}/api/stream`, async (route) => {
+      await page.route(`${base}/api/stream?format=delta-v1`, async (route) => {
         if (phase === 'moved') { await route.continue(); return; }
         await saturate.promise;
         await route.fulfill({ status: 503 });
@@ -5879,7 +5879,7 @@ test('Chromium Tizen retries a reachable 503 outage and hot-swaps after address 
       phase = 'moved';
       await close(); // The old address is now unreachable, with no intervening snapshot.
       const failed = (path) => page.waitForEvent('requestfailed', { predicate: (request) => request.url() === base + path });
-      const failures = Promise.all(['/api/stream', '/api/snapshot', '/health'].map(failed));
+      const failures = Promise.all(['/api/stream?format=delta-v1', '/api/snapshot', '/health'].map(failed));
       await page.clock.fastForward(1);
       await failures;
       await page.clock.runFor(500); // Run the shell's 300ms recovery delay.
@@ -6275,6 +6275,7 @@ test('Chromium recovers SSE omissions without applying an older full snapshot', 
         assert.equal(old, 1);
         assert.equal(reads, 1);
 
+        await page.clock.fastForward(15_000);
         await page.locator('#cito .cito-expand').focus();
         publish(observation('Recovered full result', { fat: true, focused: true }));
         await page.getByText('Panel inventory omitted from this update').last().waitFor();
@@ -6323,7 +6324,7 @@ test('Chromium retries a fatal SSE close independently of the snapshot and sprit
     page = await context.newPage();
     page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.clock.install();
-    await page.route('**/api/stream', async (route) => {
+    await page.route('**/api/stream?format=delta-v1', async (route) => {
       if (++streams !== 1) return route.continue();
       await snapshotStarted.promise;
       await route.fulfill({ status: 503 });

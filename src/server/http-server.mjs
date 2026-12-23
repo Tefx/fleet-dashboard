@@ -7,10 +7,13 @@ import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { constants as zlib, createGzip, gzip } from 'node:zlib';
 import { projectCitoForPanels } from '../collectors/cito-collector.mjs';
 import { buildCitoModel } from '../core/cito-model.mjs';
 import { createPlanHistory } from '../core/plan-history.mjs';
 import { getSpritePayload } from '../core/sprites.mjs';
+import { streamFrame } from './snapshot-delta.mjs';
 
 const WEB_DIR = fileURLToPath(new URL('../../web/', import.meta.url));
 const CORE_DIR = fileURLToPath(new URL('../core/', import.meta.url));
@@ -77,6 +80,7 @@ const JSON_TYPE = 'application/json; charset=utf-8';
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const AUTH_CHALLENGE = { ...NO_STORE, 'WWW-Authenticate': 'Bearer realm="fleet-hub"' };
 const SSE_HEADERS = { ...NO_STORE, 'Content-Type': 'text/event-stream' };
+const gzipBody = promisify(gzip);
 const DENIED_DOCUMENT = '<!doctype html><meta charset="utf-8"><title>Access denied</title><p>Access denied.</p>';
 const digest = (data) => createHash('sha256').update(data).digest();
 const sprites = getSpritePayload();
@@ -136,6 +140,21 @@ function hasTag(header, tag) {
 function send(req, res, code, headers = {}, body = '') {
   res.writeHead(code, { 'Content-Length': Buffer.byteLength(body), ...headers });
   res.end(req.method === 'HEAD' ? undefined : body);
+}
+
+function telemetryEncoding(header = '') {
+  const quality = new Map();
+  for (const item of header.toLowerCase().split(',')) {
+    const [name, ...params] = item.trim().split(/\s*;\s*/);
+    if (!['gzip', 'identity', '*'].includes(name)) continue;
+    const weight = /^q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.exec(params.join(';'));
+    quality.set(name, params.length === 0 ? 1 : Number(weight?.[1] ?? 0));
+  }
+  const wildcard = quality.get('*');
+  const gzip = quality.get('gzip') ?? wildcard ?? 0;
+  const identity = quality.get('identity') ?? (wildcard === 0 ? 0 : undefined);
+  if (gzip > 0 && gzip >= (identity ?? 0)) return 'gzip';
+  return identity === 0 ? null : 'identity';
 }
 
 function cached(req, res, body, etag, cacheControl, contentType) {
@@ -233,17 +252,17 @@ function snapshotFrame(snapshot) {
         if (panel.detail != null) omitted.add('detail');
         if (panel.nunc != null) omitted.add('nunc');
       }
-      if (frame.hosts.length || frame.panels.length) omitted.add('inventory');
+      if (frame.hosts.length || frame.panels.length || frame.shells?.length) omitted.add('inventory');
       const { lifecycle, db_status, source, unread_count, citoAvailable, actors, routes, topology_counts,
         panel_bindings, signals, now_ms } = frame.cito;
       if (actors.length || routes.length || signals.length || Object.values(topology_counts).some(Boolean) ||
           Object.keys(panel_bindings).length) omitted.add('cito');
-      json = encode({ ...frame, hosts: [], panels: [], events: [],
+      json = encode({ ...frame, hosts: [], panels: [], shells: Array.isArray(frame.shells) ? [] : undefined, events: [],
         summary: omitted.has('inventory') ? { ...frame.summary, complete_inventory: false } : frame.summary,
         cito: { ...buildCitoModel({ lifecycle, db_status, source, unreadCount: unread_count, nowMs: now_ms }), citoAvailable } });
     }
   }
-  return `id: ${snapshot.seq}\nevent: snapshot\ndata: ${json}\n\n`;
+  return { json, wire: `id: ${snapshot.seq}\nevent: snapshot\ndata: ${json}\n\n` };
 }
 
 /** The caller owns Rex startup/shutdown; close() settles HTTP, SSE and Cito work. */
@@ -275,13 +294,25 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
 
   const current = () => ({ ...snapshot, cito, snapshot_rev: snapshotRev });
 
+  function writeChunk(client, chunk) {
+    if (!client.res.destroyed && !client.res.write(chunk) && !client.stall) {
+      client.stall = setTimeout(() => client.res.destroy(), stallMs);
+    }
+  }
+
   function write(client, data) {
-    if (client.res.write(data)) return;
-    client.stall = setTimeout(() => client.res.destroy(), stallMs);
+    if (!client.gzip) return writeChunk(client, data);
+    // At most one frame can be in zlib while publishes coalesce behind it.
+    client.compressing = true;
+    client.gzip.write(data, (error) => {
+      client.compressing = false;
+      if (error) client.res.destroy();
+      else flush(client);
+    });
   }
 
   function flush(client) {
-    if (!client.ready || !client.pending || client.stall || client.sendTimer || client.res.destroyed) return;
+    if (!client.ready || !client.pending || client.compressing || client.stall || client.sendTimer || client.res.destroyed) return;
     const delay = client.nextAt - performance.now();
     if (delay > 0) {
       client.sendTimer = setTimeout(() => {
@@ -293,7 +324,9 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
     frame ??= snapshotFrame(current());
     client.pending = false;
     client.nextAt = performance.now() + FRAME_MS;
-    write(client, frame);
+    const wire = streamFrame(frame, client.base);
+    if (client.delta) client.base = frame;
+    write(client, wire);
   }
 
   function publish() {
@@ -341,15 +374,17 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
   }
 
   function release(client) {
+    client.gzip?.destroy();
     clearTimeout(client.stall);
     clearTimeout(client.sendTimer);
     if (clients.delete(client)) rexCollector.setConnectedClients(clients.size);
   }
 
-  async function stream(req, res) {
+  async function stream(req, res, encoding, delta) {
     if (clients.size >= maxClients) return send(req, res, 503, { ...NO_STORE, 'Retry-After': '5' });
-    if (req.method === 'HEAD') return res.writeHead(200, SSE_HEADERS).end();
-    const client = { res, ready: false, pending: true, nextAt: 0, stall: undefined, sendTimer: undefined };
+    const headers = encoding === 'gzip' ? { ...SSE_HEADERS, 'Content-Encoding': 'gzip' } : SSE_HEADERS;
+    if (req.method === 'HEAD') return res.writeHead(200, headers).end();
+    const client = { res, delta, ready: false, pending: true, nextAt: 0, stall: undefined, sendTimer: undefined };
     clients.add(client);
     res.once('close', () => release(client));
     res.on('drain', () => {
@@ -360,7 +395,12 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
     rexCollector.setConnectedClients(clients.size);
     await wakeRex();
     if (res.destroyed || closeWork) return;
-    res.writeHead(200, SSE_HEADERS);
+    if (encoding === 'gzip') {
+      client.gzip = createGzip({ level: zlib.Z_BEST_SPEED, flush: zlib.Z_SYNC_FLUSH });
+      client.gzip.on('data', (chunk) => writeChunk(client, chunk));
+      client.gzip.on('error', () => res.destroy());
+    }
+    res.writeHead(200, headers);
     client.ready = true;
     flush(client);
   }
@@ -371,9 +411,10 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
     if (authorities?.length !== 1 || !allowedHostsForRequest().has(hostName(authorities[0]))) return send(req, res, 421, NO_STORE);
     const queryAt = req.url.indexOf('?');
     const path = queryAt < 0 ? req.url : req.url.slice(0, queryAt);
+    const query = queryAt < 0 ? null : new URLSearchParams(req.url.slice(queryAt + 1));
     if (auth) {
       const authorization = req.headersDistinct?.authorization ?? [];
-      const tokens = queryAt < 0 ? [] : new URLSearchParams(req.url.slice(queryAt + 1)).getAll('token');
+      const tokens = query?.getAll('token') ?? [];
       const token = authorization.length === 1 ? /^Bearer (\S+)$/i.exec(authorization[0])?.[1] : tokens[0];
       if (authorization.length + tokens.length !== 1 || token == null || !timingSafeEqual(auth, digest(token))) {
         if (ASSETS.get(path)?.endsWith('.html')) {
@@ -396,12 +437,23 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
         return serveAsset(req, res, CORE_DIR, 'persona.mjs', auth, assetTags);
       case '/api/sprites':
         return cached(req, res, spriteBody, `"${sprites.etag}"`, 'public, max-age=86400, must-revalidate', JSON_TYPE);
-      case '/api/snapshot': {
+      case '/api/snapshot':
+      case '/api/stream': {
+        const encoding = telemetryEncoding(req.headers['accept-encoding']);
+        res.setHeader('Vary', 'Accept-Encoding');
+        if (!encoding) return send(req, res, 406, NO_STORE);
+        if (path === '/api/stream') return stream(req, res, encoding, query?.get('format') === 'delta-v1');
         if (req.method === 'GET') await wakeRex();
-        if (!res.destroyed) send(req, res, 200, { ...NO_STORE, 'Content-Type': JSON_TYPE }, JSON.stringify(current()));
+        if (res.destroyed) return;
+        const headers = { ...NO_STORE, 'Content-Type': JSON_TYPE };
+        let body = JSON.stringify(current());
+        if (encoding === 'gzip') {
+          body = await gzipBody(body, { level: zlib.Z_BEST_SPEED });
+          headers['Content-Encoding'] = 'gzip';
+        }
+        if (!res.destroyed) send(req, res, 200, headers, body);
         return;
       }
-      case '/api/stream': return stream(req, res);
       default: {
         const asset = ASSETS.get(path);
         return asset ? serveAsset(req, res, webDir, asset, auth, assetTags) : send(req, res, 404, NO_STORE);
@@ -434,7 +486,7 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
     heartbeatTimer = setInterval(() => {
       const comment = `: heartbeat ${Math.floor(performance.now())}\n\n`;
       for (const client of clients) {
-        if (client.ready && !client.stall && !client.res.destroyed) write(client, comment);
+        if (client.ready && !client.compressing && !client.stall && !client.res.destroyed) write(client, comment);
       }
     }, heartbeatMs);
   });
