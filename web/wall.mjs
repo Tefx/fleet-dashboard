@@ -1587,8 +1587,9 @@ export function createWall(context) {
       const project = entry?.owner === p ? entry : null;
       const active = project?.plan.active;
       const running = project?.parallel || [];
-      const hasProgress = active?.total > 0;
-      const percent = hasProgress ? Math.max(0, Math.min(100, 100 * (active.done || 0) / active.total)) : 0;
+      let percent = null;
+      if (project?.plan.complete) percent = 100;
+      else if (active) percent = active.total > 0 ? Math.max(0, Math.min(100, 100 * (active.done || 0) / active.total)) : 0;
       const alerts = unread(p);
       const linked = peers.has(p.panel_key);
       const label = join(title(p), status.status, project?.name || repo(p), active && phaseTitle(active),
@@ -1612,10 +1613,10 @@ export function createWall(context) {
       const caption = part(seat, 'caption', title(p), () => span('windex-name wcut', title(p)));
       const mail = part(seat, 'mail', Boolean(alerts), () => alerts ? span('windex-signal', ico('Mail')) : null);
       const link = part(seat, 'route', linked, () => linked ? span('windex-link', ico('Workflow')) : null);
-      const meter = part(seat, 'progress', [Boolean(active || project?.plan.complete), percent], () => {
-        if (!active && !project?.plan.complete) return null;
+      const meter = part(seat, 'progress', percent, () => {
+        if (percent === null) return null;
         const fill = node('i', '');
-        fill.style.width = (project?.plan.complete ? 100 : percent) + '%';
+        fill.style.width = percent + '%';
         return span('windex-progress', fill);
       });
       reconcile(row, [face, caption, seal, mail, link, meter].filter(Boolean));

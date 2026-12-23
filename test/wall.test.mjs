@@ -1051,6 +1051,30 @@ test('rapid launches update the Larva count without changing seats, portrait nod
   assert.equal(view('.chosen'), initial[0]);
 });
 
+test('the Scroll index updates the same seat when a zero-progress plan completes and reopens', t => {
+  const { controller, view } = setup(t, false, '&layout=scroll');
+  const data = fleet();
+  const owner = data.panels[0];
+  const active = { ...owner.plan.active, done: 0 };
+  owner.plan = { ...owner.plan, active };
+  controller.update(data);
+  const seat = view('.windex-seat');
+  const width = () => seat.querySelector('.windex-progress')?.firstChild.style.width;
+  assert.equal(width(), '0%');
+
+  owner.plan = { ...owner.plan, active: null, complete: true, done_phases: 1 };
+  controller.update(data);
+  assert.equal(width(), '100%');
+
+  owner.plan = { ...owner.plan, active, complete: false, done_phases: 0 };
+  controller.update(data);
+  assert.equal(width(), '0%');
+
+  owner.plan = null;
+  controller.update(data);
+  assert.equal(width(), undefined);
+});
+
 test('Auto waits out a count burst while manual Scroll reveals distant seats directly from the index', t => {
   const { controller, key, view, doc, advance } = setup(t);
   const data = fleet();
