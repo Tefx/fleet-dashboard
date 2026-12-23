@@ -140,7 +140,8 @@
 .ov-hosts .host-card{padding:7px var(--ov-pad);min-height:clamp(50px,6.65vh,78px);flex:1 0 265px;gap:14px;justify-content:flex-start}
 .ov-hosts .host-card+.host-card{border-left:1px solid var(--border)}
 .ov-hosts .host-card .stack{flex-direction:row;align-items:center;gap:clamp(10px,1.4vw,23px);max-width:none;flex:0 1 auto}
-.ov-hosts .host-name{font-size:14px;min-width:65px}
+.ov-hosts .host-identity{gap:6px}
+.ov-hosts .host-name{font-size:14px}
 .ov-hosts .host-card .telemetry{gap:12px;flex:none;font-size:12px}
 .ov-load{white-space:nowrap}
 .ov-hosts .host-card canvas{margin-left:auto;min-width:38px;max-width:220px;height:clamp(26px,3.75vh,46px)}

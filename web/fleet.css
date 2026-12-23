@@ -253,6 +253,9 @@ button:hover{color:var(--accent)}button:disabled{opacity:.55}
 .host-card .stack{gap:4px}
 .host-name{font-size:13px;gap:7px;font-weight:565}
 .host-name .dot{width:6px;height:6px}
+.host-active-count{display:inline-flex;align-items:center;flex:none;gap:.25em;color:var(--muted);font-size:.92em;font-weight:650;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.host-active-count[data-active=true]{color:var(--accent)}
+.host-active-count .icon{width:1em;height:1em}
 .host-card canvas{min-width:0;flex:1;width:80px;height:36px}
 .telemetry{font-size:11px;gap:7px;font-weight:470;white-space:nowrap}
 .telemetry .mono{font:inherit;font-weight:570}

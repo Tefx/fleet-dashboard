@@ -88,6 +88,7 @@ export function placeArtisan(figure, index, seat, count) {
   figure.dataset.artist = String(index);
   figure.style.setProperty('--spread', 2172 * 100 / width + '%');
   figure.style.setProperty('--offset', x * 100 / (2172 - width) + '%');
+  figure.style.setProperty('--artisan-ratio', String(width / 724));
   const side = 2 * seat - count + 1;
   figure.classList.toggle('turned', Boolean(side && (side > 0) !== left));
   return true;

@@ -635,7 +635,7 @@ export function createWall(context) {
       const owner = project?.owner === p;
       return !(owner && project.recent.length) && context.board.isResting(p, unread(p), owner);
     };
-    const input = idleReturn ? { panels: snapshot.panels.filter(calm) } : snapshot;
+    const input = idleReturn ? { ...snapshot, panels: snapshot.panels.filter(calm) } : snapshot;
     const buckets = context.board.wallGroups(input, group, filter, host, roleName);
     const all = buckets.flatMap(([, members]) => members);
     const canRest = filter === 'all' && !lost && !omitted(snapshot, 'cito') && !focus.isCitoUncertain(snapshot.cito);
@@ -647,7 +647,7 @@ export function createWall(context) {
     captions.clear();
     rows = [];
     const visibleGroups = resting.length ?
-      context.board.groupPanels(all.filter(p => !asleep.has(p)), group, roleName) : buckets;
+      context.board.groupPanels(all.filter(p => !asleep.has(p)), group, roleName, snapshot.hosts) : buckets;
     const order = staged.order(visibleGroups, {
       scope: JSON.stringify([group, filter, host, Boolean(idleReturn)]),
       arrange: group === 'persona' && context.board.workshopOrder ?
@@ -1996,7 +1996,8 @@ export function createWall(context) {
 
   function hostLoads() {
     const hosts = snapshot.hosts;
-    const key = JSON.stringify([live(), hosts, dark, viewportKey, omitted(snapshot, 'inventory')]);
+    const connectedToHub = connected && !lost;
+    const key = JSON.stringify([live(), connectedToHub, hosts, dark, viewportKey, omitted(snapshot, 'inventory')]);
     if (key === hostKey) return;
     hostKey = key;
     const columns = Math.max(1, Math.ceil(hosts.length / Math.ceil(Math.max(1, hosts.length) / 4)));
@@ -2014,8 +2015,14 @@ export function createWall(context) {
         h.stale || !live() ? 'Stale' : '';
       const level = state || h.load_level;
       const tone = level === 'critical' ? 'danger' : state || ['high', 'warm'].includes(level) ? 'warning' : 'good';
+      const active = connectedToHub ? h.active_agents : null;
+      const activityLabel = active == null ? 'Active agent count unavailable' : count(active, 'active agent');
+      const activity = span('host-active-count', ico('UsersRound', 14), number(active));
+      activity.title = activityLabel;
+      activity.dataset.active = String(active > 0);
+      activity.setAttribute('aria-hidden', 'true');
       const caption = span('whost-id wflex', span('wdot w-' + tone), span('wcut', name),
-        state ? span('w-warning', state) : null);
+        state ? span('w-warning', state) : null, activity);
       const cpu = 'CPU ' + number(sys.cpu_pct, '%');
       const ram = 'RAM ' + number(sys.mem_pct, '%');
       const load = 'Load ' + number(sys.load1 ?? sys.load_avg?.[0], '', 1);
@@ -2023,7 +2030,8 @@ export function createWall(context) {
       if (chart) charts.push(() => widgets.paintHistory(chart, h.history, { inline: true }));
       const cell = button('whost-load wflex', () => work(4), caption, chart,
         span('wcpu', cpu), span('wram', ram), span('wload', load));
-      cell.title = join(name, state, cpu, ram, load);
+      cell.title = join(name, state, activityLabel, cpu, ram, load);
+      cell.setAttribute('aria-label', cell.title);
       return cell;
     });
     replace(loads, ...(cells.length ? cells : [dim(omitted(snapshot, 'inventory') ?

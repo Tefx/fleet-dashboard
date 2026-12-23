@@ -214,7 +214,8 @@ test('FleetSnapshot preserves collector status and derives a coherent summary an
     summary: { total_panels: 8, working: 2, sub_wait: 1, blocked: 1, error: 1, unattended: 1, done: 1, idle: 2,
       subagents: 0, reminders: 1, hosts_total: 2, hosts_reachable: 1, complete_inventory: false },
     display_summary: { total_panels: 8, working: 1, sub_wait: 1, blocked: 1, error: 1, unattended: 1, done: 1, idle: 1, rem_wait: 1 },
-    hosts: [{ ...hosts[0], load_level: 'unavailable' }, { ...hosts[1], load_level: 'offline' }], cito, events });
+    hosts: [{ ...hosts[0], load_level: 'unavailable', active_agents: 6 },
+      { ...hosts[1], load_level: 'offline', active_agents: null }], cito, events });
   assert.deepEqual(normalized.map(({ callsign, ...entry }) => entry), panels.map((entry, i) => {
     const state = ['working', 'blocked', 'error', 'done', 'idle', 'unattended', 'working', 'idle'][i];
     return { ...entry, panel_key: panelKey(entry.host_id, entry.block_id), effective_state: state,
@@ -227,6 +228,28 @@ test('FleetSnapshot preserves collector status and derives a coherent summary an
   assert.equal(empty.summary.complete_inventory, false);
   assert.ok(Object.values(empty.display_summary).every((n) => n === 0));
   assert.equal(empty.cito.lifecycle, 'unloaded');
+});
+
+test('hosts rank by live active root agents and keep configuration order for ties', () => {
+  const ids = ['offline', 'idle-box', 'buildbox', 'runner', 'desktop', 'partial'];
+  const hosts = ids.map((host_id) => ({ host_id, reachable: host_id !== 'offline',
+    complete_inventory: host_id !== 'partial', eco: host_id === 'idle-box' }));
+  const panels = [
+    panel('offline', 'unreachable', 'working'),
+    panel('idle-box', 'idle', 'idle'),
+    panel('idle-box', 'expired', 'done', { age_sec: 300 }),
+    panel('idle-box', 'stale', 'working', { stale: true }),
+    panel('idle-box', 'shell', 'working', { kind: 'shell' }),
+    panel('buildbox', 'needs-input', 'blocked'),
+    panel('runner', 'finished', 'done', { age_sec: 10 }),
+    panel('desktop', 'working', 'working'),
+    panel('desktop', 'waiting', 'idle', { meta: { sub: 3 } }),
+    panel('partial', 'observed', 'working'),
+  ];
+  const ordered = normalizeFleetSnapshot({ hosts, panels }).hosts.map((host) => [host.host_id, host.active_agents]);
+  assert.deepEqual(ordered, [['desktop', 2], ['buildbox', 1], ['runner', 1], ['partial', null],
+    ['offline', null], ['idle-box', 0]]);
+  assert.deepEqual(hosts.map((host) => host.host_id), ids);
 });
 
 test('display waits use counts and detail without reclassifying legacy summary buckets', () => {

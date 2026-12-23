@@ -6,9 +6,11 @@ export const layouts = {
 };
 
 export function desktopCapacity(width, height) {
-  // The inspector uses about a third of the window. Leave enough width in
-  // each painted seat for a callsign, a phase title and two progress rows.
-  const seats = width >= 1550 ? 5 : width >= 1210 ? 4 : 3;
+  // Match the inspector and gutters in the desktop stylesheet. Every painted
+  // seat needs room for a callsign, a phase title and two progress rows.
+  const inspector = Math.min(510, Math.max(322, width * .285));
+  const gutter = Math.min(25, Math.max(12, width * .013));
+  const seats = Math.min(5, Math.max(3, Math.floor((width - inspector - 2 * gutter) / 196)));
   const split = height >= 820 ? 12 : height >= 690 ? 9 : 7;
   return { seats, workshop: height >= 640 ? seats : 0, split };
 }
@@ -86,6 +88,7 @@ export function createDesktopArtwork(root, cast, personas, original, query) {
 export function createDesktopStage({ roster, ui, network, artwork, syncChildren, sort }) {
   const { div, sp, b, ico } = ui;
   const register = div('ov-register');
+  const listCount = sp('muted');
   const benches = [];
   const fields = [
     ['name', 'Agent'], ['', 'Persona'], ['project', 'Project'], ['', 'Status'],
@@ -100,7 +103,7 @@ export function createDesktopStage({ roster, ui, network, artwork, syncChildren,
       return heading;
     }
     if (!key) return sp('', label);
-    const heading = b('flex ov-sort', () => sort(key), label, ico('ChevronDown', 12));
+    const heading = b('flex ov-sort', () => sort(key), label, key === 'name' ? listCount : null, ico('ChevronDown', 12));
     heading.dataset.sort = key;
     heading.title = 'Sort by ' + label.toLowerCase() + ' within groups';
     heading.setAttribute('aria-pressed', 'false');
@@ -175,22 +178,21 @@ export function createDesktopStage({ roster, ui, network, artwork, syncChildren,
       const owners = entries.filter(({ node }) => node.classList.contains('ov-owner'));
       const chosen = new Set();
       for (const entry of [...owners, ...entries]) {
-        if (chosen.size >= 3) break;
+        if (chosen.size >= seats) break;
         chosen.add(entry);
       }
       featured = entries.filter((entry) => chosen.has(entry));
     } else if (mode === 'split') {
       // Other groupings read in sequence from the painting into the register.
       // An owner cannot be promoted across the boundary of an explicit group.
-      featured = entries.slice(0, 3);
+      featured = entries.slice(0, seats);
     }
     const onBench = new Set(featured);
     const rows = entries.filter((entry) => !onBench.has(entry));
     const mounts = [];
-    const benchSize = mode === 'split' ? Math.min(3, seats) : seats;
-    for (let i = 0; i < featured.length; i += benchSize) {
+    for (let i = 0; i < featured.length; i += seats) {
       const record = bench(mounts.length);
-      const group = featured.slice(i, i + benchSize);
+      const group = featured.slice(i, i + seats);
       mounts.push({ parent: record.node, list: group, record });
     }
     if (rows.length) mounts.push({ parent: register, list: rows });
@@ -229,7 +231,10 @@ export function createDesktopStage({ roster, ui, network, artwork, syncChildren,
     for (const { panel, node } of entries) if (panel) node.classList.toggle('ov-peer', peers.has(panel.panel_key));
     for (const { parent, list, record } of mounts) {
       if (record) {
-        if (record.size !== list.length) parent.style.setProperty('--seats', String(list.length));
+        if (record.size !== list.length) {
+          parent.dataset.seats = String(list.length);
+          parent.style.setProperty('--seats', parent.dataset.seats);
+        }
         record.size = list.length;
         for (const [seat, { panel, node }] of list.entries()) {
           const pilot = node.querySelector('.station-pilot');
@@ -238,6 +243,9 @@ export function createDesktopStage({ roster, ui, network, artwork, syncChildren,
         syncChildren(parent, [record.landscape, ...list.map(({ node }) => node), record.paths]);
         link(list, selectedKey, graph, record);
       } else {
+        const count = featured.length ? '· ' + list.length : '';
+        if (listCount.textContent !== count) listCount.textContent = count;
+        listCount.hidden = !count;
         for (const heading of columns.querySelectorAll('.ov-sort')) {
           const active = heading.dataset.sort === sorting?.key;
           heading.setAttribute('aria-pressed', String(active));

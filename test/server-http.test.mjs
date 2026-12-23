@@ -481,7 +481,7 @@ test('health reads cached observations without waking idle; snapshots delegate w
     assert.equal(snapshot.v, 1);
     assert.equal(snapshot.bootstrapping, false);
     assert.equal(snapshot.stale, true);
-    assert.deepEqual(snapshot.hosts, [{ ...host, sys, history, load_level: 'elevated' }]);
+    assert.deepEqual(snapshot.hosts, [{ ...host, sys, history, load_level: 'elevated', active_agents: 1 }]);
     const { working, sub_wait, idle, subagents, reminders } = snapshot.summary;
     assert.deepEqual({ working, sub_wait, idle, subagents, reminders }, { working: 1, sub_wait: 1, idle: 1, subagents: 2, reminders: 1 });
     assert.deepEqual(snapshot.panels[0], { ...alice, panel_key: '["workstation","alice"]',

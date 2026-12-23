@@ -723,7 +723,9 @@ test('the first host back from sleep or stop cannot publish another host as live
       }
       const remoteTs = now;
       const partial = await nextSnapshot(collector, (s) => s.seq > sleeping.seq);
-      const [local, remote] = partial.hosts;
+      const local = partial.hosts.find((host) => host.host_id === 'work');
+      const remote = partial.hosts.find((host) => host.host_id === 'build');
+      assert.equal(partial.hosts[0].host_id, 'build');
       assert.equal(local.complete_inventory, false);
       assert.equal(local.sys, null);
       assert.equal(partial.panels.find((p) => p.host_id === 'work').stale, true);

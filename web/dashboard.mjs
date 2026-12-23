@@ -247,7 +247,8 @@ export function createDashboard({
   function chooser(name, icon, items, value, onChange) {
     const sel = el('select', '');
     sel.setAttribute('aria-label', name);
-    Object.entries(items).forEach(([v, txt]) => {
+    const options = Array.isArray(items) ? items : Object.entries(items);
+    options.forEach(([v, txt]) => {
       const o = el('option', '', txt);
       o.value = v;
       o.selected = v === value;
@@ -262,9 +263,9 @@ export function createDashboard({
     };
     const n = el(
       'label',
-      'chooser' + (value !== Object.keys(items)[0] ? ' filtered' : ''),
+      'chooser' + (value !== options[0]?.[0] ? ' filtered' : ''),
       ico(icon, 15),
-      sp('limit', items[value]),
+      sp('limit', options.find(([key]) => key === value)?.[1]),
       ico('ChevronDown', 14),
       sel,
     );
@@ -693,6 +694,7 @@ export function createDashboard({
       rows.filter((p) => !offstage.has(p)),
       state.group,
       roleName,
+      state.snapshot.hosts,
     );
     if (arrange) out = stage.order(out, {
       scope: JSON.stringify([state.group, state.q, state.host, state.filter]),
@@ -701,7 +703,7 @@ export function createDashboard({
         : undefined,
     });
     if (!rest.length || state.view !== 'overview') return [out, rest];
-    const resting = board.groupPanels(rest, state.group, roleName).flatMap(([, members]) => members);
+    const resting = board.groupPanels(rest, state.group, roleName, state.snapshot.hosts).flatMap(([, members]) => members);
     if (onStage()) return [out, resting];
     // A phone has no separate floor. Keep all actions on the rows, below
     // the busy groups and above the network, with a single fold control.
@@ -1312,12 +1314,20 @@ export function createDashboard({
   let toolbarStamp;
   function renderToolbar() {
     const visible = matches();
-    const groups = onStage() && state.group !== 'priority' && !state.searching ? partition(visible, false)[0] : [];
+    const desktopOverview = onStage();
+    const groups = desktopOverview && state.group !== 'priority' && !state.searching ? partition(visible, false)[0] : [];
     const planCount = state.view === 'overview' && visible.filter((p) => projectOf(p)?.owner === p).length;
-    const overviewStats = onStage() ? glance(state.panels) : null;
+    const scope = (item) => !state.host || item.host_id === state.host;
+    const overviewStats = desktopOverview ? glance(state.panels.filter(scope)) : null;
+    const hosts = state.snapshot.hosts.filter(scope);
+    const showActivity = desktopOverview && state.filter === 'all' && !state.q.trim() && !state.connection.lost &&
+      hosts.length && hosts.every((h) => Number.isSafeInteger(h.active_agents));
+    const headingText = !desktopOverview ? 'Agents' : showActivity
+      ? hosts.reduce((sum, h) => sum + h.active_agents, 0) + ' of ' + visible.length + ' active'
+      : countWord(visible.length, 'agent');
     const stamp = JSON.stringify([state.view, state.group, state.layout, layoutChoice, state.narrow, state.searching, state.q,
       state.host, state.filter, state.mobileFilters, backStack[backStack.length - 1]?.view,
-      visible.length, planCount, overviewStats, groups.map(([name, members, id]) => [name, members.length, id]),
+      visible.length, headingText, planCount, overviewStats, groups.map(([name, members, id]) => [name, members.length, id]),
       (onStage() || state.mobileFilters) && state.snapshot.hosts.map((h) => h.host_id)]);
     if (stamp === toolbarStamp) return;
     toolbarStamp = stamp;
@@ -1348,10 +1358,10 @@ export function createDashboard({
       state.filter !== 'all' || state.host !== '' || state.mobileFilters ? 'current' : '',
     );
     flt.setAttribute('aria-expanded', String(state.mobileFilters));
-    const hostOptions = () => Object.fromEntries([
+    const hostOptions = () => [
       ['', 'All hosts'],
       ...state.snapshot.hosts.map((h) => [h.host_id, h.host_id]),
-    ]);
+    ];
     const hostPicker = () => chooser('Filter by host', 'Server', hostOptions(), state.host, (id) => {
       state.host = id;
     });
@@ -1386,9 +1396,8 @@ export function createDashboard({
       'line toolbar-line',
       div(
         'flex',
-        el('h2', '', onStage() ? (visible.length - (state.filter === 'all' && !state.host ?
-          stageRest(visible).length : 0)) + (state.filter === 'all' && !state.host ? ' on stage' : ' agents') : 'Agents'),
-        onStage() ? counts : sp('total', visible.length),
+        el('h2', '', headingText),
+        desktopOverview ? counts : sp('total', visible.length),
         state.view === 'overview' ? overviewPage.planCount(visible) : null,
         jump,
       ),

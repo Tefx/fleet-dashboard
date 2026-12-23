@@ -342,9 +342,14 @@ export function groupRoster(snapshot, ui) {
     }
   }
   const rank = ['blocked', 'error', 'unattended', 'working', 'sub_wait', 'rem_wait', 'done', 'idle'].map(statusText);
-  const groups = [...entries.values()].sort(({ label: a }, { label: b }) => ui.grouping === 'attention'
-    ? rank.indexOf(a) - rank.indexOf(b)
-    : a.localeCompare(b));
+  const hosts = snapshot.hosts ?? [];
+  const hostRanks = new Map(ui.grouping === 'host' ? hosts.map((h, i) => [h.host_id, i]) : []);
+  const hostRank = (id) => hostRanks.get(id) ?? hosts.length;
+  const groups = [...entries.values()].sort(({ label: a }, { label: b }) => {
+    if (ui.grouping === 'attention') return rank.indexOf(a) - rank.indexOf(b);
+    const order = ui.grouping === 'host' ? hostRank(a) - hostRank(b) : 0;
+    return order || a.localeCompare(b);
+  });
   if (hangar.length) groups.push({ label: 'STANDBY', panels: hangar, compact: true });
   if (shells.length) groups.push({ label: 'STANDALONE SHELLS', panels: shells, compact: true });
   return groups;
@@ -388,9 +393,8 @@ function sparkline(history, field, width) {
 }
 
 function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, regions, charts) {
-  const hosts = snapshot.hosts ?? [];
+  const hosts = (snapshot.hosts ?? []).map((h) => ({ ...h, level: classifyHostLoad(h, snapshot.generated_at_ms) }));
   if (!hosts.length) return [];
-  const priority = ['offline', 'overloaded', 'elevated', 'stale', 'unavailable', 'eco', 'nominal'];
   const counts = new Map();
   for (const p of snapshot.panels ?? []) {
     if (!counts.has(p.host_id)) counts.set(p.host_id, { blocked: 0, working: 0, idle: 0, total: 0 });
@@ -400,20 +404,18 @@ function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, region
     else if (p.display_state === 'idle') c.idle++;
     else c.working++;
   }
-  const ranked = hosts.map((h) => ({ ...h, level: classifyHostLoad(h, snapshot.generated_at_ms) })).sort((a, b) =>
-    priority.indexOf(a.level) - priority.indexOf(b.level) || (b.sys?.load1 ?? 0) - (a.sys?.load1 ?? 0));
   const iconColor = (level) => level === 'offline' || level === 'overloaded' ? C.red
     : level === 'elevated' ? C.amber : level === 'nominal' ? C.green : C.slate;
   const iconChar = (level) => level === 'offline' ? '✕' : level === 'overloaded' ? '▲'
     : level === 'elevated' ? '◆' : level === 'nominal' ? '●' : '○';
   const lines = [];
   if (!compact) lines.push(sectionDivider('Host Telemetry' + (charts ? ' · 15 min' : ''), width));
-  const limit = compact ? 1 : Math.min(3, ranked.length);
+  const limit = compact ? 1 : Math.min(3, hosts.length);
   const hostColW = width >= 66 ? 12 : width >= 54 ? 10 : 8;
   const showCounters = !compact && width >= 56;
   const loadLabel = width >= 50 ? 'Load1' : 'Ld';
   for (let i = 0; i < limit; i++) {
-    const h = ranked[i];
+    const h = hosts[i];
     const c = counts.get(h.host_id) ?? { blocked: 0, working: 0, idle: 0, total: 0 };
     const selected = ui.host === h.host_id;
     const hostName = clipText(h.host_id, hostColW);
@@ -437,7 +439,7 @@ function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, region
         ? ` ${sys.swap_gb >= 4 ? C.amber : C.slate}sw${sys.swap_gb.toFixed(1)}G${C.reset}` : '';
       metrics = `${C.slate}CPU${C.reset} ${cpu} ${C.slate}RAM${C.reset} ${ram}${compact ? '' : `${ld}${pres}${swap}`}`;
     }
-    const overflow = compact && ranked.length > 1 ? ` ${C.slate}+${plural(ranked.length - 1, 'host')}${C.reset}` : '';
+    const overflow = compact && hosts.length > 1 ? ` ${C.slate}+${plural(hosts.length - 1, 'host')}${C.reset}` : '';
     const line = `${iconColor(h.level)}${iconChar(h.level)}${C.reset} ${selected ? `${C.bold}${C.cyan}` : C.white}${padHost}${C.reset} ${stats} ${C.darkSlate}·${C.reset} ${metrics}${overflow}`;
     const rowNum = rowStart + lines.length;
     if (charts) {

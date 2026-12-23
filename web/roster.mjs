@@ -101,7 +101,14 @@ export function createRoster({ tv, phone, stage, roster, hostStrip, pagination, 
         });
       }
     }
-    const ordered = [...groups.values()].sort((a, b) => by === 'urgency' ? a.id - b.id : a.title.localeCompare(b.title));
+    const hosts = snapshot?.hosts ?? [];
+    const hostRanks = new Map(by === 'host' ? hosts.map((h, i) => [h.host_id, i]) : []);
+    const hostRank = (id) => hostRanks.get(id) ?? hosts.length;
+    const ordered = [...groups.values()].sort((a, b) => {
+      if (by === 'urgency') return a.id - b.id;
+      const rank = by === 'host' ? hostRank(a.id) - hostRank(b.id) : 0;
+      return rank || a.title.localeCompare(b.title);
+    });
     if (by === 'mission') for (const group of ordered) {
       if (group.rows.length > 1) {
         const leaders = group.rows.filter(({ panel }) => personaRoleClass(panel.meta?.persona) === 'orchestrator')

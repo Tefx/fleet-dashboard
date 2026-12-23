@@ -453,3 +453,14 @@ test('A host named all is still individually selectable', () => {
   assert.equal(wallGroups(snapshot, 'host').length, 2);
   assert.deepEqual(wallGroups(snapshot, 'host', 'all', 'all').map(g => g[0]), ['all']);
 });
+
+test('Host groups follow fleet order when the roster is filtered', () => {
+  const hosts = [{ host_id: 'runner' }, { host_id: 'buildbox' }];
+  const panels = [
+    { host_id: 'buildbox', panel_key: 'build', display_state: 'working' },
+    { host_id: 'runner', panel_key: 'run', display_state: 'working' },
+    { host_id: 'runner', panel_key: 'wait', display_state: 'sub_wait' },
+  ];
+  assert.deepEqual(names(groupPanels(panels, 'host', undefined, hosts)), ['runner', 'buildbox']);
+  assert.deepEqual(names(wallGroups({ hosts, panels }, 'host', 'working')), ['runner', 'buildbox']);
+});

@@ -200,7 +200,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
       counter.setAttribute('aria-label', `${title}: ${reading}`);
     }
     const ids = [...new Set([...(snapshot?.hosts ?? []).map(({ host_id }) => host_id), ...panels.map(({ host_id }) => host_id),
-      ...(hostControl.selectedIndex > 0 ? [hostControl.options[hostControl.selectedIndex].textContent] : [])])].sort();
+      ...(hostControl.selectedIndex > 0 ? [hostControl.options[hostControl.selectedIndex].textContent] : [])])];
     const key = JSON.stringify(ids);
     if (key !== hostOptions) {
       hostOptions = key;
@@ -240,15 +240,10 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     hostKey = key;
     hostStrip.hidden = hosts.length === 0 && !shed;
     const hostsView = get('hosts');
-    const priority = ['offline', 'stale', 'overloaded', 'elevated', 'nominal', 'eco', 'unavailable'];
-    const rank = (host) => priority.indexOf(!host.reachable ? (snapshot.bootstrapping ? 'unavailable' : 'offline') :
-      !live || host.stale === true ? 'stale' : host.load_level ?? 'unavailable');
-    const ranked = hosts.slice().sort((a, b) => rank(a) - rank(b) ||
-      priority.indexOf(a.load_level ?? 'unavailable') - priority.indexOf(b.load_level ?? 'unavailable') || a.host_id.localeCompare(b.host_id));
-    const inlineHosts = new Set(ranked.slice(0, cap));
-    const explicit = ranked.find(({ host_id }) => filtered === `host:${host_id}`);
+    const inlineHosts = new Set(hosts.slice(0, cap));
+    const explicit = hosts.find(({ host_id }) => filtered === `host:${host_id}`);
     if (explicit && !inlineHosts.has(explicit)) {
-      inlineHosts.delete(ranked[cap - 1]);
+      inlineHosts.delete(hosts[cap - 1]);
       inlineHosts.add(explicit);
     }
     const legend = element('span');
@@ -257,7 +252,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     head.append(element('h2', 'Host Telemetry · 15m'), legend);
     const hadFocus = hostStrip.contains(document.activeElement);
     if (hosts.length > cap) {
-      const hiddenUnfresh = ranked.filter((host) => !inlineHosts.has(host) && rank(host) <= 1).length;
+      const isUnfresh = (host) => !host.reachable ? !snapshot.bootstrapping : !live || host.stale === true;
+      const hiddenUnfresh = hosts.filter((host) => !inlineHosts.has(host) && isUnfresh(host)).length;
       const text = `+${hosts.length - cap} hosts${hiddenUnfresh ? ` · ${hiddenUnfresh} offline/stale` : ''}`;
       const more = tv ? element('span', text, 'host-overflow') : element('button', `${text} →`);
       if (!tv) {
@@ -273,7 +269,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     charts = new Map();
     const list = element('div', undefined, 'host-list');
     const inlineRows = [];
-    ranked.forEach((host) => {
+    hosts.forEach((host) => {
       const series = Array.isArray(host.history) ? host.history : [];
       const sys = host.sys ?? {};
       const loadValue = sys.load1 ?? sys.load_avg?.[0];

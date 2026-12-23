@@ -570,6 +570,16 @@ export function createInsights({
       !noLive && h.complete_inventory === true && !state.snapshot.omitted_sections?.includes('inventory');
     const name = sp('flex host-name', sp('dot aux-dot ' + tone), sp('truncate', h.host_id));
     if (!full) {
+      const active = state.connection.lost ? null : h.active_agents;
+      const activityLabel = active == null ? 'Active agent count unavailable' : countWord(active, 'active agent');
+      const activity = state.view === 'overview'
+        ? sp('host-active-count', ico('UsersRound', 13), active ?? '—')
+        : null;
+      if (activity) {
+        activity.title = activityLabel;
+        activity.dataset.active = String(active > 0);
+        activity.setAttribute('aria-hidden', 'true');
+      }
       const caption = noLive
         ? sp('telemetry muted', health)
         : sp(
@@ -588,7 +598,7 @@ export function createInsights({
             target.focus({ preventScroll: true });
           }
         },
-        sp('stack', name, caption),
+        sp('stack', activity ? sp('flex host-identity', name, activity) : name, caption),
         state.view === 'overview' && !noLive && Number.isFinite(load)
           ? sp('ov-load small muted', 'Load ', el('strong', '', load.toFixed(1)))
           : null,
@@ -597,7 +607,8 @@ export function createInsights({
       summary.dataset.auxKey = 'host-' + h.host_id;
       return label(
         summary,
-        'View ' + h.host_id + ' · ' + health + ' · CPU ' + auxPct(s.cpu_pct) + ' · RAM ' + auxPct(s.mem_pct),
+        'View ' + h.host_id + ' · ' + health + (activity ? ' · ' + activityLabel : '') +
+          ' · CPU ' + auxPct(s.cpu_pct) + ' · RAM ' + auxPct(s.mem_pct),
       );
     }
     const memory =

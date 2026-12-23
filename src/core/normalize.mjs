@@ -225,6 +225,8 @@ export function normalizeFleetSnapshot({ seq = 0, generated_at_ms = 0, bootstrap
     if (host.reachable !== true || host.complete_inventory !== true) summary.complete_inventory = false;
     return { ...host, load_level: classifyHostLoad(host, generated_at_ms) };
   });
+  const activeByHost = new Map(hosts.filter((host) => host.reachable === true && !host.stale)
+    .map((host) => [host.host_id, 0]));
   const normalizedPanels = assignAgentCallsigns(panels.map((panel) => {
     const effective_state = effectivePanelState(panel);
     const subagents = subagentCount(panel);
@@ -236,8 +238,18 @@ export function normalizeFleetSnapshot({ seq = 0, generated_at_ms = 0, bootstrap
     if (display_state === 'sub_wait') summary.sub_wait++;
     summary.subagents += subagents;
     summary.reminders += reminders;
+    // Match the Active roster filter. Count each root agent once.
+    if (display_state !== 'idle' && !panel.stale && panel.kind !== 'shell' && activeByHost.has(panel.host_id)) {
+      activeByHost.set(panel.host_id, activeByHost.get(panel.host_id) + 1);
+    }
     return { ...panel, panel_key: panelKey(panel.host_id, panel.block_id), effective_state, display_state };
   }));
+  // Stable sorting preserves the configured host order for equal counts.
+  const active = (host) => activeByHost.get(host.host_id) ?? 0;
+  normalizedHosts.sort((a, b) => active(b) - active(a));
+  for (const host of normalizedHosts) {
+    host.active_agents = host.complete_inventory === true ? activeByHost.get(host.host_id) ?? null : null;
+  }
   return { v: 1, seq, generated_at_ms, bootstrapping, stale, collector_mode, frame_truncated,
     summary, display_summary, hosts: normalizedHosts, panels: normalizedPanels, cito: cito ?? buildCitoModel(),
     events: events.slice(-DELTA_EVENT_LIMIT) };

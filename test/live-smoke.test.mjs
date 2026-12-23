@@ -1111,7 +1111,8 @@ async function assertOverviewHosts(page) {
   assert.match(await card.getAttribute('aria-label'), /CPU 87% · RAM 75%/);
   assert.ok(await strip.evaluate(node => {
     const box = node.getBoundingClientRect();
-    return box.top >= 0 && box.bottom <= innerHeight + 1 && box.height > 0;
+    const allVisible = innerWidth < 1024 || node.scrollWidth <= node.clientWidth + 1;
+    return allVisible && box.top >= 0 && box.bottom <= innerHeight + 1 && box.height > 0;
   }), 'host strip stays on screen');
 }
 
@@ -1123,8 +1124,8 @@ async function assertStationGrouping(page, selector, mode) {
   assert.ok((await labels.allTextContents()).every(text => text.trim()));
   if (mode === 'host') {
     assert.deepEqual(await labels.locator('.station-group-name').allTextContents(),
-      ['runner', 'runner', ...Array(4).fill('workstation')]);
-    assert.deepEqual(await labels.locator('.station-group-size').allTextContents(), ['2', '2', '4', '4', '4', '4']);
+      [...Array(4).fill('workstation'), 'runner', 'runner']);
+    assert.deepEqual(await labels.locator('.station-group-size').allTextContents(), ['4', '4', '4', '4', '2', '2']);
   }
 }
 
@@ -1309,6 +1310,14 @@ test('Chromium Fleet groups stations and lets desktop and TV users reach every r
     const stations = '.ov-stage .ov-agent-row';
     const resting = page.locator('.ov-idle .idle-agent');
     await resting.nth(1).waitFor();
+    const rankedHosts = ['workstation', 'runner', 'archive-node'];
+    const activeCounts = ['4', '2', '0'];
+    assert.deepEqual(await page.locator('.ov-hosts .host-name').allTextContents(), rankedHosts);
+    assert.deepEqual(await page.locator('.ov-hosts .host-active-count').allTextContents(), activeCounts);
+    assert.equal(await page.locator('.toolbar-line h2').textContent(), '6 of 8 active');
+    assert.equal(await page.locator('.ov-ensemble .ov-agent-row').count(), 4);
+    assert.equal(await page.locator('.ov-register .ov-agent-row').count(), 2);
+    assert.deepEqual(await page.getByLabel('Filter by host').locator('option').allTextContents(), ['All hosts', ...rankedHosts]);
     await assertStationGrouping(page, stations, 'persona');
     const jump = page.getByRole('combobox', {name:'Jump to group'});
     await jump.selectOption({index:2});
@@ -1356,6 +1365,8 @@ test('Chromium Fleet groups stations and lets desktop and TV users reach every r
     const tv = '.wstage .wrow';
     const idle = page.locator('.wstage .widle');
     await idle.waitFor();
+    assert.deepEqual(await page.locator('.whost-load .whost-id .wcut').allTextContents(), rankedHosts);
+    assert.deepEqual(await page.locator('.whost-load .host-active-count').allTextContents(), activeCounts);
     const keys = () => page.locator(tv).evaluateAll(rows => rows.map(row => row.dataset.panelKey).sort());
     const important = await keys();
     assert.equal(important.length, 6);
@@ -1541,6 +1552,12 @@ async function assertDesktopStations(stage, count) {
           Math.min(text.right, task.right) - Math.max(text.left, task.left) > 1 &&
           Math.min(text.bottom, task.bottom) - Math.max(text.top, task.top) > 1)
         problems.push(card.getAttribute('aria-label'));
+      const portrait = card.closest('.ov-ensemble') && card.querySelector('.station-pilot > .frame-portrait');
+      if (portrait) {
+        const { width, height } = portrait.getBoundingClientRect();
+        const expected = Number(portrait.parentElement.style.getPropertyValue('--artisan-ratio')) || 1;
+        if (!height || Math.abs(width / height - expected) > .02) problems.push('Stretched portrait');
+      }
     }
     return { visible, problems, oversize: roster.scrollWidth - roster.clientWidth };
   });
@@ -1805,11 +1822,12 @@ test('Chromium Fleet stage fits live changes from two to 24 agents and back with
       const selected = await survivor.getAttribute('data-session');
       const originalIdentity = await survivor.elementHandle();
       assert.ok(selected);
-      const desktopStates = [[2, 'workshop'], [3, 'workshop'], [12, 'split'], [20, 'compact'], [2, 'workshop']];
+      const desktopStates = [[2, 'workshop'], [3, 'workshop'], [5, 'workshop'], [12, 'split'], [20, 'compact'], [2, 'workshop']];
       for (const [index, [count, layout]] of desktopStates.entries()) {
         if (index) await updateInventory(inventory(count));
         await page.waitForFunction(n => document.querySelectorAll('.ov-stage .ov-agent-row').length === n, count);
         await page.locator('.roster[data-layout=' + layout + ']').waitFor({ timeout: 17_000 });
+        if (count === 5) await stage.locator('.ov-ensemble .ov-agent-row').nth(4).waitFor();
         assert.ok(await page.locator('.ov-idle').isHidden());
         assert.equal(await stage.locator('.ov-owner .ov-ident[aria-pressed="true"]').getAttribute('data-session'), selected);
         assert.ok(await survivor.evaluate((node, original) => original === node, originalIdentity));
@@ -2962,7 +2980,8 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
           await openDashboard(page, base, true);
           await updateInventory({ mission: true });
           // Filter before pagination so the shelf and blocked Engineer are both on screen.
-          for (let i = 0; i < 3; i++) await page.locator('#chip-host').click();
+          await page.locator('#chip-host').click();
+          assert.equal(await page.locator('#host-filter').inputValue(), 'host:workstation');
           const standby = page.locator('.standby-row');
           await standby.waitFor();
           const active = page.locator('.agent-row[data-state="blocked"] .character-sprite');
@@ -3200,7 +3219,7 @@ test('Chromium renders the rich fleet fixture across every wallboard and web bre
       withPage(browser, viewports[8], async (page) => {
         await openDashboard(page, base, false);
         await page.locator('#host-filter').selectOption({ label: 'workstation' });
-        assert.deepEqual(await page.locator('#host-filter option').allTextContents(), ['All hosts', 'archive-node', 'runner', 'workstation']);
+        assert.deepEqual(await page.locator('#host-filter option').allTextContents(), ['All hosts', 'workstation', 'runner', 'archive-node']);
         await page.locator('.agent-row').filter({ hasText: 'Legacy workspace' }).click();
         assert.deepEqual(await page.locator('#detail .tool-trail li').allTextContents(), ['lint (error)', 'test (error)']);
         await tab(page, 'Plan').click();
@@ -4946,14 +4965,18 @@ test('Chromium eases into verified idle and wakes immediately', {
         ...(i === 0 ? { stale: true, session_label: 'Long local session '.repeat(8) } : i === 1 ? { meta: { rem: 2 } } : {}) }));
       publish({ ...idle, hosts, panels: aged, summary: { ...idle.summary, idle: aged.length, reminders: 2 } });
       const strip = page.locator('#host-strip');
-      await strip.locator('.host-overflow').getByText('+1 hosts', { exact: true }).waitFor();
+      await strip.getByText('+1 hosts · 1 offline/stale', { exact: true }).waitFor();
       assert.equal(await strip.locator('button').count(), 0);
       const names = () => strip.locator('.host-name').evaluateAll((nodes) => nodes.map((node) => node.title));
-      assert.deepEqual(await names(), ['vault', 'workstation', 'lab']);
-      await page.locator('#chip-host').click(); // lab
-      await page.locator('#chip-host').click(); // runner (outside the initial three)
-      assert.deepEqual(await names(), ['vault', 'workstation', 'runner']);
-      for (const _ of ['vault', 'workstation', 'all']) await page.locator('#chip-host').click();
+      assert.deepEqual(await names(), ['workstation', 'runner', 'lab']);
+      for (const hostId of ['workstation', 'runner', 'lab', 'vault']) {
+        await page.locator('#chip-host').click();
+        assert.equal(await page.locator('#host-filter').inputValue(), 'host:' + hostId);
+      }
+      assert.deepEqual(await names(), ['workstation', 'runner', 'vault']);
+      assert.equal(await strip.locator('.host-overflow').textContent(), '+1 hosts');
+      await page.locator('#chip-host').click();
+      assert.equal(await page.locator('#host-filter').inputValue(), 'all');
       const host = strip.locator('.host-row').filter({ has: page.locator('.host-name[title="workstation"]') });
       const counts = host.locator('.host-counts');
       assert.equal(await counts.textContent(), '0/0/12');

@@ -21,9 +21,9 @@ A station represents one session. A character indicates its role. The name, proj
 
 ## Desktop Overview
 
-The layout selector offers **Auto**, **Workshop**, **Workshop & list**, and **Compact**. Workshop uses a shared painting. Workshop & list gives up to three plan owners a place at the top and puts the other sessions in a sortable register. Compact lists the entire active roster and puts the selected character in the inspector. Idle sessions keep their portraits in the tray. An explicit idle filter or search includes them in the results.
+The layout selector offers **Auto**, **Workshop**, **Workshop & list**, and **Compact**. Workshop uses a shared painting. Workshop & list has room for three to five agents across the top, depending on the available width, and puts the rest in a sortable register. Persona and priority groupings give plan owners preference for those seats. Other groupings keep their selected order. Compact lists the entire active roster and puts the selected character in the inspector. Idle sessions keep their portraits in the tray. An explicit idle filter or search includes them in the results.
 
-Auto uses the viewport and active roster, allowing four painted seats and up to twelve split-view agents at 1440 × 900. A denser layout requires four seconds of sustained demand. A return to a looser layout requires twelve seconds. Incomplete inventory updates, search and filters do not change the automatic density. Manual choices apply immediately and persist in the Web browser. The live view preserves seat order and selection across ordinary updates.
+At 1440 × 900, Auto shows up to five agents in Workshop, six to twelve in Workshop & list, and larger rosters in Compact. A denser layout requires four seconds of sustained demand. A return to a looser layout requires twelve seconds. Incomplete inventory updates, search and filters do not change the automatic density. Manual choices apply immediately and persist in the Web browser. The live view preserves seat order and selection across ordinary updates.
 
 The color theme control selects **Day**, **Night**, or **Auto**. Auto uses the browser's local time, with Day from 07:00 until 19:00. This choice and the desktop layout preference are independent of the TV settings.
 

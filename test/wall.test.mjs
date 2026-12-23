@@ -452,12 +452,16 @@ test('host telemetry survives navigation, stale readings, duplicate labels and a
   const data = fleet();
   const host = data.hosts[0];
   host.sys = { cpu_pct: 31, mem_pct: 65, load1: 2.34 };
-  data.hosts.push({ host_id: 'workstation', reachable: true }, { host_id: 'runner', reachable: false });
+  host.active_agents = 3;
+  data.hosts.push({ host_id: 'workstation', reachable: true, eco: true, active_agents: 0 },
+    { host_id: 'runner', reachable: false, active_agents: null });
   controller.update(data);
   const loads = view('.whosts');
-  assert.equal(loads.querySelectorAll('.whost-load').length, 3);
-  assert.match(loads.textContent, /workstationCPU 31%RAM 65%Load 2.3/);
-  assert.match(loads.textContent, /workstation #2CPU —RAM —Load —/);
+  const cards = loads.querySelectorAll('.whost-load');
+  assert.deepEqual(cards.map((card) => card.querySelector('.host-active-count').textContent), ['3', '0', '—']);
+  assert.match(cards[0].attrs.get('aria-label'), /3 active agents/);
+  assert.match(cards[0].textContent, /CPU 31%RAM 65%Load 2.3/);
+  assert.match(cards[1].textContent, /workstation #2.*CPU —RAM —Load —/);
   assert.match(loads.textContent, /runnerOffline/);
   key('Enter');
   assert.ok(view('.wbench'));

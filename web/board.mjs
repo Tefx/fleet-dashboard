@@ -457,7 +457,7 @@ function personaRank([, members, , key]) {
 
 // Tuples are [caption, panels, stable fold ID, grouping key]. All mutations
 // stay on new arrays, so filtering or arranging a grid never edits a snapshot.
-export function groupPanels(panels, group = 'persona', roleName) {
+export function groupPanels(panels, group = 'persona', roleName, hosts = []) {
   const buckets = new Map();
   for (const p of Array.isArray(panels) ? panels : []) {
     if (!p || typeof p !== 'object' || Array.isArray(p)) continue;
@@ -477,9 +477,13 @@ export function groupPanels(panels, group = 'persona', roleName) {
   if (group === 'persona') clarify(groups, (_, key) => key);
   if (group === 'session') clarify(groups, (p) => p.session_id === p.session_label ? null : p.session_id);
   clarify(groups);
+  const hostRanks = new Map(group === 'host' ? hosts.map((h, i) => [h.host_id, i]) : []);
+  const hostRank = (id) => hostRanks.get(id) ?? hosts.length;
   return groups.sort((a, b) => {
     if (group === 'urgency') return a[3] - b[3];
-    const rank = group === 'persona' ? personaRank(a) - personaRank(b) : 0;
+    let rank = 0;
+    if (group === 'persona') rank = personaRank(a) - personaRank(b);
+    if (group === 'host') rank = hostRank(a[3]) - hostRank(b[3]);
     return rank || byName(a[0], b[0]) || compare(a[2], b[2]);
   });
 }
@@ -498,5 +502,5 @@ export function wallGroups(snapshot, group, filter = 'all', host = '', roleName)
       case 'idle': return state(p) === 'idle';
       default: return true;
     }
-  }), group, roleName);
+  }), group, roleName, snapshot?.hosts);
 }
