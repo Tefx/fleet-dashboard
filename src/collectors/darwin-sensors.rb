@@ -62,8 +62,8 @@ module AppleSMC
     data[48, size].unpack1(format) / scale if data
   end
 
-  def self.temperature(read, keys)
-    values = keys.map(&read).compact.select { |value| value > 0 && value <= 130 }
+  def self.temperature(read, keys, minimum: 0)
+    values = keys.map(&read).compact.select { |value| value > 0 && value.between?(minimum, 130) }
     values.max&.round(1)
   end
 
@@ -71,7 +71,10 @@ module AppleSMC
     # Prefer the CPU die average. Otherwise use the hottest available probe
     # in each group. The names differ across Intel and Apple Silicon models.
     cpu = temperature(read, %w[TCMb]) || temperature(read, %w[TC0D TC0P Tp01 Tp05 Tp09 Tp04 Tp0C Te05])
-    gpu = temperature(read, %w[TG0D TG0P Tg05 Tg0D Tg0f Tg0j Tg0K Tg0L Tg0G Tg1U Tg0U])
+    # Parked Apple Silicon GPU clusters return fixed low values (e.g. 5.7 C).
+    # Apply the die-sensor plausibility floor from oshi/oshi#3531 only to those keys.
+    gpu_die = temperature(read, %w[Tg05 Tg0D Tg0f Tg0j Tg0K Tg0L Tg0G Tg1U Tg0U], minimum: 15)
+    gpu = [gpu_die, temperature(read, %w[TG0D TG0P])].compact.max
     battery = temperature(read, %w[TB0T TB1T TB2T])
     count = read.call('FNum')
     if count.is_a?(Integer) && count.between?(1, 16)
