@@ -536,6 +536,7 @@ export function createInsights({
   function hostSummary(h, full) {
     const s = h.sys || {},
       ls = state.panels.filter((p) => p.host_id === h.host_id);
+    const sensors = widgets.hostSensorReadings(s);
     const load = s.load1 ?? s.load_avg?.[0];
     const level = state.connection.lost
       ? 'last'
@@ -607,8 +608,8 @@ export function createInsights({
       summary.dataset.auxKey = 'host-' + h.host_id;
       return label(
         summary,
-        'View ' + h.host_id + ' · ' + health + (activity ? ' · ' + activityLabel : '') +
-          ' · CPU ' + auxPct(s.cpu_pct) + ' · RAM ' + auxPct(s.mem_pct),
+        ['View ' + h.host_id, health, activity && activityLabel, 'CPU ' + auxPct(s.cpu_pct),
+          'RAM ' + auxPct(s.mem_pct), ...sensors.map(([field, value]) => field + ' ' + value)].filter(Boolean).join(' · '),
       );
     }
     const memory =
@@ -620,6 +621,7 @@ export function createInsights({
       ['Load · 1m', Number.isFinite(load) ? load.toFixed(1) : '—'],
       ['Swap', Number.isFinite(s.swap_gb) ? s.swap_gb + ' GB' : '—'],
       ['Pressure', s.pressure ? readable(s.pressure) : '—'],
+      ...sensors,
     ];
     const counts = known
       ? [

@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
 import { clipUtf8, preview as c7Preview, previewIdentity, stripLegacyToolEmoji } from '../src/core/c7-redact.mjs';
 import { normalizeCitoReceipt } from '../src/core/cito-model.mjs';
-import { validHostSys } from '../src/core/host-sys.mjs';
+import { projectHostSensors, validHostSys } from '../src/core/host-sys.mjs';
 import { phaseInProgress } from '../src/core/plan-history.mjs';
 import { personaIcon } from '../src/core/persona.mjs';
 import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
@@ -731,7 +731,8 @@ export default function rexStatusBridge(pi, {
   function projectSys(sample) {
     if (!validHostSys(sample)) return null;
     const { ts, cpu_pct, mem_pct, mem_used_bytes, mem_total_bytes, load1, cores, swap_gb, pressure } = sample;
-    return { ts, cpu_pct, mem_pct, mem_used_bytes, mem_total_bytes, load1, cores, swap_gb, pressure };
+    return { ts, cpu_pct, mem_pct, mem_used_bytes, mem_total_bytes, load1, cores, swap_gb, pressure,
+      ...projectHostSensors(sample) };
   }
 
   function refreshTelemetry(s) {

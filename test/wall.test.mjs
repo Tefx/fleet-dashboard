@@ -9,6 +9,7 @@ import * as planTools from '../src/core/plan-history.mjs';
 import * as persona from '../src/core/persona.mjs';
 import * as graph from '../web/cito-graph.mjs';
 import * as board from '../web/board.mjs';
+import { hostSensorReadings } from '../web/canvas-widgets.mjs';
 import * as stability from '../web/stage-stability.mjs';
 import * as workshopScroll from '../web/workshop-scroll.mjs';
 
@@ -121,7 +122,7 @@ function setup(t, embedded = false, options = '') {
     getComputedStyle: () => ({ rowGap: '10px', paddingBottom: '6px' }),
     cancelAnimationFrame: () => {} });
   const fake = () => new Element('svg');
-  const widgets = { paintHistory() {}, paintHostRack() {}, paintSeismograph() {} };
+  const widgets = { hostSensorReadings, paintHistory() {}, paintHostRack() {}, paintSeismograph() {} };
   const draws = [];
   const workshops = [];
   const network = { drawWorkshop(stage, model, selected) {
@@ -448,10 +449,10 @@ test('only owners show Vectl progress, while linked agents and unowned reports r
 });
 
 test('host telemetry survives navigation, stale readings, duplicate labels and absent samples', t => {
-  const { controller, view, key } = setup(t);
+  const { controller, view } = setup(t);
   const data = fleet();
   const host = data.hosts[0];
-  host.sys = { cpu_pct: 31, mem_pct: 65, load1: 2.34 };
+  host.sys = { cpu_pct: 31, mem_pct: 65, load1: 2.34, cpu_temp_c: 47.5, fan_rpm: 0 };
   host.active_agents = 3;
   data.hosts.push({ host_id: 'workstation', reachable: true, eco: true, active_agents: 0 },
     { host_id: 'runner', reachable: false, active_agents: null });
@@ -463,8 +464,12 @@ test('host telemetry survives navigation, stale readings, duplicate labels and a
   assert.match(cards[0].textContent, /CPU 31%RAM 65%Load 2.3/);
   assert.match(cards[1].textContent, /workstation #2.*CPU —RAM —Load —/);
   assert.match(loads.textContent, /runnerOffline/);
-  key('Enter');
-  assert.ok(view('.wbench'));
+  assert.match(cards[0].attrs.get('aria-label'), /CPU temp 47\.5 °C · Fastest fan 0 RPM/);
+  assert.doesNotMatch(cards[1].attrs.get('aria-label'), /temp|RPM/);
+  cards[0].click();
+  const details = view('.wbench').querySelectorAll('.whost');
+  assert.match(details[0].textContent, /CPU temp 47\.5 °CFastest fan 0 RPM/);
+  assert.doesNotMatch(details[1].textContent, /temp|RPM/);
   assert.equal(view('.whosts'), loads);
   controller.update({ ...data, stale: true });
   assert.match(loads.textContent, /workstationStale/);

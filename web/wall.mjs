@@ -337,7 +337,8 @@ function hostsView(snapshot, live, widgets, paint) {
       div('wstats wflex', span('wcpu', 'CPU ' + number(sys.cpu_pct, '%')),
         span('wram', 'RAM ' + number(sys.mem_pct, '%') + (Number.isFinite(total) ? ' (' + number(used, '', 1) + '/' + number(total, ' GB', 1) + ')' : '')),
         join('Load ' + number(sys.load1 ?? sys.load_avg?.[0], '', 1), 'Swap ' + number(sys.swap_gb, ' GB', 1),
-          'Pressure ' + (sys.pressure || '—'))), chart));
+          'Pressure ' + (sys.pressure || '—')),
+        widgets.hostSensorReadings(sys).map(([field, value]) => span('', field + ' ' + value))), chart));
     paint.push(() => {
       widgets.paintHostRack(rack, host, { level });
       widgets.paintHistory(chart, Array.isArray(history) ? history : []);
@@ -2031,7 +2032,8 @@ export function createWall(context) {
       if (chart) charts.push(() => widgets.paintHistory(chart, h.history, { inline: true }));
       const cell = button('whost-load wflex', () => work(4), caption, chart,
         span('wcpu', cpu), span('wram', ram), span('wload', load));
-      cell.title = join(name, state, activityLabel, cpu, ram, load);
+      cell.title = join(name, state, activityLabel, cpu, ram, load,
+        ...widgets.hostSensorReadings(sys).map(([field, value]) => field + ' ' + value));
       cell.setAttribute('aria-label', cell.title);
       return cell;
     });

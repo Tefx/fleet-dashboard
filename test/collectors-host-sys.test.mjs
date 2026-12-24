@@ -15,7 +15,7 @@ test('Darwin CPU deltas, memory, monotonic TTL, and reset are instance-local', (
   let idle = 40;
   let reads = 0;
   const unexpectedReads = [];
-  const sampler = createHostSysSampler({ platform: 'darwin', clock: () => now, ttlMs: 20,
+  const sampler = createHostSysSampler({ platform: 'darwin', clock: () => now, ttlMs: 20, readSensors: null,
     readCpus: () => [{ times: { user, nice: 0, sys: 0, idle, irq: 0 } }],
     readVmStat: () => { reads++; return vmStat; }, readTotalMemory: () => 131_072, readLoad: () => [1, 2, 3],
     readSysctl: () => '2\ntotal = 4096.00M  used = 2048.00M  free = 2048.00M (encrypted)\n',
@@ -41,11 +41,11 @@ test('Darwin CPU deltas, memory, monotonic TTL, and reset are instance-local', (
   assert.deepEqual(unexpectedReads, [], 'Darwin must not open /proc or any shared file');
 });
 
-test('Linux reads only /proc; accounts for wait, IRQ and steal without double-counting guest time', () => {
+test('Linux CPU and memory use /proc and account for wait, IRQ and steal without double-counting guest time', () => {
   let stat = 'cpu  100 1 10 200 10 1 2 3 20 0\ncpu0 900 9 90 900\n';
   const paths = [];
   const unexpectedReads = [];
-  const options = { platform: 'linux', ttlMs: 0, readLoad: () => [0, 0.25, 0.5],
+  const options = { platform: 'linux', ttlMs: 0, readSensors: null, readLoad: () => [0, 0.25, 0.5],
     readCpus: () => { unexpectedReads.push('cpus'); },
     readVmStat: () => { unexpectedReads.push('vm_stat'); },
     readSysctl: () => { unexpectedReads.push('sysctl'); },
@@ -78,7 +78,7 @@ test('Linux reads only /proc; accounts for wait, IRQ and steal without double-co
 test('Darwin pressure and swap degrade independently of each other and resident memory', () => {
   let output = 'kern.memorystatus_vm_pressure_level: 4\nvm.swapusage: total = 4G used = 1.25G free = 2.75G\n';
   let vm = '';
-  const sampler = createHostSysSampler({ platform: 'darwin', ttlMs: 0, readVmStat: () => vm,
+  const sampler = createHostSysSampler({ platform: 'darwin', ttlMs: 0, readSensors: null, readVmStat: () => vm,
     readSysctl: () => { if (output === null) throw new Error('sysctl unavailable'); return output; },
     readCpus: () => [], readLoad: () => [0, 0, 0], readTotalMemory: () => 131_072 });
   assert.deepEqual(sampler.sample(1), { ts: 1, cpu_pct: null, mem_pct: null, load1: 0, cores: undefined,
@@ -101,7 +101,7 @@ test('Darwin async reads share one refresh and sample returns the cache while it
   let vmReads = 0;
   let sysctlReads = 0;
   let failSysctl = false;
-  const sampler = createHostSysSampler({ platform: 'darwin', ttlMs: 20,
+  const sampler = createHostSysSampler({ platform: 'darwin', ttlMs: 20, readSensors: null,
     readCpus: () => [], readLoad: () => [0, 0, 0], readTotalMemory: () => 131_072,
     async readVmStat() { vmReads++; await gate; return vmStat; },
     async readSysctl() {
@@ -138,7 +138,7 @@ test('Darwin async reads share one refresh and sample returns the cache while it
 
 test('Linux reset aborts the old generation without publishing or releasing the replacement probe', async () => {
   const reads = [];
-  const sampler = createHostSysSampler({ platform: 'linux', ttlMs: 0, readLoad: () => [0, 0, 0],
+  const sampler = createHostSysSampler({ platform: 'linux', ttlMs: 0, readSensors: null, readLoad: () => [0, 0, 0],
     readText(path, signal) {
       // Deliberately ignore abort to exercise the generation fence after real settlement.
       return new Promise((resolve) => { reads.push({ path, signal, resolve }); });
@@ -168,4 +168,41 @@ test('Linux reset aborts the old generation without publishing or releasing the 
   const delta = sampler.sampleAsync(20);
   finish(4, '13 0 0 49');
   assert.equal((await delta).cpu_pct, 25);
+});
+
+test('slow sensor reads do not hold CPU samples and cannot cross a reset', async () => {
+  const probes = [];
+  const sampler = createHostSysSampler({ platform: 'linux', ttlMs: 0, readText: () => '', readLoad: () => [0, 0, 0],
+    readSensors: (signal) => new Promise((resolve) => probes.push({ signal, resolve })),
+  });
+  assert.equal((await sampler.sampleAsync(1)).load1, 0);
+  probes[0].resolve({ fan_rpm: 0, cpu_temp_c: 47 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sampler.sample(2).fan_rpm, 0);
+  assert.equal(sampler.sample(30_000).cpu_temp_c, 47);
+  assert.equal(probes.length, 1);
+  sampler.sample(30_001);
+  assert.equal(probes.length, 2);
+  sampler.resetBaseline();
+  assert.ok(probes[1].signal.aborted);
+  assert.equal(sampler.sample(30_002).cpu_temp_c, undefined);
+  assert.equal(probes.length, 2, 'waking immediately does not start a second hardware read');
+  probes[1].resolve({ cpu_temp_c: 100 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sampler.sample(30_003).cpu_temp_c, undefined);
+  sampler.resetBaseline();
+  sampler.sample(60_000);
+  assert.equal(probes.length, 2, 'several eco transitions share the same rate limit');
+  sampler.sample(60_001);
+  sampler.sample(92_000);
+  assert.equal(probes.length, 3, 'an unfinished read stays single-flight after its interval');
+  probes[2].resolve({ gpu_temp_c: 53 });
+  await new Promise(resolve => setImmediate(resolve));
+  const next = sampler.sample(92_001);
+  assert.equal(next.gpu_temp_c, 53);
+  assert.equal(next.cpu_temp_c, undefined);
+  assert.equal(next.fan_rpm, undefined);
+  probes[3].resolve({});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sampler.sample(92_002).gpu_temp_c, undefined);
 });

@@ -94,6 +94,7 @@ async function harness(t, { nativeRoot = false, plan = '', branch = [], entries 
     cancelTimeout(callback) { timeouts.delete(callback); },
     runGit: async () => { throw new Error('Not a Git repository'); },
     createSampler: () => createHostSysSampler({ platform: 'darwin', clock: () => EPOCH + now,
+      readSensors: () => ({ cpu_temp_c: 48.5, gpu_temp_c: 44, battery_temp_c: 29, fan_rpm: 0 }),
       readCpus: () => [{ times: { user: now, nice: 0, sys: 0, idle: now, irq: 0 } }],
       readVmStat: () => 'Mach Virtual Memory Statistics: (page size of 4096 bytes)\nPages active: 2.\nPages wired down: 1.\nPages occupied by compressor: 1.',
       readSysctl: () => '2\ntotal = 2048M used = 1024M free = 1024M\n',
@@ -184,7 +185,7 @@ test('absent integrations preserve root lifecycle and shared host sampling; shut
 test('delayed native host sampling leaves Pi events and pulses live, then publishes sys without another trigger', async (t) => {
   const reads = [];
   const h = await harness(t, { options: { createSampler: () => createHostSysSampler({
-    platform: 'darwin', readCpus: () => [], readLoad: () => [0, 0, 0], readTotalMemory: () => 32768,
+    platform: 'darwin', readSensors: null, readCpus: () => [], readLoad: () => [0, 0, 0], readTotalMemory: () => 32768,
     readSysctl: () => '2',
     readVmStat: (signal) => new Promise((resolve) => { reads.push({ signal, resolve }); }),
   }) } });
@@ -510,7 +511,7 @@ test('projects full meta/detail telemetry, preserving semantic tool durations an
   assert.deepEqual(meta(), {
     v: 1, sid: 'session-alice', blocked_kind: 'permission', persona: 'engineer', larva: false, sub: 0, rem: 0,
     mesh: '', sys: { ts: EPOCH, cpu_pct: null, mem_pct: 50, mem_used_bytes: 16384, mem_total_bytes: 32768,
-      load1: 0.5, cores: 1, swap_gb: 1, pressure: 'warn' },
+      load1: 0.5, cores: 1, swap_gb: 1, pressure: 'warn', cpu_temp_c: 48.5, gpu_temp_c: 44, battery_temp_c: 29, fan_rpm: 0 },
     nunc: '↻4', nunc_count: 4, ctx: 25, win: '128k', cache: 40, cost: 0.15,
     model: 'test-model', provider: 'example', think: 'medium', branch: 'feature/ready', tool: 'bash', last: 'Fixtures drafted',
   });

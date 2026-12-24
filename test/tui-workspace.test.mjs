@@ -175,7 +175,8 @@ test('Cito signal clicks inspect an exact binding, never another host or a match
 test('Dense roster keeps the selected session visible, every cell and hit in bounds, and host history gaps blank', () => {
   const panels = Array.from({ length: 14 }, (_, i) => panel('agent-' + i, ['executor', 'vectl-planner', 'devops-engineer'][i % 3],
     { state: i < 9 ? 'working' : 'idle', age_sec: i < 9 ? 70 : 2000, message: 'Review 提交 👩🏽‍💻' }));
-  const sys = { ts: now, cpu_pct: 32, mem_pct: 56, load1: 2.1, swap_gb: 0.2 };
+  const sys = { ts: now, cpu_pct: 32, mem_pct: 56, load1: 2.1, swap_gb: 0.2,
+    cpu_temp_c: 48.5, gpu_temp_c: 41, battery_temp_c: 29.1, fan_rpm: 0 };
   const hosts = [{ ...host, sys, history: Array.from({ length: 60 }, (_, n) => n < 12 ? null : sys) }];
   const s = normalizeFleetSnapshot({ generated_at_ms: now, panels, hosts });
   for (const size of [screen, { cols: 112, rows: 24 }, { cols: 40, rows: 13 }, { cols: 32, rows: 9 }]) {
@@ -194,6 +195,7 @@ test('Dense roster keeps the selected session visible, every cell and hit in bou
         const text = frameText(frame);
         assert.match(text, /CPU\s+32%\s{6,}▃+.*Load 2.1/);
         assert.match(text, /RAM\s+56%\s{6,}▅+.*Swap 0.2 GB/);
+        assert.match(text, /CPU 48\.5°C · GPU 41°C · Battery 29\.1°C · Fan 0 RPM/);
       }
     }
   }

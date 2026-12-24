@@ -90,6 +90,21 @@ export function paintCompanionStrip(canvas, { cache, subagents = [], total = 0, 
   }
 }
 
+const hostSensorFields = [
+  ['cpu_temp_c', 'CPU temp'], ['gpu_temp_c', 'GPU temp'], ['battery_temp_c', 'Battery temp'],
+  ['fan_rpm', 'Fastest fan'],
+];
+
+export function hostSensorReadings(sys) {
+  const readings = [];
+  for (const [field, label] of hostSensorFields) {
+    const value = sys?.[field];
+    if (Number.isFinite(value))
+      readings.push([label, field === 'fan_rpm' ? Math.round(value) + ' RPM' : +value.toFixed(1) + ' °C']);
+  }
+  return readings;
+}
+
 /** Paint inside an 8×12 logical grid; backing size controls the default integer scale. */
 export function paintHostRack(canvas, host, {
   level = host.load_level ?? (host.reachable === false ? 'offline' : host.eco ? 'eco' : undefined),

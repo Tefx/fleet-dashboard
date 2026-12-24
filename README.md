@@ -21,12 +21,16 @@ When the team is busy, idle agents with clear inboxes and no pending responsibil
 | `/?view=stage` | Search agents, filter by host or state, and expand Standby. Persona is the default grouping. Other `group` values are `urgency`, `session`, `host`, `mission` and `priority` (flat list). |
 | `/?view=inspect` | Open Inspect on narrow screens. The desktop inspector shows the selected session’s question, Rex location, subagents and Nunc memory. |
 | `/?view=cito` | Select a peer or route to filter signal previews. Select it again to clear the filter. Use **Unread only** to focus on unread messages. |
-| `/?view=hosts` and `/?view=pulse` | Check machine load, CPU and RAM history, or review recent fleet events. |
+| `/?view=hosts` and `/?view=pulse` | Check machine load, CPU and RAM history, and hardware sensors, or review recent fleet events. |
 | `/?view=crew` | Open the Persona guide, compare portraits at different sizes and try the recognition test. Preview controls affect only the guide. |
 | `/?mode=tv` | Open the [remote-controlled wallboard](#tv-kiosk-and-tailnet-access). |
 | `/classic.html` | Open the classic dashboard. Use `/classic.html?mode=tv` for its wallboard. |
 
 Press `/` to search, `g` to group when the roster is visible, `j` or `k` to move through agents, `l` to show or hide locked steps in Vectl and `Esc` to clear a filter or back out of details. Use **Pause** to freeze browser updates. A blocked session shows its question and Rex location. Copy the location and respond in Rex.
+
+Open **Hosts** on the web or select a host in the TV strip to see current CPU, GPU and battery temperatures in °C and the fastest measured fan in RPM. Only available readings appear. A stationary fan can report **0 RPM**. The terminal also shows these readings under **Host Telemetry**.
+
+During active monitoring Fleet samples hardware sensors in the background at 30-second intervals. On macOS it uses the system Ruby to read supported Apple SMC sensors without sudo. On Linux it reads labeled kernel sensors and system battery temperatures from sysfs. The hub samples its local host directly. Remote hosts report through their installed Fleet Dashboard Pi extension and need the sensor-capable version of that extension.
 
 Select an envelope to see the agent’s messages. A numbered envelope opens incoming unread messages first. Workshop arrows connect visible, identified collaborators. Above twelve agents, the workshop emphasizes unread and selected routes. The full **Cito network** also shows peers outside the workshop. Arrows show direction. Heavier lines mark unread traffic and dashed lines indicate last known routes. Use the arrow keys to move between peers and routes, then press `Enter` or `Space` to filter messages.
 

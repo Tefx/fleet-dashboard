@@ -233,7 +233,8 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     const filtered = tv ? hostControl.value : 'all';
     const key = JSON.stringify([hosts.map(({ host_id, reachable, complete_inventory, load_level, stale, eco, sys, history }) =>
       [host_id, reachable, complete_inventory, load_level, stale, eco,
-        sys && [sys.cpu_pct, sys.mem_pct, sys.mem_used_bytes, sys.mem_total_bytes, sys.load1 ?? sys.load_avg?.[0], sys.swap_gb, sys.pressure],
+        sys && [sys.cpu_pct, sys.mem_pct, sys.mem_used_bytes, sys.mem_total_bytes, sys.load1 ?? sys.load_avg?.[0],
+          sys.swap_gb, sys.pressure, sys.cpu_temp_c, sys.gpu_temp_c, sys.battery_temp_c, sys.fan_rpm],
         Array.isArray(history) ? history.map((sample) => [sample?.cpu_pct, sample?.mem_pct]) : []]),
     [...byHost], cap, live, snapshot?.bootstrapping, shed, filtered]);
     if (hostKey === key) return;
@@ -272,6 +273,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     hosts.forEach((host) => {
       const series = Array.isArray(host.history) ? host.history : [];
       const sys = host.sys ?? {};
+      const sensors = canvasWidgets.hostSensorReadings(sys).map(([field, value]) => field + ' ' + value);
       const loadValue = sys.load1 ?? sys.load_avg?.[0];
       const liveData = [sys.cpu_pct, sys.mem_pct, sys.mem_used_bytes, loadValue, sys.swap_gb].some(Number.isFinite) ||
         ['warn', 'critical', 'normal'].includes(sys.pressure);
@@ -332,6 +334,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
           }
           if (['stale', 'offline', 'eco'].includes(level)) readings.append(load(state));
         } else readings.append(load(state));
+        if (sensors.length) readings.title = sensors.join(' · ');
         const sparkline = makeCanvas(true);
         charts.get(JSON.stringify([host.host_id, true])).rack = { canvas: rack, host, level };
         row.append(rack, name, summary, readings, sparkline);
@@ -344,7 +347,7 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
         const readings = element('p', undefined, 'host-readings');
         const mem = memory ? ` (${memory.map((gb) => numeric(gb, 1)).join('/')} GB)` : '';
         for (const text of [`CPU ${cpu}`, `RAM ${ram}${mem}`, `Load ${load1}`, `Swap ${numeric(sys.swap_gb, 1, ' GB')}`,
-          `Pressure ${sys.pressure ?? '—'}`]) readings.append(element('span', text));
+          `Pressure ${sys.pressure ?? '—'}`, ...sensors]) readings.append(element('span', text));
         card.append(head, element('p', `Blocked ${stat('blocked')} · Working ${stat('working')} · Idle ${stat('idle')}`, 'muted'),
           readings, makeCanvas(false));
         list.append(card);

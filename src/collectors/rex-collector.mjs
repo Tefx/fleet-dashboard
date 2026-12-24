@@ -4,7 +4,7 @@ import { posix } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { stripVTControlCharacters } from 'node:util';
 import { preview, stripLegacyToolEmoji } from '../core/c7-redact.mjs';
-import { validHostSys } from '../core/host-sys.mjs';
+import { projectHostSensors, validHostSys } from '../core/host-sys.mjs';
 import { deltaEvents, effectivePanelState, normalizeFleetSnapshot, normalizePlan, subagentCount } from '../core/normalize.mjs';
 import { HostHistoryRing } from '../core/ring-buffer.mjs';
 import { createHostSysSampler } from './host-sys.mjs';
@@ -196,8 +196,12 @@ const filterRows = (convert) => (value) => Array.isArray(value)
 const sysFields = { ts: number, cpu_pct: number, mem_pct: number, mem_used_bytes: number, mem_total_bytes: number,
   load_avg: rowsOf(number), load1: number, cores: number, swap_gb: number, pressure: clean, eco: bool,
   cpu: number, ram_pct: number, ram_used_gb: number, ram_total_gb: number };
+function projectSys(value) {
+  const base = pick(value, sysFields);
+  return base ? { ...base, ...projectHostSensors(value) } : undefined;
+}
 const metaFields = { sid: identity, sid_truncated: bool, blocked_kind: clean, persona: clean, larva: bool,
-  sub: number, rem: number, mesh: clean, sys: rowOf(sysFields), nunc: clean, nunc_count: number,
+  sub: number, rem: number, mesh: clean, sys: projectSys, nunc: clean, nunc_count: number,
   ctx: number, win: clean, cache: number, cost: number, model: clean, provider: clean, think: clean,
   branch: clean, tool: activity, last: activity };
 
@@ -625,6 +629,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
 
   function remoteSys(host, producers, now, wallMs) {
     let newest = null;
+    let sensorReading = null;
     for (const panel of producers) {
       const sample = remoteSample(panel.meta?.sys);
       if (!sample) continue;
@@ -636,6 +641,11 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       if (!monoValid && !wallValid) continue;
       const wall = wallValid && (!monoValid || Math.abs(wallAge) < Math.abs(monoAge));
       const age = wall ? wallAge : monoAge;
+      // Older bridges on this host may publish CPU/RAM more recently than a sensor-capable peer.
+      if (!sensorReading || age < sensorReading.age) {
+        const sensors = projectHostSensors(sample);
+        if (Object.keys(sensors).length) sensorReading = { age, sensors };
+      }
       if (newest && age >= newest.age) continue;
       newest = { id: panel.block_id, sample, age, wall };
     }
@@ -643,14 +653,16 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     const { id, sample, age, wall } = newest;
     const previous = host.remoteObservations.get(id);
     // A projection belongs to a producer and its raw sample timestamp, not to the host.
-    if (sample.ts === previous?.rawTs) return { ...sample, ts: previous.ts };
-    let ts = wall ? Math.max(1, now - Math.max(0, age)) : sample.ts;
-    // A wall-clock correction can project a newer sample from the same producer backwards.
-    if (previous && sample.ts > previous.rawTs && ts <= previous.ts && now > previous.ts) {
-      ts = Math.min(now, previous.ts + 1);
+    let ts = previous?.ts;
+    if (sample.ts !== previous?.rawTs) {
+      ts = wall ? Math.max(1, now - Math.max(0, age)) : sample.ts;
+      // A wall-clock correction can project a newer sample from the same producer backwards.
+      if (previous && sample.ts > previous.rawTs && ts <= previous.ts && now > previous.ts) {
+        ts = Math.min(now, previous.ts + 1);
+      }
+      host.remoteObservations.set(id, { rawTs: sample.ts, ts });
     }
-    host.remoteObservations.set(id, { rawTs: sample.ts, ts });
-    return { ...sample, ts };
+    return { ...sample, ...sensorReading?.sensors, ts };
   }
 
   function updateHistory(host, now, wallMs, producers, explicitEco, localSys) {

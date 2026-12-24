@@ -1,5 +1,6 @@
+/** @typedef {{cpu_temp_c?: number, gpu_temp_c?: number, battery_temp_c?: number, fan_rpm?: number}} HostSensors */
 /** @typedef {{load1?: number|null, cores?: number|null, swap_gb?: number|null,
- * pressure?: 'normal'|'warn'|'critical'|null}} HostTelemetry */
+ * pressure?: 'normal'|'warn'|'critical'|null} & HostSensors} HostTelemetry */
 /** @typedef {{mem_used_bytes: number, mem_total_bytes: number, mem_pct: number} & HostTelemetry} HostMemory */
 /** @typedef {{user: number, nice: number, sys: number, idle: number, irq?: number}} CpuTimes */
 /**
@@ -15,6 +16,21 @@ const percentOrNull = (value) => value === null || (nonnegative(value) && value 
 
 const validCores = (value) => nonnegative(value) && Number.isSafeInteger(value) && value > 0;
 const validPressure = (value) => value === 'normal' || value === 'warn' || value === 'critical';
+
+const sensorFields = ['cpu_temp_c', 'gpu_temp_c', 'battery_temp_c', 'fan_rpm'];
+function validSensor(field, value) {
+  return Number.isFinite(value) && (field === 'fan_rpm' ? value >= 0 && value <= 100_000 : value >= -50 && value <= 150);
+}
+
+/** Optional sensor readings fail independently of CPU and memory telemetry. */
+export function projectHostSensors(data) {
+  const sensors = {};
+  for (const field of sensorFields) {
+    const value = data?.[field];
+    if (validSensor(field, value)) sensors[field] = value;
+  }
+  return sensors;
+}
 
 /** @param {number} used @param {number} total @param {HostTelemetry} telemetry @returns {HostMemory} */
 function memory(used, total, { load1, cores, swap_gb, pressure }) {
@@ -93,7 +109,8 @@ export function validHostSys(sys) {
     (load_avg == null || (Array.isArray(load_avg) && load_avg.length === 3 &&
       nonnegative(load_avg[0]) && nonnegative(load_avg[1]) && nonnegative(load_avg[2]))) &&
     (load1 == null || nonnegative(load1)) && (cores == null || validCores(cores)) &&
-    (swap_gb == null || nonnegative(swap_gb)) && (pressure == null || validPressure(pressure));
+    (swap_gb == null || nonnegative(swap_gb)) && (pressure == null || validPressure(pressure)) &&
+    sensorFields.every(field => sys[field] == null || validSensor(field, sys[field]));
 }
 
 /** @typedef {{reachable?: boolean, sys?: HostSys|null, eco?: boolean, telemetry_mode?: string}} HostLoadInput */

@@ -810,7 +810,7 @@ test('a failed local alias cannot cancel a sibling sample, but idle and stop res
   const probes = [];
   const vmStat = 'Mach Virtual Memory Statistics: (page size of 4096 bytes)\n' +
     'Pages active: 2.\nPages wired down: 1.\nPages occupied by compressor: 1.\n';
-  const hostSysSampler = createHostSysSampler({ platform: 'darwin', ttlMs, clock: () => now,
+  const hostSysSampler = createHostSysSampler({ platform: 'darwin', ttlMs, clock: () => now, readSensors: null,
     readCpus: () => [{ times: { user: now, nice: 0, sys: 0, idle: now, irq: 0 } }],
     readLoad: () => [1, 0.5, 0.25], readTotalMemory: () => 8 * 4096,
     readSysctl: () => '1\ntotal = 1024.00M  used = 0.00M  free = 1024.00M',
@@ -979,7 +979,7 @@ phases:
   } };
   configureBridge({ on: (name, handler) => handlers.set(name, handler), events: { emit(_name, { reply }) { reply(runtime); } } }, {
     wallClock: () => now, monotonicClock: () => 0,
-    createSampler: () => ({ sample: (ts) => ({ ts, cpu_pct: 40, mem_pct: 50 }), resetBaseline() {} }),
+    createSampler: () => ({ sample: (ts) => ({ ts, cpu_pct: 40, mem_pct: 50, cpu_temp_c: 48.5, fan_rpm: 0 }), resetBaseline() {} }),
     runGit: async () => { throw new Error('No Git telemetry in this fixture'); },
     scheduleInterval: () => null, cancelInterval() {},
   });
@@ -1019,6 +1019,8 @@ phases:
   assert.equal(panel.message, 'Build');
   assert.equal(panel.display_state, 'sub_wait');
   assert.equal(display_summary.sub_wait, 1);
+  assert.equal(panel.meta.sys.cpu_temp_c, 48.5);
+  assert.equal(panel.meta.sys.fan_rpm, 0);
   assert.deepEqual([panel.meta.sid, panel.meta.mesh, panel.meta.tool, panel.meta.last],
     ['session-alice', 'workstation (3)', 'larva_subagent_wait', 'Ready']);
   assert.equal(panel.detail.intent, '📖 Read [redacted]');
@@ -1202,7 +1204,7 @@ test('remote telemetry falls back to the surviving observation rather than the v
   const mock = await mockRex(t);
   let now = 100_000;
   let wallMs = 200_000;
-  const older = { ts: 195_000, cpu_pct: 35, mem_pct: 40 };
+  const older = { ts: 195_000, cpu_pct: 35, mem_pct: 40, cpu_temp_c: 52.4, fan_rpm: 0 };
   const newer = { ts: 198_000, cpu_pct: 85, mem_pct: 42 };
   const withSys = (sys) => row('working', { records: status('working', sys) });
   const survivor = withSys(older);
@@ -1214,12 +1216,15 @@ test('remote telemetry falls back to the surviving observation rather than the v
   assert.deepEqual(collector.getSnapshot().hosts[0].sys, original);
   await until(async () => (await mock.read()).some(({ kind, tag }) => kind === 'events' && tag === 'start'));
   const host = async (panels) => (await refresh(mock, collector, frame(panels))).hosts[0];
-  assert.deepEqual((await host({ survivor, vanished: withSys(newer) })).sys, { ...newer, ts: 98_000 });
+  assert.deepEqual((await host({ survivor, vanished: withSys(newer) })).sys,
+    { ...newer, ts: 98_000, cpu_temp_c: 52.4, fan_rpm: 0 });
   now += 1_000;
   wallMs += 2_000;
   assert.deepEqual((await host({ survivor })).sys, original);
   const sameRawTime = { ...older, cpu_pct: 50 };
   assert.deepEqual((await host({ replacement: withSys(sameRawTime) })).sys, { ...sameRawTime, ts: 94_000 });
+  const malformed = { ...newer, fan_rpm: -1, gpu_temp_c: 'unavailable' };
+  assert.deepEqual((await host({ replacement: withSys(malformed) })).sys, { ...newer, ts: 97_000 });
 });
 
 test('remote telemetry ranks only clocks whose ages fit their own bounds', async (t) => {

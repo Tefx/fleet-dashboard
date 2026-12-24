@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { cpus, loadavg, totalmem } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
-import { parseDarwinHostMemory, parseLinuxMeminfo, computeCpuPercent, validHostSys } from '../core/host-sys.mjs';
+import { parseDarwinHostMemory, parseLinuxMeminfo, computeCpuPercent, projectHostSensors, validHostSys } from '../core/host-sys.mjs';
+import { readDarwinSensors } from './darwin-sensors.mjs';
+import { readLinuxSensors } from './linux-sensors.mjs';
 
 function linuxTimes(text) {
   const line = /^cpu[ \t]+([^\r\n]+)/m.exec(text);
@@ -46,6 +48,7 @@ async function readCommand(file, args, signal) {
 }
 
 const isPending = (value) => typeof value?.then === 'function';
+const sensorIntervalMs = 30_000;
 
 function attempt(read) {
   try {
@@ -61,6 +64,7 @@ export function createHostSysSampler({ platform = process.platform, ttlMs = 2_00
   readText = (path, signal) => readFile(path, { encoding: 'utf8', signal }),
   readVmStat = (signal) => readCommand('/usr/bin/vm_stat', [], signal),
   readSysctl = (signal) => readCommand('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level', 'vm.swapusage'], signal),
+  readSensors = platform === 'darwin' ? readDarwinSensors : platform === 'linux' ? readLinuxSensors : null,
 } = {}) {
   const darwin = platform === 'darwin';
   const linux = platform === 'linux';
@@ -69,6 +73,27 @@ export function createHostSysSampler({ platform = process.platform, ttlMs = 2_00
   let sampledAt = -Infinity;
   let epoch = 0;
   let pending = null;
+  let sensors = {};
+  let sensorStartedAt = -Infinity;
+  let sensorController = null;
+
+  // Hardware probes run in the background. A slow driver must not delay CPU, memory or the Rex poll.
+  function refreshSensors(nowMs) {
+    const age = nowMs - sensorStartedAt;
+    if (age >= 2 * sensorIntervalMs || age < 0) sensors = {};
+    if (!readSensors || sensorController || (age >= 0 && age < sensorIntervalMs)) return;
+    sensorStartedAt = nowMs;
+    const controller = new AbortController();
+    sensorController = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
+    const publish = (data) => {
+      if (!controller.signal.aborted) sensors = projectHostSensors(signal.aborted ? null : data);
+      sensorController = null;
+    };
+    const result = attempt(() => readSensors(signal));
+    if (isPending(result)) void result.then(publish);
+    else publish(result);
+  }
 
   function resetBaseline() {
     epoch++;
@@ -78,6 +103,10 @@ export function createHostSysSampler({ platform = process.platform, ttlMs = 2_00
     const old = pending;
     pending = null;
     old?.controller.abort();
+    // Eco clears the reading, but repeated sleep/wake cycles retain the hardware rate limit.
+    // Wait for an aborted read to finish before starting another, even on a slow sysfs device.
+    sensorController?.abort();
+    sensors = {};
   }
 
   function settle(nowMs, generation, [cpuData, load, sysctl, memoryText, totalMemory]) {
@@ -89,11 +118,11 @@ export function createHostSysSampler({ platform = process.platform, ttlMs = 2_00
       linux ? parseLinuxMeminfo(memoryText, telemetry) : null;
     const sys = { ts: nowMs,
       cpu_pct: previous?.cores === cpu?.cores ? computeCpuPercent(previous?.times, cpu?.times) : null,
-      mem_pct: null, ...telemetry, ...memory, load_avg: Array.isArray(load) ? [...load] : load };
+      mem_pct: null, ...telemetry, ...memory, ...sensors, load_avg: Array.isArray(load) ? [...load] : load };
     previous = cpu;
     sampledAt = nowMs;
     if (Array.isArray(sys.load_avg)) Object.freeze(sys.load_avg);
-    cached = validHostSys(sys) && (cpu?.times || memory || load || sys.pressure || sys.swap_gb != null)
+    cached = validHostSys(sys) && (cpu?.times || memory || load || sys.pressure || sys.swap_gb != null || Object.keys(sensors).length)
       ? Object.freeze(sys) : null;
     return cached;
   }
@@ -106,6 +135,7 @@ export function createHostSysSampler({ platform = process.platform, ttlMs = 2_00
     const generation = epoch;
     const controller = new AbortController();
     const { signal } = controller;
+    refreshSensors(nowMs);
     const readings = [
       darwin ? attempt(readCpus) : linux ? attempt(() => readText('/proc/stat', signal)) : null,
       attempt(readLoad),

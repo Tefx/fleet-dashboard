@@ -392,7 +392,7 @@ function sparkline(history, field, width) {
   return chart;
 }
 
-function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, regions, charts) {
+function renderHostDock(snapshot, width, ui, compact, regions, charts) {
   const hosts = (snapshot.hosts ?? []).map((h) => ({ ...h, level: classifyHostLoad(h, snapshot.generated_at_ms) }));
   if (!hosts.length) return [];
   const counts = new Map();
@@ -441,7 +441,14 @@ function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, region
     }
     const overflow = compact && hosts.length > 1 ? ` ${C.slate}+${plural(hosts.length - 1, 'host')}${C.reset}` : '';
     const line = `${iconColor(h.level)}${iconChar(h.level)}${C.reset} ${selected ? `${C.bold}${C.cyan}` : C.white}${padHost}${C.reset} ${stats} ${C.darkSlate}·${C.reset} ${metrics}${overflow}`;
-    const rowNum = rowStart + lines.length;
+    const rowNum = 1 + lines.length;
+    const sensors = [];
+    if (h.reachable && sys) {
+      for (const [field, label] of [['cpu_temp_c', 'CPU'], ['gpu_temp_c', 'GPU'], ['battery_temp_c', 'Battery']]) {
+        if (Number.isFinite(sys[field])) sensors.push(label + ' ' + sys[field] + '°C');
+      }
+      if (Number.isFinite(sys.fan_rpm)) sensors.push('Fan ' + Math.round(sys.fan_rpm) + ' RPM');
+    }
     if (charts) {
       const barWidth = Math.min(60, width - 48);
       const host = `${iconColor(h.level)}${iconChar(h.level)}${C.reset} ${C.bold}${padHost}${C.reset}`;
@@ -458,11 +465,17 @@ function renderHostDock(snapshot, width, ui, compact, rowStart, colStart, region
         const text = `${start}${tone}${label} ${C.white}${value.padStart(4)}  ${tone}${bar}${C.reset}   ${tail}${pressure}`;
         lines.push(padStyled(text, width, selected ? C.bgSelected : ''));
       }
-      regions.push({ type: 'host_pick', value: h.host_id, row: rowNum, bottom: rowNum + 1, col: colStart, end: colStart + width - 1 });
-      continue;
+    } else {
+      let summary = line;
+      if (compact) for (const reading of sensors) {
+        if (visibleWidth(summary) + 2 + visibleWidth(reading) <= width) summary += '  ' + reading;
+      }
+      lines.push(padStyled(summary, width, selected ? C.bgSelected : ''));
     }
-    regions.push({ type: 'host_pick', value: h.host_id, row: rowNum, col: colStart, end: colStart + width - 1 });
-    lines.push(padStyled(line, width, selected ? C.bgSelected : ''));
+    if (!compact && sensors.length) for (const text of wrapPlain(sensors.join('  ·  '), width - 2)) {
+      lines.push(padStyled('  ' + text, width, selected ? C.bgSelected : ''));
+    }
+    regions.push({ type: 'host_pick', value: h.host_id, row: rowNum, bottom: lines.length, col: 1, end: width });
   }
   return lines;
 }
@@ -1247,15 +1260,17 @@ export function renderCockpit(snapshot, ui, { cols, rows }, notice = '', opts = 
     }
     const compact = rows < 26;
     const charts = rows >= 36 && stageWidth >= 74 && snapshot.hosts?.some((h) => h.history?.some(Boolean));
-    const dockHeight = !hosts.length || rows < 10 ? 0 : compact ? 1 : Math.min(3, hosts.length) * (charts ? 2 : 1) + 1;
+    const hostRegions = [];
+    const dock = rows < 10 ? [] : renderHostDock(snapshot, stageWidth, ui, compact, hostRegions, charts);
     const pulseHeight = rows >= 34 && stageWidth >= 62 ? Math.min(2, recentEvents(snapshot.events, now).length) : 0;
     const showCito = !layout.dual && citoAvailable && rows >= 10;
-    const budget = rows - left.length - dockHeight - 1 - (pulseHeight ? pulseHeight + 1 : 0) - (showCito ? 1 : 0);
+    const budget = rows - left.length - dock.length - 1 - (pulseHeight ? pulseHeight + 1 : 0) - (showCito ? 1 : 0);
     stageArea = stage(groups, selected?.panel_key, stageWidth, Math.max(0, budget), ui, snapshot, cito, opts.useKitty, left.length + 1);
     regions.push(...stageArea.regions);
     left.push(...stageArea.lines);
     if (pulseHeight) left.push(...pulseDock(snapshot, now, panels, stageWidth, left.length + 1, regions));
-    if (dockHeight) left.push(...renderHostDock(snapshot, stageWidth, ui, compact, left.length + 1, 1, regions, charts));
+    for (const hit of hostRegions) regions.push({ ...hit, row: hit.row + left.length, bottom: hit.bottom + left.length });
+    left.push(...dock);
     if (showCito) left.push(...renderCitoBusDock(cito, stageWidth, 1, selected?.panel_key, ui.tick, left.length + 1, 1, regions, now));
     const stageButtons = layout.dual ? stageActions : [...stageActions.slice(0, 2), ['back', 'Esc Back'], ...stageActions.slice(2)];
     const footer = notice ? `${C.bold}${C.amber}${clipText(notice, stageWidth)}${C.reset}`

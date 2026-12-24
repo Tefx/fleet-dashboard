@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyHostLoad, computeCpuPercent, parseDarwinHostMemory, parseLinuxMeminfo, validHostSys } from '../src/core/host-sys.mjs';
+import { classifyHostLoad, computeCpuPercent, parseDarwinHostMemory, parseLinuxMeminfo, projectHostSensors, validHostSys } from '../src/core/host-sys.mjs';
 
 const vmStat = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
 Pages free:                           100.
@@ -78,6 +78,8 @@ test('host samples validate unavailable metrics, finite positive timestamps and 
   assert.equal(validHostSys(sample), true);
   assert.equal(validHostSys({ ...sample, load1: 0, cores: 1, swap_gb: 0, pressure: 'normal' }), true);
   assert.equal(validHostSys({ ts: 1, cpu_pct: null, mem_pct: null }), true);
+  assert.deepEqual(projectHostSensors({ cpu_temp_c: -2.5, fan_rpm: 0, gpu_temp_c: 999, battery_temp_c: '30' }),
+    { cpu_temp_c: -2.5, fan_rpm: 0 });
   for (const patch of [
     { ts: 0 }, { ts: NaN }, { ts: Infinity }, { ts: '1' },
     { cpu_pct: NaN }, { cpu_pct: -0.01 }, { cpu_pct: 100.01 }, { cpu_pct: undefined },
@@ -85,7 +87,7 @@ test('host samples validate unavailable metrics, finite positive timestamps and 
     { mem_used_bytes: -1 }, { mem_used_bytes: 257 }, { mem_total_bytes: 0 },
     { load_avg: [1, 2, Infinity] }, { load_avg: [-1, 2, 3] }, { load_avg: [1, 2] },
     { load1: -1 }, { load1: '1' }, { cores: 0 }, { cores: 1.5 }, { cores: Infinity },
-    { swap_gb: Infinity }, { swap_gb: -0.001 }, { pressure: 'high' },
+    { swap_gb: Infinity }, { swap_gb: -0.001 }, { pressure: 'high' }, { fan_rpm: -1 }, { gpu_temp_c: Infinity },
   ]) assert.equal(validHostSys({ ...sample, ...patch }), false);
 });
 

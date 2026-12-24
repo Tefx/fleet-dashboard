@@ -94,7 +94,7 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
   spotlightPlan, releaseRepo, releaseTitle = 'Release agent', phoneMission = false,
   panelState = rich ? 'blocked' : 'working', panelAge = 125, panelGit = detail.git, blockedKind = rich ? blocker : undefined,
   reason, panelSub = rich ? 3 : 1, nuncSlots = rich ? denseSlots : slots, extraSubagents = [], standbyAge = 125,
-  idleReminder = false, eco = false,
+  idleReminder = false, eco = false, sensors,
   citoTx = detail.cito_tx, panelMesh = 'Alice (1)', panelRem = 2 }) {
   const record = (id, fields) => ({ app: 'pi', id, msg: JSON.stringify({ v: 1, ...fields }) });
   const row = { session_id: 'work', session_label: sessionLabel, window_id: 'service', window_index: 2,
@@ -109,7 +109,7 @@ function rexInventory(endpoint, { rich, backgroundUrgent = false, summaryOnly = 
       { ...status(panelState, 'Agent work', panelAge), msg: reason },
       record('pi/meta', { sid: 'alice-session', larva: true, persona: spotlightPlan ? 'orchestrator' : 'software-engineer', branch: 'main', model,
         think: 'high', ctx: rich ? 34 : 50, cache: rich ? 88 : 20, cost: rich ? 122.71 : 1.25, sub: panelSub, rem: panelRem, mesh: panelMesh,
-        blocked_kind: blockedKind, sys: { ...sysFields, ...(rich ? { load1: 13.1, swap_gb: 3.6 } : {}), ts: Date.now() } }),
+        blocked_kind: blockedKind, sys: { ...sysFields, ...(rich ? { load1: 13.1, swap_gb: 3.6 } : {}), ...sensors, ts: Date.now() } }),
       record('pi/detail', { ...reported, git: panelGit, cito_tx: citoTx }), record('vectl/plan', rich ? spotlightPlan ?? densePlan : plan),
       record('pi/nunc', { count: nuncSlots.length, slots: nuncSlots })] },
     shell: { ...row, foreground: { cwd: rich ? denseCwd : cwd, name: 'bash' }, records: [] },
@@ -1959,6 +1959,37 @@ test('Chromium Fleet TV absorbs a launch burst without rebuilding seated agents 
       assert.equal(witness.retainedMural, true);
       assert.deepEqual(witness.shifts, witness.from);
       assert.deepEqual(witness.labels, ['working', 'delegating', 'blocked']);
+    })));
+});
+
+test('Chromium shows reported host sensors in Fleet, Classic and TV and removes missing readings on update', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => {
+  const sensors = { cpu_temp_c: 52.3, gpu_temp_c: 47, battery_temp_c: 29.4, fan_rpm: 0 };
+  return withHub({ initialInventory: { sensors } }, ({ base, updateInventory }) =>
+    withChromium(browser => withPage(browser, viewports[8], async page => {
+      await openFleet(page, base, '?view=hosts');
+      const specs = page.locator('.host-full .specs');
+      for (const value of ['52.3 °C', '47 °C', '29.4 °C', '0 RPM'])
+        await specs.getByText(value, { exact: true }).waitFor();
+      await assertFleetWidth(page);
+
+      await openDashboard(page, base, false);
+      await tab(page, 'Hosts').click();
+      const readings = page.locator('#hosts .host-readings');
+      await readings.getByText('Fastest fan 0 RPM', { exact: true }).waitFor();
+      await updateInventory({ sensors: { gpu_temp_c: 46.5, fan_rpm: 1170 } });
+      await readings.getByText('Fastest fan 1170 RPM', { exact: true }).waitFor();
+      assert.match(await readings.innerText(), /GPU temp 46\.5 °C/);
+      assert.doesNotMatch(await readings.innerText(), /CPU temp|Battery temp/);
+
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await openFleet(page, base, '?mode=tv');
+      await page.locator('.whost-load').first().click();
+      const tv = page.locator('.wbench .wstats');
+      await tv.getByText('Fastest fan 1170 RPM', { exact: true }).waitFor();
+      assert.match(await tv.innerText(), /GPU temp 46\.5 °C/);
+      assert.doesNotMatch(await tv.innerText(), /CPU temp|Battery temp/);
     })));
 });
 
