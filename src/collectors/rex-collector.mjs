@@ -670,7 +670,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     host.eco = false;
     const { sampler } = host;
     if (host.reachable) {
-      const sys = explicitEco ? null : sampler ? localSys : remoteSys(host, producers, now, wallMs);
+      const sys = sampler ? localSys : remoteSys(host, producers, now, wallMs);
       host.eco = explicitEco || (host.complete && !sampler && !sys && producers.length > 0 && producers.every((p) => {
         const state = effectivePanelState(p);
         return (state === 'idle' || state === 'done') && subagentCount(p) === 0;
@@ -679,8 +679,11 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     }
     host.history.markGap(!host.reachable ? 'offline' : host.eco ? 'eco' : null, now);
     if (sampler && (!host.reachable || host.eco) && !entries.some((other) => other !== host &&
-      other.sampler === sampler && ((other.reachable && !other.eco) || other.samplingLocal))) sampler.resetBaseline();
-    if (host.sys) host.history.push(host.sys, now);
+      other.sampler === sampler && ((other.reachable && !other.eco) || other.samplingLocal))) {
+      const keepSensors = clients > 0 && entries.some(other => other.sampler === sampler && other.reachable && other.eco);
+      sampler.resetBaseline({ keepSensors });
+    }
+    if (host.sys && !host.eco) host.history.push(host.sys, now);
   }
 
   function poll(host, signal) {
@@ -712,10 +715,14 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       const explicitEco = next?.complete === true && producers.length > 0 && producers.every((p) => p.meta?.sys?.eco === true);
       let localSys = null;
       const { sampler } = host;
-      if (next && sampler && !explicitEco) {
+      if (next && sampler) {
         host.samplingLocal = true;
         try {
-          localSys = typeof sampler.sampleAsync === 'function' ? await sampler.sampleAsync(now) : sampler.sample(now);
+          if (explicitEco) {
+            if (clients > 0) localSys = sampler.sampleSensors?.(now);
+          } else {
+            localSys = typeof sampler.sampleAsync === 'function' ? await sampler.sampleAsync(now) : sampler.sample(now);
+          }
         } catch { /* Missing telemetry does not invalidate the Rex observation. */ }
         finally { host.samplingLocal = false; }
       }

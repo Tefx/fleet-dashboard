@@ -73,21 +73,25 @@ export function createHostSysSampler({ platform = process.platform, ttlMs = 2_00
   let sampledAt = -Infinity;
   let epoch = 0;
   let pending = null;
-  let sensors = {};
+  let sensorSample = null;
   let sensorStartedAt = -Infinity;
   let sensorController = null;
 
   // Hardware probes run in the background. A slow driver must not delay CPU, memory or the Rex poll.
   function refreshSensors(nowMs) {
     const age = nowMs - sensorStartedAt;
-    if (age >= 2 * sensorIntervalMs || age < 0) sensors = {};
+    if (sensorSample && (nowMs - sensorSample.ts >= 2 * sensorIntervalMs || nowMs < sensorSample.ts)) sensorSample = null;
     if (!readSensors || sensorController || (age >= 0 && age < sensorIntervalMs)) return;
     sensorStartedAt = nowMs;
     const controller = new AbortController();
     sensorController = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
     const publish = (data) => {
-      if (!controller.signal.aborted) sensors = projectHostSensors(signal.aborted ? null : data);
+      if (!controller.signal.aborted) {
+        const sensors = projectHostSensors(signal.aborted ? null : data);
+        sensorSample = Object.keys(sensors).length
+          ? Object.freeze({ ts: nowMs, cpu_pct: null, mem_pct: null, ...sensors }) : null;
+      }
       sensorController = null;
     };
     const result = attempt(() => readSensors(signal));
@@ -95,7 +99,14 @@ export function createHostSysSampler({ platform = process.platform, ttlMs = 2_00
     else publish(result);
   }
 
-  function resetBaseline() {
+  // Eco clients can read the same timestamped hardware observation without waking CPU/RAM probes.
+  function sampleSensors(nowMs = clock()) {
+    if (!Number.isFinite(nowMs) || nowMs <= 0) return null;
+    refreshSensors(nowMs);
+    return sensorSample;
+  }
+
+  function resetBaseline({ keepSensors = false } = {}) {
     epoch++;
     previous = null;
     cached = null;
@@ -103,10 +114,11 @@ export function createHostSysSampler({ platform = process.platform, ttlMs = 2_00
     const old = pending;
     pending = null;
     old?.controller.abort();
-    // Eco clears the reading, but repeated sleep/wake cycles retain the hardware rate limit.
-    // Wait for an aborted read to finish before starting another, even on a slow sysfs device.
-    sensorController?.abort();
-    sensors = {};
+    if (!keepSensors) {
+      // Wait for an aborted read to settle and retain the hardware rate limit across sleep/wake cycles.
+      sensorController?.abort();
+      sensorSample = null;
+    }
   }
 
   function settle(nowMs, generation, [cpuData, load, sysctl, memoryText, totalMemory]) {
@@ -116,13 +128,13 @@ export function createHostSysSampler({ platform = process.platform, ttlMs = 2_00
       ...(sysctl == null ? {} : attempt(() => darwinSysctl(sysctl))) };
     const memory = darwin ? parseDarwinHostMemory(memoryText, totalMemory, telemetry) :
       linux ? parseLinuxMeminfo(memoryText, telemetry) : null;
-    const sys = { ts: nowMs,
+    const sys = { ...sensorSample, ts: nowMs,
       cpu_pct: previous?.cores === cpu?.cores ? computeCpuPercent(previous?.times, cpu?.times) : null,
-      mem_pct: null, ...telemetry, ...memory, ...sensors, load_avg: Array.isArray(load) ? [...load] : load };
+      mem_pct: null, ...telemetry, ...memory, load_avg: Array.isArray(load) ? [...load] : load };
     previous = cpu;
     sampledAt = nowMs;
     if (Array.isArray(sys.load_avg)) Object.freeze(sys.load_avg);
-    cached = validHostSys(sys) && (cpu?.times || memory || load || sys.pressure || sys.swap_gb != null || Object.keys(sensors).length)
+    cached = validHostSys(sys) && (cpu?.times || memory || load || sys.pressure || sys.swap_gb != null || sensorSample)
       ? Object.freeze(sys) : null;
     return cached;
   }
@@ -161,5 +173,5 @@ export function createHostSysSampler({ platform = process.platform, ttlMs = 2_00
     return Promise.resolve(probe(nowMs));
   }
 
-  return { sample, sampleAsync, resetBaseline };
+  return { sample, sampleAsync, sampleSensors, resetBaseline };
 }

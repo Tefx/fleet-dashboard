@@ -268,7 +268,7 @@ UNION ALL SELECT 'work',CASE i WHEN 1 THEN 'sent-review' ELSE 'tablet-back-'||i 
 // The public HTTP server and real collectors share a kernel-assigned port. The
 // CLI's flag parser rejects port 0; do not release a reservation and race to bind.
 async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs = false, flatPreview = false, releaseChecks = false, ledgerClip = false, denseTvMesh = false, denseTabletMesh = false,
-  citoNow, citoPollMs, healthTimeoutMs = 2_000, authToken, maxClients, initialInventory } = {}, run) {
+  citoNow, citoPollMs, healthTimeoutMs = 2_000, authToken, maxClients, initialInventory, hostSysSampler } = {}, run) {
   const scratch = await mkdtemp(join(tmpdir(), 'fleet-live-'));
   const seededCito = rich || quietCitoDb === 'sqlite';
   let cito;
@@ -292,20 +292,24 @@ async function withHub({ rich = false, live = false, quietCitoDb, tabletHandoffs
       const rexBin = join(scratch, 'rex');
       const citoDb = join(scratch, 'state.sqlite');
       await writeFile(rexBin, `#!/bin/sh
-[ "$1 $2" = '--autostart=false -S' ] || exit 2
-case "$3" in buildbox|runner|archive) ;; *) exit 2 ;; esac
-case "$4" in
+[ "$1" = '--autostart=false' ] || exit 2
+shift
+target=buildbox
+if [ "$1" = '-S' ]; then target="$2"; shift 2; fi
+case "$target" in buildbox|runner|archive) ;; *) exit 2 ;; esac
+case "$1" in
   events) exit 0 ;;
-  --timeout) exec /bin/cat "$FLEET_SMOKE_INVENTORY/$3" ;;
+  --timeout) exec /bin/cat "$FLEET_SMOKE_INVENTORY/$target" ;;
   *) exit 2 ;;
 esac
 `, { mode: 0o700 });
       if (seededCito) seedCito(citoDb, { empty: Boolean(quietCitoDb), tabletHandoffs, flatPreview, releaseChecks, ledgerClip, denseTvMesh, denseTabletMesh });
       cito = createServer((_req, res) => res.writeHead(rich ? 200 : 503).end(rich ? '{"ok":true}' : ''));
       await listenWithHandover(cito, { bind: loopback, port: 0 });
-      const hosts = parseHostsSpec(['workstation=buildbox', ...(rich ? ['runner=runner', 'archive-node=archive'] : [])].join(','));
+      const hosts = parseHostsSpec([hostSysSampler ? 'workstation=local' : 'workstation=buildbox',
+        ...(rich ? ['runner=runner', 'archive-node=archive'] : [])].join(','));
       config = { bind: loopback, port: 0, hosts, rexBin, citoDb, citoPort: cito.address().port, citoHost: 'workstation',
-        pollMs: rich ? 400 : undefined, env: { ...process.env, HOME: scratch, TMPDIR: scratch,
+        hostSysSampler, pollMs: rich || hostSysSampler ? 400 : undefined, env: { ...process.env, HOME: scratch, TMPDIR: scratch,
           FLEET_CITO_HUB: '', FLEET_SMOKE_INVENTORY: scratch } };
     }
     rexCollector = createRexCollector(config);
@@ -1990,6 +1994,49 @@ test('Chromium shows reported host sensors in Fleet, Classic and TV and removes 
       await tv.getByText('Fastest fan 1170 RPM', { exact: true }).waitFor();
       assert.match(await tv.innerText(), /GPU temp 46\.5 °C/);
       assert.doesNotMatch(await tv.innerText(), /CPU temp|Battery temp/);
+    })));
+});
+
+test('Chromium keeps idle host sensors visible in Fleet, Classic and TV while load history stays empty', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => {
+  const hostSysSampler = {
+    sampleSensors: ts => ({ ts, cpu_pct: null, mem_pct: null, cpu_temp_c: 56.1, fan_rpm: 0 }),
+    resetBaseline() {},
+  };
+  const initialInventory = { editInventory(inventory) {
+    const { panel } = inventory.panels;
+    inventory.panels = { panel: { ...panel, records: [
+      { app: 'pi', state: 'idle', title: 'Resting' },
+      { id: 'pi/meta', msg: JSON.stringify({ v: 1, sys: { eco: true } }) },
+    ] } };
+  } };
+  return withHub({ hostSysSampler, initialInventory }, ({ base, request }) =>
+    withChromium(browser => withPage(browser, viewports[8], async page => {
+      await openFleet(page, base, '?view=hosts');
+      const host = page.locator('.host-full[aria-label="workstation · Eco"]');
+      await host.getByText('56.1 °C', { exact: true }).waitFor();
+      await host.getByText('0 RPM', { exact: true }).waitFor();
+      await host.getByText('Host history unavailable.', { exact: true }).waitFor();
+      const { hosts: [observed] } = await (await request('/api/snapshot')).json();
+      assert.equal(observed.eco, true);
+      assert.equal(observed.sys.cpu_pct, null);
+      assert.equal(observed.sys.mem_pct, null);
+      assert.ok(observed.history.every(slot => slot === null));
+
+      await openDashboard(page, base, false);
+      await tab(page, 'Hosts').click();
+      const classic = page.locator('#hosts .host');
+      await classic.locator('.load-level[data-level=eco]').waitFor();
+      for (const value of ['CPU —', 'RAM —', 'CPU temp 56.1 °C', 'Fastest fan 0 RPM'])
+        await classic.getByText(value, { exact: true }).waitFor();
+
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await openFleet(page, base, '?mode=tv');
+      await page.locator('.whost-load').first().click();
+      const tv = page.locator('.wbench .whost');
+      for (const value of ['Eco', 'CPU —', 'RAM —', 'CPU temp 56.1 °C', 'Fastest fan 0 RPM'])
+        await tv.getByText(value, { exact: true }).waitFor();
     })));
 });
 

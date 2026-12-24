@@ -206,3 +206,42 @@ test('slow sensor reads do not hold CPU samples and cannot cross a reset', async
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(sampler.sample(92_002).gpu_temp_c, undefined);
 });
+
+test('sensor-only reads share the active probe and its observation time without sampling CPU or memory', async () => {
+  let now = 100;
+  let hostReads = 0;
+  const probes = [];
+  const sampler = createHostSysSampler({
+    platform: 'linux', clock: () => now, ttlMs: 0,
+    readLoad: () => { hostReads++; return [1, 0, 0]; },
+    readText: (path) => {
+      hostReads++;
+      return path === '/proc/stat' ? `cpu ${now} 0 0 ${now}\ncpu0 0 0 0 0` : '';
+    },
+    readSensors: signal => new Promise(resolve => probes.push({ signal, resolve })),
+  });
+  assert.equal(sampler.sample().cpu_pct, null);
+  assert.equal(sampler.sample(++now).cpu_pct, 50);
+  sampler.resetBaseline({ keepSensors: true });
+  assert.equal(probes[0].signal.aborted, false);
+  assert.equal(sampler.sampleSensors(), null);
+  probes[0].resolve({ cpu_temp_c: 49.5, fan_rpm: 0 });
+  await new Promise(resolve => setImmediate(resolve));
+  const expected = { ts: 100, cpu_pct: null, mem_pct: null, cpu_temp_c: 49.5, fan_rpm: 0 };
+  assert.deepEqual(sampler.sampleSensors(++now), expected);
+  sampler.resetBaseline({ keepSensors: true });
+  now = 30_100;
+  assert.deepEqual(sampler.sampleSensors(), expected);
+  assert.equal(probes.length, 2);
+  now = 60_100;
+  assert.equal(sampler.sampleSensors(), null, 'a slow refresh does not extend a previous reading');
+  assert.equal(hostReads, 6, 'only the two initial system samples read CPU, load and memory');
+  assert.equal(sampler.sample(now).cpu_pct, null, 'CPU resumes with a new baseline');
+  assert.equal(probes.length, 2, 'system and sensor-only callers share the pending refresh');
+  sampler.resetBaseline();
+  assert.ok(probes[1].signal.aborted);
+  probes[1].resolve({ fan_rpm: 1234 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sampler.sampleSensors(60_101), null);
+  probes[2].resolve({});
+});

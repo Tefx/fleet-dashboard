@@ -923,6 +923,41 @@ test('Rex histories isolate configured hosts, use remote OSC telemetry, and mark
   assert.deepEqual(after.hosts.map((host) => host.eco), [true, true]);
 });
 
+test('a viewer can read local Eco sensors while utilization history and remote hosts stay idle', async (t) => {
+  const mock = await mockRex(t);
+  const now = 60_010;
+  const reading = { ts: now, cpu_pct: null, mem_pct: null, cpu_temp_c: 51.5, fan_rpm: 0 };
+  const resets = [];
+  let sensorCalls = 0;
+  let cpuCalls = 0;
+  const sampler = {
+    sampleSensors() { sensorCalls++; return reading; },
+    sampleAsync() { cpuCalls++; return { ts: now, cpu_pct: 20, mem_pct: 42 }; },
+    resetBaseline(options) { resets.push(options?.keepSensors === true); },
+  };
+  await mock.set(frame({ shell: row('idle', { records: status('idle', { eco: true }) }) }));
+  const collector = mock.make({ hosts: parseHostsSpec('desk=local,build=buildbox'), hostSysSampler: sampler, clock: () => now });
+  await collector.start();
+  assert.equal(sensorCalls, 0);
+  collector.setConnectedClients(1);
+  await collector.refresh();
+  const hosts = collector.getSnapshot().hosts;
+  const local = hosts.find(h => h.host_id === 'desk');
+  assert.deepEqual(local.sys, reading);
+  assert.equal(local.load_level, 'eco');
+  assert.ok(local.history.every(slot => slot === null));
+  assert.equal(hosts.find(h => h.host_id === 'build').sys, null);
+  assert.ok(resets.at(-1));
+  assert.equal(sensorCalls, 1);
+
+  collector.setConnectedClients(0);
+  await collector.refresh();
+  assert.equal(collector.getSnapshot().hosts.find(h => h.host_id === 'desk').sys, null);
+  assert.equal(sensorCalls, 1);
+  assert.equal(cpuCalls, 0);
+  assert.equal(resets.at(-1), false);
+});
+
 test('incomplete Rex inventory cannot turn a fresh idle subset into a host-wide eco gap', async (t) => {
   const mock = await mockRex(t);
   const now = 15_010;
