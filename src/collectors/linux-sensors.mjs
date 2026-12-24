@@ -1,6 +1,9 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { projectHostSensors } from '../core/host-sys.mjs';
+import { relativeImports } from '../core/relative-import.mjs';
+
+const load = relativeImports(import.meta.url);
+const { projectHostSensors } = await load('../core/host-sys.mjs');
 
 const cpuName = /^(?:cpu\d*(?:[-_ ](?:therm(?:al)?|temp(?:erature)?|package))?|x86_pkg_temp|soc_cpu)$/i;
 const gpuName = /^gpu\d*(?:[-_ ](?:therm(?:al)?|temp(?:erature)?|core))?$/i;

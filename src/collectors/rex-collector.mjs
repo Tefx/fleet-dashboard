@@ -477,7 +477,13 @@ function eventDelay(event, focusMs, statusMs) {
 // Legacy OSC names use GiB (despite the _gb suffix). Native byte fields
 // and percentages, including explicit nulls, take precedence over aliases.
 function remoteSample(sys) {
-  if (!object(sys) || sys.eco === true) return null;
+  if (!object(sys)) return null;
+  if (sys.eco === true) {
+    const sensors = projectHostSensors(sys);
+    if (!Object.keys(sensors).length) return null;
+    const sample = { ts: sys.ts, cpu_pct: null, mem_pct: null, eco: true, ...sensors };
+    return validHostSys(sample) ? sample : null;
+  }
   const { cpu, ram_pct, ram_used_gb, ram_total_gb, ...sample } = sys;
   if (cpu !== undefined || ram_pct !== undefined || ram_used_gb != null || ram_total_gb != null) {
     if (sample.cpu_pct === undefined) sample.cpu_pct = cpu ?? null;
@@ -641,16 +647,17 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       if (!monoValid && !wallValid) continue;
       const wall = wallValid && (!monoValid || Math.abs(wallAge) < Math.abs(monoAge));
       const age = wall ? wallAge : monoAge;
-      // Older bridges on this host may publish CPU/RAM more recently than a sensor-capable peer.
+      const candidate = { id: panel.block_id, sample, age, wall };
+      // Hardware and utilization can come from different Pi sessions on the same host.
       if (!sensorReading || age < sensorReading.age) {
         const sensors = projectHostSensors(sample);
-        if (Object.keys(sensors).length) sensorReading = { age, sensors };
+        if (Object.keys(sensors).length) sensorReading = { ...candidate, sensors };
       }
-      if (newest && age >= newest.age) continue;
-      newest = { id: panel.block_id, sample, age, wall };
+      if (!sample.eco && (!newest || age < newest.age)) newest = candidate;
     }
-    if (!newest) return null;
-    const { id, sample, age, wall } = newest;
+    const reading = newest || sensorReading;
+    if (!reading) return null;
+    const { id, sample, age, wall } = reading;
     const previous = host.remoteObservations.get(id);
     // A projection belongs to a producer and its raw sample timestamp, not to the host.
     let ts = previous?.ts;
@@ -671,7 +678,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     const { sampler } = host;
     if (host.reachable) {
       const sys = sampler ? localSys : remoteSys(host, producers, now, wallMs);
-      host.eco = explicitEco || (host.complete && !sampler && !sys && producers.length > 0 && producers.every((p) => {
+      host.eco = explicitEco || (host.complete && !sampler && (!sys || sys.eco === true) && producers.length > 0 && producers.every((p) => {
         const state = effectivePanelState(p);
         return (state === 'idle' || state === 'done') && subagentCount(p) === 0;
       }));
@@ -683,7 +690,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       const keepSensors = clients > 0 && entries.some(other => other.sampler === sampler && other.reachable && other.eco);
       sampler.resetBaseline({ keepSensors });
     }
-    if (host.sys && !host.eco) host.history.push(host.sys, now);
+    if (host.sys && !host.sys.eco && !host.eco) host.history.push(host.sys, now);
   }
 
   function poll(host, signal) {

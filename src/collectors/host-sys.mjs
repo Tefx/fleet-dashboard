@@ -3,9 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { cpus, loadavg, totalmem } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
-import { parseDarwinHostMemory, parseLinuxMeminfo, computeCpuPercent, projectHostSensors, validHostSys } from '../core/host-sys.mjs';
-import { readDarwinSensors } from './darwin-sensors.mjs';
-import { readLinuxSensors } from './linux-sensors.mjs';
+import { relativeImports } from '../core/relative-import.mjs';
+
+const load = relativeImports(import.meta.url);
+const { parseDarwinHostMemory, parseLinuxMeminfo, computeCpuPercent, projectHostSensors, validHostSys } = await load('../core/host-sys.mjs');
+const { readDarwinSensors } = await load('./darwin-sensors.mjs');
+const { readLinuxSensors } = await load('./linux-sensors.mjs');
 
 function linuxTimes(text) {
   const line = /^cpu[ \t]+([^\r\n]+)/m.exec(text);

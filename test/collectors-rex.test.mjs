@@ -958,6 +958,30 @@ test('a viewer can read local Eco sensors while utilization history and remote h
   assert.equal(resets.at(-1), false);
 });
 
+test('remote Eco sensors stay visible without replacing active utilization or adding idle history', async (t) => {
+  const mock = await mockRex(t);
+  let now = 100_000;
+  const idle = row('idle', { records: status('idle', { ts: now, eco: true, cpu_pct: 90, cpu_temp_c: 53, fan_rpm: 0 }) });
+  const sensors = { cpu_temp_c: 53, fan_rpm: 0 };
+  const activeSys = { ts: now - 5_000, cpu_pct: 32, mem_pct: 47 };
+  const working = row('working', { records: status('working', activeSys) });
+  await mock.set(frame({ idle, working }));
+  const collector = mock.make({ hosts: parseHostsSpec('build=buildbox'), clock: () => now, wallClock: () => now });
+  await collector.start();
+  const host = () => collector.getSnapshot().hosts[0];
+  assert.equal(host().eco, false);
+  assert.deepEqual(host().sys, { ...activeSys, ...sensors });
+  await mock.set(frame({ idle }));
+  await collector.refresh();
+  assert.equal(host().eco, true);
+  assert.equal(host().history.at(-1), null);
+  assert.deepEqual(host().sys, { ts: now, eco: true, cpu_pct: null, mem_pct: null, ...sensors });
+  now += 45_001;
+  await collector.refresh();
+  assert.equal(host().eco, true);
+  assert.equal(host().sys, null);
+});
+
 test('incomplete Rex inventory cannot turn a fresh idle subset into a host-wide eco gap', async (t) => {
   const mock = await mockRex(t);
   const now = 15_010;

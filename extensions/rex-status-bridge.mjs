@@ -3,12 +3,15 @@ import { constants } from 'node:fs';
 import { access, open, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
-import { clipUtf8, preview as c7Preview, previewIdentity, stripLegacyToolEmoji } from '../src/core/c7-redact.mjs';
-import { normalizeCitoReceipt } from '../src/core/cito-model.mjs';
-import { projectHostSensors, validHostSys } from '../src/core/host-sys.mjs';
-import { phaseInProgress } from '../src/core/plan-history.mjs';
-import { personaIcon } from '../src/core/persona.mjs';
-import { createHostSysSampler } from '../src/collectors/host-sys.mjs';
+import { relativeImports } from '../src/core/relative-import.mjs';
+
+const load = relativeImports(import.meta.url);
+const { clipUtf8, preview: c7Preview, previewIdentity, stripLegacyToolEmoji } = await load('../src/core/c7-redact.mjs');
+const { normalizeCitoReceipt } = await load('../src/core/cito-model.mjs');
+const { projectHostSensors, validHostSys } = await load('../src/core/host-sys.mjs');
+const { phaseInProgress } = await load('../src/core/plan-history.mjs');
+const { personaIcon } = await load('../src/core/persona.mjs');
+const { createHostSysSampler } = await load('../src/collectors/host-sys.mjs');
 
 export const BRIDGE_BUILD = '0.14.0';
 const MAX_RECORD_BYTES = 1_800;
@@ -738,19 +741,22 @@ export default function rexStatusBridge(pi, {
   function refreshTelemetry(s) {
     if (active !== s || s.abort.signal.aborted) return;
     const now = wallClock();
+    const sampleNow = sampleTimeOrigin + monotonicClock();
     if (isEco(s, now)) {
       if (s.sys?.eco !== true) {
         s.sysRefresh = undefined;
-        s.sampler.resetBaseline();
-        s.sys = { ts: now, cpu_pct: null, mem_pct: null, eco: true };
+        s.sampler.resetBaseline({ keepSensors: true });
       }
+      const sensors = s.sampler.sampleSensors?.(sampleNow);
+      // Keep empty Eco reports stable between pulses, including on hosts with no sensors.
+      const ts = sensors?.ts ?? (s.sys?.eco ? s.sys.ts : sampleNow);
+      s.sys = { ts, cpu_pct: null, mem_pct: null, eco: true, ...projectHostSensors(sensors) };
       return;
     }
     if (s.sysRefresh) return;
 
     // Preserve immediate updates from synchronous readers. For native I/O,
     // sample() returns cached data and sampleAsync() joins the same probe.
-    const sampleNow = sampleTimeOrigin + monotonicClock();
     if (s.sampler.sample) s.sys = projectSys(s.sampler.sample(sampleNow));
     else if (s.sys?.eco) s.sys = null;
     const refresh = s.sampler.sampleAsync?.(sampleNow);

@@ -222,6 +222,30 @@ test('delayed native host sampling leaves Pi events and pulses live, then publis
   assert.equal(h.live.size, 0);
 });
 
+test('Eco reports fresh hardware observations without per-pulse OSC traffic or utilization probes', async (t) => {
+  let sensorReads = 0;
+  let cpuReads = 0;
+  const h = await harness(t, { options: { createSampler: () => createHostSysSampler({
+    platform: 'darwin', readCpus() { cpuReads++; return []; },
+    readSensors() { sensorReads++; return { cpu_temp_c: 41 + sensorReads, fan_rpm: 0 }; },
+  }) } });
+  const sys = () => h.payload('pi/meta').sys;
+  assert.deepEqual(sys(), { ts: EPOCH, cpu_pct: null, mem_pct: null, eco: true, cpu_temp_c: 42, fan_rpm: 0 });
+  await flush();
+  await h.pulse();
+  const frames = () => h.records.filter(frame => frame.id === 'pi/meta').length;
+  const before = frames();
+  for (let i = 0; i < 5; i++) { h.advance(5_000); await h.pulse(); }
+  assert.equal(frames(), before);
+  h.advance(5_000);
+  await h.pulse();
+  assert.equal(sys().ts, EPOCH + 30_000);
+  assert.equal(sys().cpu_temp_c, 43);
+  assert.equal(frames(), before + 1);
+  assert.equal(sensorReads, 2);
+  assert.equal(cpuReads, 0);
+});
+
 test('late sampler completion cannot overwrite a new wake cycle or republish after shutdown', async (t) => {
   const probes = [];
   const h = await harness(t, { options: { createSampler: () => ({

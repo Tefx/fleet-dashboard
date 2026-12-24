@@ -7,8 +7,8 @@ This document covers the live dashboard, wallboard, terminal and classic interfa
 ## 1. Boundary Anchor & Scope Classification
 
 ### 1.1 Ownership Split
-- **This repository (`fleet-dashboard`)**: Self-contained Node `>=20.11.0` package (`dependencies: {}`, exposing `"pi": { "extensions": ["./extensions/rex-status-bridge.ts"] }`) that owns the full producer-to-display observability stack:
-  - **Producer (`extensions/rex-status-bridge.ts`)**: Bundled Pi extension emitting OSC 7501 `program_status` records (`pi/meta`, `pi/detail`, `pi/nunc`, `vectl/plan`, `<= 1800B` UTF-8 per record, with C7 credential/shell-arg redaction), directly sharing `src/core/{host-sys,persona}.mjs` so producer and consumer schemas evolve together with zero drift.
+- **This repository (`fleet-dashboard`)**: Self-contained Node `>=20.11.0` package (`dependencies: {}`, exposing `"pi": { "extensions": ["./extensions/pi-status-bridge.mjs"] }`) that owns the full producer-to-display observability stack:
+  - **Producer (`extensions/rex-status-bridge.mjs`)**: Bundled Pi extension emitting OSC 7501 `program_status` records (`pi/meta`, `pi/detail`, `pi/nunc`, `vectl/plan`, `<= 1800B` UTF-8 per record, with C7 credential/shell-arg redaction), directly sharing `src/core/{host-sys,persona}.mjs` so producer and consumer schemas evolve together with zero drift.
   - **Shared Core (`src/core/*`)**: Pure, ANSI-free and DOM-free domain substrate consumed by both the graphical web hub (`bin/fleet-hub.mjs`) and the terminal cockpit (`bin/fleet-tui.mjs`).
   - **Read-Only Hub & Web UI (`src/collectors/*`, `src/server/*`, `web/`, `Dockerfile`)**: Standalone HTTP/SSE server, zero-build ES2020 graphical web frontend, single `Dockerfile`, and deterministic `node --test` suite.
   - **Terminal cockpit (`bin/fleet-tui.mjs`, `src/tui/*`)**: Single-process direct collector client, pure VT input and ANSI rendering, and an opt-in Rex actuation adapter called only by terminal input. Neither the hub nor the web app imports it.
@@ -36,14 +36,15 @@ This document covers the live dashboard, wallboard, terminal and classic interfa
 ### 2.1 Repository Layout
 ```text
 fleet-dashboard/
-├── package.json                 # "type": "module", engines.node >= 20.11.0, dependencies: {}, pi.extensions: ["./extensions/rex-status-bridge.ts"]
+├── package.json                 # "type": "module", engines.node >= 20.11.0, dependencies: {}, pi.extensions: ["./extensions/pi-status-bridge.mjs"]
 ├── Dockerfile                   # Single multi-arch image (linux/arm64, linux/amd64), sqlite3, non-root
 ├── README.md
 ├── AGENTS.md
 ├── docs/ARCHITECTURE.md
 ├── extensions/
+│   ├── pi-status-bridge.mjs     # Package entrypoint for reloadable Pi sessions
 │   ├── rex-status-bridge.mjs    # Runtime Pi OSC 7501 producer (shares src/core/{c7-redact,host-sys,persona}.mjs; zero hard deps)
-│   └── rex-status-bridge.ts     # TypeScript entrypoint re-exporting rex-status-bridge.mjs
+│   └── rex-status-bridge.ts     # Compatibility entrypoint for existing direct installations
 ├── bin/
 │   ├── fleet-hub.mjs            # CLI entry, config load, same-UID native version handover, graceful shutdown
 │   └── fleet-tui.mjs            # Direct collector client, TTY lifecycle, one-shot snapshot

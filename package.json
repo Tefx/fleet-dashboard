@@ -4,7 +4,7 @@
   "type": "module",
   "engines": { "node": ">=20.11.0" },
   "bin": { "fleet-hub": "./bin/fleet-hub.mjs", "fleet-tui": "./bin/fleet-tui.mjs" },
-  "pi": { "extensions": ["./extensions/rex-status-bridge.ts"] },
+  "pi": { "extensions": ["./extensions/pi-status-bridge.mjs"] },
   "files": ["bin/", "extensions/", "src/", "web/", "README.md"],
   "dependencies": {},
   "scripts": {

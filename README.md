@@ -30,7 +30,7 @@ Press `/` to search, `g` to group when the roster is visible, `j` or `k` to move
 
 Open **Hosts** on the web or select a host in the TV strip to see current CPU, GPU and battery temperatures in °C and the fastest measured fan in RPM. Only available readings appear. A stationary fan can report **0 RPM**. The terminal also shows these readings under **Host Telemetry**.
 
-During active monitoring Fleet samples hardware sensors in the background at 30-second intervals. On macOS it uses the system Ruby to read supported Apple SMC sensors without sudo. On Linux it reads labeled kernel sensors and system battery temperatures from sysfs. The hub samples its local host directly. While a viewer is connected, local sensor readings remain available in Eco mode and CPU and RAM history stays paused. Remote hosts report through their installed Fleet Dashboard Pi extension and need the sensor-capable version of that extension.
+Fleet samples hardware sensors in the background at 30-second intervals. On macOS it uses the system Ruby to read supported Apple SMC sensors without sudo. On Linux it reads labeled kernel sensors and system battery temperatures from sysfs. The hub samples its local host directly and continues reading sensors in Eco mode while a viewer is connected. A remote host needs a running Pi session with the current Fleet Dashboard extension. Idle sessions continue reporting hardware sensors while CPU and RAM history stays paused.
 
 Select an envelope to see the agent’s messages. A numbered envelope opens incoming unread messages first. Workshop arrows connect visible, identified collaborators. Above twelve agents, the workshop emphasizes unread and selected routes. The full **Cito network** also shows peers outside the workshop. Arrows show direction. Heavier lines mark unread traffic and dashed lines indicate last known routes. Use the arrow keys to move between peers and routes, then press `Enter` or `Space` to filter messages.
 
@@ -66,9 +66,9 @@ The cockpit collects directly from Rex and Cito. Its 15-minute history starts wh
 
 - **Node.js 20.11.0 or newer** for the native hub and the terminal cockpit. The Docker image supplies Node.js.
 - **Rex** on the machine running the hub, with an already-running Rex server for each host you want to monitor. The hub does not start missing Rex servers.
-- **Pi** on agent hosts. Install this repository as a Pi package on those hosts to load the bundled `extensions/rex-status-bridge.ts`. It emits `v: 1` OSC 7501 status records into Rex (`pi/meta`, `pi/detail`, and optional `vectl/plan` and `pi/nunc`), with C7 redaction before the 1,800-byte UTF-8 cap. Pi is not required on a machine that only runs the hub or opens the dashboard.
+- **Pi** on agent hosts. Install this repository as a Pi package on those hosts to load the bundled status bridge. It emits `v: 1` OSC 7501 status records into Rex (`pi/meta`, `pi/detail`, and optional `vectl/plan` and `pi/nunc`), with C7 redaction before the 1,800-byte UTF-8 cap. Pi is not required on a machine that only runs the hub or opens the dashboard.
 
-From a local checkout, run `pi install ./` on an agent host. Open a Pi session inside Rex to start emitting status. The hub and browser app have no external npm runtime dependencies.
+From a local checkout, run `pi install ./` on an agent host. Open a Pi session inside Rex to start emitting status. After updating the checkout, use Pi’s `/reload` to load the new code in an existing session. The hub and browser app have no external npm runtime dependencies.
 
 ## Optional integrations
 
