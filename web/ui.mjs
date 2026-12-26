@@ -336,6 +336,26 @@ function steps(phase) {
   return n;
 }
 const titleBar = (name, right) => div('section line', el('h2', 'title', name), right);
+export const views = {
+  overview: ['Overview', 'Home'], plan: ['Vectl', 'ListTree'], stage: ['Agents', 'UsersRound'],
+  inspect: ['Inspect', 'ScanEye'], cito: ['Cito', 'MessagesSquare'], hosts: ['Hosts', 'Server'],
+  trends: ['Trends', 'TrendingUp'], pulse: ['Pulse', 'Activity'],
+};
+export function navViews(small) {
+  return small ? ['overview', 'plan', 'stage', 'inspect', 'cito', 'hosts', 'trends']
+    : ['overview', 'plan', 'stage', 'cito', 'hosts', 'trends', 'pulse'];
+}
+
+// Keep the authorization and display preferences when moving between documents.
+export function viewLink(id, cls, children, extra = {}) {
+  const url = new URL(location.href);
+  for (const key of ['history', 'domain', 'host', 'metric', 'start_ms', 'end_ms']) url.searchParams.delete(key);
+  url.searchParams.set('view', id);
+  for (const [key, value] of Object.entries(extra)) url.searchParams.set(key, value);
+  const link = el('a', cls, ...children);
+  link.href = url.href;
+  return link;
+}
 const runCount = (p) => Math.max(p.meta.sub || 0, p.detail.subagents?.length || 0, p.subagents?.length || 0);
 const memoryCount = (p) =>
   p.nunc?.count ?? p.meta.nunc_count ?? (Number(String(p.meta.nunc || '').replace(/^[↻!]/, '')) || 0);

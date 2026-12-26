@@ -573,15 +573,7 @@ export function createDashboard({
     if (box.children.length) node.append(box);
   }
 
-  const views = {
-    overview: ['Overview', 'Home'],
-    plan: ['Vectl', 'ListTree'],
-    stage: ['Agents', 'UsersRound'],
-    inspect: ['Inspect', 'ScanEye'],
-    cito: ['Cito', 'MessagesSquare'],
-    hosts: ['Hosts', 'Server'],
-    pulse: ['Pulse', 'Activity'],
-  };
+  const { views } = ui;
   if (!Object.prototype.hasOwnProperty.call(views, state.view)) state.view = 'overview';
   const appbar = el('header', 'appbar'),
     main = el('main', 'workspace'),
@@ -1053,13 +1045,12 @@ export function createDashboard({
     return ico('Send', 30);
   }
   function renderNav(target, small) {
-    const routes = small
-      ? ['overview', 'plan', 'stage', 'inspect', 'cito', 'hosts']
-      : ['overview', 'plan', 'stage', 'cito', 'hosts', 'pulse'];
     fill(
       target,
-      ...routes.map((id) => {
+      ...ui.navViews(small).map((id) => {
         const [title, icon] = views[id];
+        if (id === 'trends')
+          return ui.viewLink(id, 'navitem flex', [ico(icon, small ? 19 : 17), sp('', title)]);
         const item = b(
           'navitem flex',
           () => {

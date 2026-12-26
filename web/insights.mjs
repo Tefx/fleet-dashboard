@@ -591,7 +591,6 @@ export function createInsights({
       const summary = b(
         'host-card',
         () => {
-          historyOpen = false;
           if (state.view !== 'hosts') forward('hosts');
           const index = state.snapshot.hosts.findIndex((host) => host.host_id === h.host_id);
           const target = detail.querySelectorAll('.host-full')[index];
@@ -670,46 +669,20 @@ export function createInsights({
         'specs',
         specs.map(([field, val]) => div('stack', sp('small muted', field), sp('mono', val))),
       ),
-      div('line aux-host-bottom', sp('muted small', counts), action),
+      div('line gap aux-host-bottom', sp('muted small', counts), div('flex gap',
+        ui.viewLink('trends', 'link small', ['View trends'], { host: h.host_id }), action)),
     );
     row.tabIndex = -1;
     row.setAttribute('aria-label', h.host_id + ' · ' + health);
     return row;
   }
-  const historyParams = new URLSearchParams(location.search);
-  let historyOpen = historyParams.get('history') === '1';
-  let historyPage;
-  function changeHostView(open) {
-    historyOpen = open;
-    renderMain();
-    detail.querySelector('.host-view-switch [aria-pressed="true"]')?.focus();
-  }
   function hostsView() {
-    const switcher = () => div('host-view-switch',
-      press(b('', () => changeHostView(false), 'Live · 15m'), !historyOpen),
-      press(b('', () => changeHostView(true), 'History'), historyOpen));
-    if (historyOpen) {
-      if (!historyPage) {
-        const body = div('host-history', auxNote('Loading history…'));
-        historyPage = div('all-hosts', titleBar('Hosts', switcher()), body);
-        const load = async () => {
-          try {
-            const query = new URL(import.meta.url).search;
-            const historyModule = await import('./host-history.mjs' + query);
-            historyModule.mountHostHistory(body, ui, query, historyParams);
-          } catch {
-            ui.fill(body, auxNote('History could not be opened.'), b('link', load, 'Retry'));
-          }
-        };
-        load();
-      }
-      return historyPage;
-    }
+    const history = ui.viewLink('hosts', 'link small', ['History'], { history: '1' });
     const hosts = state.snapshot.hosts || [];
     const missing = state.snapshot.omitted_sections?.includes('inventory')
       ? 'Host inventory omitted from this update.'
       : 'No host telemetry available.';
-    return div('all-hosts', titleBar('Hosts', switcher()),
+    return div('all-hosts', titleBar('Hosts', history),
       hosts.length ? hosts.map((h) => hostSummary(h, true)) : auxNote(missing));
   }
   function pulseView() {

@@ -37,6 +37,7 @@ const ASSETS = new Map([
   ['/ui.mjs', 'ui.mjs'],
   ['/model.mjs', 'model.mjs'],
   ['/wall.mjs', 'wall.mjs'],
+  ['/tv-trends.mjs', 'tv-trends.mjs'],
   ['/frame-layout.mjs', 'frame-layout.mjs'],
   ['/stage-stability.mjs', 'stage-stability.mjs'],
   ['/workshop-scroll.mjs', 'workshop-scroll.mjs'],

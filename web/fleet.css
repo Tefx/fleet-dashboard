@@ -947,9 +947,6 @@ button:focus,summary:focus{outline-offset:-2px}
 @media(max-width:1023px){.avatar-stack{grid-column:1;align-self:center}.roster[data-group] .person .subagent-stack>.pilot.child{width:17px;height:17px}}
 @media(min-width:1024px) and (max-width:1100px){.controls .attention{font-size:12px;padding:0 5px}}
 
-.host-view-switch{display:flex;align-items:center;border:1px solid var(--border);border-radius:8px;padding:2px}
-.host-view-switch button{min-height:30px;padding:4px 10px;color:var(--muted);border-radius:5px;font-size:13px}
-.host-view-switch [aria-pressed=true]{background:var(--tint);color:var(--accent);font-weight:650}
 .host-history{display:grid;min-width:0;gap:12px;padding:18px 0}
 .host-history [hidden]{display:none}
 .history-form,.history-controls,.history-bounds,.history-peak-reading{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px}
@@ -979,3 +976,10 @@ button:focus,summary:focus{outline-offset:-2px}
 .history-readings table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .history-readings td,.history-readings th{white-space:nowrap;text-align:right;padding:4px 6px;border-bottom:1px solid var(--border)}
 .history-readings td:first-child,.history-readings th:first-child{text-align:left}
+
+.history-coverage,.history-axis{display:flex;flex-wrap:wrap;gap:4px 16px}
+.history-coverage:empty{display:none}
+.history-axis{justify-content:space-between;font-size:11px}
+.history-partial{background:repeating-linear-gradient(135deg,transparent,transparent 3px,var(--border) 3px,var(--border) 4px)}
+.history-peak-marker{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed var(--ink);pointer-events:none}
+.history-card>.link{justify-self:start}

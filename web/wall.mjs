@@ -916,6 +916,13 @@ export function createWall(context) {
     else refresh({ type: 'activity' });
   }
 
+  function openTrends() {
+    const url = new URL(location.href);
+    url.searchParams.set('view', 'trends');
+    if (host) url.searchParams.set('host', host);
+    location.assign(url.href);
+  }
+
   function work(index) {
     zone = 'work';
     tab = index % tabs.length;
@@ -1062,7 +1069,8 @@ export function createWall(context) {
     chip = index;
     zone = 'top';
     if (chip === 3) return togglePause();
-    if (chip === 4) return openSettings();
+    if (chip === 4) return openTrends();
+    if (chip === 5) return openSettings();
     const hosts = [...new Set(snapshot.hosts.map(h => h.host_id))];
     openSettings([
       { title: 'Group', current: group, entries: Object.entries(groups) },
@@ -1210,18 +1218,18 @@ export function createWall(context) {
   function header() {
     const details = [
       ['Group', groups[group], 'UsersRound'], ['Show', filters[filter], 'ListFilter'], ['Host', host === '' ? 'All' : host, 'Server'],
-      ['', tf.paused ? 'Resume' : 'Pause', tf.paused ? 'Play' : 'Pause'], ['', 'Display', 'Settings2'],
+      ['', tf.paused ? 'Resume' : 'Pause', tf.paused ? 'Play' : 'Pause'], ['', 'Trends', 'TrendingUp'], ['', 'Display', 'Settings2'],
     ];
     const next = JSON.stringify(details);
     if (next !== chipsKey) {
       chipsKey = next;
       replace(chips, ...details.map(([label, value, icon], i) => {
         const item = button('wchip wflex' + (i === 3 ? ' wpause' : ''), () => changeChip(i), ico(icon), label && dim(label),
-          span('wcut', value), label ? ico('ChevronsUpDown') : null);
+          span(i === 4 ? 'wstrong' : 'wcut', value), label ? ico('ChevronsUpDown') : null);
         item.title = [label, value].filter(Boolean).join(' ');
         item.setAttribute('aria-label', item.title);
         item.classList.toggle('filtered', (i === 1 && filter !== 'all') || (i === 2 && Boolean(host)));
-        if (i !== 3) item.setAttribute('aria-haspopup', 'dialog');
+        if (i !== 3 && i !== 4) item.setAttribute('aria-haspopup', 'dialog');
         if (i === 3) item.setAttribute('aria-label', value + ' rotation');
         return item;
       }));

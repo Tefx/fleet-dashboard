@@ -1,5 +1,6 @@
 const DAY_MS = 86400000;
 const THERMALS = ['cpu_temp_c', 'fan_rpm', 'gpu_temp_c', 'battery_temp_c'];
+const ACTIVITY = ['agents_online', 'agents_working'];
 const labels = {
   cpu_temp_c: 'CPU temperature', fan_rpm: 'Fastest fan', gpu_temp_c: 'GPU temperature',
   battery_temp_c: 'Battery temperature', cpu_pct: 'CPU usage', mem_pct: 'Memory usage',
@@ -19,31 +20,62 @@ async function requestHistory(query, args, signal) {
   return response.json();
 }
 
-// Pair temperatures and RPM only when both readings share a source timestamp.
-async function readHistoryWindow(request, scope, metrics, start, end, interval) {
+async function readWindow(request, scope, metrics, start, end, step) {
   const args = { ...scope, metrics: metrics.join(','), start_ms: start, end_ms: end };
   const [summary, trend] = await Promise.all([
     request({ ...args, view: 'summary' }),
-    request({ ...args, view: 'buckets', step_ms: Math.max(interval, Math.ceil((end - start) / 72), 1) }),
+    request({ ...args, view: 'buckets', step_ms: step }),
   ]);
-  const temperature = summary.series.find(row => row.metric === 'cpu_temp_c');
-  const peakTime = temperature?.max_at_ms;
-  let fan = null, fanLookupFailed = false;
-  if (Number.isSafeInteger(peakTime)) {
-    try {
-      const sample = await request({ view: 'at', ...scope, metrics: 'fan_rpm', at_ms: peakTime, max_age_ms: 0 });
-      const point = sample.series.find(row => row.metric === 'fan_rpm');
-      if (point?.sampled_at_ms === peakTime && Number.isFinite(point.value)) fan = point.value;
-    } catch {
-      fanLookupFailed = true;
-    }
-  }
-  return { summary, trend, fan, fanLookupFailed };
+  return { summary, trend };
 }
 
-function metricCard(ui, row, buckets, start, end) {
+// Sensor and activity observations have independent timestamps. Fan RPM must
+// match the thermal sample. Activity uses the closest attempt in its UTC minute.
+export async function readPeakReadings(request, host, peakTime) {
+  const minute = Math.floor(peakTime / 60000) * 60000;
+  async function fanAtPeak() {
+    const { series } = await request({ view: 'at', host, metrics: 'fan_rpm', at_ms: peakTime, max_age_ms: 0 });
+    const fan = series.find(row => row.metric === 'fan_rpm');
+    return fan?.sampled_at_ms === peakTime && Number.isFinite(fan.value) ? fan.value : null;
+  }
+  async function activityInMinute() {
+    const args = { domain: 'activity', view: 'samples', host, metrics: ACTIVITY.join(','),
+      start_ms: minute, end_ms: minute + 60000, limit: 1000 };
+    const { samples, next_cursor } = await request(args);
+    if (next_cursor) throw new Error('Incomplete minute of activity');
+    let closest;
+    for (const sample of samples) {
+      if (!Number.isSafeInteger(sample.ts_ms) || sample.ts_ms < args.start_ms || sample.ts_ms >= args.end_ms) continue;
+      const distance = Math.abs(sample.ts_ms - peakTime);
+      if (!closest || distance < Math.abs(closest.ts_ms - peakTime) ||
+        (distance === Math.abs(closest.ts_ms - peakTime) && sample.ts_ms < closest.ts_ms)) closest = sample;
+    }
+    if (!closest) return null;
+    const values = closest.collection_ok ? closest.values || {} : {};
+    return { ts_ms: closest.ts_ms, online: values.agents_online, working: values.agents_working };
+  }
+  const [fan, activity] = await Promise.allSettled([fanAtPeak(), activityInMinute()]);
+  return { fan: fan.value, fanFailed: fan.status === 'rejected', activity: activity.value, activityFailed: activity.status === 'rejected' };
+}
+
+export function trendsWindowLink(initial, query, domain, host, metric, start, end) {
+  const params = new URLSearchParams(initial);
+  for (const key of ['history', 'host', 'metric', 'domain']) params.delete(key);
+  const token = new URLSearchParams(query).get('token');
+  if (token !== null) params.set('token', token);
+  params.set('view', 'trends');
+  if (domain !== 'combined') params.set('domain', domain);
+  if (host) params.set('host', host);
+  if (host && domain !== 'activity' && metric) params.set('metric', metric);
+  params.set('start_ms', start);
+  params.set('end_ms', end);
+  return '/?' + params;
+}
+
+function metricCard(ui, row, buckets, start, end, coverage, peak) {
   const { el, div, sp } = ui;
   const card = el('section', 'history-card');
+  card.dataset.metric = row.metric;
   const heading = el('h3', 'subhead', metricLabel(row.metric));
   card.append(div('line gap', heading, sp('small muted', (row.count || 0) + (row.count === 1 ? ' sample' : ' samples'))));
   if (!row.count) {
@@ -63,7 +95,8 @@ function metricCard(ui, row, buckets, start, end) {
   const y = value => span > 0 ? 6 + (row.max - value) * 88 / span : 50;
   for (const bucket of observed) {
     const lo = Math.max(start, bucket.start_ms), hi = Math.min(end, bucket.end_ms);
-    const col = div('history-column');
+    const partial = coverage.get(bucket.start_ms)?.unknown_ms > 0;
+    const col = div(partial ? 'history-column history-partial' : 'history-column');
     col.style.left = (lo - start) * 100 / (end - start) + '%';
     col.style.width = (hi - lo) * 100 / (end - start) + '%';
     const range = sp('history-span'), mean = sp('history-mean');
@@ -71,9 +104,16 @@ function metricCard(ui, row, buckets, start, end) {
     range.style.height = y(bucket.min) - y(bucket.max) + '%';
     mean.style.top = y(bucket.mean) + '%';
     col.title = utc(lo) + ' – ' + utc(hi) + '\nMin ' + reading(bucket.min, row.unit) +
-      ' · Avg ' + reading(bucket.mean, row.unit) + ' · Max ' + reading(bucket.max, row.unit);
+      ' · Avg ' + reading(bucket.mean, row.unit) + ' · Max ' + reading(bucket.max, row.unit) +
+      (partial ? ' · Partial coverage' : '');
     col.append(range, mean);
     chart.append(col);
+  }
+  if (peak) {
+    const marker = sp('history-peak-marker');
+    marker.style.left = (peak.time - start) * 100 / (end - start) + '%';
+    marker.title = 'CPU peak · ' + utc(peak.time);
+    chart.append(marker);
   }
   const table = el('details', 'history-readings', el('summary', '', 'Bucket readings'));
   table.ontoggle = () => {
@@ -86,7 +126,12 @@ function metricCard(ui, row, buckets, start, end) {
     grid.setAttribute('aria-label', metricLabel(row.metric) + ' readings by time bucket');
     table.append(div('history-table-wrap', grid));
   };
-  card.append(chart, div('history-legend small muted', 'Bars span min–max · Marks show averages'), table);
+  const tick = time => utc(time).slice(5, 16);
+  const axis = div('history-axis small muted mono', sp('', tick(start)), sp('', tick(end) + ' UTC'));
+  card.append(chart, axis, table);
+  if (row.metric === 'cpu_temp_c' && peak) {
+    card.append(ui.b('link small', () => { peak.node.focus(); peak.node.scrollIntoView({ block: 'nearest' }); }, 'Inspect peak readings'));
+  }
   return card;
 }
 
@@ -110,16 +155,17 @@ function workTime(ui, time) {
       div('stack', sp('small muted', label), el('strong', 'mono', formatDuration(value))))));
 }
 
-export function mountHostHistory(root, ui, query, initial) {
+export function mountTrends(root, ui, query, initial = new URLSearchParams(location.search), onWindow) {
   const { el, sp, b, div, fill } = ui;
   const option = (value, text) => {
     const item = el('option', '', text);
     item.value = value;
     return item;
   };
-  const domain = el('select', '', option('host', 'Machine sensors'), option('activity', 'Agent activity'));
-  if (initial.get('domain') === 'activity') domain.value = 'activity';
-  const isActivity = () => domain.value === 'activity';
+  const domain = el('select', '', option('combined', 'Sensors and agents'), option('activity', 'Agent activity'), option('host', 'Machine sensors'));
+  const initialDomain = initial.get('domain');
+  if (initialDomain === 'host' || initialDomain === 'activity') domain.value = initialDomain;
+  else if (initial.get('view') === 'hosts' && initial.get('history') === '1') domain.value = 'host';
   const host = el('select'), metric = el('select');
   const period = el('select', '', [['1', '24 hours'], ['7', '7 days'], ['30', '30 days'], ['custom', 'Custom']]
     .map(([value, text]) => option(value, text)));
@@ -146,7 +192,8 @@ export function mountHostHistory(root, ui, query, initial) {
   notice.setAttribute('role', 'status');
   const output = div('history-output');
   const storage = div('small amber');
-  fill(root, el('h3', 'subhead', 'Recorded history'), form, notice, storage, output);
+  fill(root, form, notice, storage, output);
+  let windowEnd = Date.now();
   let catalog, requestController, catalogController;
   const initialRange = ['start_ms', 'end_ms'].map(key => initial.has(key) ? Number(initial.get(key)) : NaN);
   const validRange = (start, end) => Number.isSafeInteger(start) && Number.isSafeInteger(end) &&
@@ -166,72 +213,101 @@ export function mountHostHistory(root, ui, query, initial) {
   }
   if (hasRange) setDates(initialRange[0], initialRange[1]);
 
-  const available = () => catalog.hosts.find(item => item.host === host.value)?.metrics || [];
+  const sensorMetrics = () => catalog.sensors?.hosts.find(item => item.host === host.value)?.metrics || [];
   function setMetrics(selected) {
-    const metrics = available().filter(item => !THERMALS.includes(item.metric));
+    metricField.hidden = domain.value === 'activity' || !host.value;
+    const metrics = sensorMetrics().filter(item => !THERMALS.includes(item.metric));
     fill(metric, option('thermal', 'Temperatures and fans'), ...metrics.map(item => option(item.metric, metricLabel(item.metric))));
     if (metrics.some(item => item.metric === selected)) metric.value = selected;
   }
+  function coverageText(label, collection) {
+    return collection && sp('small muted', label + ' · ' + collection.successes + ' successful collections in ' +
+      collection.attempts + (collection.attempts === 1 ? ' attempt' : ' attempts'));
+  }
   async function update() {
     cancel();
+    if (!catalog) return;
     const controller = new AbortController();
     requestController = controller;
-    if (!catalog) return;
-    if (!(isActivity() && !host.value) && !catalog.hosts.some(item => item.host === host.value)) {
-      notice.textContent = 'This host has no archive on this hub.';
-      return;
-    }
     const request = args => requestHistory(query, args, controller.signal);
-    const now = Date.now(), isCustom = period.value === 'custom';
-    const start = isCustom ? Date.parse(startInput.value + 'Z') : now - Number(period.value) * DAY_MS;
-    const end = isCustom ? Date.parse(endInput.value + 'Z') : now;
+    const isCustom = period.value === 'custom';
+    const start = isCustom ? Date.parse(startInput.value + 'Z') : windowEnd - Number(period.value) * DAY_MS;
+    const end = isCustom ? Date.parse(endInput.value + 'Z') : windowEnd;
     if (!validRange(start, end)) {
       notice.textContent = 'Choose an end time later than the start time.';
       return;
     }
     if (!isCustom) setDates(start, end);
-    const known = new Set(available().filter(item => item.first_ms !== null).map(item => item.metric));
-    const scope = isActivity() ? { domain: 'activity' } : {};
-    if (host.value) scope.host = host.value;
-    const metrics = isActivity() ? ['agents_online', 'agents_working'] : metric.value === 'thermal' ? THERMALS.filter(key => known.has(key) || key === 'cpu_temp_c' || key === 'fan_rpm') : [metric.value];
-    notice.textContent = 'Loading readings…';
-    try {
-      const { summary, trend, fan, fanLookupFailed } = await readHistoryWindow(request, scope, metrics, start, end, catalog.interval_ms || 1);
-      if (controller.signal.aborted) return;
-      const link = el('a', 'link small', 'Link to this window');
-      const params = new URLSearchParams(query);
-      for (const [key, value] of Object.entries({ view: 'hosts', history: '1', ...scope,
-        start_ms: start, end_ms: end })) params.set(key, value);
-      if (!isActivity()) params.set('metric', metric.value);
-      link.href = '/?' + params;
-      const bounds = div('history-bounds', sp('small muted', utc(start) + ' – ' + utc(end)), link);
-      const activity = summary.collection;
-      const coverage = activity ? sp('small muted', activity.successes + ' successful collections in ' +
-        activity.attempts + (activity.attempts === 1 ? ' attempt' : ' attempts')) : null;
-      const temp = summary.series.find(row => row.metric === 'cpu_temp_c');
-      let peak;
-      if (temp?.count && Number.isSafeInteger(temp.max_at_ms)) {
-        const fanText = fanLookupFailed ? 'Fan lookup failed. Use Update to retry.' :
-          fan === null ? 'Fan reading unavailable at peak' : 'Fan at peak · ' + reading(fan, 'RPM');
-        peak = div('history-peak', el('h3', 'subhead', 'CPU temperature peak'),
-          div('history-peak-reading', el('strong', 'mono', reading(temp.max, temp.unit)),
-            sp('small', fanText)),
-          sp('small muted mono', utc(temp.max_at_ms)));
-      }
-      notice.textContent = '';
-      fill(output, bounds, coverage, workTime(ui, summary.activity_time), peak, ...summary.series.map(row =>
-        metricCard(ui, row, trend.series.find(item => item.metric === row.metric)?.buckets || [], start, end)));
-    } catch (err) {
-      if (!controller.signal.aborted) notice.textContent = err.message + ' Use Update to retry.';
+    const machine = host.value;
+    if (machine && !catalog.hosts.includes(machine)) {
+      notice.textContent = 'This host has no archive on this hub.';
+      return;
     }
+    const selected = domain.value;
+    const interval = catalog.sensors?.interval_ms || catalog.activity?.interval_ms || 60000;
+    const step = Math.max(interval, Math.ceil((end - start) / 144));
+    const metrics = metric.value === 'thermal' ? THERMALS.filter(key =>
+      key === 'cpu_temp_c' || key === 'fan_rpm' || sensorMetrics().some(item => item.metric === key && item.first_ms !== null)) : [metric.value];
+    notice.textContent = 'Loading readings…';
+    const sensorQuery = machine && selected !== 'activity';
+    const activityQuery = selected !== 'host';
+    async function load(enabled, scope, names) {
+      if (!enabled) return null;
+      try { return await readWindow(request, scope, names, start, end, step); }
+      catch (error) { return { error: error.message }; }
+    }
+    const hostScope = machine ? { host: machine } : {};
+    const [sensors, activity] = await Promise.all([
+      load(sensorQuery, hostScope, metrics), load(activityQuery, { ...hostScope, domain: 'activity' }, ACTIVITY),
+    ]);
+    if (controller.signal.aborted) return;
+    const temperature = sensors?.summary?.series.find(item => item.metric === 'cpu_temp_c');
+    let peak;
+    if (temperature?.count && Number.isSafeInteger(temperature.max_at_ms)) {
+      const time = temperature.max_at_ms;
+      const readings = await readPeakReadings(request, machine, time);
+      if (controller.signal.aborted) return;
+      const fanText = readings.fanFailed ? 'Fan lookup failed. Use Update to retry.' :
+        !Number.isFinite(readings.fan) ? 'Fan reading unavailable at peak' : 'Fan at peak · ' + reading(readings.fan, 'RPM');
+      const node = div('history-peak', el('h3', 'subhead', 'CPU temperature peak'),
+        div('history-peak-reading', el('strong', 'mono', reading(temperature.max, temperature.unit)), sp('small', fanText)),
+        sp('small muted mono', utc(time)),
+        div('history-peak-reading small', sp('', 'Online agents · ' + reading(readings.activity?.online)),
+          sp('', 'Working agents · ' + reading(readings.activity?.working))),
+        readings.activity && sp('small muted mono', 'Agent sample · ' + utc(readings.activity.ts_ms)),
+        readings.activityFailed && sp('small muted', 'Agent lookup failed. Use Update to retry.'));
+      node.tabIndex = -1;
+      peak = { time, node };
+    }
+    const link = el('a', 'link small', 'Link to this window');
+    link.href = trendsWindowLink(initial, query, selected, machine, metric.value, start, end);
+    onWindow?.(link.href);
+    const bounds = div('history-bounds', sp('small muted', utc(start) + ' – ' + utc(end)), link);
+    function cards(data) {
+      if (!data?.summary) return [];
+      const coverage = new Map((data.trend.activity_time || []).map(bucket => [bucket.start_ms, bucket]));
+      return data.summary.series.map(row => metricCard(ui, row,
+        data.trend.series.find(item => item.metric === row.metric)?.buckets || [], start, end, coverage, peak));
+    }
+    const errors = [];
+    if (sensors?.error) errors.push('Machine sensors · ' + sensors.error);
+    if (activity?.error) errors.push('Agent activity · ' + activity.error);
+    notice.textContent = errors.length ? errors.join(' · ') + ' Use Update to retry.' : '';
+    const plots = [...cards(sensors), ...cards(activity)];
+    fill(output, bounds, workTime(ui, activity?.summary?.activity_time), peak?.node,
+      div('history-coverage', coverageText('Machine sensors', sensors?.summary?.collection),
+        coverageText('Agent activity', activity?.summary?.collection)),
+      plots.length > 0 && div('history-legend small muted', 'Bars span min–max · Marks show averages · Gaps indicate missing samples',
+        activity?.summary && sp('', ' · Hatching indicates partial activity coverage')),
+      ...plots);
   }
-  form.onsubmit = event => { event.preventDefault(); update(); };
-  domain.onchange = () => loadCatalog();
-  host.onchange = () => { if (!isActivity()) setMetrics(metric.value); update(); };
+  form.onsubmit = event => { event.preventDefault(); windowEnd = Date.now(); update(); };
+  domain.onchange = () => loadCatalog(host.value, metric.value);
+  host.onchange = () => { setMetrics(metric.value); update(); };
   metric.onchange = update;
   period.onchange = () => {
     custom.hidden = period.value !== 'custom';
-    if (custom.hidden) update();
+    if (custom.hidden) { windowEnd = Date.now(); update(); }
     else { cancel(); startInput.focus(); }
   };
   startInput.oninput = endInput.oninput = cancel;
@@ -241,37 +317,42 @@ export function mountHostHistory(root, ui, query, initial) {
     const controller = new AbortController();
     catalogController = controller;
     catalog = null;
-    const activity = isActivity();
-    metricField.hidden = activity;
-    host.disabled = true;
-    apply.disabled = true;
+    host.disabled = apply.disabled = true;
     notice.textContent = 'Loading recorded hosts…';
-    try {
-      const args = activity ? { view: 'catalog', domain: 'activity' } : { view: 'catalog' };
-      const data = await requestHistory(query, args, controller.signal);
-      if (controller.signal.aborted) return;
-      catalog = data;
-      const choices = catalog.hosts.map(item => option(item.host, item.host));
-      if (activity && catalog.fleet) choices.unshift(option('', 'Whole fleet'));
-      fill(host, ...choices);
-      if (!choices.length) {
-        fill(notice, sp('', 'No recordings yet. '), b('link', () => loadCatalog(wanted, selected), 'Refresh'));
-        return;
-      }
-      storage.textContent = catalog.storage?.warning
-        ? 'History storage warning · ' + reading(catalog.storage.bytes / 1073741824, 'GiB used') : '';
-      if (wanted) {
-        if (!catalog.hosts.some(item => item.host === wanted)) host.append(option(wanted, wanted));
-        host.value = wanted;
-      }
-      if (!activity) setMetrics(selected);
-      host.disabled = false;
-      apply.disabled = false;
-      update();
-    } catch {
-      if (!controller.signal.aborted) fill(notice, sp('', 'Recorded history is unavailable. '),
-        b('link', () => loadCatalog(wanted, selected), 'Retry'));
+    const mode = domain.value;
+    async function getCatalog(kind) {
+      if (mode !== 'combined' && mode !== kind) return null;
+      try {
+        return await requestHistory(query, kind === 'activity' ? { view: 'catalog', domain: kind } : { view: 'catalog' }, controller.signal);
+      } catch { return null; }
     }
+    const [sensors, activity] = await Promise.all([getCatalog('host'), getCatalog('activity')]);
+    if (controller.signal.aborted) return;
+    if (!sensors && !activity) {
+      fill(notice, sp('', 'Recorded history is unavailable. '), b('link', () => loadCatalog(wanted, selected), 'Retry'));
+      return;
+    }
+    const hosts = [...new Set([...(sensors?.hosts || []), ...(activity?.hosts || [])].map(item => item.host))];
+    catalog = { sensors, activity, hosts };
+    const choices = hosts.map(value => option(value, value));
+    if (activity?.fleet) choices.unshift(option('', 'Whole fleet'));
+    fill(host, ...choices);
+    if (!choices.length) {
+      fill(notice, sp('', 'No recordings yet. '), b('link', () => loadCatalog(wanted, selected), 'Refresh'));
+      return;
+    }
+    const usage = (sensors || activity).storage;
+    storage.textContent = usage?.warning ? 'History storage warning · ' + reading(usage.bytes / 1073741824, 'GiB used') : '';
+    if (wanted) {
+      if (!hosts.includes(wanted)) host.append(option(wanted, wanted));
+      host.value = wanted;
+    }
+    setMetrics(selected);
+    host.disabled = apply.disabled = false;
+    update();
   }
   loadCatalog(initial.get('host'), initial.get('metric'));
+  return () => { if (catalogController) catalogController.abort(); cancel(); };
 }
+
+export const mountHostHistory = mountTrends;

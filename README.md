@@ -22,6 +22,7 @@ When the team is busy, idle agents with clear inboxes and no pending responsibil
 | `/?view=inspect` | Open Inspect on narrow screens. The desktop inspector shows the selected session’s question, Rex location, subagents and Nunc memory. |
 | `/?view=cito` | Select a peer or route to filter signal previews. Select it again to clear the filter. Use **Unread only** to focus on unread messages. |
 | `/?view=hosts` and `/?view=pulse` | Check machine load, CPU and RAM history, and hardware sensors, or review recent fleet events. |
+| `/?view=trends` or `/?mode=tv&view=trends` | Review recorded fleet workload and host sensors over a shared time window. |
 | `/?view=crew` | Open the Persona guide, compare portraits at different sizes and try the recognition test. Preview controls affect only the guide. |
 | `/?mode=tv` | Open the [remote-controlled wallboard](#tv-kiosk-and-tailnet-access). |
 | `/classic.html` | Open the classic dashboard. Use `/classic.html?mode=tv` for its wallboard. |
@@ -34,11 +35,11 @@ On macOS, Fleet reads supported Apple SMC sensors using the system Ruby. On Linu
 
 ### Recorded host metrics
 
-Open **Hosts → History** to inspect a fixed UTC window, see temperature extrema and look up the fan reading at the CPU peak. Use **Link to this window** to share the host and exact interval. Missing sensors have no reading. A measured zero is a valid sample.
+Open **Trends** to see the last 24 hours of fleet activity. Select a host to compare its workload, temperatures and fan speed on the same time axis. The CPU peak shows the fan reading from that sensor sample and the nearest agent observation in the same UTC minute. Use **Link to this window** to share the host and exact interval. Missing readings appear as gaps. A measured zero is a valid sample. **Hosts → History** and existing saved history URLs open the same page. Desktop and TV Trends read the archive on demand and leave the live feed disconnected.
 
 Run one `fleet-recorder` on the machine that owns the history database. Each minute it samples the configured hosts and writes one batch. It runs independently of the Hub, dashboard viewers and Pi sessions. The host action and the live dashboard share a short cache on each remote. Only the recording machine needs the chrnx CLI. The recorder keeps the full time series and seals older samples into compressed partitions. The default threshold for a storage warning is 5 GiB. Crossing the threshold leaves recording and retention enabled.
 
-Choose **Agent activity** under **Hosts → History** for a single host or the whole fleet. The recorder samples the number of online Pi panels and how many are working. The database stores counts only. When two panels work for one sampled minute, that minute contributes one minute to **Time with anyone working** and two minutes to **Cumulative agent time**. A fully observed idle host contributes zero. Incomplete inventory, long gaps and time before collection began remain unknown. Fleet totals require a complete observation from every configured host. Activity sampling continues with the dashboard closed.
+Choose **Agent activity** in **Trends** for a single host or the whole fleet. The recorder samples the number of online Pi panels and how many are working. The database stores counts only. When two panels work for one sampled minute, that minute contributes one minute to **Time with anyone working** and two minutes to **Cumulative agent time**. A fully observed idle host contributes zero. Incomplete inventory, long gaps and time before collection began remain unknown. Fleet totals require a complete observation from every configured host. Activity sampling continues with the dashboard closed.
 
 1. Install this repository on each host. Load the bundled action from the host's Rex `init.lua`. Pass an absolute Node path if the Rex service has a limited `PATH`.
 

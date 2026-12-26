@@ -1997,6 +1997,46 @@ test('Chromium shows reported host sensors in Fleet, Classic and TV and removes 
     })));
 });
 
+test('Trends navigation, legacy history links and the TV history route can open without a live feed', {
+  skip: !playwrightModule, timeout: 35_000,
+}, () => withHub({ authToken: 'fixture+token' }, ({ base }) =>
+  withChromium(browser => withPage(browser, viewports[8], async page => {
+    const live = [], history = [];
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (path === '/api/stream' || path === '/api/snapshot') live.push(path);
+    });
+    await page.route('**/api/host-history?*', async route => {
+      const params = new URL(route.request().url()).searchParams;
+      history.push(params.get('token'));
+      await route.fulfill({ json: { hosts: [], interval_ms: 60000 } });
+    });
+    for (const route of ['view=trends', 'view=hosts&history=1', 'mode=tv&view=trends']) {
+      await openFleet(page, base, '?' + route + '&token=fixture%2Btoken');
+      await page.getByRole('heading', { name: 'Trends', exact: true }).waitFor();
+      await page.getByText('No recordings yet.').waitFor();
+      await page.evaluate(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      });
+    }
+    assert.deepEqual(live, []);
+    assert.ok(history.length >= 3 && history.every(token => token === 'fixture+token'));
+    await openFleet(page, base, '?view=hosts&token=fixture%2Btoken');
+    await page.locator('.host-full').first().waitFor();
+    const before = live.length;
+    assert.ok(before > 0);
+    await fleetTab(page, 'Trends').click();
+    await page.getByText('No recordings yet.').waitFor();
+    assert.equal(live.length, before);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await assertFleetWidth(page);
+    assert.equal(await fleetTab(page, 'Trends').getAttribute('aria-current'), 'page');
+    await fleetTab(page, 'Hosts').click();
+    await page.locator('.host-full').first().waitFor();
+    assert.ok(live.length > before);
+  }))));
+
 test('Chromium queries and reopens the same recorded sensor window from Hosts', {
   skip: !playwrightModule, timeout: 30_000,
 }, () => withHub({ authToken: 'fixture+token' }, ({ base }) =>
@@ -2019,12 +2059,13 @@ test('Chromium queries and reopens the same recorded sensor window from Hosts', 
         count: m.metric === 'fan_rpm' ? count : 2,
       }] })) };
       if (p.view === 'at') result = { series: [{ ...metrics[1], value: count ? 0 : null, sampled_at_ms: count ? Number(p.at_ms) : null }] };
+      if (p.view === 'samples') result = { samples: [], next_cursor: null };
       await route.fulfill({ json: result });
     });
     await openFleet(page, base, '?view=hosts&token=fixture%2Btoken');
     await page.locator('.host-full').first().waitFor();
     assert.equal(seen.length, 0);
-    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await page.getByRole('link', { name: 'History', exact: true }).click();
     const output = page.locator('.history-output');
     await output.getByText('Fan at peak · 0 RPM', { exact: true }).waitFor();
     const window = page.getByLabel('Window', { exact: true });
@@ -2047,6 +2088,10 @@ test('Chromium queries and reopens the same recorded sensor window from Hosts', 
     assert.equal(await output.getByRole('img').count(), 2);
     await assertFleetWidth(page);
     const link = await output.getByRole('link', { name: 'Link to this window' }).getAttribute('href');
+    const tvLink = new URL(await page.getByRole('link', { name: 'TV Trends' }).getAttribute('href'));
+    assert.equal(tvLink.searchParams.get('mode'), 'tv');
+    tvLink.searchParams.delete('mode');
+    assert.equal(tvLink.href, new URL(link, base).href);
     await openFleet(page, base, link.slice(1));
     await output.getByText('Fan at peak · 0 RPM', { exact: true }).waitFor();
     assert.equal(await window.inputValue(), 'custom');
@@ -2054,8 +2099,9 @@ test('Chromium queries and reopens the same recorded sensor window from Hosts', 
     assert.equal(Number(latest.start_ms), Date.parse('2026-01-02T01:02:03.123Z'));
     assert.equal(Number(latest.end_ms), Date.parse('2026-01-02T01:07:03.123Z'));
     assert.ok(seen.every(p => p.token === 'fixture+token'));
-    assert.equal(seen.at(-1).max_age_ms, '0');
-    assert.equal(Number(seen.at(-1).at_ms), Number(latest.start_ms) + 15250);
+    const pointLookup = seen.filter(p => p.view === 'at').at(-1);
+    assert.equal(pointLookup.max_age_ms, '0');
+    assert.equal(Number(pointLookup.at_ms), Number(latest.start_ms) + 15250);
     await page.locator('.history-form').getByLabel('Host', { exact: true }).selectOption('laptop');
     await output.getByText('Fan reading unavailable at peak').waitFor();
     await output.getByText('No readings in this window.').waitFor();
@@ -5468,6 +5514,45 @@ async function allowShellHealth(route, shellBase) {
   const response = await route.fetch();
   await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': shellBase } });
 }
+
+test('Tizen opens Trends with the remote, browses archived time and returns to the same mount', {
+  skip: !playwrightModule, timeout: 25_000,
+}, () => withTizenShell(shellBase => withHub({ rich: true, initialInventory: overviewInventory() },
+  ({ base }) => withChromium(browser => withPage(browser, [1920, 1080, true, 1, false], async page => {
+    await observeTizenBridge(page, base);
+    await page.route(base + '/health', route => allowShellHealth(route, shellBase));
+    await page.route('**/api/host-history?*', route => {
+      const view = new URL(route.request().url()).searchParams.get('view');
+      const json = view === 'catalog' ? { hosts: [{ host: 'workstation', metrics: [] }],
+        fleet: { host: null, metrics: [] }, interval_ms: 60000 } : { series: [] };
+      return route.fulfill({ json });
+    });
+    const liveCalls = [];
+    page.on('request', request => {
+      if (['/api/snapshot', '/api/stream'].includes(new URL(request.url()).pathname)) liveCalls.push(request.url());
+    });
+    await page.goto(shellBase + '/index.html');
+    const frame = page.frameLocator('#dashboard iframe');
+    await page.locator('#dashboard iframe[aria-hidden="false"]').waitFor();
+    const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
+    await press('ArrowUp', 'ArrowLeft', 'ArrowLeft');
+    await frame.locator('.wchip[aria-label="Trends"]:focus').waitFor();
+    await press('Enter');
+    await frame.locator('.wt-back:focus').waitFor();
+    await frame.locator('#history-host:enabled').waitFor();
+    const calls = liveCalls.length;
+    const ids = await page.evaluate(() => window.bridge.filter(msg => msg.type === 'fleet:ready').map(msg => msg.mountId));
+    assert.ok(ids.length >= 2 && ids.every(id => id === ids[0]));
+    await page.evaluate(() => document.querySelector('#dashboard iframe').blur());
+    await press('ArrowDown', 'ArrowDown', 'ArrowRight');
+    await frame.locator('#history-host:focus').waitFor();
+    assert.equal(await frame.locator('#history-host').inputValue(), 'workstation');
+    assert.equal(liveCalls.length, calls);
+    await press('Escape');
+    await frame.locator('.wstage').waitFor();
+    await page.waitForFunction(() => window.bridge.filter(msg => msg.type === 'fleet:ready').length >= 3);
+    assert.ok(liveCalls.length > calls);
+  })))));
 
 test('Chromium Fleet Tizen remembers Display choices and navigates the continuous scroll', {
   skip: !playwrightModule, timeout: 25_000,

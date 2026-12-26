@@ -5,9 +5,52 @@ const load = (name) => import('./' + name + '.mjs' + query);
 const params = new URLSearchParams(location.search);
 const tv = params.get('mode') === 'tv';
 const guide = !tv && params.get('view') === 'crew';
+const trends = params.get('view') === 'trends' || (params.get('view') === 'hosts' && params.get('history') === '1');
 export const ready = boot();
 
+function mountDesktopTrends(root, ui, mount) {
+  const { div, el, ico, sp, viewLink } = ui;
+  function nav(small) {
+    const links = ui.navViews(small).map(id => {
+      const [name, icon] = ui.views[id];
+      const link = viewLink(id, 'navitem flex', [ico(icon, small ? 19 : 17), sp('', small && id === 'overview' ? 'Home' : name)]);
+      if (id === 'trends') {
+        link.href = location.href;
+        link.setAttribute('aria-current', 'page');
+      }
+      return link;
+    });
+    const menu = el('nav', small ? 'bottom' : 'topnav', links);
+    menu.setAttribute('aria-label', 'Views');
+    return menu;
+  }
+  const wall = el('a', 'icon-btn', ico('Monitor', 18));
+  function shareWithTv(href) {
+    const url = new URL(href, location.href);
+    url.searchParams.set('mode', 'tv');
+    wall.href = url.href;
+  }
+  shareWithTv(location.href);
+  wall.title = 'TV Trends';
+  wall.setAttribute('aria-label', wall.title);
+  const brand = viewLink('overview', 'brand', [ico('Send', 30), 'Fleet']);
+  const header = el('header', 'appbar', brand, nav(false), wall);
+  const body = div('host-history');
+  root.dataset.view = 'trends';
+  ui.fill(root, header, el('main', 'trends-scroll', div('trends-page', el('h1', 'title', 'Trends'), body)), nav(true));
+  return mount(body, ui, query, params, shareWithTv);
+}
+
 async function boot() {
+  // Historical browsing has no live transport, including on visibility and BFCache restores.
+  if (trends) {
+    const [ui, history, wall] = await Promise.all([load('ui'), load('host-history'), tv && load('tv-trends')]);
+    const root = document.getElementById('app');
+    document.title = 'Trends · Fleet Dashboard';
+    if (tv) wall.mountTvTrends(root, ui, query, params, history.mountTrends);
+    else mountDesktopTrends(root, ui, history.mountTrends);
+    return;
+  }
   const [
     ui,
     model,
