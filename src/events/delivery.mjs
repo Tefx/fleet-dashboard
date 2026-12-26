@@ -28,7 +28,7 @@ function rejectHeader(name) {
     'transfer-encoding', 'idempotency-key', 'expect', 'upgrade', 'trailer', 'te'].includes(name) ||
     name.startsWith('proxy-') || name.startsWith('sec-');
 }
-export function validateWebhook(hook) {
+export function validateWebhook(hook, { awaitingSecret = false } = {}) {
   if (!hook || typeof hook.id !== 'string' || !/^[A-Za-z0-9_.-]{1,100}$/.test(hook.id)) throw new TypeError('Invalid webhook id');
   let url;
   try { url = new URL(hook.url); } catch { throw new TypeError('Invalid webhook URL'); }
@@ -36,7 +36,7 @@ export function validateWebhook(hook) {
   if (hook.types !== undefined && !validateTypes(hook.types)) throw new TypeError('Invalid webhook event types');
   if (hook.secret !== undefined && (typeof hook.secret !== 'string' || !hook.secret.length)) throw new TypeError('Invalid webhook secret');
   if (hook.signatureHeader !== undefined) {
-    if (!hook.secret || typeof hook.signatureHeader !== 'string') throw new TypeError('A custom signature header requires a secret');
+    if ((!hook.secret && !awaitingSecret) || typeof hook.signatureHeader !== 'string') throw new TypeError('A custom signature header requires a secret');
     validateHeaderName(hook.signatureHeader);
     if (rejectHeader(hook.signatureHeader.toLowerCase())) throw new TypeError('Reserved webhook signature header');
   }
@@ -146,7 +146,9 @@ export async function createEventDelivery({ journal, webhooks = [], maxClients =
       const page = await journal.read(w.cursor, w.hook.types, 1);
       if (closed) return;
       const item = page.events[0];
-      if (!item) {
+      // Classify by occurrence time so the same destination decision survives
+      // an earlier retry, a late source observation or a restart after opening.
+      if (!item || w.quietDelay?.skipsEvent(item.ts_ms)) {
         await journal.acknowledge(w.hook.id, page.cursor); w.cursor = page.cursor;
         w.retry_seq = null; w.attempts = w.retry_at_ms = 0; continue;
       }

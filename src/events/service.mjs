@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { openEventJournal } from './journal.mjs';
-import { createEventDelivery } from './delivery.mjs';
+import { createEventDelivery, validateWebhook } from './delivery.mjs';
 import { createEventMonitor, EVENT_TYPES } from './monitor.mjs';
 import { createCitoMessageReader } from '../mcp/cito-messages.mjs';
 
@@ -15,12 +15,14 @@ function positive(value, name) {
   return value;
 }
 
-function webhookEnv(env, name, purpose) {
-  if (typeof name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
-      !Object.hasOwn(env, name) || typeof env[name] !== 'string' || !env[name].length) {
-    throw new TypeError('Missing or invalid webhook ' + purpose + ' environment variable');
+function webhookEnv(env, name, purpose, wait = false) {
+  if (typeof name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+    throw new TypeError('Invalid webhook ' + purpose + ' environment variable name');
   }
-  return env[name];
+  const value = Object.hasOwn(env, name) ? env[name] : undefined;
+  if (wait && (value === undefined || value === '')) return undefined;
+  if (typeof value !== 'string' || !value.length) throw new TypeError('Missing webhook ' + purpose + ' environment variable');
+  return value;
 }
 
 export function createEventService(config, { historyQuery, hosts, intervalMs = 60_000, maxClients, env = process.env }) {
@@ -41,17 +43,27 @@ export function createEventService(config, { historyQuery, hosts, intervalMs = 6
     if (value !== undefined) positive(value, name);
   }
   const retentionMs = positive(config.retentionDays ?? 7, 'retentionDays') * 86_400_000;
-  const webhooks = (config.webhooks ?? []).map(hook => {
+  const webhooks = [], pendingWebhooks = [];
+  const webhookIds = new Set();
+  for (const hook of config.webhooks ?? []) {
+    if (webhookIds.has(hook.id)) throw new TypeError('Duplicate webhook id');
+    webhookIds.add(hook.id);
     if (hook.types !== undefined) selectTypes(hook.types);
-    let secret;
-    if (hook.secretEnv !== undefined) {
-      secret = webhookEnv(env, hook.secretEnv, 'secret');
+    if (hook.waitForSecret !== undefined && typeof hook.waitForSecret !== 'boolean') throw new TypeError('Invalid waitForSecret');
+    if (hook.secret !== undefined || ((hook.signatureHeader || hook.waitForSecret) && hook.secretEnv === undefined)) {
+      throw new TypeError('Use secretEnv for webhook signing');
     }
-    if (hook.secret !== undefined || (hook.signatureHeader && !secret)) throw new TypeError('Use secretEnv for webhook signing');
+    const secret = hook.secretEnv === undefined ? undefined : webhookEnv(env, hook.secretEnv, 'secret', hook.waitForSecret);
     if ((hook.url === undefined) === (hook.urlEnv === undefined)) throw new TypeError('Set exactly one of webhook url and urlEnv');
     const url = hook.urlEnv === undefined ? hook.url : webhookEnv(env, hook.urlEnv, 'URL');
-    return { id: hook.id, url, types: hook.types, signatureHeader: hook.signatureHeader, secret, quietHours: hook.quietHours };
-  });
+    const resolved = { id: hook.id, url, types: hook.types, signatureHeader: hook.signatureHeader, secret, quietHours: hook.quietHours };
+    if (hook.waitForSecret && secret === undefined) {
+      // A pending destination has no delivery worker. First activation registers
+      // at the tail; an existing destination keeps its previous checkpoint.
+      validateWebhook(resolved, { awaitingSecret: true });
+      pendingWebhooks.push({ id: hook.id, state: 'awaiting_secret' });
+    } else webhooks.push(resolved);
+  }
   const requiresReachability = types.some(t => ['host.unreachable', 'host.reachable'].includes(t));
   const requiresRex = requiresReachability || types.some(t => t.startsWith('agent.') || t.startsWith('plan.'));
   let journal, delivery, monitor, ready = false, observationErrors = 0;
@@ -77,7 +89,10 @@ export function createEventService(config, { historyQuery, hosts, intervalMs = 6
     finally { try { await delivery?.close(); } finally { await journal?.close(); } }
   }
   function status() {
-    return { ready, types, observation_errors: observationErrors, sources: monitor?.status() ?? {}, ...delivery?.status() };
+    const transport = delivery?.status();
+    const active = (transport?.webhooks ?? []).map(hook => ({ ...hook, state: 'active' }));
+    return { ready, types, observation_errors: observationErrors, sources: monitor?.status() ?? {}, ...transport,
+      webhooks: [...active, ...pendingWebhooks] };
   }
   function stream(req, res) {
     if (ready) return delivery.stream(req, res);

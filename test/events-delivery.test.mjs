@@ -184,17 +184,22 @@ test('quiet hours include the start, exclude the end and follow local time throu
   assert.equal(eastern(Date.parse('2026-03-08T01:55:00-05:00')), 5 * 60_000);
   assert.equal(eastern(Date.parse('2026-11-01T01:50:00-04:00')), 10 * 60_000);
   assert.equal(eastern(Date.parse('2026-11-01T01:35:00-05:00')), 40 * 60_000);
+  const { skipsEvent } = createQuietHours({ timeZone: 'America/New_York', start: '01:30', end: '02:15', mode: 'skip' });
+  assert.equal(skipsEvent(Date.parse('2026-11-01T01:35:00-04:00')), true);
+  assert.equal(skipsEvent(Date.parse('2026-11-01T01:15:00-05:00')), false);
+  assert.equal(skipsEvent(Date.parse('2026-11-01T01:35:00-05:00')), true);
+  assert.equal(skipsEvent(Date.parse('2026-03-08T03:00:00-04:00')), false);
 });
 
 test('invalid quiet windows are rejected during webhook validation', () => {
   const hook = { id: 'oncall', url: 'https://alerts.example.com/fleet' };
   for (const invalid of [{ timeZone: 'No/Such_Zone' }, { start: '1:30' }, { end: '09:60' },
-    { timeZone: '' }, { start: '24:00' }, { start: quietHours.end }]) {
+    { timeZone: '' }, { start: '24:00' }, { start: quietHours.end }, { mode: 'silent' }]) {
     assert.throws(() => validateWebhook({ ...hook, quietHours: { ...quietHours, ...invalid } }));
   }
 });
 
-test('quiet webhook holds retries and new events across restart while a second webhook and SSE continue', needsSqlite, async t => {
+for (const mode of ['default', 'skip']) test(`quiet webhook (${mode}) keeps daytime retries across restart while another webhook and SSE continue`, needsSqlite, async t => {
   const db = await storage(t);
   const start = Date.parse('2026-01-01T01:30:00+08:00');
   const end = Date.parse('2026-01-01T09:00:00+08:00');
@@ -213,7 +218,7 @@ test('quiet webhook holds retries and new events across restart while a second w
   });
   t.after(receiver.close);
   const webhooks = [
-    { id: 'oncall', url: receiver.url + '/oncall', quietHours },
+    { id: 'oncall', url: receiver.url + '/oncall', quietHours: mode === 'default' ? quietHours : { ...quietHours, mode } },
     { id: 'audit', url: receiver.url + '/audit' },
   ];
   let journal = await openEventJournal({ db, now });
@@ -224,10 +229,10 @@ test('quiet webhook holds retries and new events across restart while a second w
   const stream = await connect(server.url + '/api/events/stream');
   t.after(stream.close);
   const target = id => delivery.status().webhooks.find(hook => hook.id === id);
-  await journal.commit('rex', 1, [event('agent.error', 'before')]);
+  await journal.commit('rex', 1, [{ ...event('agent.error', 'before'), ts_ms: start - 1 }]);
   await waitFor(() => target('oncall').attempts === 1);
   time = start + 1000; // Backoff has elapsed; only the quiet window holds this retry.
-  await journal.commit('rex', 2, [event('plan.completed', 'during')]);
+  await journal.commit('rex', 2, [{ ...event('plan.completed', 'during'), ts_ms: start }]);
   await waitFor(() => target('audit').cursor === 2 && stream.frames.some(f => f.includes('event: plan.completed')));
   await sleep(100);
   assert.deepEqual(calls.oncall.map(c => c.body.event_seq), [1]);
@@ -244,11 +249,52 @@ test('quiet webhook holds retries and new events across restart while a second w
   resumeAt = Date.now();
   // No further commits: the quiet-hours timer alone must release the backlog.
   await waitFor(() => target('oncall').cursor === 2);
-  assert.deepEqual(calls.oncall.map(c => c.body.event_seq), [1, 1, 2]);
+  const eligible = mode === 'default' ? calls.audit : calls.audit.slice(0, 1);
+  assert.deepEqual(calls.oncall.map(c => c.body.event_seq), [1, ...eligible.map(c => c.body.event_seq)]);
   assert.ok(calls.oncall.slice(1).every(c => c.time >= end));
-  assert.deepEqual(calls.oncall.map(c => c.key), [journal.id(1), journal.id(1), journal.id(2)]);
-  assert.deepEqual(calls.oncall.slice(1).map(c => c.body), calls.audit.map(c => c.body));
+  assert.deepEqual(calls.oncall.map(c => c.key), [journal.id(1), ...eligible.map(c => c.key)]);
+  assert.deepEqual(calls.oncall.slice(1).map(c => c.body), eligible.map(c => c.body));
   assert.equal(calls.audit.length, 2);
+});
+
+test('skip advances the webhook cursor overnight and suppresses late quiet-hour events after the morning restart', needsSqlite, async t => {
+  const db = await storage(t);
+  const start = Date.parse('2026-01-01T01:30:00+08:00');
+  const end = Date.parse('2026-01-01T09:00:00+08:00');
+  let clock = start;
+  const now = () => clock;
+  const received = [];
+  const receiver = await serve(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    received.push(JSON.parse(body).event_seq);
+    res.writeHead(204).end();
+  });
+  t.after(receiver.close);
+  const webhooks = [{ id: 'oncall', url: receiver.url, quietHours: { ...quietHours, mode: 'skip' } }];
+  let journal = await openEventJournal({ db, now });
+  let delivery = await createEventDelivery({ journal, webhooks, now });
+  t.after(async () => { await delivery.close(); await journal.close(); });
+  const record = ts_ms => ({ ...event('agent.error'), ts_ms });
+  await journal.commit('rex', 1, [record(start)]);
+  await waitFor(() => delivery.status().webhooks[0].cursor === 1);
+  assert.deepEqual(received, []);
+  await delivery.close();
+  clock = end - 1;
+  await journal.commit('rex', 2, [record(clock)]);
+  await journal.close();
+
+  clock = end;
+  journal = await openEventJournal({ db, now });
+  delivery = await createEventDelivery({ journal, webhooks, now });
+  await waitFor(() => delivery.status().webhooks[0].cursor === 2);
+  assert.deepEqual(received, []);
+  // Cross-source catch-up can append older timestamps after the morning has begun.
+  await journal.commit('rex', 6, [record(start - 1), record(start), record(end - 1), record(end)]);
+  await waitFor(() => delivery.status().webhooks[0].cursor === 6);
+  assert.deepEqual(received, [3, 6]);
+  assert.equal(delivery.status().webhooks[0].failures, 0);
+  assert.equal((await journal.read(0)).events.length, 6);
 });
 
 test('a service resolves the callback URL from its environment and delivers to that route', needsSqlite, async t => {

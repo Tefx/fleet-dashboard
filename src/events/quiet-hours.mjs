@@ -15,6 +15,8 @@ export function createQuietHours(config) {
   const start = parseMinute(config.start);
   const end = parseMinute(config.end);
   if (start === end) throw new TypeError('Webhook quiet hours require different start and end times');
+  const { mode = 'hold' } = config;
+  if (mode !== 'hold' && mode !== 'skip') throw new TypeError('Webhook quiet hours mode must be hold or skip');
   let format;
   try {
     format = new Intl.DateTimeFormat('en-GB', { timeZone: config.timeZone, hourCycle: 'h23',
@@ -27,11 +29,13 @@ export function createQuietHours(config) {
     const minute = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
     return start < end ? minute >= start && minute < end : minute >= start || minute < end;
   }
-  return (nowMs) => {
+  function delayUntilOpen(nowMs) {
     if (!isQuiet(nowMs)) return 0;
     // Visit actual minutes. A local DST boundary may repeat or skip the end time.
     let next = (Math.floor(nowMs / MINUTE_MS) + 1) * MINUTE_MS;
     while (isQuiet(next)) next += MINUTE_MS;
     return next - nowMs;
-  };
+  }
+  delayUntilOpen.skipsEvent = tsMs => mode === 'skip' && isQuiet(tsMs);
+  return delayUntilOpen;
 }

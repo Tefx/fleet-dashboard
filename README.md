@@ -277,7 +277,16 @@ IDs contain a journal UUID and increasing sequence. Each JSON body has `event_id
 
 The Hub can POST to private or public HTTPS receivers using its outbound connection. If the URL is a credential, use `"urlEnv": "FLEET_WEBHOOK_URL"` in place of `url`. Set that variable and the signing secret in the Hub process environment. A systemd user service can load an owner-only file with `EnvironmentFile=%h/.config/fleet-hub/webhook.env`.
 
-Optional `quietHours` applies to one destination. Specify an IANA time zone and local 24-hour times. The start minute is quiet and the end minute allows delivery. Windows can cross midnight. The Hub holds new deliveries and retries during the window, then resumes in journal order, including after a restart. Each destination has its own checkpoint. Event recording and SSE continue throughout the window.
+Use `"waitForSecret": true` with `secretEnv` to register a destination before provisioning its signing secret. While waiting, `/health` lists its ID with `state: "awaiting_secret"` and Fleet sends zero requests to it. Set the variable in the Hub service environment and restart the Hub to activate delivery. A new destination starts at the journal tail when first activated.
+
+Optional `quietHours` applies to one destination. Specify an IANA time zone and local 24-hour times. The start minute is quiet and the end minute allows delivery. Windows can cross midnight. The optional `mode` controls how queued events are handled.
+
+| Mode | Delivery behavior |
+| --- | --- |
+| `hold` (default) | Pause new deliveries and retries during the window, then resume in journal order. |
+| `skip` | Skip each event whose occurrence time (`ts_ms`) falls inside the window, including events discovered after a restart. A pending event from outside the window can resume delivery when the window ends. |
+
+With `"quietHours": {"timeZone":"Asia/Singapore","start":"01:30","end":"09:00","mode":"skip"}`, an 08:59 event stays in the journal for a morning report and a 09:00 event is eligible for a webhook. Each destination has its own checkpoint. Event recording and SSE continue throughout the window.
 
 Host debouncing happens when the Hub records an event and applies to all consumers. For three-minute host alerts set `events.unreachable.durationMs` and `events.thermal.durationMs` to `180000`. Use the webhook's `types` list to select overall plan completion, individual phase completions or recovery notifications independently.
 
