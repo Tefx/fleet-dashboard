@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindCitoListeners, buildCitoModel, decodeMesh } from '../src/core/cito-model.mjs';
+import { citoSignalId, citoSignalKey, bindCitoListeners, buildCitoModel, decodeMesh } from '../src/core/cito-model.mjs';
 import { panelKey } from '../src/core/normalize.mjs';
 import { projectCitoForPanels } from '../src/collectors/cito-collector.mjs';
 
@@ -51,11 +51,22 @@ test('SQLite inbound origin wins a conflicting cito_tx hint, while valid hints r
     { id: 'message-2', from: 'workstation', to: 'buildbox', direction: 'outbound', source: 'osc', text: 'Reply' },
     { id: 'message-3', from: 'workstation', to: 'buildbox', direction: 'outbound', source: 'osc', text: 'Third line' },
   ]);
-  const summarize = (preview) => buildCitoModel({ txHints: [{ from: 'workstation', to: 'buildbox', preview }] }).signals[0].text;
-  const truncated = summarize('word '.repeat(50));
-  assert.equal(truncated.length, 120);
-  assert.ok(truncated.endsWith('…'));
-  assert.equal(summarize('a'.repeat(120)), 'a'.repeat(120));
+});
+
+test('signals distinguish stored text, clipped text and incomplete OSC provenance', () => {
+  const prefix = '😀'.repeat(119);
+  const normalize = (source, preview) => {
+    const row = { from: 'workstation', to: 'buildbox', direction: 'inbound', preview };
+    const { text, text_truncated } = buildCitoModel({ [source]: [row] }).signals[0];
+    return [text, text_truncated];
+  };
+  for (const [source, fits] of [['sqliteSignals', false], ['txHints', null]]) {
+    assert.deepEqual(normalize(source, null), ['', null]);
+    assert.deepEqual(normalize(source, ''), ['', fits]);
+    assert.deepEqual(normalize(source, '  Ready\n\tfor review  '), ['Ready for review', fits]);
+    assert.deepEqual(normalize(source, prefix + '…'), [prefix + '…', fits]);
+    assert.deepEqual(normalize(source, prefix + '😀😀'), [prefix + '…', true]);
+  }
 });
 
 test('default Cito model emits only the canonical fields and distinguishes unavailable unread from zero', () => {
@@ -231,7 +242,8 @@ test('feed is newest-first and bounded, while route counts use all envelopes', (
   assert.equal(model.signals[1].id, 'reply');
   assert.deepEqual(model.signals[2], { id: 'message-0', hub: 'work', from: 'bob', to: 'alice',
     fromActor: '["opaque","bob"]', toActor: '["opaque","alice"]', from_label: 'Bob',
-    to_label: 'Alice', direction: 'inbound', ts: nowMs - 10, unread: false, acknowledged: true, source: 'sqlite', text: 'Review 0' });
+    to_label: 'Alice', direction: 'inbound', ts: nowMs - 10, unread: false, acknowledged: true, source: 'sqlite',
+    text: 'Review 0', text_truncated: false });
   assert.equal(model.signals.at(-1).id, 'message-27');
   const alice = '["opaque","alice"]';
   const bob = '["opaque","bob"]';
@@ -239,4 +251,23 @@ test('feed is newest-first and bounded, while route counts use all envelopes', (
     bidirectional: true, recent: true, laneUnread: [0, 32], pairUnread: 0, activity: 2 });
   assert.ok(model.routes.slice(1).every(({ unread, recent }) => !unread && !recent));
   assert.equal(model.now_ms, nowMs);
+});
+
+test('a scoped receipt preserves the complete native Cito ID', () => {
+  for (const raw of ['sig_0123', 'upstream:opaque:id', ' hub:α / "trace" ']) {
+    const signal = { hub: 'work', id: citoSignalKey('work', raw) };
+    assert.equal(citoSignalId(signal), raw);
+  }
+});
+
+test('an ambiguous, absent or malformed receipt has no native signal ID', () => {
+  for (const id of [
+    null, 1, 'sig_01', 'work:sig_01', 'null', '{}', '["work"]', '["work",""]', '["work",1]',
+    '["other","sig_01"]', '["osc-receipt","panel-key","sig_01"]',
+  ]) {
+    assert.equal(citoSignalId({ id, hub: 'work' }), null);
+  }
+  for (const hub of [undefined, null, '']) {
+    assert.equal(citoSignalId({ id: '["work","sig_01"]', hub }), null);
+  }
 });

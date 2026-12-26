@@ -511,7 +511,7 @@ test('health reads cached observations without waking idle; snapshots delegate w
     topology_counts: { standby_count: 0, omitted_active_routes: 0 },
     panel_bindings: { [aliceKey]: [{ hub: null, listener_id: from, public_id: null, unread_count: 2 }] },
     signals: [{ id: '["work","sig_1"]', hub: 'work', from, to, fromActor, toActor, from_label: 'Altair I', to_label: 'Peer', from_kind: 'agent', to_kind: 'peer',
-      direction: 'outbound', ts: now, unread: false, acknowledged: false, source: 'osc', text: '' }],
+      direction: 'outbound', ts: now, unread: false, acknowledged: false, source: 'osc', text: '', text_truncated: null }],
   });
 });
 

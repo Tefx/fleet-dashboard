@@ -1,3 +1,4 @@
+import { CITO_SIGNAL_LIMIT, citoSignalId } from '../core/cito-model.mjs';
 import { projectHostSensors } from '../core/host-sys.mjs';
 import { phaseHorizon, planKey } from '../core/plan-history.mjs';
 import { projects } from '../../web/board.mjs';
@@ -40,7 +41,7 @@ export const fleetTools = [
     host, session: textFilter('Exact Pi session ID, Rex session ID, or panel key.'), state, project, limit, offset,
   }),
   tool('fleet_plans', 'Read Vectl plan progress grouped by project checkout, including active and concurrent phase counts. The host filter matches any reporting host. Each result identifies the selected reporter in host_id.', { host, project, limit, offset }),
-  tool('fleet_cito', 'Read the Fleet Cito observation, including unread counts, visible topology or recent signal previews. All reads leave signals untouched.', {
+  tool('fleet_cito', 'Read Cito unread counts, visible topology or up to ' + CITO_SIGNAL_LIMIT + ' recent preview rows. In signals, signal_window describes the feed before filtering. text_truncated is true for Fleet clipping, false for a fitting stored message and null when completeness is unknown. Use hub and cito_signal_id for correlation in Cito. Reads leave signals untouched.', {
     view: { type: 'string', enum: ['summary', 'actors', 'routes', 'signals'], default: 'summary' },
     unread_only: { type: 'boolean', description: 'Set to true for routes or signals with unread activity.' },
     to: { type: 'string', minLength: 1, description: 'Signals only. Exact recipient actor ID from the actors view.' },
@@ -149,11 +150,15 @@ function cito(snapshot, args) {
   if (view === 'summary') return summary;
   if (view === 'actors') return { ...summary, ...list(view, actors, args, a => pick(a, ['id', 'label', 'kind', 'hub', 'rail', 'panel_key'])) };
   if (view === 'signals') {
+    const times = signals.map(s => s.ts).filter(Number.isFinite);
+    const signal_window = { capacity: CITO_SIGNAL_LIMIT, oldest_ts: times.length ? Math.min(...times) : null,
+      newest_ts: times.length ? Math.max(...times) : null, undated_count: signals.length - times.length };
     const rows = signals.filter(s => (!unread_only || s.unread) &&
       (args.to === undefined || s.toActor === args.to) &&
       (args.since_ts === undefined || (Number.isFinite(s.ts) && s.ts >= args.since_ts)));
-    return { ...summary, ...list(view, rows, args, s => ({
+    return { ...summary, signal_window, ...list(view, rows, args, s => ({
       ...pick(s, ['id', 'hub', 'from_label', 'to_label', 'direction', 'ts', 'source', 'unread', 'acknowledged', 'text']),
+      text_truncated: s.text_truncated ?? null, cito_signal_id: citoSignalId(s),
       from: s.fromActor ?? null, to: s.toActor ?? null,
     })) };
   }

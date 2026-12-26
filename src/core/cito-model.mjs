@@ -1,12 +1,24 @@
 const NODE_LIMIT = 6;
 const EDGE_LIMIT = 12;
-const SIGNAL_LIMIT = 30;
+export const CITO_SIGNAL_LIMIT = 30;
 const RECENT_MS = 30 * 60_000;
 const FOCUSED = 8;
 const BOUND = 2;
 const identifier = (value) => typeof value === 'string' && value.length > 0;
 const pidValue = (value) => Number.isSafeInteger(value) && value > 0;
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
+
+export const citoSignalKey = (hub, id) => JSON.stringify([hub, id]);
+
+// A scoped Fleet receipt contains [hub, native signal ID].
+export function citoSignalId(signal) {
+  if (!identifier(signal?.hub) || !identifier(signal.id)) return null;
+  let key;
+  try { key = JSON.parse(signal.id); } catch { return null; }
+  if (!Array.isArray(key) || key.length !== 2 || key[0] !== signal.hub) return null;
+  const id = key[1];
+  return identifier(id) ? id : null;
+}
 
 /** Parse Cito's qualified receipt syntax; leave other opaque IDs unchanged. */
 export function normalizeCitoReceipt(id, hub) {
@@ -45,8 +57,8 @@ export function bindCitoListeners(panel, listeners, citoHostId) {
   return listeners.filter((row) => row.endpoint_pid === panel.pid);
 }
 
-function previewLine(preview) {
-  if (typeof preview !== 'string') return '';
+function previewLine(preview, hasStoredMessage = false) {
+  if (typeof preview !== 'string') return { text: '', text_truncated: null };
   const line = preview.replace(/(?:\x1b\]|\x9d)(?:[^\x07\x1b\x9c]|\x1b(?!\\))*(?:\x07|\x1b\\|\x9c|$)/g, '')
     .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*(?:[@-~]|$)/g, '')
     .replace(/[\p{Cc}\p{Bidi_Control}\s]+/gu, ' ').trim();
@@ -54,11 +66,12 @@ function previewLine(preview) {
   for (const ch of line) {
     if (chars.length === 120) {
       chars[119] = '…';
-      break;
+      return { text: chars.join(''), text_truncated: true };
     }
     chars.push(ch);
   }
-  return chars.join('');
+  // OSC receipts may already contain an excerpt of the original signal.
+  return { text: line, text_truncated: hasStoredMessage ? false : null };
 }
 
 const byNewest = (a, b) => (b.ts ?? -Infinity) - (a.ts ?? -Infinity);
@@ -88,14 +101,14 @@ function signalEnvelopes(sqliteSignals, txHints, nodes) {
       const destination = nodes.get(to);
       // Keep evidence on the feed even when layout cannot admit either endpoint.
       signals.push({ id, hub, from, to,
-        from_label: origin?.label || previewLine(row.from_label ?? from) || null,
-        to_label: destination?.label || (row.to_label == null ? previewLine(to) || null : previewLine(row.to_label) || '@Human'),
+        from_label: origin?.label || previewLine(row.from_label ?? from).text || null,
+        to_label: destination?.label || (row.to_label == null ? previewLine(to).text || null : previewLine(row.to_label).text || '@Human'),
         ...(origin?.kind !== undefined && { from_kind: origin.kind }),
         ...(destination?.kind !== undefined && { to_kind: destination.kind }),
         direction, ts: Number.isFinite(ts) ? ts : null,
         unread: source === 'sqlite' && row.unread === true,
         acknowledged: source === 'sqlite' && row.acknowledged === true,
-        source, text: previewLine(preview) });
+        source, ...previewLine(preview, source === 'sqlite') });
     }
   }
   return signals;
@@ -223,7 +236,7 @@ function canonicalTopology(index, edges, envelopes, panelBindings, now) {
     if (id === null) return null;
     return raw.get(id) ?? include(id, { rail: 'remote', hub, label, kind });
   }
-  const signals = envelopes.slice(0, SIGNAL_LIMIT).map((signal) => ({ ...signal,
+  const signals = envelopes.slice(0, CITO_SIGNAL_LIMIT).map((signal) => ({ ...signal,
     fromActor: endpoint(signal.from, signal.hub, signal.from_label, signal.from_kind),
     toActor: endpoint(signal.to, signal.hub, signal.to_label, signal.to_kind),
   }));
@@ -278,7 +291,7 @@ export function buildCitoModel({ lifecycle = 'unloaded', db_status = 'absent', s
   for (const node of nodes) {
     const { id, rail, label, kind, panel_key, hub } = node;
     if (identifier(id) && (rail === 'local' || rail === 'remote') && !index.has(id)) {
-      index.set(id, { rail, label: previewLine(label) || undefined,
+      index.set(id, { rail, label: previewLine(label).text || undefined,
         ...(kind !== undefined && { kind }), ...(panel_key !== undefined && { panel_key }), ...(hub !== undefined && { hub }),
         priority: focusedNodes.has(id) ? FOCUSED : boundNodes.has(id) ? BOUND : 0 });
     }

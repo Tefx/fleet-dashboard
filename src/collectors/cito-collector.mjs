@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { bindCitoListeners, buildCitoModel, decodeMesh, normalizeCitoReceipt } from '../core/cito-model.mjs';
+import { bindCitoListeners, buildCitoModel, citoSignalKey, decodeMesh, normalizeCitoReceipt } from '../core/cito-model.mjs';
 import { panelKey } from '../core/normalize.mjs';
 
 const runFile = promisify(execFile);
@@ -15,7 +15,6 @@ const identifier = (value) => typeof value === 'string' && value.length > 0;
 const hubName = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(value);
 const STAT_KEYS = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'];
 const listenerKey = (hub, id) => JSON.stringify(['listener', hub, id]);
-const signalKey = (hub, id) => JSON.stringify([hub, id]);
 const SCHEMA = `SELECT
   EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'local_sent_idempotency') AS has_sent,
   EXISTS(SELECT 1 FROM pragma_table_info('local_listeners') WHERE name = 'harness') AS has_harness,
@@ -226,7 +225,7 @@ function panelOwnership(panels, listeners, hostId) {
 function projectTopology(panels, db, hostId, directory = []) {
   const inbound = db?.signals ?? [];
   const sent = db?.sent ?? [];
-  const inboundKeys = new Set(inbound.map(({ hub, signal_id }) => signalKey(hub, signal_id)));
+  const inboundKeys = new Set(inbound.map(({ hub, signal_id }) => citoSignalKey(hub, signal_id)));
   const evidence = indexEvidence(inbound, sent);
   const addresses = ({ listener_id, public_id }) => [listener_id, public_id];
   const dbListeners = db?.listeners ?? [];
@@ -352,7 +351,7 @@ function projectTopology(panels, db, hostId, directory = []) {
         .map((row) => [listenerKey(row.hub, canonical(row.hub, row.to_listener_id)), row.to_listener_id]));
       const ambiguous = evidenceHubs.size > 1 || destinations.size > 1;
       const receiptHub = hintedHub ?? (evidenceHubs.size === 1 ? matches[0].hub : null);
-      const id = !identifier(bareId) ? null : receiptHub !== null ? signalKey(receiptHub, bareId) :
+      const id = !identifier(bareId) ? null : receiptHub !== null ? citoSignalKey(receiptHub, bareId) :
         JSON.stringify(['osc-receipt', key, rawId]);
       if (inboundKeys.has(id)) continue;
       // A panel binding can supply routing context without proving receipt scope.
@@ -391,7 +390,7 @@ function projectTopology(panels, db, hostId, directory = []) {
       from = node(id, 'remote', title || (human ? '@Human' : 'Peer'), human ? 'human' : 'peer', hub);
     }
     const unread = row.acknowledged_at_ms == null;
-    return [{ id: signalKey(hub, signal_id), hub, from, to, direction: 'inbound', from_label: from_title,
+    return [{ id: citoSignalKey(hub, signal_id), hub, from, to, direction: 'inbound', from_label: from_title,
       ts, unread, acknowledged: !unread, preview }];
   });
   const txHints = [...reports.values()];

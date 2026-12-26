@@ -121,13 +121,15 @@ test('MCP Cito exposes counts separately from bounded route and signal details',
   assert.equal(summary.unread_count, 0);
   assert.equal(summary.signal_count, 2);
   assert.equal(summary.signals, undefined);
+  assert.equal(summary.signal_window, undefined);
   assert.equal(summary.panel_bindings, undefined);
   assert.equal(read({ view: 'actors', limit: 1 }).actors.length, 1);
   assert.deepEqual(read({ view: 'routes', unread_only: true }).routes, [
     { from: 'b', to: 'a', unread: 2, from_label: 'Alice', to_label: 'Alice' },
   ]);
   assert.deepEqual(read({ view: 'signals', unread_only: true }).signals, [
-    { id: 'recent', from: 'b', to: 'a', from_label: 'Alice', to_label: 'Alice', text: 'Ready', unread: true },
+    { id: 'recent', from: 'b', to: 'a', from_label: 'Alice', to_label: 'Alice', text: 'Ready', unread: true,
+      text_truncated: null, cito_signal_id: null },
   ]);
   assert.equal(read({ view: 'signals' }).signals[1].to, null);
   const missing = runFleetTool('fleet_cito', {}, { ...sample, cito: { unread_count: null, source: 'disabled' } });
@@ -164,10 +166,28 @@ test('Cito signal filters use canonical recipients and inclusive timestamps befo
   const filters = { to: human, since_ts: 20, unread_only: true, limit: 1 };
   const first = read(filters);
   assert.equal(first.signal_count, signals.length);
+  const window = { capacity: 30, oldest_ts: 10, newest_ts: 40, undated_count: 1 };
+  assert.deepEqual(first.signal_window, window);
+  assert.deepEqual(read({ ...filters, offset: 1 }).signal_window, window);
+  assert.deepEqual(read({ since_ts: 41 }).signal_window, window);
   assert.equal(first.total, 2);
   assert.equal(first.next_offset, 1);
   assert.equal(first.signals[0].id, 'boundary-a');
   assert.deepEqual(ids({ ...filters, offset: first.next_offset }), ['boundary-b']);
+});
+
+test('Cito preview metadata preserves source uncertainty, zero timestamps and qualified IDs', () => {
+  const signals = [
+    { hub: 'work', id: '["work","sig_1"]', ts: 0, text: 'A…', text_truncated: false },
+    { hub: 'work', id: '["work","sig_2"]', ts: 50, text: 'B…', text_truncated: true },
+    { hub: 'work', id: '["osc-receipt","panel","sig_3"]', ts: null, text: '' },
+  ];
+  const read = (signals, args = {}) => runFleetTool('fleet_cito', { view: 'signals', ...args }, { ...sample, cito: { signals } });
+  assert.deepEqual(read(signals).signals.map(s => [s.cito_signal_id, s.text_truncated]),
+    [['sig_1', false], ['sig_2', true], [null, null]]);
+  assert.deepEqual(read(signals, { limit: 1 }).signal_window, { capacity: 30, oldest_ts: 0, newest_ts: 50, undated_count: 1 });
+  assert.deepEqual(read([]).signal_window, { capacity: 30, oldest_ts: null, newest_ts: null, undated_count: 0 });
+  assert.deepEqual(read([signals[2]]).signal_window, { capacity: 30, oldest_ts: null, newest_ts: null, undated_count: 1 });
 });
 
 test('MCP list pages cover every filtered row, including rows beyond the maximum page size', () => {

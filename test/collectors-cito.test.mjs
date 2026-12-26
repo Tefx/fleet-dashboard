@@ -517,7 +517,7 @@ UPDATE local_signals SET acknowledged_at_ms=NULL, created_at='2025-12-31' WHERE 
     assert.deepEqual(outgoing[0], { id: id('work', 'sig_sent1'),
       hub: 'work', from: key('work', 'alice'), to: key('work', 'bob'),
       fromActor: key('work', 'alice'), toActor: key('work', 'bob'), from_label: 'Alice', to_label: 'Bob', from_kind: 'agent', to_kind: 'peer', direction: 'outbound', ts: Date.UTC(2026, 0, 3), unread: false,
-      acknowledged: false, source: 'osc', text: 'Build ready' });
+      acknowledged: false, source: 'osc', text: 'Build ready', text_truncated: null });
     for (const { fromActor, toActor } of outgoing.filter(({ hub }) => hub === null)) {
       assert.deepEqual([fromActor, toActor], [null, null]);
     }

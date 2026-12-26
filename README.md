@@ -197,6 +197,12 @@ Example MCP arguments for hourly workload trends over a UTC day:
 
 For Cito, choose `actors`, `routes`, or `signals` to list the corresponding rows. The `from` and `to` fields in routes and signals refer to actor IDs. Use `unread_only: true` with routes or signals to filter for unread activity. In the signals view, pass an actor's exact `id` as `to` to select its incoming messages. For the human recipient, find the actor with `kind: "human"`. Pass `since_ts` to include signals timestamped at or after that Unix time in milliseconds. Both filters apply before pagination, within the latest 30 visible signals. Pollers can repeat the boundary timestamp and deduplicate known signal IDs.
 
+Signal rows carry `text_truncated`. A value of `true` means Fleet shortened the normalized preview to 120 Unicode code points. A value of `false` means the locally stored message fit after whitespace and control-character normalization. OSC hints or older hubs may have unknown completeness (`null`), including an empty preview. The preview can contain sensitive text. When available, `cito_signal_id` is the opaque native ID for correlation in Cito, scoped by `hub`. Keep the existing Fleet `id` for deduplication. Reading a recipient's full message requires access to that recipient in Cito.
+
+In `view: "signals"`, `signal_window` reports `capacity`, the oldest and newest known visible timestamps (`oldest_ts`, `newest_ts`, inclusive Unix milliseconds), and `undated_count`. The window and `signal_count` describe the visible feed before filters and pagination. `total` describes matching rows. Time bounds may be null. A polling interval can contain signals which never appeared in the returned preview window.
+
+For periodic summaries, compose the live tools and request host history over a fixed window when evaluating trends. Consumers own thresholds, cooldowns and deduplication. For live dashboard changes a client can subscribe to `GET /api/stream` and reconcile against the current snapshot after reconnecting. Use an addressed Cito listener or an authorized Cito subscription when a message requires delivery or its full body.
+
 For a shared Tailnet deployment, replace the example hostname with the workstation's Tailscale DNS name. Run the MCP process alongside the hub and publish it through Tailscale Serve.
 
 ```sh
