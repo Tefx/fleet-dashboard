@@ -18,10 +18,13 @@ function tool(name, description, properties) {
 
 const time = { type: 'integer', minimum: 0, maximum: 9_223_372_036_854 };
 export const historyTool = tool('fleet_host_history',
-  'Query recorded machine telemetry independently of live sessions. Start with catalog to discover hosts, metric keys, units and storage. Summary returns exact extrema and their timestamps. Buckets give interval trends, samples page through observations and at looks up other sensors at a peak. Times are Unix milliseconds. Ranges are start-inclusive, end-exclusive.', {
+  'Read recorded hardware or aggregate Pi activity. Start with catalog to discover hosts, metrics and coverage. Summary returns extrema and timestamps. Buckets give time trends, samples page through observations, and at reads a point. Activity summary and buckets also report observed coverage, estimated time with anyone working, and cumulative agent work time. Use Unix milliseconds and start-inclusive, end-exclusive ranges.', {
     view: { type: 'string', enum: ['catalog', 'summary', 'buckets', 'samples', 'at'], default: 'catalog' },
-    host, metrics: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, uniqueItems: true,
-      description: 'Metric keys from the catalog, such as cpu_temp_c or fan_rpm.' },
+    domain: { type: 'string', enum: ['host', 'activity'], default: 'host',
+      description: 'host reads hardware. activity reads counts of online and working Pi panels.' },
+    host: { ...host, maxLength: 256, description: 'Exact host ID. Omit for whole-fleet activity or to discover hosts in catalog.' },
+    metrics: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, uniqueItems: true,
+      description: 'Metric keys from the catalog, such as cpu_temp_c, fan_rpm, agents_online or agents_working.' },
     start_ms: { ...time, description: 'Required by summary, buckets and samples.' },
     end_ms: { ...time, description: 'Exclusive upper bound for range queries.' },
     step_ms: { ...time, minimum: 1, description: 'Bucket width in milliseconds. Choose at most 720 buckets.' },

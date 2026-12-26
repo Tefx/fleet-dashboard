@@ -100,6 +100,10 @@ test('history queries read the archive directly and retain errors from the query
     reads.push(url.pathname);
     assert.equal(req.method, 'GET');
     const args = Object.fromEntries(url.searchParams);
+    if (args.domain === 'activity') {
+      assert.deepEqual(args, { domain: 'activity', view: 'summary', start_ms: '10', end_ms: '90' });
+      return res.end(JSON.stringify({ host: null, activity_time: { active_agent_ms_est: 120 } }));
+    }
     if (args.view === 'samples') {
       res.writeHead(400);
       return res.end(JSON.stringify({ error: 'Invalid samples cursor' }));
@@ -118,5 +122,9 @@ test('history queries read the archive directly and retain errors from the query
   assert.equal(ok.structuredContent.series[0].value, 0);
   assert.deepEqual(ok.structuredContent, JSON.parse(ok.content[0].text));
   assert.match((await call({ view: 'samples' })).content[0].text, /cursor/);
-  assert.deepEqual(reads, ['/api/host-history', '/api/host-history']);
+  assert.equal((await call({ domain: 'invalid' })).isError, true);
+  const activity = await call({ domain: 'activity', view: 'summary', start_ms: 10, end_ms: 90 });
+  assert.equal(activity.structuredContent.host, null);
+  assert.equal(activity.structuredContent.activity_time.active_agent_ms_est, 120);
+  assert.deepEqual(reads, Array(3).fill('/api/host-history'));
 });

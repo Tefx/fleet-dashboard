@@ -38,6 +38,8 @@ Open **Hosts → History** to inspect a fixed UTC window, see temperature extrem
 
 Run one `fleet-recorder` on the machine that owns the history database. Each minute it samples the configured hosts and writes one batch. It runs independently of the Hub, dashboard viewers and Pi sessions. The host action and the live dashboard share a short cache on each remote. Only the recording machine needs the chrnx CLI. The recorder keeps the full time series and seals older samples into compressed partitions. The default threshold for a storage warning is 5 GiB. Crossing the threshold leaves recording and retention enabled.
 
+Choose **Agent activity** under **Hosts → History** for a single host or the whole fleet. The recorder samples the number of online Pi panels and how many are working. The database stores counts only. When two panels work for one sampled minute, that minute contributes one minute to **Time with anyone working** and two minutes to **Cumulative agent time**. A fully observed idle host contributes zero. Incomplete inventory, long gaps and time before collection began remain unknown. Fleet totals require a complete observation from every configured host. Activity sampling continues with the dashboard closed.
+
 1. Install this repository on each host. Load the bundled action from the host's Rex `init.lua`. Pass an absolute Node path if the Rex service has a limited `PATH`.
 
    ```lua
@@ -174,7 +176,7 @@ Run `fleet-mcp` alongside the hub. Live tools read `/api/snapshot` on demand. Hi
 | Tool | Example arguments | Result |
 | --- | --- | --- |
 | `fleet_hosts` | `{"host":"workstation"}` | Reachability, load, and available temperatures and fan speed |
-| `fleet_host_history` | `{"view":"catalog"}` | Recorded hosts, metrics, time bounds and database disk usage |
+| `fleet_host_history` | `{"view":"catalog"}` | Recorded machine or Pi activity trends, accessible time bounds and database disk usage |
 | `fleet_sessions` | `{"state":"blocked","limit":5}` | Matching Pi sessions, with a short `status_summary` when Pi reports a blocked or error message |
 | `fleet_plans` | `{"host":"workstation","limit":5}` | Reported plans, active phases and step counts |
 | `fleet_cito` | `{"view":"signals","limit":5}` | Recent signals, or Cito health and unread counts with no arguments |
@@ -182,6 +184,14 @@ Run `fleet-mcp` alongside the hub. Live tools read `/api/snapshot` on demand. Hi
 Live lists accept `limit` (1–100, default 20) and a zero-based `offset`. Each response reports the filtered `total`. When more rows are available, pass `next_offset` as the next request's `offset` with the same filters. Pages describe live data. Compare `snapshot.snapshot_rev` across pages when you need results from a single revision.
 
 For `fleet_host_history`, discover metrics with `catalog`, then pass an exact `host` and a list of `metrics`. With `summary`, `buckets`, and `samples`, supply `start_ms` (inclusive) and `end_ms` (exclusive) as Unix milliseconds. `summary` returns counts, min/mean/max and the timestamps of extrema. `buckets` takes `step_ms` for chart resolution. `samples` returns individual observations with cursor pagination. To get fan speed at the CPU peak, pass the reported `cpu_temp_c.max_at_ms` as `at_ms` to `view: "at"` with `metrics: ["fan_rpm"]` and `max_age_ms: 0`. A positive `max_age_ms` allows an earlier reading and reports its age. The HTTP API accepts the same arguments, with comma-separated `metrics`.
+
+To query Pi workload, use the same tool with `domain: "activity"`. Omit `host` to read the whole fleet, or pass a host ID. The `agents_online` and `agents_working` series are counts of observed Pi panels. The working count follows the dashboard's working state and excludes waits. Summary and bucket results include `activity_time`, with estimated `active_wall_ms_est` (elapsed time with anyone working), `active_agent_ms_est` (summed working time across panels), `covered_ms`, and `unknown_ms`. Divide agent milliseconds by 3,600,000 for agent-hours. Estimates hold the earlier working count between consecutive complete observations up to 1.5 sampling intervals apart and clip each interval to the query bounds. Windows without covered time have null duration estimates.
+
+Example MCP arguments for hourly workload trends over a UTC day:
+
+```json
+{"domain":"activity","view":"buckets","start_ms":1767225600000,"end_ms":1767312000000,"step_ms":3600000}
+```
 
 `fleet_plans` matches any host reporting the plan. The returned `host_id` and progress come from the reporter selected by the dashboard, so filtering by an observing host preserves the same progress. The Pi extension includes up to 120 Unicode code points of the active phase name as space permits after fitting the progress and step data.
 

@@ -1,11 +1,18 @@
 import { execFile } from 'node:child_process';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export const units = Object.freeze({
   cpu_pct: '%', mem_pct: '%', load1: null, swap_gb: 'GiB', cpu_temp_c: '°C', gpu_temp_c: '°C', battery_temp_c: '°C',
   fan_rpm: 'RPM', collection_ok: null,
 });
+export const activityUnits = Object.freeze({ agents_online: 'agents', agents_working: 'agents', activity_collection_ok: null });
+export const durations = ['_covered_ms', '_active_wall_ms', '_active_agent_ms'];
+export const domains = {
+  host: { units, marker: 'collection_ok', lastSuccess: '_success' },
+  activity: { units: activityUnits, marker: 'activity_collection_ok', lastSuccess: 'agents_working' },
+};
 export const defaults = { intervalMs: 60_000, warnBytes: 5 * 1024 ** 3 };
 export const lastSuccess = '_success';
 export const seriesId = (host, metric) => encodeURIComponent(host) + '/' + metric;
@@ -24,14 +31,23 @@ export function options(config) {
   return { db, chrnxBin, intervalMs, warnBytes };
 }
 
+const readVerbs = new Set(['ls', 'info', 'lookup', 'reduce', 'query']);
+const busyDelays = [25, 50, 100, 200, 400];
+
 export function client(config) {
   const { chrnxBin, db } = options(config);
   const limit = 16 * 1024 * 1024;
-  return (verb, args = [], input) => new Promise((resolve, reject) => {
+  const execute = (verb, args, input) => new Promise((resolve, reject) => {
     const child = execFile(chrnxBin, [verb, db, ...args, '--max-output-bytes', String(limit)], {
       timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: limit,
     }, (error, stdout, stderr) => {
-      if (error) return reject(new Error('chrnx ' + verb + ' failed: ' + (stderr.trim() || error.message)));
+      if (error) {
+        const failure = new Error('chrnx ' + verb + ' failed: ' + (stderr.trim() || error.message));
+        if (error.code === 1) {
+          try { failure.chrnx = JSON.parse(stderr); } catch { /* Unstructured CLI error. */ }
+        }
+        return reject(failure);
+      }
       try {
         const result = verb === 'query' ? stdout.trim().split('\n').map((line) => JSON.parse(line)) : JSON.parse(stdout);
         if (result.delivery === 'Truncated') throw new Error('chrnx response exceeded the output limit');
@@ -42,6 +58,22 @@ export function client(config) {
     child.stdin.on('error', () => {});
     child.stdin.end(input === undefined ? undefined : JSON.stringify(input));
   });
+  return async (verb, args = [], input) => {
+    // alpha.5 emits this precise fence error before an unkeyed commit/rotate publishes.
+    // A confirmed delivery error or an unsettled write has a different envelope.
+    for (let retry = 0; ; retry++) {
+      try { return await execute(verb, args, input); }
+      catch (error) {
+        const detail = error.chrnx;
+        const prePublicationFence = (verb === 'commit' || verb === 'rotate') &&
+          detail?.operation === 'database' && detail.detail === 'database fence' &&
+          detail.artifact === null && detail.settlement === null && detail.effect === undefined;
+        if (detail?.kind !== 'Busy' || (!readVerbs.has(verb) && !prePublicationFence) ||
+            retry >= busyDelays.length) throw error;
+        await delay(busyDelays[retry]);
+      }
+    }
+  };
 }
 
 export async function listSeries(run, prefix = '') {

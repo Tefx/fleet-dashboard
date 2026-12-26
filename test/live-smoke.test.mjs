@@ -2062,6 +2062,47 @@ test('Chromium queries and reopens the same recorded sensor window from Hosts', 
     assert.doesNotMatch(await output.innerText(), /0 RPM/);
   }))));
 
+test('Hosts history switches between fleet and host workload and shares the same time window', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => withHub({ authToken: 'fixture+token' }, ({ base }) =>
+  withChromium(browser => withPage(browser, viewports[8], async page => {
+    const calls = [];
+    await page.route('**/api/host-history?*', async route => {
+      const p = Object.fromEntries(new URL(route.request().url()).searchParams);
+      calls.push(p);
+      const host = p.host || null;
+      const metrics = ['agents_online', 'agents_working'].map(metric => ({ metric, unit: 'agents' }));
+      let result;
+      if (p.view === 'catalog') {
+        result = { hosts: [{ host: 'workstation', metrics }], fleet: { host: null, metrics }, interval_ms: 60000 };
+      } else {
+        const start_ms = Number(p.start_ms), end_ms = Number(p.end_ms);
+        const stats = { start_ms, end_ms, min: 0, max: 3, count: 2, mean: 1.5 };
+        const time = { start_ms, end_ms, covered_ms: 60000, unknown_ms: end_ms - start_ms - 60000,
+          active_wall_ms_est: 60000, active_agent_ms_est: host ? 60000 : 120000 };
+        result = { host, series: metrics.map(m => p.view === 'summary' ? { ...m, ...stats } : { ...m, buckets: [stats] }),
+          activity_time: p.view === 'summary' ? time : [time] };
+      }
+      await route.fulfill({ json: result });
+    });
+    await openFleet(page, base, '?view=hosts&history=1&domain=activity&start_ms=1000&end_ms=121000&token=fixture%2Btoken');
+    const out = page.locator('.history-output');
+    await out.getByText('2 min', { exact: true }).waitFor();
+    assert.equal(await page.locator('#history-host').inputValue(), '');
+    assert.equal(await out.getByRole('img').count(), 2);
+    assert.ok(calls.every(p => p.domain === 'activity' && p.token === 'fixture+token' && !p.host));
+    await page.locator('#history-host').selectOption('workstation');
+    await page.waitForFunction(() => document.querySelector('.history-bounds a')?.href.includes('host=workstation'));
+    assert.equal(await out.getByText('2 min', { exact: true }).count(), 0);
+    const link = await out.getByRole('link', { name: 'Link to this window' }).getAttribute('href');
+    await openFleet(page, base, link.slice(1));
+    await out.getByText('Work time estimate').waitFor();
+    assert.equal(await page.locator('#history-host').inputValue(), 'workstation');
+    assert.ok(calls.some(p => p.view === 'buckets' && p.start_ms === '1000' && p.end_ms === '121000'
+      && p.host === 'workstation' && p.metrics === 'agents_online,agents_working'));
+    await assertFleetWidth(page);
+  }))));
+
 test('Chromium keeps idle host sensors visible in Fleet, Classic and TV while load history stays empty', {
   skip: !playwrightModule, timeout: 30_000,
 }, () => {
