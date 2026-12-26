@@ -355,8 +355,17 @@ function start({ createFocusState, updateFocus, isBackKey, isUrgentState, isCito
     });
     replace(hostStrip, head, ...(shed ? [unavailable('Host inventory')] : inlineRows));
     if (hadFocus) (hostStrip.querySelector('button') ?? hostControl).focus({ preventScroll: true });
-    if (!tv) replace(hostsView, ...(hosts.length ? [element('h2', 'Hosts · 15m'), list] :
-      [shed ? unavailable('Host inventory') : element('p', 'Host telemetry unavailable', 'muted')]));
+    if (!tv) {
+      const historyLink = element('a', 'Sensor history');
+      const historyQuery = new URLSearchParams(query);
+      historyQuery.set('view', 'hosts');
+      historyQuery.set('history', '1');
+      historyLink.href = '/?' + historyQuery;
+      const heading = element('div', undefined, 'section-head');
+      heading.append(element('h2', 'Hosts · 15m'), historyLink);
+      replace(hostsView, heading, hosts.length ? list :
+        shed ? unavailable('Host inventory') : element('p', 'Host telemetry unavailable', 'muted'));
+    }
   }
 
   function activityFrame(tick, dim) {

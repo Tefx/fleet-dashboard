@@ -591,6 +591,7 @@ export function createInsights({
       const summary = b(
         'host-card',
         () => {
+          historyOpen = false;
           if (state.view !== 'hosts') forward('hosts');
           const index = state.snapshot.hosts.findIndex((host) => host.host_id === h.host_id);
           const target = detail.querySelectorAll('.host-full')[index];
@@ -675,16 +676,41 @@ export function createInsights({
     row.setAttribute('aria-label', h.host_id + ' · ' + health);
     return row;
   }
+  const historyParams = new URLSearchParams(location.search);
+  let historyOpen = historyParams.get('history') === '1';
+  let historyPage;
+  function changeHostView(open) {
+    historyOpen = open;
+    renderMain();
+    detail.querySelector('.host-view-switch [aria-pressed="true"]')?.focus();
+  }
   function hostsView() {
+    const switcher = () => div('host-view-switch',
+      press(b('', () => changeHostView(false), 'Live · 15m'), !historyOpen),
+      press(b('', () => changeHostView(true), 'History'), historyOpen));
+    if (historyOpen) {
+      if (!historyPage) {
+        const body = div('host-history', auxNote('Loading history…'));
+        historyPage = div('all-hosts', titleBar('Hosts', switcher()), body);
+        const load = async () => {
+          try {
+            const query = new URL(import.meta.url).search;
+            const historyModule = await import('./host-history.mjs' + query);
+            historyModule.mountHostHistory(body, ui, query, historyParams);
+          } catch {
+            ui.fill(body, auxNote('History could not be opened.'), b('link', load, 'Retry'));
+          }
+        };
+        load();
+      }
+      return historyPage;
+    }
     const hosts = state.snapshot.hosts || [];
     const missing = state.snapshot.omitted_sections?.includes('inventory')
       ? 'Host inventory omitted from this update.'
       : 'No host telemetry available.';
-    return div(
-      'all-hosts',
-      titleBar('Hosts', sp('small muted', 'Last 15 minutes')),
-      hosts.length ? hosts.map((h) => hostSummary(h, true)) : auxNote(missing),
-    );
+    return div('all-hosts', titleBar('Hosts', switcher()),
+      hosts.length ? hosts.map((h) => hostSummary(h, true)) : auxNote(missing));
   }
   function pulseView() {
     const p = state.onlyPlan ? tracked() : null;

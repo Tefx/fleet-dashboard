@@ -1914,7 +1914,8 @@ export function createDashboard({
               : state.view === 'plan'
                 ? home()
                 : null;
-    fill(detail, goBack, content);
+    if (state.view === 'hosts') overview.syncChildren(detail, [goBack, content].filter(Boolean));
+    else fill(detail, goBack, content);
     detail.scrollTop = t;
     mesh.hidden = state.narrow || state.view !== 'plan' || !canDockCito();
     mesh.classList.toggle('collapsed', state.collapsed);

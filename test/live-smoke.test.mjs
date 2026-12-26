@@ -1997,6 +1997,71 @@ test('Chromium shows reported host sensors in Fleet, Classic and TV and removes 
     })));
 });
 
+test('Chromium queries and reopens the same recorded sensor window from Hosts', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => withHub({ authToken: 'fixture+token' }, ({ base }) =>
+  withChromium(browser => withPage(browser, viewports[8], async page => {
+    const seen = [];
+    await page.route('**/api/host-history?*', async route => {
+      const p = Object.fromEntries(new URL(route.request().url()).searchParams);
+      seen.push(p);
+      const start = Number(p.start_ms), end = Number(p.end_ms);
+      const metrics = [{ metric: 'cpu_temp_c', unit: '°C' }, { metric: 'fan_rpm', unit: 'RPM' }];
+      const count = p.host === 'laptop' ? 0 : 2;
+      let result;
+      if (p.view === 'catalog') result = { hosts: ['workstation', 'laptop'].map(host => ({ host, metrics })), interval_ms: 60000 };
+      if (p.view === 'summary') result = { host: p.host, start_ms: start, end_ms: end, series: [
+        { ...metrics[0], min: 40, max: 59.25, mean: 49.625, count: 2, max_at_ms: start + 15250 },
+        { ...metrics[1], min: 0, max: 1540, mean: 770, count, max_at_ms: start + 23000 },
+      ] };
+      if (p.view === 'buckets') result = { series: metrics.map(m => ({ ...m, buckets: [{
+        start_ms: start, end_ms: start + Number(p.step_ms), min: 0, max: 50, mean: 25,
+        count: m.metric === 'fan_rpm' ? count : 2,
+      }] })) };
+      if (p.view === 'at') result = { series: [{ ...metrics[1], value: count ? 0 : null, sampled_at_ms: count ? Number(p.at_ms) : null }] };
+      await route.fulfill({ json: result });
+    });
+    await openFleet(page, base, '?view=hosts&token=fixture%2Btoken');
+    await page.locator('.host-full').first().waitFor();
+    assert.equal(seen.length, 0);
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const output = page.locator('.history-output');
+    await output.getByText('Fan at peak · 0 RPM', { exact: true }).waitFor();
+    const window = page.getByLabel('Window', { exact: true });
+    const ranges = () => seen.filter(p => p.view === 'summary');
+    for (const days of [1, 7, 30]) {
+      if (days !== 1) {
+        await window.selectOption(String(days));
+        await output.getByText('Fan at peak · 0 RPM', { exact: true }).waitFor();
+      }
+      const latest = ranges().at(-1);
+      assert.equal(Number(latest.end_ms) - Number(latest.start_ms), days * 86400000);
+    }
+    await window.selectOption('custom');
+    await page.getByLabel('From (UTC)').fill('2026-01-02T01:02:03.123');
+    await page.getByLabel('Until (UTC)').fill('2026-01-02T01:07:03.123');
+    await page.getByRole('button', { name: 'Update', exact: true }).click();
+    await output.getByText('2026-01-02 01:02:18.373 UTC', { exact: true }).waitFor();
+    await output.locator('summary').first().click();
+    await output.getByRole('table', { name: 'CPU temperature readings by time bucket' }).waitFor();
+    assert.equal(await output.getByRole('img').count(), 2);
+    await assertFleetWidth(page);
+    const link = await output.getByRole('link', { name: 'Link to this window' }).getAttribute('href');
+    await openFleet(page, base, link.slice(1));
+    await output.getByText('Fan at peak · 0 RPM', { exact: true }).waitFor();
+    assert.equal(await window.inputValue(), 'custom');
+    const latest = ranges().at(-1);
+    assert.equal(Number(latest.start_ms), Date.parse('2026-01-02T01:02:03.123Z'));
+    assert.equal(Number(latest.end_ms), Date.parse('2026-01-02T01:07:03.123Z'));
+    assert.ok(seen.every(p => p.token === 'fixture+token'));
+    assert.equal(seen.at(-1).max_age_ms, '0');
+    assert.equal(Number(seen.at(-1).at_ms), Number(latest.start_ms) + 15250);
+    await page.locator('.history-form').getByLabel('Host', { exact: true }).selectOption('laptop');
+    await output.getByText('Fan reading unavailable at peak').waitFor();
+    await output.getByText('No readings in this window.').waitFor();
+    assert.doesNotMatch(await output.innerText(), /0 RPM/);
+  }))));
+
 test('Chromium keeps idle host sensors visible in Fleet, Classic and TV while load history stays empty', {
   skip: !playwrightModule, timeout: 30_000,
 }, () => {
