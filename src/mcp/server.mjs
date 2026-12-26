@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { fleetTools, prepareFleetTool } from './tools.mjs';
+import { fleetTools, historyTool, prepareFleetTool, prepareHistoryParams } from './tools.mjs';
 
 const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 const versions = ['2025-11-25', '2025-06-18'];
@@ -27,10 +27,14 @@ async function readJson(stream, limit) {
 }
 
 // A burst of tools from one agent or several agents shares the same Hub read.
-function snapshotReader(hub) {
+function hubOrigin(hub) {
   const base = new URL(hub);
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password ||
       base.pathname !== '/' || base.search || base.hash) throw new TypeError('Expected an HTTP(S) Hub origin');
+  return base;
+}
+
+function snapshotReader(base) {
   const url = new URL('/api/snapshot', base);
   let pending, cached, expires = 0;
   async function refresh() {
@@ -52,7 +56,22 @@ function snapshotReader(hub) {
   };
 }
 
-async function dispatch(msg, snapshot) {
+async function queryHistory(base, args) {
+  const url = new URL('/api/host-history', base);
+  try { url.search = prepareHistoryParams(args).toString(); }
+  catch (error) { return { isError: true, content: textContent(error.message) }; }
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(30_000), redirect: 'error' });
+    const data = await readJson(response.body, 8 * 1024 * 1024);
+    if (response.ok && object(data)) return { structuredContent: data, content: textContent(JSON.stringify(data)) };
+    if ([400, 404].includes(response.status) && typeof data?.error === 'string') {
+      return { isError: true, content: textContent(data.error) };
+    }
+  } catch { /* The caller can retry after the recorder or Hub recovers. */ }
+  return { isError: true, content: textContent('Fleet host history unavailable. Try again shortly.') };
+}
+
+async function dispatch(msg, snapshot, base) {
   const id = msg?.id;
   if (!object(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string' ||
       (id !== undefined && typeof id !== 'string' && !Number.isSafeInteger(id))) {
@@ -78,6 +97,10 @@ async function dispatch(msg, snapshot) {
     case 'tools/call': {
       if (!fleetTools.some(tool => tool.name === params.name)) return rpcError(id, -32602, 'Unknown Fleet tool');
       if (params.arguments !== undefined && !object(params.arguments)) return rpcError(id, -32602, 'Expected an arguments object');
+      if (params.name === historyTool.name) {
+        result = await queryHistory(base, params.arguments ?? {});
+        break;
+      }
       let query;
       try { query = prepareFleetTool(params.name, params.arguments ?? {}); }
       catch (error) {
@@ -101,7 +124,8 @@ async function dispatch(msg, snapshot) {
 }
 
 export function createMcpServer({ hub = 'http://127.0.0.1:4790', allowedHosts = [], allowedOrigins = [] } = {}) {
-  const snapshot = snapshotReader(hub);
+  const base = hubOrigin(hub);
+  const snapshot = snapshotReader(base);
   const hosts = new Set(['localhost', '127.0.0.1', '[::1]', ...allowedHosts.map(host => host.toLowerCase())]);
   const origins = new Set(allowedOrigins);
   async function handle(req, res) {
@@ -123,7 +147,7 @@ export function createMcpServer({ hub = 'http://127.0.0.1:4790', allowedHosts = 
       if (error instanceof RangeError) return reply(res, 413, rpcError(null, -32600, 'Message too large'));
       return reply(res, 400, rpcError(null, -32700, 'Invalid JSON'));
     }
-    const response = await dispatch(msg, snapshot);
+    const response = await dispatch(msg, snapshot, base);
     if (!response) return reply(res, 202);
     reply(res, response.error?.code === -32600 ? 400 : 200, response);
   }

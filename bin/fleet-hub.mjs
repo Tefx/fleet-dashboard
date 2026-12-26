@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { createCitoCollector } from '../src/collectors/cito-collector.mjs';
 import { createRexCollector, parseHostsSpec } from '../src/collectors/rex-collector.mjs';
+import { createHistoryReader } from '../src/history/store.mjs';
 import { createHttpServer } from '../src/server/http-server.mjs';
 
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -60,6 +61,7 @@ export async function loadConfig(args) {
   config.port = integer(config.port, '--port', 65_535);
   config.maxClients = integer(config.maxClients, '--max-clients', 64);
   if (Object.hasOwn(config, 'citoPort')) config.citoPort = integer(config.citoPort, '--cito-port', 65_535);
+  if (Object.hasOwn(fromFile, 'history')) config.history = fromFile.history;
   config.hosts = parseHostsSpec(config.hosts);
   const allowed = typeof config.allowedHosts === 'string' ? config.allowedHosts.split(',') :
     Object.hasOwn(config, 'allowedHosts') ? config.allowedHosts : [];
@@ -386,7 +388,8 @@ export async function main(args = process.argv.slice(2)) {
   const citoPort = config.citoPort ?? (envPort == null ? undefined : integer(envPort.trim(), 'CITO_DAEMON_PORT', 65_535));
   const rexCollector = createRexCollector(config);
   const citoCollector = createCitoCollector({ ...config, citoPort, citoHostId: config.citoHost });
-  const { server, close } = createHttpServer({ ...config, rexCollector, citoCollector, version });
+  const historyQuery = config.history === undefined ? undefined : createHistoryReader(config.history);
+  const { server, close } = createHttpServer({ ...config, rexCollector, citoCollector, historyQuery, version });
   const shutdown = new AbortController();
   const stop = () => shutdown.abort();
   const stopped = new Promise((resolve) => shutdown.signal.addEventListener('abort', resolve, { once: true }));

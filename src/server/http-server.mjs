@@ -13,6 +13,7 @@ import { projectCitoForPanels } from '../collectors/cito-collector.mjs';
 import { buildCitoModel } from '../core/cito-model.mjs';
 import { createPlanHistory } from '../core/plan-history.mjs';
 import { getSpritePayload } from '../core/sprites.mjs';
+import { parseHistoryParams } from './history-params.mjs';
 import { streamFrame } from './snapshot-delta.mjs';
 
 const WEB_DIR = fileURLToPath(new URL('../../web/', import.meta.url));
@@ -31,7 +32,7 @@ const ASSETS = new Map([
   ['/overview.css', 'overview.css'],
   ['/desktop-workshop.mjs', 'desktop-workshop.mjs'],
   ['/desktop-workshop.css', 'desktop-workshop.css'],
-  ['/insights.mjs', 'insights.mjs'],
+  ['/insights.mjs', 'insights.mjs'], ['/host-history.mjs', 'host-history.mjs'],
   ['/plan-view.mjs', 'plan-view.mjs'],
   ['/ui.mjs', 'ui.mjs'],
   ['/model.mjs', 'model.mjs'],
@@ -266,7 +267,7 @@ function snapshotFrame(snapshot) {
 }
 
 /** The caller owns Rex startup/shutdown; close() settles HTTP, SSE and Cito work. */
-export function createHttpServer({ rexCollector, citoCollector, version, webDir = WEB_DIR,
+export function createHttpServer({ rexCollector, citoCollector, historyQuery, version, webDir = WEB_DIR,
   bind = '127.0.0.1', hosts = [], allowedHosts = [], authToken, maxClients = 16,
   heartbeatMs = 15_000, stallMs = 15_000, citoPollMs = 5_000,
   getNetworkInterfaces = networkInterfaces, now = () => performance.now(), hostRefreshMs = 5_000,
@@ -430,6 +431,18 @@ export function createHttpServer({ rexCollector, citoCollector, version, webDir 
           cito_db_status: cito.db_status, integrations: { ...integrations,
             cito: Boolean(cito.citoAvailable) || integrations.cito } });
         return send(req, res, 200, { ...NO_STORE, 'Content-Type': JSON_TYPE }, body);
+      }
+      case '/api/host-history': {
+        const headers = { ...NO_STORE, 'Content-Type': JSON_TYPE };
+        if (!historyQuery) return send(req, res, 503, headers, JSON.stringify({ error: 'Host history is not configured.' }));
+        try {
+          const data = await historyQuery(parseHistoryParams(query));
+          return send(req, res, 200, headers, JSON.stringify(data));
+        } catch (error) {
+          const status = error instanceof TypeError ? 400 : error instanceof RangeError ? 404 : 503;
+          const message = status === 503 ? 'Host history is unavailable.' : error.message;
+          return send(req, res, status, headers, JSON.stringify({ error: message }));
+        }
       }
       case '/api/plan-history.mjs':
         return serveAsset(req, res, CORE_DIR, 'plan-history.mjs', auth, assetTags);

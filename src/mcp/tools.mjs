@@ -16,6 +16,21 @@ function tool(name, description, properties) {
     annotations: { readOnlyHint: true } };
 }
 
+const time = { type: 'integer', minimum: 0, maximum: 9_223_372_036_854 };
+export const historyTool = tool('fleet_host_history',
+  'Query recorded machine telemetry independently of live sessions. Start with catalog to discover hosts, metric keys, units and storage. Summary returns exact extrema and their timestamps. Buckets give interval trends, samples page through observations and at looks up other sensors at a peak. Times are Unix milliseconds. Ranges are start-inclusive, end-exclusive.', {
+    view: { type: 'string', enum: ['catalog', 'summary', 'buckets', 'samples', 'at'], default: 'catalog' },
+    host, metrics: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, uniqueItems: true,
+      description: 'Metric keys from the catalog, such as cpu_temp_c or fan_rpm.' },
+    start_ms: { ...time, description: 'Required by summary, buckets and samples.' },
+    end_ms: { ...time, description: 'Exclusive upper bound for range queries.' },
+    step_ms: { ...time, minimum: 1, description: 'Bucket width in milliseconds. Choose at most 720 buckets.' },
+    at_ms: { ...time, description: 'Timestamp for the at view.' },
+    max_age_ms: { ...time, description: 'Use 0 for a reading at exactly at_ms. A positive value permits earlier readings within this age.' },
+    limit: { type: 'integer', minimum: 1, maximum: 1000, description: 'Page size for samples (default 100).' },
+    cursor: { ...textFilter('Opaque next_cursor from a samples page with the same filters.'), maxLength: 4096 },
+  });
+
 export const fleetTools = [
   tool('fleet_hosts', 'Read reported temperatures in Celsius, measured fan RPM, and current load. Missing sensor keys indicate unavailable readings.', { host, limit, offset }),
   tool('fleet_sessions', 'List Pi panels and their current display state, session IDs and project. Blocked and error panels include status_summary when Pi reports a message. One Rex session may contain several Pi panels.', {
@@ -31,6 +46,7 @@ export const fleetTools = [
     limit: { ...limit, description: 'Maximum number of list rows. Ignored by the summary view.' },
     offset: { ...offset, description: offset.description + ' Only valid for actors, routes and signals.' },
   }),
+  historyTool,
 ];
 
 function validate(definition, args) {
@@ -46,6 +62,9 @@ function validate(definition, args) {
     if (field.type === 'string' && (typeof value !== 'string' || !value.trim() || value.length > field.maxLength)) {
       throw new TypeError('Invalid string for ' + key);
     }
+    if (field.type === 'array' && (!Array.isArray(value) || !value.length ||
+        value.some(item => typeof item !== 'string' || !item.trim() || item.includes(',')) ||
+        new Set(value).size !== value.length)) throw new TypeError('Invalid metric list');
     if (field.type === 'boolean' && typeof value !== 'boolean') throw new TypeError(key + ' must be a boolean');
   }
 }
@@ -144,9 +163,16 @@ function cito(snapshot, args) {
 
 const handlers = { fleet_hosts: hosts, fleet_sessions: sessions, fleet_plans: plans, fleet_cito: cito };
 
+export function prepareHistoryParams(args) {
+  validate(historyTool, args);
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(args)) params.set(key, Array.isArray(value) ? value.join(',') : String(value));
+  return params;
+}
+
 export function prepareFleetTool(name, args = {}) {
   const definition = fleetTools.find(t => t.name === name);
-  if (!definition) throw new TypeError('Unknown Fleet tool: ' + name);
+  if (!definition || definition === historyTool) throw new TypeError('Unknown Fleet tool: ' + name);
   validate(definition, args);
   if (name === 'fleet_cito') {
     const view = args.view ?? 'summary';

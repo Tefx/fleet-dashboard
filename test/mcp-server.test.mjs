@@ -33,7 +33,7 @@ test('MCP negotiates versions, discovers read-only tools, and accepts stateless 
   assert.equal(notification.status, 202);
   assert.equal(await notification.text(), '');
   const tools = (await (await post(url, rpc('tools/list'))).json()).result.tools;
-  assert.equal(tools.length, 4);
+  assert.equal(tools.length, 5);
   assert.ok(tools.every(tool => tool.inputSchema.type === 'object' && tool.annotations.readOnlyHint));
   assert.deepEqual(await (await post(url, rpc('ping', {}, 'call-2'))).json(), { jsonrpc: '2.0', id: 'call-2', result: {} });
   assert.equal((await (await post(url, rpc('tools/call', { name: 'unknown' }))).json()).error.code, -32602);
@@ -86,9 +86,37 @@ test('MCP fetches only the Hub snapshot, coalesces tool reads, and recovers afte
   const unavailable = await call(tools[0].name);
   assert.equal(unavailable.isError, true);
   assert.match(unavailable.content[0].text, /snapshot unavailable/);
-  for (const result of await Promise.all(tools.map(tool => call(tool.name)))) {
+  for (const result of await Promise.all(tools.filter(tool => tool.name !== 'fleet_host_history').map(tool => call(tool.name)))) {
     assert.ok(!result.isError && result.structuredContent);
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
   }
   assert.equal(reads, 2);
+});
+
+test('history queries read the archive directly and retain errors from the query contract', async t => {
+  const reads = [];
+  const hub = await serve(t, createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    reads.push(url.pathname);
+    assert.equal(req.method, 'GET');
+    const args = Object.fromEntries(url.searchParams);
+    if (args.view === 'samples') {
+      res.writeHead(400);
+      return res.end(JSON.stringify({ error: 'Invalid samples cursor' }));
+    }
+    assert.deepEqual(args, { view: 'at', host: 'workstation', at_ms: '123', metrics: 'cpu_temp_c,fan_rpm' });
+    res.end(JSON.stringify({ host: args.host, series: [{ metric: 'fan_rpm', value: 0 }] }));
+  }));
+  const url = await serve(t, createMcpServer({ hub }));
+  const call = async args => (await (await post(url, rpc('tools/call',
+    { name: 'fleet_host_history', arguments: args }))).json()).result;
+  for (const args of [{ other: 1 }, { metrics: 'fan_rpm' }, { metrics: ['a,b'] }, { at_ms: null }]) {
+    assert.equal((await call(args)).isError, true);
+  }
+  assert.deepEqual(reads, []);
+  const ok = await call({ view: 'at', host: 'workstation', at_ms: 123, metrics: ['cpu_temp_c', 'fan_rpm'] });
+  assert.equal(ok.structuredContent.series[0].value, 0);
+  assert.deepEqual(ok.structuredContent, JSON.parse(ok.content[0].text));
+  assert.match((await call({ view: 'samples' })).content[0].text, /cursor/);
+  assert.deepEqual(reads, ['/api/host-history', '/api/host-history']);
 });

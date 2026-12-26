@@ -1,0 +1,14 @@
+[Unit]
+Description=Record Fleet host telemetry
+After=network-online.target rex.service
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/env node %h/.local/share/fleet-hub/current/bin/fleet-recorder.mjs --config %h/.config/fleet-hub/config.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

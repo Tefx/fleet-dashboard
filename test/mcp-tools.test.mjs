@@ -134,11 +134,12 @@ test('MCP Cito exposes counts separately from bounded route and signal details',
   assert.equal(missing.unread_count, null);
 });
 
-test('all four MCP tools declare read-only hints and enforce their argument schemas', () => {
-  assert.deepEqual(fleetTools.map(t => t.name), ['fleet_hosts', 'fleet_sessions', 'fleet_plans', 'fleet_cito']);
+test('live and historical MCP tools declare read-only hints and enforce their argument schemas', () => {
+  assert.deepEqual(fleetTools.map(t => t.name), ['fleet_hosts', 'fleet_sessions', 'fleet_plans', 'fleet_cito', 'fleet_host_history']);
   for (const t of fleetTools) {
     assert.equal(t.annotations.readOnlyHint, true);
     assert.equal(t.inputSchema.additionalProperties, false);
+    if (t.name === 'fleet_host_history') continue;
     for (const args of [[], null, { limit: 1.5 }, { limit: 0 }, { limit: '3' }, { limit: 101 }, { url: 'example' }]) {
       assert.throws(() => runFleetTool(t.name, args, sample), TypeError);
     }

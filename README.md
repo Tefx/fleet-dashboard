@@ -30,7 +30,39 @@ Press `/` to search, `g` to group when the roster is visible, `j` or `k` to move
 
 Open **Hosts** on the web or select a host in the TV strip to see current CPU, GPU and battery temperatures in °C and the fastest measured fan in RPM. Only available readings appear. A stationary fan can report **0 RPM**. The terminal also shows these readings under **Host Telemetry**.
 
-Fleet samples hardware sensors in the background at 30-second intervals. On macOS it uses the system Ruby to read supported Apple SMC sensors without sudo. On Linux it reads labeled kernel sensors and system battery temperatures from sysfs. The hub samples its local host directly and continues reading sensors in Eco mode while a viewer is connected. A remote host needs a running Pi session with the current Fleet Dashboard extension. Idle sessions continue reporting hardware sensors while CPU and RAM history stays paused.
+On macOS, Fleet reads supported Apple SMC sensors using the system Ruby. On Linux it reads kernel sensors and battery temperatures from sysfs. The hub samples its local machine directly. Remote machines can publish host readings through a Rex action independently of Pi. Hosts that have only the Pi extension continue to send live readings while a Pi session runs.
+
+### Recorded host metrics
+
+Open **Hosts → History** to inspect a fixed UTC window, see temperature extrema and look up the fan reading at the CPU peak. Use **Link to this window** to share the host and exact interval. Missing sensors have no reading. A measured zero is a valid sample.
+
+Run one `fleet-recorder` on the machine that owns the history database. Each minute it samples the configured hosts and writes one batch. It runs independently of the Hub, dashboard viewers and Pi sessions. The host action and the live dashboard share a short cache on each remote. Only the recording machine needs the chrnx CLI. The recorder keeps the full time series and seals older samples into compressed partitions. The default threshold for a storage warning is 5 GiB. Crossing the threshold leaves recording and retention enabled.
+
+1. Install this repository on each host. Load the bundled action from the host's Rex `init.lua`. Pass an absolute Node path if the Rex service has a limited `PATH`.
+
+   ```lua
+   assert(loadfile(os.getenv("HOME") .. "/Projects/fleet-dashboard/deploy/rex/host-telemetry.lua"))("/usr/bin/node")
+   ```
+
+   Reload the Rex configuration and verify `rex --autostart=false api call client.action '{"action":"fleet_host_sample"}'` before creating `~/.config/fleet-dashboard/host-telemetry.enabled` to disable duplicate Pi sampling.
+
+2. Install a verified chrnx CLI on the recording host (tested with `0.2.0-alpha.5`). Add a `history` object to the existing Hub configuration. Both services read the same file.
+
+   ```json
+   {
+     "hosts": "workstation=local,laptop=https://rex.example.com",
+     "history": {
+       "db": "/home/alice/.local/share/fleet-dashboard/history/fleet.chrnxdb",
+       "chrnxBin": "/home/alice/.local/bin/chrnx",
+       "intervalMs": 60000,
+       "warnBytes": 5368709120
+     }
+   }
+   ```
+
+3. Run `fleet-recorder --config ~/.config/fleet-hub/config.json` under a service manager. The included [systemd user unit](deploy/systemd/fleet-recorder.service) assumes a release installed at `~/.local/share/fleet-hub/current`. Set the unit's `PATH` to include Node and configure the Rex executable with `rexBin` as needed. Enable the unit and user linger for unattended collection after reboot. Restart the Hub with the same configuration and restart MCP with this release.
+
+Before upgrading chrnx, create a recovery point with `chrnx backup /path/fleet.chrnxdb /path/backup.chrnxdb` and run `chrnx verify /path/backup.chrnxdb`. The backup command supports a matching incremental destination. A second filesystem provides protection against loss of the recording disk.
 
 Select an envelope to see the agent’s messages. A numbered envelope opens incoming unread messages first. Workshop arrows connect visible, identified collaborators. Above twelve agents, the workshop emphasizes unread and selected routes. The full **Cito network** also shows peers outside the workshop. Arrows show direction. Heavier lines mark unread traffic and dashed lines indicate last known routes. Use the arrow keys to move between peers and routes, then press `Enter` or `Space` to filter messages.
 
@@ -137,16 +169,19 @@ On macOS and Linux, a native hub can replace a verified older-version fleet hub 
 
 ## Read-only MCP for Pi and Codex
 
-Run `fleet-mcp` alongside an existing hub to share its snapshot with MCP clients. The server reads `/api/snapshot` on demand. All clients use the same collectors as the dashboard.
+Run `fleet-mcp` alongside the hub. Live tools read `/api/snapshot` on demand. Historical queries read the same `GET /api/host-history` endpoint as the Hosts page and leave idle live collectors asleep.
 
 | Tool | Example arguments | Result |
 | --- | --- | --- |
 | `fleet_hosts` | `{"host":"workstation"}` | Reachability, load, and available temperatures and fan speed |
+| `fleet_host_history` | `{"view":"catalog"}` | Recorded hosts, metrics, time bounds and database disk usage |
 | `fleet_sessions` | `{"state":"blocked","limit":5}` | Matching Pi sessions, with a short `status_summary` when Pi reports a blocked or error message |
 | `fleet_plans` | `{"host":"workstation","limit":5}` | Reported plans, active phases and step counts |
 | `fleet_cito` | `{"view":"signals","limit":5}` | Recent signals, or Cito health and unread counts with no arguments |
 
-All lists accept `limit` (1–100, default 20) and a zero-based `offset`. Each response reports the filtered `total`. When more rows are available, pass `next_offset` as the next request's `offset` with the same filters. Pages describe live data. Compare `snapshot.snapshot_rev` across pages when you need results from a single revision.
+Live lists accept `limit` (1–100, default 20) and a zero-based `offset`. Each response reports the filtered `total`. When more rows are available, pass `next_offset` as the next request's `offset` with the same filters. Pages describe live data. Compare `snapshot.snapshot_rev` across pages when you need results from a single revision.
+
+For `fleet_host_history`, discover metrics with `catalog`, then pass an exact `host` and a list of `metrics`. With `summary`, `buckets`, and `samples`, supply `start_ms` (inclusive) and `end_ms` (exclusive) as Unix milliseconds. `summary` returns counts, min/mean/max and the timestamps of extrema. `buckets` takes `step_ms` for chart resolution. `samples` returns individual observations with cursor pagination. To get fan speed at the CPU peak, pass the reported `cpu_temp_c.max_at_ms` as `at_ms` to `view: "at"` with `metrics: ["fan_rpm"]` and `max_age_ms: 0`. A positive `max_age_ms` allows an earlier reading and reports its age. The HTTP API accepts the same arguments, with comma-separated `metrics`.
 
 `fleet_plans` matches any host reporting the plan. The returned `host_id` and progress come from the reporter selected by the dashboard, so filtering by an observing host preserves the same progress. The Pi extension includes up to 120 Unicode code points of the active phase name as space permits after fitting the progress and step data.
 

@@ -986,3 +986,28 @@ test('Hub serves observed phase completion to a newly connected client without d
   collector.publish({ generated_at_ms: 903000, panels: panels('done') });
   assert.equal((await current()).recent_phases, undefined);
 });
+
+test('archive query is a protected read that leaves idle collection asleep', async t => {
+  const model = source();
+  const calls = [];
+  const { call } = await fixture(t, model, { authToken: 'example-token', historyQuery: async args => {
+    calls.push({ ...args });
+    if (args.host === 'missing') throw new RangeError('Unknown host');
+    if (args.host === 'offline') throw new Error('Internal storage path');
+    return { samples: [] };
+  } });
+  const uri = '/api/host-history?view=samples&metrics=cpu_temp_c,fan_rpm&start_ms=0&end_ms=1000&host=workstation';
+  assert.equal((await call(uri)).status, 401);
+  const token = '&token=example-token';
+  assert.equal((await call(uri + token, { method: 'POST' })).status, 405);
+  assert.equal((await call(uri + token + '&start_ms=100')).status, 400);
+  assert.equal((await call('/api/host-history?start_ms=1e2' + token)).status, 400);
+  assert.equal((await call(uri + token)).status, 200);
+  assert.deepEqual(calls, [{ view: 'samples', metrics: ['cpu_temp_c','fan_rpm'], start_ms: 0, end_ms: 1000, host: 'workstation' }]);
+  assert.equal((await call(uri + token, { method: 'HEAD' })).body, '');
+  assert.equal((await call('/api/host-history?host=missing' + token)).status, 404);
+  const offline = await call('/api/host-history?host=offline' + token);
+  assert.equal(offline.status, 503);
+  assert.doesNotMatch(offline.body, /Internal storage path/);
+  assert.equal(model.wakes.length, 0);
+});
