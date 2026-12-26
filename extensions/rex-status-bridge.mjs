@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { access, open, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
@@ -649,7 +650,8 @@ function visibleSubagents(s, now) {
 }
 
 export default function rexStatusBridge(pi, {
-  createSampler = createHostSysSampler, runGit = gitExec,
+  createSampler = () => existsSync(join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'),
+    'fleet-dashboard', 'host-telemetry.enabled')) ? null : createHostSysSampler(), runGit = gitExec,
   wallClock = Date.now, monotonicClock = () => performance.now(),
   scheduleInterval = setInterval, cancelInterval = clearInterval,
   scheduleTimeout = setTimeout, cancelTimeout = clearTimeout,
@@ -757,7 +759,7 @@ export default function rexStatusBridge(pi, {
   }
 
   function refreshTelemetry(s) {
-    if (active !== s || s.abort.signal.aborted) return;
+    if (active !== s || s.abort.signal.aborted || !s.sampler) return;
     const now = wallClock();
     const sampleNow = sampleTimeOrigin + monotonicClock();
     if (isEco(s, now)) {
@@ -855,7 +857,7 @@ export default function rexStatusBridge(pi, {
     if (s.gitTimer !== undefined) cancelTimeout(s.gitTimer);
     s.abort.abort();
     s.sysRefresh = undefined;
-    s.sampler.resetBaseline();
+    s.sampler?.resetBaseline();
     s.unsubscribeLarva?.();
     process.off('SIGCONT', s.onSigCont);
     process.off('exit', stop);

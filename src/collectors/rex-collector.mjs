@@ -8,6 +8,7 @@ import { projectHostSensors, validHostSys } from '../core/host-sys.mjs';
 import { deltaEvents, effectivePanelState, normalizeFleetSnapshot, normalizePlan, subagentCount } from '../core/normalize.mjs';
 import { HostHistoryRing } from '../core/ring-buffer.mjs';
 import { createHostSysSampler } from './host-sys.mjs';
+import { createReadingProjection } from './fleet-host-sampler.mjs';
 
 const HOST_ID = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
@@ -148,6 +149,12 @@ for _, session in ipairs(inventory.sessions) do
 end
 return out
 `;
+
+// The action is optional on remote hosts. Use the same Rex connection as inventory.
+const REMOTE_COLLECT_LUA = COLLECT_LUA.replace('return out', `
+local observation = observe("client.action", { action = "fleet_host_sample" })
+out.host_sample = observation and observation.result or nil
+return out`);
 
 function metadata(record, project) {
   if (typeof record?.msg !== 'string' || Buffer.byteLength(record.msg) > 1_800) return null;
@@ -448,7 +455,7 @@ function reconcile(host, result, wallMs, retainStale) {
       }
     }
   }
-  return { panels, shells, complete, observedBlocks, confirmedAbsent };
+  return { panels, shells, complete, observedBlocks, confirmedAbsent, hostSample: result.host_sample };
 }
 
 function eventDelay(event, focusMs, statusMs) {
@@ -590,7 +597,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
   for (const key of ['REX_SESSION', 'REX_WINDOW', 'REX_BLOCK', 'REX_SERVER', 'REX_CLIENT']) delete childEnv[key];
   const entries = validateHosts(hosts).map(({ host_id, endpoint }) => ({
     host_id, endpoint, panels: new Map(), shells: [], history: new HostHistoryRing(), reachable: false, complete: false,
-    sys: null, eco: false, remoteObservations: new Map(),
+    sys: null, eco: false, remoteObservations: new Map(), projectReading: createReadingProjection(),
     sampler: endpoint === 'local' ? hostSysSampler ?? createHostSysSampler({ clock }) : null, samplingLocal: false,
     cliAvailable: null, args: ['--autostart=false', ...(endpoint === 'local' ? [] : ['-S', endpoint])],
     poll: null, stream: null, timers: new Map(), queued: false,
@@ -672,16 +679,16 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     return { ...sample, ...sensorReading?.sensors, ts };
   }
 
-  function updateHistory(host, now, wallMs, producers, explicitEco, localSys) {
+  function updateHistory(host, now, wallMs, producers, explicitEco, localSys, independentSys) {
     host.sys = null;
     host.eco = false;
     const { sampler } = host;
     if (host.reachable) {
-      const sys = sampler ? localSys : remoteSys(host, producers, now, wallMs);
-      host.eco = explicitEco || (host.complete && !sampler && (!sys || sys.eco === true) && producers.length > 0 && producers.every((p) => {
+      const sys = independentSys || (sampler ? localSys : remoteSys(host, producers, now, wallMs));
+      host.eco = !independentSys && (explicitEco || (host.complete && !sampler && (!sys || sys.eco === true) && producers.length > 0 && producers.every((p) => {
         const state = effectivePanelState(p);
         return (state === 'idle' || state === 'done') && subagentCount(p) === 0;
-      }));
+      })));
       host.sys = validHostSys(sys) ? sys : null;
     }
     host.history.markGap(!host.reachable ? 'offline' : host.eco ? 'eco' : null, now);
@@ -701,7 +708,8 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     host.queued = false;
     let bytes = 0;
     const chunks = [];
-    host.poll = launch(rexBin, [...host.args, '--timeout', '4s', 'do', '--json', '-e', COLLECT_LUA], childEnv, {
+    const script = host.endpoint === 'local' ? COLLECT_LUA : REMOTE_COLLECT_LUA;
+    host.poll = launch(rexBin, [...host.args, '--timeout', '4s', 'do', '--json', '-e', script], childEnv, {
       signal, termMs: hardKillMs - Math.min(500, hardKillMs / 2), killMs: hardKillMs,
       onData(chunk, stop) {
         if (bytes > MAX_OUTPUT_BYTES) return;
@@ -762,7 +770,13 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
       } else {
         host.panels = new Map([...host.panels].map(([id, p]) => [id, retainStale(p)]));
       }
-      updateHistory(host, now, wallMs, producers, explicitEco, localSys);
+      const sample = host.projectReading(next?.hostSample, wallMs);
+      if (sample && host.lastActionTs !== sample.ts) {
+        host.lastActionTs = sample.ts;
+        host.actionSys = { ...sample, ts: now - Math.max(0, wallMs - sample.ts) };
+      }
+      const independentSys = sample && host.actionSys;
+      updateHistory(host, now, wallMs, producers, explicitEco, localSys, independentSys);
       publish();
     }).finally(() => {
       host.poll = null;

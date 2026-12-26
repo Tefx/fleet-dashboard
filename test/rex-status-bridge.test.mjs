@@ -182,6 +182,14 @@ test('absent integrations preserve root lifecycle and shared host sampling; shut
   assert.doesNotMatch(JSON.stringify(h.records), /provider-secret|dialog-secret/);
 });
 
+test('hosts with dedicated telemetry still publish session status without a Pi sensor probe', async (t) => {
+  const h = await harness(t, { options: { createSampler: () => null } });
+  await h.emit('agent_start');
+  await h.pulse();
+  assert.equal(h.live.get('').state, 'working');
+  assert.equal(h.payload('pi/meta').sys, null);
+});
+
 test('delayed native host sampling leaves Pi events and pulses live, then publishes sys without another trigger', async (t) => {
   const reads = [];
   const h = await harness(t, { options: { createSampler: () => createHostSysSampler({

@@ -176,5 +176,18 @@ export function createHostSysSampler({ platform = process.platform, ttlMs = 2_00
     return Promise.resolve(probe(nowMs));
   }
 
-  return { sample, sampleAsync, sampleSensors, resetBaseline };
+  return { sample, sampleAsync, sampleSensors, resetBaseline, cpuBaseline: () => previous };
+}
+
+/** One complete observation for the recorder or a short-lived Rex action process. */
+export async function captureHostReading() {
+  const ts = Date.now();
+  const sampler = createHostSysSampler({ readSensors: null });
+  const read = process.platform === 'darwin' ? readDarwinSensors : process.platform === 'linux' ? readLinuxSensors : null;
+  const [system, sensors] = await Promise.all([
+    sampler.sampleAsync(ts),
+    read ? attempt(() => read(AbortSignal.timeout(4_000))) : null,
+  ]);
+  if (!system) throw new Error('System metrics unavailable');
+  return { sys: { ...system, ...projectHostSensors(sensors) }, cpu: sampler.cpuBaseline() };
 }

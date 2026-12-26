@@ -905,6 +905,25 @@ test('Rex does not commit a pending telemetry poll after stop', async (t) => {
   assert.strictEqual(collector.getSnapshot(), snapshot);
 });
 
+test('a remote host with no Rex sessions publishes its own sensors and stable measurement timestamp', async (t) => {
+  const mock = await mockRex(t);
+  let wall = 1_000_000;
+  let mono = 2_000_000;
+  const packet = { ...frame({}), host_sample: { sys: { ts: wall, mem_pct: 50, cpu_temp_c: 42, fan_rpm: 0 } } };
+  await mock.set(packet);
+  const collector = mock.make({ hosts: parseHostsSpec('server=remote'), clock: () => mono, wallClock: () => wall });
+  await collector.start();
+  const before = collector.getSnapshot();
+  assert.equal(before.panels.length, 0);
+  assert.equal(before.hosts[0].sys.ts, mono);
+  assert.equal(before.hosts[0].sys.cpu_temp_c, 42);
+  assert.equal(before.hosts[0].sys.fan_rpm, 0);
+  wall += 1000;
+  mono += 1001;
+  await collector.refresh();
+  assert.equal(collector.getSnapshot().hosts[0].sys.ts, before.hosts[0].sys.ts);
+});
+
 test('Rex histories isolate configured hosts, use remote OSC telemetry, and mark eco gaps', async (t) => {
   const mock = await mockRex(t);
   let now = 15_010;
