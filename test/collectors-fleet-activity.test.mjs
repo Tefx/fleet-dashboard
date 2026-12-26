@@ -45,6 +45,8 @@ test('Rex activity action distinguishes work, wait, idle, missing status and dup
 local actions = {}
 local calls = 0
 local mode = "complete"
+local extra_session = {session_id="extra"}
+local extra_reply
 local root = function(s) return {app="pi", state=s} end
 local meta = function(data) return {id="pi/meta", msg=rex.json.encode(data)} end
 local detail = function(data) return {id="pi/detail", msg=rex.json.encode(data)} end
@@ -71,12 +73,16 @@ local mock={
   call=function(method,args)
     if method=="session.list" then
       if mode=="empty" then return {sessions={}} end
-      return {sessions={{label="work",session_id="work"}, {label="🐾 Fleet",session_id="hud"},
-                        {label="🐾 Fleet · Mobile 01",session_id="mobile"}}}
+      if mode=="extra only" then return {sessions={extra_session}} end
+      local sessions={{label="work",session_id="work"}, {label="🐾 Fleet",session_id="hud"},
+                      {label="🐾 Fleet · Mobile 01",session_id="mobile"}}
+      if extra_reply then table.insert(sessions,extra_session) end
+      return {sessions=sessions}
     elseif method=="session.attach" then
+      if args.session_id=="extra" then return extra_reply end
       assert(args.session_id=="work")
       if mode=="detached" then return nil,"Session ended" end
-      return {view={windows={{layers={{blocks=blocks}}}}}}
+      return {view={active_window_id="work-window", windows={{window_id="work-window",layers={{blocks=blocks}}}}}}
     elseif method==term..".program_status" then
       if mode=="partial" and args.block_id=="2" then return {} end
       calls=calls+1
@@ -91,6 +97,32 @@ register(mock)
 local sample=actions.fleet_agent_activity
 local complete=sample()
 assert(calls==#states)
+for _,json in ipairs({
+  [[{"view":{"session_id":"extra","revision":0}}]],
+  [[{"view":{"session_id":"extra","revision":3,"windows":null,"active_window_id":null}}]],
+  [[{"view":{"session_id":"extra","revision":3,"windows":[]}}]],
+}) do
+  extra_reply=rex.json.decode(json)
+  mode="complete"
+  local mixed=sample()
+  assert(mixed.online==complete.online and mixed.working==complete.working)
+  mode="extra only"
+  local solo=sample()
+  assert(solo.online==0 and solo.working==0)
+end
+mode="complete"
+for _,reply in ipairs({
+  {}, {view={}}, {view={session_id="other",revision=3}}, {view={session_id="extra"}},
+  {view={session_id="extra",revision=3,active_window_id="w"}},
+  {view={session_id="extra",revision=3,active_window_id="w",windows={}}},
+  {view={active_window_id="w",windows={{window_id="other",layers={}}}}},
+  {view={session_id="extra",revision=3,windows=false}},
+  {view={windows={{window_id="w"}}}}, {view={windows={{layers={{}}}}}},
+}) do
+  extra_reply=reply
+  assert(not pcall(sample), "Incomplete inventory must remain unknown")
+end
+extra_reply=nil
 mode="empty"
 local empty=sample()
 mode="detached"

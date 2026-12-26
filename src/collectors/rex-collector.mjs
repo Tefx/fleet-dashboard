@@ -87,10 +87,20 @@ for _, session in ipairs(inventory.sessions) do
   else
     local att = observe("session.attach", { session_id = session.session_id })
     local view = att and att.view
-    if type(view) ~= "table" or type(view.windows) ~= "table" then
+    local windows = type(view) == "table" and view.windows
+    -- Rex omits windows on a valid windowless session. A partial attach is still unknown.
+    if windows == nil or (type(windows) == "table" and next(windows) == nil) then
+      local complete_empty = type(session.session_id) == "string" and session.session_id ~= "" and
+        view.session_id == session.session_id and type(view.revision) == "number" and
+        view.revision >= 0 and view.revision % 1 == 0 and view.active_window_id == nil
+      windows = complete_empty and {} or nil
+    end
+    if type(windows) ~= "table" or (#windows == 0 and next(windows) ~= nil) then
       out.enumeration_complete = false
     else
-      for window_index, window in ipairs(view.windows) do
+      local active_seen = view.active_window_id == nil
+      for window_index, window in ipairs(windows) do
+        active_seen = active_seen or window.window_id == view.active_window_id
         if type(window.layers) ~= "table" then out.enumeration_complete = false end
         for _, layer in ipairs(list(window.layers)) do
           if type(layer.blocks) ~= "table" then out.enumeration_complete = false end
@@ -144,6 +154,7 @@ for _, session in ipairs(inventory.sessions) do
           end
         end
       end
+      if not active_seen then out.enumeration_complete = false end
     end
   end
 end

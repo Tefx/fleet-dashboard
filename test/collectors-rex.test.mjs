@@ -474,6 +474,40 @@ test('partial Rex polls emit confirmed agent exits and do not replay HUD rows', 
       ['left', JSON.stringify(['local', 'hudCompanion']), 'idle', null]]);
 });
 
+test('live Rex enumeration recognizes a valid windowless view and preserves failed reads', {
+  skip: !process.env.FLEET_TEST_REX_BIN && 'Set FLEET_TEST_REX_BIN to run the Rex Lua fixture',
+}, async t => {
+  const mock = await mockRex(t);
+  await mock.make().start();
+  const { lua } = (await mock.read()).find(row => row.kind === 'poll' && row.tag === 'start');
+  const harness = `
+local function complete(attach)
+  local rex = {call=function(method)
+    if method == "session.list" then return {sessions={{session_id="work"}}} end
+    if method == "session.attach" then return attach end
+    error("Unexpected observation")
+  end}
+  local function observe_fleet()
+${lua}
+  end
+  return observe_fleet().enumeration_complete
+end
+return {
+  omitted=complete({view={session_id="work", revision=1}}),
+  empty=complete({view={session_id="work", revision=0, windows={}}}),
+  wrong_session=complete({view={session_id="other", revision=1}}),
+  missing_active=complete({view={session_id="work", revision=1, active_window_id="missing"}}),
+  mismatched_active=complete({view={active_window_id="missing", windows={{window_id="w", layers={}}}}}),
+  missing_revision=complete({view={session_id="work"}}),
+  partial=complete({view={session_id="work", revision=2, windows={{window_id="w"}}}}),
+  missing_view=complete({}), failed=complete(nil)
+}
+`;
+  const { stdout } = await run(process.env.FLEET_TEST_REX_BIN, ['--autostart=false', 'do', '--json', '-e', harness]);
+  assert.deepEqual(JSON.parse(stdout), { omitted: true, empty: true, wrong_session: false, missing_active: false, mismatched_active: false,
+    missing_revision: false, partial: false, missing_view: false, failed: false });
+});
+
 test('Lua HUD exclusions settle omitted blocks and sessions without treating unknown inventory as empty', async (t) => {
   const mock = await mockRex(t);
   const cwd = '/home/alice/service';

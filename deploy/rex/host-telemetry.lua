@@ -35,6 +35,24 @@ local function required_list(value)
   return value
 end
 
+local function session_windows(view, session_id)
+  if type(view) ~= "table" then error("Missing Rex session view") end
+  -- Rex may omit windows (or send JSON null) for a session with no windows.
+  local windows = view.windows == nil and {} or required_list(view.windows)
+  if #windows == 0 then
+    if view.session_id ~= session_id or type(view.revision) ~= "number" or
+        view.revision < 0 or view.revision % 1 ~= 0 or view.active_window_id ~= nil then
+      error("Incomplete Rex windowless session view")
+    end
+  elseif view.active_window_id ~= nil then
+    for _, window in ipairs(windows) do
+      if type(window.window_id) == "string" and window.window_id == view.active_window_id then return windows end
+    end
+    error("Active Rex window missing from session view")
+  end
+  return windows
+end
+
 local function payload(record)
   if type(record.msg) ~= "string" or #record.msg > 1800 then return nil end
   local ok, decoded = pcall(rex.json.decode, record.msg)
@@ -95,9 +113,10 @@ rex.action{
     for _, session in ipairs(required_list(inventory.sessions)) do
       local name = session.label or ""
       if name ~= "🐾 Fleet" and not name:match("^🐾 Fleet · Mobile ") then
-        local session_id = assert(session.session_id)
+        local session_id = session.session_id
+        if type(session_id) ~= "string" or session_id == "" then error("Missing Rex session ID") end
         local attached = assert(rex.call("session.attach", {session_id = session_id}))
-        for _, window in ipairs(required_list(attached.view and attached.view.windows)) do
+        for _, window in ipairs(session_windows(attached.view, session_id)) do
           for _, layer in ipairs(required_list(window.layers)) do
             for _, block in ipairs(required_list(layer.blocks)) do
               local id, label = block.block_id, block.label or ""
