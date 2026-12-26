@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fleetTools, runFleetTool } from '../src/mcp/tools.mjs';
+import { fleetTools, prepareFleetTool, runFleetTool } from '../src/mcp/tools.mjs';
 
 const sample = { snapshot_rev: 9, generated_at_ms: 1000, hosts: [], panels: [], summary: { complete_inventory: true } };
 function panel(block, cwd, persona = 'engineer') {
@@ -43,6 +43,15 @@ test('MCP lists Pi panels across a shared Rex session and filters the observed d
   assert.equal(results({ project: 'tools' }).sessions[0].pi_session_id, 'pi-two');
 });
 
+test('a truncated Pi session ID cannot identify a panel', () => {
+  const p = panel('one', '/src/app');
+  p.meta.sid_truncated = true;
+  const read = session => runFleetTool('fleet_sessions', { session }, { ...sample, panels: [p] });
+  assert.equal(read(p.meta.sid).total, 0);
+  assert.equal(read(p.panel_key).sessions[0].pi_session_id, null);
+  assert.equal(read(p.session_id).sessions[0].panel_key, p.panel_key);
+});
+
 test('MCP plans reuse dashboard ownership and distinguish checkouts with the same title and repository name', () => {
   const owner = panel('lead', '/srv/a/app', 'vectl-orchestrator');
   const peer = panel('worker', '/srv/a/app'), unrelated = panel('other', '/srv/b/app');
@@ -55,16 +64,41 @@ test('MCP plans reuse dashboard ownership and distinguish checkouts with the sam
   assert.deepEqual(grouped.active, { id: 'a', status: 'in_progress', done: 1, total: 4, claimed: 1 });
   assert.deepEqual(grouped.parallel, [{ id: 'b', status: 'in_progress', done: 2, total: 5 }]);
   assert.equal(grouped.done_steps, 4);
+  assert.equal(grouped.other_claimed_steps, undefined);
   assert.equal(result.plans.find(p => p.checkout === unrelated.cwd).reporters, 1);
+});
+
+test('filtering plans by a reporting host preserves dashboard ownership and progress', () => {
+  const owner = panel('lead', '/src/app', 'vectl-orchestrator');
+  const peer = { ...panel('worker', owner.cwd), host_id: 'laptop', panel_key: '["laptop","worker"]' };
+  peer.plan.done_steps = 1;
+  const other = panel('other', '/src/tools');
+  const snapshot = { ...sample, panels: [peer, owner, other] };
+  const result = runFleetTool('fleet_plans', {}, snapshot);
+  const [group] = result.plans.filter(row => row.panel_key === owner.panel_key);
+  assert.equal(group.host_id, owner.host_id);
+  assert.equal(group.done_steps, owner.plan.done_steps);
+  assert.equal(group.reporters, 2);
+  assert.deepEqual(runFleetTool('fleet_plans', { host: peer.host_id }, snapshot).plans, [group]);
+  assert.equal(runFleetTool('fleet_plans', { host: 'unknown' }, snapshot).total, 0);
+});
+
+test('MCP retains legacy evidence of claimed steps in unidentified phases', () => {
+  const p = panel('lead', '/src/app');
+  p.plan = { ...p.plan, parallel: [], pipeline: [p.plan.active], more_phases: 2, rem_claimed_steps: 4 };
+  const [row] = runFleetTool('fleet_plans', {}, { ...sample, panels: [p] }).plans;
+  assert.equal(row.other_claimed_steps, 3);
+  assert.deepEqual(row.parallel, []);
+  assert.equal(row.additional_parallel, 0);
 });
 
 test('MCP Cito exposes counts separately from bounded route and signal details', () => {
   const snapshot = { ...sample, cito: {
     source: 'sqlite', db_status: 'ok', lifecycle: 'running', unread_count: 0,
-    actors: [{ id: 'a', label: 'Alice' }, { id: 'b', label: 'Bob' }],
+    actors: [{ id: 'a', label: 'Alice' }, { id: 'b', label: 'Alice' }],
     routes: [{ from: 'a', to: 'b', unread: 0 }, { from: 'b', to: 'a', unread: 2 }],
-    signals: [{ id: 'recent', from_label: 'Alice', text: 'Ready', unread: true },
-      { id: 'older', text: 'Delivered', unread: false }],
+    signals: [{ id: 'recent', fromActor: 'b', toActor: 'a', from_label: 'Alice', to_label: 'Alice', text: 'Ready', unread: true },
+      { id: 'older', fromActor: 'a', toActor: null, text: 'Delivered', unread: false }],
     panel_bindings: { private: 'not projected' },
   } };
   const read = args => runFleetTool('fleet_cito', args, snapshot);
@@ -75,9 +109,12 @@ test('MCP Cito exposes counts separately from bounded route and signal details',
   assert.equal(summary.panel_bindings, undefined);
   assert.equal(read({ view: 'actors', limit: 1 }).actors.length, 1);
   assert.deepEqual(read({ view: 'routes', unread_only: true }).routes, [
-    { from: 'b', to: 'a', unread: 2, from_label: 'Bob', to_label: 'Alice' },
+    { from: 'b', to: 'a', unread: 2, from_label: 'Alice', to_label: 'Alice' },
   ]);
-  assert.deepEqual(read({ view: 'signals', unread_only: true }).signals, [snapshot.cito.signals[0]]);
+  assert.deepEqual(read({ view: 'signals', unread_only: true }).signals, [
+    { id: 'recent', from: 'b', to: 'a', from_label: 'Alice', to_label: 'Alice', text: 'Ready', unread: true },
+  ]);
+  assert.equal(read({ view: 'signals' }).signals[1].to, null);
   const missing = runFleetTool('fleet_cito', {}, { ...sample, cito: { unread_count: null, source: 'disabled' } });
   assert.equal(missing.unread_count, null);
 });
@@ -95,4 +132,58 @@ test('all four MCP tools declare read-only hints and enforce their argument sche
   assert.throws(() => runFleetTool('fleet_sessions', { state: 'other' }, sample), TypeError);
   assert.throws(() => runFleetTool('fleet_cito', { view: 'actors', unread_only: true }, sample), TypeError);
   assert.throws(() => runFleetTool('constructor', {}, sample), TypeError);
+});
+
+test('MCP list pages cover every filtered row, including rows beyond the maximum page size', () => {
+  const panels = Array.from({ length: 101 }, (_, i) => panel(String(i), '/src/app'));
+  const otherHost = { ...panel('excluded', '/src/app'), host_id: 'laptop' };
+  const snapshot = { ...sample, panels: [otherHost, ...panels] };
+  const args = { host: 'workstation', limit: 100 };
+  const first = runFleetTool('fleet_sessions', args, snapshot);
+  const last = runFleetTool('fleet_sessions', { ...args, offset: first.next_offset }, snapshot);
+  assert.equal(first.total, 101);
+  assert.equal(first.sessions.length, 100);
+  assert.equal(first.next_offset, 100);
+  assert.equal(last.total, 101);
+  assert.deepEqual(last.sessions.map(p => p.pi_session_id), ['pi-100']);
+  assert.equal(Object.hasOwn(last, 'next_offset'), false);
+  for (const offset of [101, Number.MAX_SAFE_INTEGER]) {
+    const empty = runFleetTool('fleet_sessions', { ...args, offset }, snapshot);
+    assert.equal(empty.total, 101);
+    assert.deepEqual(empty.sessions, []);
+    assert.equal(Object.hasOwn(empty, 'next_offset'), false);
+  }
+});
+
+test('hosts, plans and each Cito list page through their projected rows', () => {
+  const snapshot = { ...sample, hosts: [{ host_id: 'laptop' }, { host_id: 'workstation' }],
+    panels: [panel('one', '/srv/a'), panel('two', '/srv/b')], cito: {
+      actors: [{ id: 'a' }, { id: 'b' }],
+      routes: [{ from: 'c', to: 'b', unread: 0 }, { from: 'a', to: 'b', unread: 1 }, { from: 'b', to: 'a', unread: 1 }],
+      signals: [{ id: 'skipped', unread: false }, { id: 'one', unread: true }, { id: 'two', unread: true }],
+    } };
+  for (const [tool, key, filters] of [
+    ['fleet_hosts', 'hosts', {}], ['fleet_plans', 'plans', {}], ['fleet_cito', 'actors', { view: 'actors' }],
+    ['fleet_cito', 'routes', { view: 'routes', unread_only: true }], ['fleet_cito', 'signals', { view: 'signals', unread_only: true }],
+  ]) {
+    const read = args => runFleetTool(tool, { ...filters, ...args }, snapshot);
+    const first = read({ limit: 1, offset: 0 });
+    const last = read({ limit: 1, offset: first.next_offset });
+    assert.equal(first.total, 2, key);
+    assert.equal(first.next_offset, 1, key);
+    assert.deepEqual([...first[key], ...last[key]], read({})[key], key);
+    assert.equal(Object.hasOwn(last, 'next_offset'), false, key);
+  }
+});
+
+test('MCP preparation rejects invalid requests before a snapshot is supplied', () => {
+  for (const offset of [-1, 1.5, '0', Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => prepareFleetTool('fleet_hosts', { offset }), /offset must be an integer/);
+  }
+  assert.throws(() => prepareFleetTool('fleet_cito', { offset: 0 }), /offset requires a list view/);
+  for (const view of ['actors', 'summary']) {
+    assert.throws(() => prepareFleetTool('fleet_cito', { view, unread_only: true }), /unread_only requires/);
+  }
+  assert.deepEqual(prepareFleetTool('fleet_cito', { limit: 1, unread_only: false })(sample),
+    runFleetTool('fleet_cito', {}, sample));
 });

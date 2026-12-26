@@ -72,10 +72,21 @@ test('MCP fetches only the Hub snapshot, coalesces tool reads, and recovers afte
   }));
   const url = await serve(t, createMcpServer({ hub }));
   const tools = (await (await post(url, rpc('tools/list'))).json()).result.tools;
-  assert.equal(reads, 0);
-  const call = async tool => (await (await post(url, rpc('tools/call', { name: tool.name }))).json()).result;
-  assert.equal((await call(tools[0])).isError, true);
-  for (const result of await Promise.all(tools.map(call))) {
+  const call = async (name, args = {}) =>
+    (await (await post(url, rpc('tools/call', { name, arguments: args }))).json()).result;
+  for (const [name, args, field] of [
+    ['fleet_sessions', { state: 'unsupported' }, /state/i],
+    ['fleet_cito', { view: 'actors', unread_only: true }, /unread_only/i],
+  ]) {
+    const invalid = await call(name, args);
+    assert.equal(invalid.isError, true);
+    assert.match(invalid.content[0].text, field);
+  }
+  assert.equal(reads, 0, 'invalid calls can be corrected without waking the Hub');
+  const unavailable = await call(tools[0].name);
+  assert.equal(unavailable.isError, true);
+  assert.match(unavailable.content[0].text, /snapshot unavailable/);
+  for (const result of await Promise.all(tools.map(tool => call(tool.name)))) {
     assert.ok(!result.isError && result.structuredContent);
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
   }

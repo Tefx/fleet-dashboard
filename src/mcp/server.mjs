@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { fleetTools, runFleetTool } from './tools.mjs';
+import { fleetTools, prepareFleetTool } from './tools.mjs';
 
 const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 const versions = ['2025-11-25', '2025-06-18'];
@@ -78,14 +78,20 @@ async function dispatch(msg, snapshot) {
     case 'tools/call': {
       if (!fleetTools.some(tool => tool.name === params.name)) return rpcError(id, -32602, 'Unknown Fleet tool');
       if (params.arguments !== undefined && !object(params.arguments)) return rpcError(id, -32602, 'Expected an arguments object');
+      let query;
+      try { query = prepareFleetTool(params.name, params.arguments ?? {}); }
+      catch (error) {
+        result = { isError: true, content: textContent(error instanceof TypeError ? error.message : 'Invalid Fleet tool arguments.') };
+        break;
+      }
       let data;
       try { data = await snapshot(); }
       catch { result = { isError: true, content: textContent('Fleet Hub snapshot unavailable. Try again shortly.') }; break; }
       try {
-        const structuredContent = runFleetTool(params.name, params.arguments ?? {}, data);
+        const structuredContent = query(data);
         result = { content: textContent(JSON.stringify(structuredContent)), structuredContent };
-      } catch (error) {
-        result = { isError: true, content: textContent(error instanceof TypeError ? error.message : 'Unable to query this Fleet snapshot.') };
+      } catch {
+        result = { isError: true, content: textContent('Unable to query this Fleet snapshot.') };
       }
       break;
     }

@@ -146,6 +146,10 @@ Run `fleet-mcp` alongside an existing hub to share its snapshot with MCP clients
 | `fleet_plans` | `{"host":"workstation","limit":5}` | Reported plans, active phases and step counts |
 | `fleet_cito` | `{"view":"signals","limit":5}` | Recent signals, or Cito health and unread counts with no arguments |
 
+All lists accept `limit` (1–100, default 20) and a zero-based `offset`. Each response reports the filtered `total`. When more rows are available, pass `next_offset` as the next request's `offset` with the same filters. Pages describe live data. Compare `snapshot.snapshot_rev` across pages when you need results from a single revision.
+
+`fleet_plans` matches any host reporting the plan. The returned `host_id` and progress come from the reporter selected by the dashboard, so filtering by an observing host preserves the same progress. For Cito, choose `actors`, `routes`, or `signals` to list the corresponding rows. The `from` and `to` fields in routes and signals refer to actor IDs. Use `unread_only: true` with routes or signals to filter for unread activity.
+
 For a shared Tailnet deployment, replace the example hostname with the workstation's Tailscale DNS name. Run the MCP process alongside the hub and publish it through Tailscale Serve.
 
 ```sh
