@@ -270,7 +270,7 @@ function snapshotFrame(snapshot) {
 }
 
 /** The caller owns Rex startup/shutdown; close() settles HTTP, SSE and Cito work. */
-export function createHttpServer({ rexCollector, citoCollector, historyQuery, version, webDir = WEB_DIR,
+export function createHttpServer({ rexCollector, citoCollector, historyQuery, eventService, version, webDir = WEB_DIR,
   bind = '127.0.0.1', hosts = [], allowedHosts = [], authToken, maxClients = 16,
   heartbeatMs = 15_000, stallMs = 15_000, citoPollMs = 5_000,
   getNetworkInterfaces = networkInterfaces, now = () => performance.now(), hostRefreshMs = 5_000,
@@ -290,6 +290,7 @@ export function createHttpServer({ rexCollector, citoCollector, historyQuery, ve
   let frame;
   let citoWork;
   let citoWakePending = false;
+  let lastCitoRequest = -Infinity;
   let citoMode;
   let citoTimer;
   let heartbeatTimer;
@@ -346,6 +347,9 @@ export function createHttpServer({ rexCollector, citoCollector, historyQuery, ve
   function refreshCito(trigger) {
     if (!citoCollector || closeWork) return;
     const mode = rexCollector.getHealthMetrics?.()?.collector_mode ?? snapshot.collector_mode ?? 'active';
+    const oneShot = trigger === 'wake' && eventService?.requiresRex && !clients.size;
+    if (eventService?.requiresRex && !clients.size && !oneShot && !citoWakePending) return;
+    if (oneShot && now() - lastCitoRequest < citoPollMs) return;
     const activated = citoMode !== 'active' && mode === 'active';
     citoMode = mode;
     if (mode !== 'active') {
@@ -356,8 +360,9 @@ export function createHttpServer({ rexCollector, citoCollector, historyQuery, ve
       if (activated || trigger === 'wake') citoWakePending = true;
       return;
     }
-    if (!activated && !citoWakePending && trigger !== 'periodic') return;
+    if (!activated && !citoWakePending && trigger !== 'periodic' && !oneShot) return;
     citoWakePending = false;
+    lastCitoRequest = now();
     citoWork = Promise.resolve().then(() => citoCollector.observe())
       .catch(() => ({ hostId: observation?.hostId, db_status: 'degraded' }))
       .then((next) => {
@@ -430,11 +435,13 @@ export function createHttpServer({ rexCollector, citoCollector, historyQuery, ve
     switch (path) {
       case '/health': {
         const body = JSON.stringify({ ok: true, app: 'fleet-hub', pid: process.pid, version,
-          ...rexCollector.getHealthMetrics(), max_clients: maxClients, cito_lifecycle: cito.lifecycle,
+          ...rexCollector.getHealthMetrics(), ...(eventService && { events: eventService.status() }), max_clients: maxClients, cito_lifecycle: cito.lifecycle,
           cito_db_status: cito.db_status, integrations: { ...integrations,
             cito: Boolean(cito.citoAvailable) || integrations.cito } });
         return send(req, res, 200, { ...NO_STORE, 'Content-Type': JSON_TYPE }, body);
       }
+      case '/api/events/stream':
+        return eventService ? eventService.stream(req, res) : send(req, res, 503, NO_STORE);
       case '/api/host-history': {
         const headers = { ...NO_STORE, 'Content-Type': JSON_TYPE };
         if (!historyQuery) return send(req, res, 503, headers, JSON.stringify({ error: 'Host history is not configured.' }));
@@ -491,8 +498,9 @@ export function createHttpServer({ rexCollector, citoCollector, historyQuery, ve
     socket.destroySoon();
   });
   server.once('listening', () => {
-    unsubscribe = rexCollector.subscribe((next) => {
+    unsubscribe = rexCollector.subscribe((next, probe) => {
       snapshot = history.project(next);
+      eventService?.observe(snapshot, probe);
       integrations = observedIntegrations(next.panels);
       publish();
       refreshCito();

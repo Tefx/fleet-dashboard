@@ -1,0 +1,168 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer, get } from 'node:http';
+import { createHmac } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { openEventJournal } from '../src/events/journal.mjs';
+import { createEventDelivery, validateWebhook } from '../src/events/delivery.mjs';
+
+const needsSqlite = { skip: spawnSync('sqlite3', ['-version']).status !== 0 && 'sqlite3 missing' };
+
+async function storage(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'fleet-events-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return join(dir, 'journal.sqlite');
+}
+async function serve(handler) {
+  const server = createServer(handler);
+  await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
+  return { url: 'http://127.0.0.1:' + server.address().port, close: () => new Promise(resolve => {
+    server.close(resolve); server.closeAllConnections();
+  }) };
+}
+async function waitFor(predicate) {
+  for (let i = 0; i < 300; i++) { if (predicate()) return; await sleep(10); }
+  assert.fail('Timed out waiting for event delivery');
+}
+function connect(url, cursor) {
+  return new Promise((ok, fail) => {
+    const req = get(url, { headers: cursor === undefined ? {} : { 'Last-Event-ID': cursor } }, res => {
+      const frames = []; let buffered = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => {
+        buffered += chunk; let split;
+        while ((split = buffered.indexOf('\n\n')) >= 0) { frames.push(buffered.slice(0, split)); buffered = buffered.slice(split + 2); }
+      });
+      res.on('error', () => {});
+      ok({ frames, close: () => req.destroy() });
+    });
+    req.on('error', fail);
+  });
+}
+const event = (type, key) => ({ type, dedupe_key: key, ts_ms: 123, data: { preview: 'Batch ✓' } });
+
+test('journal publishes only committed, deduplicated events and atomically maintains independent source state across restart', needsSqlite, async t => {
+  const db = await storage(t); let now = 100000;
+  let j = await openEventJournal({ db, now: () => now, retentionMs: 500 });
+  const published = []; j.subscribe(() => published.push(j.tail));
+  assert.equal(j.state('cito'), null);
+  await j.commit('cito', 5, [event('cito.human', 's1'), event('cito.human', 's2')]);
+  await j.commit('cito', 5, [event('cito.human', 's1')]);
+  assert.deepEqual(published, [2]);
+  await assert.rejects(j.commit('cito', 8, [event('cito.human', 's3'), { ...event('invalid type'), ts_ms: -1 }]));
+  assert.equal(j.state('cito'), 5);
+  await Promise.all([1, 2, 3].map(() => j.update('rex', previous => previous ? { state: previous } : { state: { on: true }, events: [event('agent.blocked')] })));
+  const { events } = await j.read(0, null);
+  assert.deepEqual(events.map(e => e.type), ['cito.human', 'cito.human', 'agent.blocked']);
+  const last = events.at(-1);
+  await j.close();
+  j = await openEventJournal({ db, now: () => now, retentionMs: 500 }); t.after(() => j.close());
+  assert.equal(j.id(last.event_seq), last.event_id);
+  assert.deepEqual(j.state('rex'), { on: true }); assert.equal(j.state('cito'), 5);
+  now += 501;
+  await j.commit('cito', 8, [event('cito.human', 's3')]);
+  await j.maintain();
+  assert.equal(j.floor, last.event_seq);
+  await assert.rejects(j.read(0, null), { code: 'EVENT_GAP' });
+  assert.deepEqual((await j.read(j.floor, null)).events.map(e => e.type), ['cito.human']);
+});
+
+test('retention preserves pending deliveries and reports a gap when an acknowledged event expires', needsSqlite, async t => {
+  const db = await storage(t); let now = 100000;
+  const j = await openEventJournal({ db, now: () => now, retentionMs: 1000 });
+  t.after(() => j.close());
+  await j.configureWebhooks(['bot']);
+  await j.commit('rex', 1, [event('agent.error')]);
+  now += 1001;
+  await j.maintain();
+  assert.equal(j.floor, 0);
+  assert.equal((await j.read(0)).events.length, 1);
+  await j.acknowledge('bot', 1);
+  const clean = j.maintain();
+  await assert.rejects(j.read(0), { code: 'EVENT_GAP' });
+  await clean;
+  assert.equal(j.floor, 1);
+});
+
+test('event SSE starts at the tail, filters, idles with heartbeats and resumes retained events after server restart', needsSqlite, async t => {
+  const db = await storage(t); let now = 100000;
+  let j, d, host;
+  async function start() {
+    j = await openEventJournal({ db, now: () => now, retentionMs: 1000 });
+    d = await createEventDelivery({ journal: j, heartbeatMs: 30 });
+    host = await serve(d.stream);
+  }
+  async function end() { await d.close(); await host.close(); await j.close(); }
+  await start(); t.after(end);
+  await j.commit('rex', 1, [event('agent.blocked')]);
+  const live = await connect(host.url + '/api/events/stream?types=plan.complete');
+  await waitFor(() => live.frames.some(f => f.startsWith(': heartbeat')));
+  assert.ok(live.frames[0].includes(j.id(1))); assert.equal(live.frames.some(f => f.includes('data:')), false);
+  await j.commit('rex', 1, [event('agent.error')]);
+  await waitFor(() => live.frames.some(f => f.startsWith(': heartbeat') && f.includes(j.id(2))));
+  assert.equal(live.frames.some(f => f.includes('data:')), false);
+  await j.commit('rex', 2, [event('agent.error'), event('plan.complete')]);
+  await waitFor(() => live.frames.some(f => f.includes('event: plan.complete')));
+  assert.equal(live.frames.some(f => f.includes('event: agent.error')), false);
+  const id = j.id(j.tail); live.close();
+  await j.commit('rex', 3, [event('agent.error'), event('host.offline')]);
+  await end(); await start();
+  const replay = await connect(host.url + '/api/events/stream', id);
+  await waitFor(() => replay.frames.some(f => f.includes('event: host.offline')));
+  const records = replay.frames.filter(f => f.includes('data:')).map(f => JSON.parse(f.split('\ndata: ')[1]));
+  assert.deepEqual(records.map(e => e.type), ['agent.error', 'host.offline']);
+  assert.ok(records[1].event_seq > records[0].event_seq); replay.close();
+  now += 1001; await j.maintain();
+  const getStatus = cursor => fetch(host.url, { headers: { 'Last-Event-ID': cursor } });
+  assert.equal((await getStatus('not-a-cursor')).status, 400);
+  const expired = await getStatus(id); assert.equal(expired.status, 410);
+  assert.equal((await expired.json()).oldest_cursor, j.id(j.floor));
+  assert.equal((await getStatus('999999999')).status, 410);
+});
+
+test('webhook starts at tail, signs exact bytes, retries across restart and persists successes and terminal failures', needsSqlite, async t => {
+  const db = await storage(t);
+  const calls = [];
+  const receiver = await serve(async (req, res) => {
+    let body = ''; for await (const chunk of req) body += chunk;
+    calls.push({ json: JSON.parse(body), body, key: req.headers['idempotency-key'], sig: req.headers['x-test-signature'] });
+    res.writeHead(calls.length === 1 ? 503 : calls.length === 2 ? 200 : 400).end();
+  });
+  t.after(() => receiver.close());
+  const hook = { id: 'on-call', url: receiver.url + '/bot', secret: 'shared-example', signatureHeader: 'X-Test-Signature', types: ['agent.error'] };
+  let j = await openEventJournal({ db });
+  await j.commit('rex', 1, [event('agent.error')]);
+  let d = await createEventDelivery({ journal: j, webhooks: [hook], retryMs: 300 });
+  t.after(async () => { await d.close(); await j.close(); });
+  assert.equal(d.status().webhooks[0].cursor, 1);
+  await j.commit('rex', 2, [event('plan.complete')]);
+  await waitFor(() => d.status().webhooks[0].cursor === 2);
+  assert.equal(calls.length, 0);
+  await j.commit('rex', 3, [event('agent.error', 'new')]);
+  await waitFor(() => d.status().webhooks[0].attempts === 1);
+  await d.close(); await j.close(); j = await openEventJournal({ db });
+  d = await createEventDelivery({ journal: j, webhooks: [hook], retryMs: 300 });
+  await waitFor(() => d.status().webhooks[0].cursor === 3);
+  assert.equal(calls.length, 2); assert.equal(calls[0].key, calls[1].key);
+  for (const call of calls) {
+    assert.equal(call.key, j.id(call.json.event_seq));
+    const [, stamp, signature] = /^t=(\d+),v1=([a-f0-9]+)$/.exec(call.sig);
+    assert.equal(signature, createHmac('sha256', hook.secret).update(stamp + '.' + call.body).digest('hex'));
+  }
+  await j.commit('rex', 4, [event('agent.error', 'permanent')]);
+  await waitFor(() => d.status().webhooks[0].cursor === 4);
+  assert.equal(calls.length, 3); assert.equal(d.status().webhooks[0].last_failure, 'HTTP 400');
+  await d.close(); await j.close(); j = await openEventJournal({ db });
+  d = await createEventDelivery({ journal: j, webhooks: [hook] });
+  await sleep(50); assert.equal(calls.length, 3); assert.equal(d.status().webhooks[0].failures, 1);
+});
+
+test('webhooks reject conflicting signature headers, non-HTTP schemes and malformed filters', () => {
+  for (const opts of [{ signatureHeader: 'Content-Length' }, { signatureHeader: 'bad\nheader' }, { url: 'file:///tmp/test' }, { types: ['x\ny'] }]) {
+    assert.throws(() => validateWebhook({ id: 'test', url: 'http://localhost/', secret: 'key', ...opts }));
+  }
+});

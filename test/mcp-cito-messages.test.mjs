@@ -57,7 +57,9 @@ test('retained Hub index uses stable sequence pages and permits incremental poll
   const { sql, read } = await fixture(t);
   const window = 30 * 60_000;
   sql(insert('expired', 'old', now - window) + insert('first', 'first', now - window + 1) +
-    insert('agent', 'not a Human recipient', now - 1, 'pi-9') + insert('latest', 'latest'));
+    insert('agent', 'not a Human recipient', now - 1, 'pi-9') + insert('latest', 'latest', now, 'alice', {
+      from: { title: 'Build coordinator', listener_id: 'builder', user: 'alice' },
+    }));
   const query = { view: 'list', since_ts: now - window, to_kind: 'human', limit: 1 };
   const first = await read(query);
   assert.equal(first.retention_ms, window);
@@ -65,9 +67,11 @@ test('retained Hub index uses stable sequence pages and permits incremental poll
   assert.equal(first.high_water_seq, 4);
   assert.equal(first.messages[0].cito_signal_id, 'latest');
   assert.equal(first.messages[0].to_kind, 'human');
+  assert.equal(first.messages[0].from_label, 'Build coordinator');
   sql(insert('later', 'later'));
   const second = await read({ ...query, cursor: first.next_cursor });
   assert.equal(second.high_water_seq, 4);
+  assert.equal(second.messages[0].from_label, 'builder');
   assert.deepEqual(second.messages.map(m => m.cito_signal_id), ['first']);
   assert.equal(second.next_cursor, null);
   await assert.rejects(read({ ...query, to: 'pi-9', cursor: first.next_cursor }), /cursor/);

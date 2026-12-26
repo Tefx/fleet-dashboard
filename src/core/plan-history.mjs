@@ -64,7 +64,7 @@ export function phaseHorizon(plan) {
   };
 }
 
-function phases(plan) {
+export function reportedPhases(plan) {
   const known = new Map();
   for (const phase of [...rows(plan.phases), ...rows(plan.parallel), ...rows(plan.pipeline), plan.active]) {
     if (phase?.id && phase.status) known.set(phase.id, phase);
@@ -119,7 +119,7 @@ export function createPlanHistory() {
       if (!session || panel.stale || !panel.panel_key || unavailable.has(panel.host_id)) continue;
       const id = JSON.stringify([key, panel.panel_key, session, panel.meta?.sid]);
       const previous = prior.get(id);
-      const known = phases(plan);
+      const known = reportedPhases(plan);
       current.set(id, known);
       if (!previous || now <= last) continue;
       for (const [phaseId, next] of known) {

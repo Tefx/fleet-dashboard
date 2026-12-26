@@ -100,6 +100,8 @@ function statement(args, cursor, now) {
     SELECT s.seq, ${nativeId} AS cito_signal_id, s.created_ms AS ts,
            substr(s.subject, 13) AS recipient, ${kind} AS recipient_kind,
            json_extract(${signal}, '$.from.listener_id') AS sender,
+           substr(coalesce(nullif(trim(json_extract(${signal}, '$.from.title')), ''),
+             nullif(trim(json_extract(${signal}, '$.from.listener_id')), ''), json_extract(${signal}, '$.from.user')), 1, 256) AS sender_label,
            json_extract(${signal}, '$.from.host_name') AS from_host,
            json_extract(${signal}, '$.message') AS body
     FROM hub_signals s LEFT JOIN hub_kv k ON k.key = substr(s.subject, 13)
@@ -112,7 +114,8 @@ function statement(args, cursor, now) {
 
 function identity(row) {
   return { seq: row.seq, cito_signal_id: row.cito_signal_id, ts: row.ts,
-    from: row.sender, from_host: row.from_host, to: row.recipient, to_kind: row.recipient_kind };
+    from: row.sender, from_label: row.sender_label ? clipUtf8(scrubMessage(row.sender_label), 512) : null,
+    from_host: row.from_host, to: row.recipient, to_kind: row.recipient_kind };
 }
 
 function listMessages(args, rows, info) {

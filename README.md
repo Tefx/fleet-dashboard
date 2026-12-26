@@ -205,7 +205,7 @@ Signal rows carry `text_truncated`. A value of `true` means Fleet shortened the 
 
 In `view: "signals"`, `signal_window` reports `capacity`, the oldest and newest known visible timestamps (`oldest_ts`, `newest_ts`, inclusive Unix milliseconds), and `undated_count`. The window and `signal_count` describe the visible feed before filters and pagination. `total` describes matching rows. Time bounds may be null. A polling interval can contain signals which never appeared in the returned preview window.
 
-For periodic summaries, compose the live tools and request host history over a fixed window when evaluating trends. Consumers own thresholds, cooldowns and deduplication. For live dashboard changes a client can subscribe to `GET /api/stream` and reconcile against the current snapshot after reconnecting. Use an addressed Cito listener or an authorized Cito subscription when a message requires delivery.
+For periodic summaries, compose the live tools and query host history over a fixed window. For high-priority changes, a monitoring assistant can subscribe to the Hub event stream or receive signed webhooks. Both transports share the same event ID. See [unattended events](#unattended-events).
 
 To expose retained reports to all clients of this MCP server, set `--cito-messages-config <file>` or `FLEET_CITO_MESSAGES_CONFIG` to a JSON file on the Hub host. Name each trusted Cito Hub exactly as configured and give the absolute path to its running Hub database. The optional `sqliteBin` selects an executable when `sqlite3` is outside the service PATH.
 
@@ -229,6 +229,50 @@ Register the Streamable HTTP endpoint in each client that needs it.
 pi mcp add fleet --url https://workstation.example.ts.net:4791/mcp
 codex mcp add fleet --url https://workstation.example.ts.net:4791/mcp
 ```
+
+## Unattended events
+
+Add an `events` object to the Hub JSON config to record transitions while the dashboard is closed. The Hub owns the journal and shares its existing Rex inventory and event subscriptions with viewers. Thermal alerts read the recorder archive at its normal sampling interval. Personal Human messages come from the explicitly configured Hub database with a read-only cursor (default poll every two seconds). The first observation establishes a baseline. Following a restart the Hub resumes from durable source checkpoints. Rex can report only states it actually observes.
+
+```json
+{
+  "events": {
+    "db": "/home/alice/.local/share/fleet-hub/events/events.sqlite",
+    "retentionDays": 7,
+    "cito": { "hub": "Personal", "db": "/home/alice/.cito/personal-hub/hub.sqlite" },
+    "thermal": { "highC": 85, "recoverC": 80, "durationMs": 180000 },
+    "unreachable": { "durationMs": 30000 },
+    "webhooks": [{
+      "id": "oncall",
+      "url": "https://alerts.example.com/fleet",
+      "types": ["agent.blocked", "agent.error", "cito.human_message"],
+      "secretEnv": "FLEET_ONCALL_SECRET",
+      "signatureHeader": "X-Fleet-Signature"
+    }]
+  }
+}
+```
+
+Configure the existing top-level `history` reader for temperature events. `events.types` can select any subset of the following events. The default enables Rex events and all configured Cito and temperature sources. Each webhook can narrow the selection.
+
+| Events | Trigger and payload |
+| --- | --- |
+| `cito.human_message` | New Personal signal addressed to a registered Human. Includes native sequence, signal ID, sender and short preview. |
+| `agent.blocked`, `agent.error` | An observed session enters the state. Includes host, panel key, callsign, project and available status summary. |
+| `plan.phase_completed`, `plan.completed` | A phase finishes, the completed-phase count increases, or the overall plan changes to complete. Includes the project and phase identity when available. |
+| `host.unreachable`, `host.reachable` | Repeated failed Rex endpoint checks spanning 30 seconds, followed by a successful observation. |
+| `host.high_temperature`, `host.temperature_recovered` | Valid CPU readings at or above 85 °C span three minutes, then a reading reaches 80 °C or lower. Gaps break pending alerts. |
+
+**SSE.** Connect to the Hub port using `GET /api/events/stream`. A new connection starts at the current tail and receives an initial cursor. The stream sends an event only on a matching transition, plus a heartbeat comment every 15 seconds. Save the last processed SSE ID unchanged. Send it back in `Last-Event-ID` to resume strictly after that event, including across Hub restarts. Multiple types can be comma-separated in `?types=`. Event subscribers have their own connection budget and never count as dashboard viewers.
+
+```sh
+curl -N 'http://workstation:4790/api/events/stream?types=agent.blocked,agent.error'
+curl -N -H "Last-Event-ID: $LAST_PROCESSED_ID" http://workstation:4790/api/events/stream
+```
+
+IDs contain a journal UUID and increasing sequence. Each JSON body has `event_id`, `event_seq`, `type`, `ts_ms` and `data`. A cursor outside the retained range, ahead of the tail, or belonging to another journal returns HTTP 410 with `oldest_cursor` and `latest_cursor`. Resume from the oldest cursor for all retained events, or reconcile current state and use the latest cursor.
+
+**Webhook.** Each configured destination starts at the tail on first registration. A successful 2xx response advances its persistent cursor. Network errors, HTTP 408, 429 and 5xx receive up to eight total attempts with backoff. Delivery is at least once during retries: receivers should store the `Idempotency-Key` (the event ID) before acknowledging. With `secretEnv` configured, verify the signature header `t=<unix_seconds>,v1=<hex>` as HMAC-SHA256 over the UTF-8 bytes of the decimal timestamp, a period and the raw request body. The same event can acquire a new signature timestamp on retry. `/health` reports event source health, the latest sequence, subscriptions and delivery failures by destination ID.
 
 ## TV, kiosk, and Tailnet access
 

@@ -115,7 +115,7 @@ function sessionText(value) {
   return nativeWake || listenerWake ? 'Cito notification' : value;
 }
 
-function sessionStatus(panel) {
+export function sessionStatus(panel) {
   if (panel.display_state !== 'blocked' && panel.display_state !== 'error') return {};
   const message = typeof panel.message === 'string' ? sessionText(panel.message).trim() : '';
   if (!message) return {};

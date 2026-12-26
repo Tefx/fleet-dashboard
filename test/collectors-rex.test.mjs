@@ -1437,3 +1437,18 @@ test('Rex maps remote wall-clock samples across sleep and skew without duplicati
   assert.equal(idle.eco, true);
   assert.equal(idle.history.at(-1), null);
 });
+
+test('background monitoring keeps Rex active with zero display clients and identifies completed host probes', async t => {
+  const mock = await mockRex(t);
+  const collector = mock.make({ monitorRex: true, probeReachability: true, idleMs: 100, pollMs: 150 });
+  const probes = [];
+  collector.subscribe((_, probe) => { if (probe) probes.push(probe); });
+  await collector.start();
+  await until(() => probes.length >= 2);
+  assert.ok(probes.every(p => p.host_id === 'local' && p.reachable && Number.isSafeInteger(p.observed_at_ms)));
+  assert.equal(collector.getHealthMetrics().collector_mode, 'active');
+  assert.equal(collector.getHealthMetrics().connected_clients, 0);
+  await mock.set({ invalid: true });
+  await collector.refresh();
+  assert.equal(probes.at(-1).reachable, null);
+});

@@ -1011,3 +1011,20 @@ test('archive query is a protected read that leaves idle collection asleep', asy
   assert.doesNotMatch(offline.body, /Internal storage path/);
   assert.equal(model.wakes.length, 0);
 });
+
+test('event clients use the same access checks without acquiring a dashboard viewer or waking its snapshot', async t => {
+  const src = source({});
+  const called = [];
+  const eventService = { status: () => ({ ready: true }), observe() {},
+    stream(req, res) { called.push(req.method); res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(); } };
+  const { call } = await fixture(t, src, { eventService, authToken: 'exampleread' });
+  const headers = { Authorization: 'Bearer exampleread' };
+  assert.equal((await call('/api/events/stream')).status, 401);
+  assert.equal((await call('/api/events/stream', { method: 'POST', headers })).status, 405);
+  assert.equal((await call('/api/events/stream', { headers })).status, 200);
+  assert.equal((await call('/api/events/stream', { method: 'HEAD', headers })).status, 200);
+  assert.equal(JSON.parse((await call('/health', { headers })).body).events.ready, true);
+  assert.deepEqual(called, ['GET', 'HEAD']);
+  assert.deepEqual(src.wakes, []);
+  assert.deepEqual(src.changes, []);
+});

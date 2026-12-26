@@ -15,6 +15,7 @@ import { parseArgs, promisify } from 'node:util';
 import { createCitoCollector } from '../src/collectors/cito-collector.mjs';
 import { isCitoHubName } from '../src/core/cito-model.mjs';
 import { createRexCollector, parseHostsSpec } from '../src/collectors/rex-collector.mjs';
+import { createEventService } from '../src/events/service.mjs';
 import { createHistoryReader } from '../src/history/store.mjs';
 import { createHttpServer } from '../src/server/http-server.mjs';
 
@@ -62,6 +63,7 @@ export async function loadConfig(args) {
   config.maxClients = integer(config.maxClients, '--max-clients', 64);
   if (Object.hasOwn(config, 'citoPort')) config.citoPort = integer(config.citoPort, '--cito-port', 65_535);
   if (Object.hasOwn(fromFile, 'history')) config.history = fromFile.history;
+  if (Object.hasOwn(fromFile, 'events')) config.events = fromFile.events;
   config.hosts = parseHostsSpec(config.hosts);
   const allowed = typeof config.allowedHosts === 'string' ? config.allowedHosts.split(',') :
     Object.hasOwn(config, 'allowedHosts') ? config.allowedHosts : [];
@@ -386,10 +388,13 @@ export async function main(args = process.argv.slice(2)) {
   // CITO_CONFIG_PATH so the health probe and directory lookup use the same config.
   const envPort = process.env.CITO_DAEMON_PORT;
   const citoPort = config.citoPort ?? (envPort == null ? undefined : integer(envPort.trim(), 'CITO_DAEMON_PORT', 65_535));
-  const rexCollector = createRexCollector(config);
   const citoCollector = createCitoCollector({ ...config, citoPort, citoHostId: config.citoHost });
   const historyQuery = config.history === undefined ? undefined : createHistoryReader(config.history);
-  const { server, close } = createHttpServer({ ...config, rexCollector, citoCollector, historyQuery, version });
+  const eventService = createEventService(config.events, { historyQuery, hosts: config.hosts,
+    intervalMs: config.history?.intervalMs, maxClients: config.maxClients });
+  const rexCollector = createRexCollector({ ...config, monitorRex: eventService?.requiresRex,
+    probeReachability: eventService?.requiresReachability });
+  const { server, close } = createHttpServer({ ...config, rexCollector, citoCollector, historyQuery, eventService, version });
   const shutdown = new AbortController();
   const stop = () => shutdown.abort();
   const stopped = new Promise((resolve) => shutdown.signal.addEventListener('abort', resolve, { once: true }));
@@ -397,6 +402,7 @@ export async function main(args = process.argv.slice(2)) {
   process.on('SIGTERM', stop);
   try {
     await listenWithHandover(server, config, { signal: shutdown.signal });
+    if (!shutdown.signal.aborted) await eventService?.start();
     if (!shutdown.signal.aborted) {
       const start = rexCollector.start();
       await Promise.race([stopped, start.then(() => stopped)]);
@@ -404,7 +410,7 @@ export async function main(args = process.argv.slice(2)) {
   } catch (error) {
     if (!shutdown.signal.aborted) throw error;
   } finally {
-    try { await Promise.all([close(), rexCollector.stop()]); }
+    try { await Promise.all([close(), rexCollector.stop(), eventService?.close()]); }
     finally {
       process.off('SIGINT', stop);
       process.off('SIGTERM', stop);

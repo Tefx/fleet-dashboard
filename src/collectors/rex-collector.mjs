@@ -600,7 +600,7 @@ export async function discoverRexServers({ rexBin = 'rex', timeoutMs = 4_000 } =
 /** Data-only Rex collector. Snapshots are read-only by convention; stop waits for child reaping. */
 export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', env = process.env,
   clock = () => performance.timeOrigin + performance.now(), wallClock = Date.now,
-  hostSysSampler,
+  hostSysSampler, monitorRex = false, probeReachability = false,
   pollMs = 5_000, idleMs = 30_000, wakeMs = 2_500, focusMs = 100, statusMs = 220,
   hardKillMs = 5_000,
 } = {}) {
@@ -623,6 +623,8 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
   }
   let mode = 'stopped';
   let clients = 0;
+  let displayUntil = -Infinity;
+  let displayRefresh;
   let generation = null;
   let drain = Promise.resolve();
   let activation = null;
@@ -635,7 +637,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     hosts: entries.map(({ host_id }) => ({ host_id, reachable: false, complete_inventory: false })) });
   snapshot.shells = [];
 
-  function publish() {
+  function publish(probe) {
     const now = clock();
     rexAvailable = entries.some((host) => host.cliAvailable === true);
     snapshot = normalizeFleetSnapshot({ seq: snapshot.seq + 1, generated_at_ms: now,
@@ -647,7 +649,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     });
     snapshot.shells = entries.flatMap(({ shells }) => shells ?? []);
     for (const listener of subscribers) {
-      try { listener(snapshot); } catch { /* A viewer cannot break collection. */ }
+      try { listener(snapshot, probe); } catch { /* A viewer cannot break collection. */ }
     }
   }
 
@@ -711,6 +713,13 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     if (host.sys && !host.sys.eco && !host.eco) host.history.push(host.sys, now);
   }
 
+  // A failing inventory script can still be served by a healthy Rex endpoint.
+  async function verifyEndpoint(host, signal) {
+    const result = await launch(rexBin, [...host.args, '--timeout', '2s', 'api', 'call', 'session.list', '{}'],
+      childEnv, { signal, termMs: 2200, killMs: 2500, onData() {} });
+    return result.error || signal.aborted ? null : result.code === 0;
+  }
+
   function poll(host, signal) {
     if (signal.aborted) return;
     if (host.poll) return host.poll;
@@ -719,7 +728,9 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     host.queued = false;
     let bytes = 0;
     const chunks = [];
-    const script = host.endpoint === 'local' ? COLLECT_LUA : REMOTE_COLLECT_LUA;
+    // The recorder already acquires temperatures for unattended monitoring.
+    const sampleDisplay = !monitorRex || clients > 0 || clock() < displayUntil;
+    const script = !sampleDisplay || host.endpoint === 'local' ? COLLECT_LUA : REMOTE_COLLECT_LUA;
     host.poll = launch(rexBin, [...host.args, '--timeout', '4s', 'do', '--json', '-e', script], childEnv, {
       signal, termMs: hardKillMs - Math.min(500, hardKillMs / 2), killMs: hardKillMs,
       onData(chunk, stop) {
@@ -736,12 +747,17 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
         try { next = reconcile(host, JSON.parse(Buffer.concat(chunks).toString('utf8')), wallMs, retainStale); }
         catch { /* Invalid or truncated output is not an empty inventory. */ }
       }
+      let reachable = next ? true : null;
+      if (probeReachability && !next && code !== 0 && !error && bytes <= MAX_OUTPUT_BYTES) {
+        reachable = await verifyEndpoint(host, signal);
+        if (signal.aborted) return;
+      }
       const now = clock();
       const producers = next ? [...next.panels.values()].filter((p) => !p.stale) : [];
       const explicitEco = next?.complete === true && producers.length > 0 && producers.every((p) => p.meta?.sys?.eco === true);
       let localSys = null;
       const { sampler } = host;
-      if (next && sampler) {
+      if (sampleDisplay && next && sampler) {
         host.samplingLocal = true;
         try {
           if (explicitEco) {
@@ -787,8 +803,9 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
         host.actionSys = { ...sample, ts: now - Math.max(0, wallMs - sample.ts) };
       }
       const independentSys = sample && host.actionSys;
-      updateHistory(host, now, wallMs, producers, explicitEco, localSys, independentSys);
-      publish();
+      if (sampleDisplay) updateHistory(host, now, wallMs, producers, explicitEco, localSys, independentSys);
+      else { host.sys = null; host.eco = false; }
+      publish({ host_id: host.host_id, reachable, observed_at_ms: Math.trunc(wallClock()) });
     }).finally(() => {
       host.poll = null;
       if (host.queued) poll(host, signal);
@@ -855,7 +872,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
 
   function armIdle() {
     clearTimeout(idle);
-    if (mode === 'active' && clients === 0) idle = setTimeout(() => deactivate('idle_sleep'), idleMs);
+    if (!monitorRex && mode === 'active' && clients === 0) idle = setTimeout(() => deactivate('idle_sleep'), idleMs);
   }
 
   function activate() {
@@ -899,6 +916,23 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
   /** Concurrent callers share the first caller's deadline; timing out does not abort collection. */
   function wake(timeoutMs = wakeMs) {
     if (mode === 'stopped') return Promise.resolve(snapshot);
+    if (monitorRex) {
+      const cold = clock() >= displayUntil;
+      displayUntil = clock() + idleMs;
+      if (cold && !displayRefresh && mode === 'active') {
+        const { signal } = generation;
+        // In-flight monitor polls omit display sensors. Share one fresh read among viewers.
+        displayRefresh = Promise.all(entries.map(async host => {
+          await host.poll;
+          if (!signal.aborted) await poll(host, signal);
+        })).finally(() => { displayRefresh = undefined; });
+      }
+      if (displayRefresh) return new Promise(resolve => {
+        const timer = setTimeout(() => resolve(snapshot), timeoutMs);
+        const finish = () => { clearTimeout(timer); resolve(snapshot); };
+        displayRefresh.then(finish, finish);
+      });
+    }
     if (mode === 'idle_sleep') activate();
     else armIdle();
     if (!activation) return Promise.resolve(snapshot);
@@ -920,6 +954,7 @@ export function createRexCollector({ hosts = parseHostsSpec(), rexBin = 'rex', e
     if (!Number.isSafeInteger(count) || count < 0) throw new TypeError('Invalid connected client count');
     if (count === clients) return;
     clients = count;
+    if (monitorRex && count === 0) displayUntil = clock() + idleMs;
     if (count > 0 && mode === 'idle_sleep') activate();
     else armIdle();
   }
