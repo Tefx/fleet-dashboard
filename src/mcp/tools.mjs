@@ -18,13 +18,16 @@ function tool(name, description, properties) {
 
 export const fleetTools = [
   tool('fleet_hosts', 'Read reported temperatures in Celsius, measured fan RPM, and current load. Missing sensor keys indicate unavailable readings.', { host, limit, offset }),
-  tool('fleet_sessions', 'List Pi panels and their current display state, session IDs and project. One Rex session may contain several Pi panels.', {
+  tool('fleet_sessions', 'List Pi panels and their current display state, session IDs and project. Blocked and error panels include status_summary when Pi reports a message. One Rex session may contain several Pi panels.', {
     host, session: textFilter('Exact Pi session ID, Rex session ID, or panel key.'), state, project, limit, offset,
   }),
   tool('fleet_plans', 'Read Vectl plan progress grouped by project checkout, including active and concurrent phase counts. The host filter matches any reporting host. Each result identifies the selected reporter in host_id.', { host, project, limit, offset }),
   tool('fleet_cito', 'Read the Fleet Cito observation, including unread counts, visible topology or recent signal previews. All reads leave signals untouched.', {
     view: { type: 'string', enum: ['summary', 'actors', 'routes', 'signals'], default: 'summary' },
     unread_only: { type: 'boolean', description: 'Set to true for routes or signals with unread activity.' },
+    to: { type: 'string', minLength: 1, description: 'Signals only. Exact recipient actor ID from the actors view.' },
+    since_ts: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER,
+      description: 'Signals only. Include visible signals with a known timestamp at or after this Unix time in milliseconds.' },
     limit: { ...limit, description: 'Maximum number of list rows. Ignored by the summary view.' },
     offset: { ...offset, description: offset.description + ' Only valid for actors, routes and signals.' },
   }),
@@ -75,6 +78,14 @@ function piSessionId(panel) {
   return panel.meta?.sid_truncated ? null : panel.meta?.sid ?? null;
 }
 
+function sessionStatus(panel) {
+  if (panel.display_state !== 'blocked' && panel.display_state !== 'error') return {};
+  const message = typeof panel.message === 'string' ? panel.message.trim() : '';
+  if (!message) return {};
+  const chars = Array.from(message);
+  return { status_summary: chars.length <= 200 ? message : chars.slice(0, 199).join('') + '…' };
+}
+
 function sessions(snapshot, args) {
   const rows = snapshot.panels.filter(p =>
     (!args.host || p.host_id === args.host) &&
@@ -85,6 +96,7 @@ function sessions(snapshot, args) {
     ...pick(p, ['host_id', 'panel_key', 'callsign', 'repo_name', 'title', 'effective_state', 'age_sec', 'stale']),
     pi_session_id: piSessionId(p), rex_session_id: p.session_id ?? null,
     state: p.display_state, project: p.plan?.project ?? null,
+    ...sessionStatus(p),
     ...pick(p.meta, ['persona', 'blocked_kind']),
   }));
 }
@@ -114,9 +126,15 @@ function cito(snapshot, args) {
     unread_count: data.unread_count ?? null, actor_count: actors.length, route_count: routes.length, signal_count: signals.length };
   if (view === 'summary') return summary;
   if (view === 'actors') return { ...summary, ...list(view, actors, args, a => pick(a, ['id', 'label', 'kind', 'hub', 'rail', 'panel_key'])) };
-  if (view === 'signals') return { ...summary, ...list(view, signals.filter(s => !unread_only || s.unread), args,
-    s => ({ ...pick(s, ['id', 'hub', 'from_label', 'to_label', 'direction', 'ts', 'source', 'unread', 'acknowledged', 'text']),
-      from: s.fromActor ?? null, to: s.toActor ?? null })) };
+  if (view === 'signals') {
+    const rows = signals.filter(s => (!unread_only || s.unread) &&
+      (args.to === undefined || s.toActor === args.to) &&
+      (args.since_ts === undefined || (Number.isFinite(s.ts) && s.ts >= args.since_ts)));
+    return { ...summary, ...list(view, rows, args, s => ({
+      ...pick(s, ['id', 'hub', 'from_label', 'to_label', 'direction', 'ts', 'source', 'unread', 'acknowledged', 'text']),
+      from: s.fromActor ?? null, to: s.toActor ?? null,
+    })) };
+  }
   const labels = new Map(actors.map(a => [a.id, a.label]));
   return { ...summary, ...list(view, routes.filter(r => !unread_only || r.unread > 0), args, r => ({
     ...pick(r, ['from', 'to', 'unread', 'bidirectional', 'recent']),
@@ -133,6 +151,9 @@ export function prepareFleetTool(name, args = {}) {
   if (name === 'fleet_cito') {
     const view = args.view ?? 'summary';
     if (args.unread_only && view !== 'routes' && view !== 'signals') throw new TypeError('unread_only requires view routes or signals');
+    if (view !== 'signals' && (args.to !== undefined || args.since_ts !== undefined)) {
+      throw new TypeError('to and since_ts are only available with view signals');
+    }
     if (view === 'summary' && args.offset !== undefined) throw new TypeError('offset requires a list view: actors, routes or signals');
   }
   const options = { limit: limit.default, offset: 0, ...args };

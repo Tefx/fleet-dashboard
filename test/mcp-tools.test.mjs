@@ -52,6 +52,21 @@ test('a truncated Pi session ID cannot identify a panel', () => {
   assert.equal(read(p.session_id).sessions[0].panel_key, p.panel_key);
 });
 
+test('MCP reports the bounded Pi status message only for blocked and error panels', () => {
+  const message = '🔎'.repeat(201);
+  const panels = [
+    { display_state: 'blocked', message: '  Approve deployment?  ', meta: { blocked_kind: 'permission' } },
+    { display_state: 'error', message },
+    { display_state: 'blocked', message: '  ', meta: { last: 'Older successful run' } },
+    { display_state: 'working', message: 'Working' },
+  ];
+  const rows = runFleetTool('fleet_sessions', {}, { ...sample, panels }).sessions;
+  assert.equal(rows[0].status_summary, 'Approve deployment?');
+  assert.equal(rows[0].blocked_kind, 'permission');
+  assert.equal(rows[1].status_summary, '🔎'.repeat(199) + '…');
+  assert.ok(rows.slice(2).every(row => !Object.hasOwn(row, 'status_summary')));
+});
+
 test('MCP plans reuse dashboard ownership and distinguish checkouts with the same title and repository name', () => {
   const owner = panel('lead', '/srv/a/app', 'vectl-orchestrator');
   const peer = panel('worker', '/srv/a/app'), unrelated = panel('other', '/srv/b/app');
@@ -134,6 +149,26 @@ test('all four MCP tools declare read-only hints and enforce their argument sche
   assert.throws(() => runFleetTool('constructor', {}, sample), TypeError);
 });
 
+test('Cito signal filters use canonical recipients and inclusive timestamps before pagination', () => {
+  const human = '["human"]';
+  const signal = (id, ts, toActor, unread = true) => ({ id, ts, toActor, to_label: '@Human', unread });
+  const signals = [signal('other-recipient', 40, 'peer'), signal('unknown-recipient', 35, null),
+    signal('later', 30, human, false), signal('boundary-a', 20, human), signal('boundary-b', 20, human),
+    signal('older', 10, human), signal('unknown-time', null, human)];
+  const read = args => runFleetTool('fleet_cito', { view: 'signals', ...args }, { ...sample, cito: { signals } });
+  const ids = args => read(args).signals.map(s => s.id);
+  assert.deepEqual(ids({ to: '@Human' }), []);
+  assert.deepEqual(ids({ to: human }), ['later', 'boundary-a', 'boundary-b', 'older', 'unknown-time']);
+  assert.equal(read({ since_ts: 0 }).total, signals.length - 1);
+  const filters = { to: human, since_ts: 20, unread_only: true, limit: 1 };
+  const first = read(filters);
+  assert.equal(first.signal_count, signals.length);
+  assert.equal(first.total, 2);
+  assert.equal(first.next_offset, 1);
+  assert.equal(first.signals[0].id, 'boundary-a');
+  assert.deepEqual(ids({ ...filters, offset: first.next_offset }), ['boundary-b']);
+});
+
 test('MCP list pages cover every filtered row, including rows beyond the maximum page size', () => {
   const panels = Array.from({ length: 101 }, (_, i) => panel(String(i), '/src/app'));
   const otherHost = { ...panel('excluded', '/src/app'), host_id: 'laptop' };
@@ -181,6 +216,13 @@ test('MCP preparation rejects invalid requests before a snapshot is supplied', (
     assert.throws(() => prepareFleetTool('fleet_hosts', { offset }), /offset must be an integer/);
   }
   assert.throws(() => prepareFleetTool('fleet_cito', { offset: 0 }), /offset requires a list view/);
+  for (const args of [{ to: 'actor' }, { view: 'routes', to: 'actor' }, { view: 'actors', since_ts: 0 }]) {
+    assert.throws(() => prepareFleetTool('fleet_cito', args), /view signals/);
+  }
+  assert.throws(() => prepareFleetTool('fleet_cito', { view: 'signals', to: ' ' }), /Invalid string for to/);
+  for (const since_ts of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1000']) {
+    assert.throws(() => prepareFleetTool('fleet_cito', { view: 'signals', since_ts }), /since_ts must be an integer/);
+  }
   for (const view of ['actors', 'summary']) {
     assert.throws(() => prepareFleetTool('fleet_cito', { view, unread_only: true }), /unread_only requires/);
   }

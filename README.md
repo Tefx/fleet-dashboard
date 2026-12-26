@@ -142,13 +142,15 @@ Run `fleet-mcp` alongside an existing hub to share its snapshot with MCP clients
 | Tool | Example arguments | Result |
 | --- | --- | --- |
 | `fleet_hosts` | `{"host":"workstation"}` | Reachability, load, and available temperatures and fan speed |
-| `fleet_sessions` | `{"state":"blocked","limit":5}` | Matching Pi sessions and their current state |
+| `fleet_sessions` | `{"state":"blocked","limit":5}` | Matching Pi sessions, with a short `status_summary` when Pi reports a blocked or error message |
 | `fleet_plans` | `{"host":"workstation","limit":5}` | Reported plans, active phases and step counts |
 | `fleet_cito` | `{"view":"signals","limit":5}` | Recent signals, or Cito health and unread counts with no arguments |
 
 All lists accept `limit` (1–100, default 20) and a zero-based `offset`. Each response reports the filtered `total`. When more rows are available, pass `next_offset` as the next request's `offset` with the same filters. Pages describe live data. Compare `snapshot.snapshot_rev` across pages when you need results from a single revision.
 
-`fleet_plans` matches any host reporting the plan. The returned `host_id` and progress come from the reporter selected by the dashboard, so filtering by an observing host preserves the same progress. For Cito, choose `actors`, `routes`, or `signals` to list the corresponding rows. The `from` and `to` fields in routes and signals refer to actor IDs. Use `unread_only: true` with routes or signals to filter for unread activity.
+`fleet_plans` matches any host reporting the plan. The returned `host_id` and progress come from the reporter selected by the dashboard, so filtering by an observing host preserves the same progress. The Pi extension includes up to 120 Unicode code points of the active phase name as space permits after fitting the progress and step data.
+
+For Cito, choose `actors`, `routes`, or `signals` to list the corresponding rows. The `from` and `to` fields in routes and signals refer to actor IDs. Use `unread_only: true` with routes or signals to filter for unread activity. In the signals view, pass an actor's exact `id` as `to` to select its incoming messages. For the human recipient, find the actor with `kind: "human"`. Pass `since_ts` to include signals timestamped at or after that Unix time in milliseconds. Both filters apply before pagination, within the latest 30 visible signals. Pollers can repeat the boundary timestamp and deduplicate known signal IDs.
 
 For a shared Tailnet deployment, replace the example hostname with the workstation's Tailscale DNS name. Run the MCP process alongside the hub and publish it through Tailscale Serve.
 

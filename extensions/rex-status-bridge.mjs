@@ -19,6 +19,8 @@ const MAX_PLAN_BYTES = 16 * 1024 * 1024;
 const PULSE_MS = 5_000;
 const TRAIL_LIMIT = 8;
 const PIPELINE_LIMIT = 6;
+const ACTIVE_NAME_CHARS = 120;
+const PHASE_NAME_BYTES = 48;
 // Bound sanitization and wire fitting even for plans with thousands of
 // phases. Still count every distinct running ID before fitting the record.
 const PARALLEL_LIMIT = 16;
@@ -229,12 +231,13 @@ function projectPlan(source, claims = new Map()) {
     const status = preview(p.status, 24);
     if (inTrail) trail.push({ id, status, total_steps: p.steps.length, done_steps: p.done });
     if (inPipeline || concurrent || p === selected || p === tail) {
-      const name = preview(p.name, 48);
+      const title = preview(p.name, p === selected ? ACTIVE_NAME_CHARS * 4 : PHASE_NAME_BYTES);
+      const name = clipUtf8(title, PHASE_NAME_BYTES);
       const total = p.steps.length;
       const row = { id, name, status, done: p.done, claimed: p.claimed, total };
       if (inPipeline) pipeline.push(row);
       if (concurrent) parallel.push(row);
-      if (p === selected) activePhase = row;
+      if (p === selected) activePhase = { ...row, name: [...title].slice(0, ACTIVE_NAME_CHARS).join('') };
       if (p === tail) last_phase = { id, name, done: p.done, total };
     }
   }
@@ -600,21 +603,36 @@ function planFrame(plan) {
     ? pipeline.findIndex((p, i) => i > anchor && !phaseInProgress(p)) : -1;
   const labels = parallel.slice().reverse();
   const shrink = (limit) => labels.map((target) => ({ target, key: 'name', limit }));
-  const active = plan.active && { ...plan.active, steps,
+  const active = plan.active && { ...plan.active, name: clipUtf8(plan.active.name, PHASE_NAME_BYTES), steps,
     get omitted_steps() { return plan.active.omitted_steps + plan.active.steps.length - steps.length; } };
-  return structured('vectl/plan', 'vectl', { ...plan, phases, pipeline, active,
+  const payload = { ...plan, phases, pipeline, active,
     get parallel() {
       const overflow = parallel.filter((phase) => !pipeline.includes(phase));
       return overflow.length ? overflow : undefined;
     },
     get more_phases() { return plan.more_phases + plan.pipeline.length - pipeline.length; },
     get omitted() { return plan.total_phases - phases.length; },
-  }, [{ rows: phases, min: keepDone }, { rows: pipeline, min: Math.max(1, next + 1) },
+  };
+  const progress = plan.complete ? 100 : Math.round(100 * plan.rem_done_steps / (plan.rem_total_steps || 1));
+  const encode = (reductions) => structured('vectl/plan', 'vectl', payload, reductions, 'Plan', progress);
+  const compact = encode([{ rows: phases, min: keepDone }, { rows: pipeline, min: Math.max(1, next + 1) },
     { rows: steps, min: parallel.length ? 1 : keepDone },
     ...(parallel.length && anchor >= 0 ? [{ target: pipeline[anchor], key: 'name', limit: 0 }] : []),
     ...shrink(16), ...shrink(0), { rows: pipeline, min: 1 }, { rows: parallel, min: 1 },
-    phases, parallel, steps, pipeline, 'project'], 'Plan',
-    plan.complete ? 100 : Math.round(100 * plan.rem_done_steps / (plan.rem_total_steps || 1)));
+    phases, parallel, steps, pipeline, 'project']);
+  if (!compact || !active || active.name === plan.active.name) return compact;
+
+  // Spend only the space left after fitting the original progress and step rows.
+  // Four free base64 bytes cover three JSON bytes, including escaped quotes.
+  let spare = Math.floor((MAX_RECORD_BYTES - bytes(compact)) / 4) * 3;
+  const start = active.name.length;
+  for (const ch of plan.active.name.slice(start)) {
+    const cost = bytes(JSON.stringify(ch)) - 2;
+    if (cost > spare) break;
+    active.name += ch;
+    spare -= cost;
+  }
+  return active.name.length === start ? compact : encode();
 }
 
 function visibleSubagents(s, now) {

@@ -848,6 +848,16 @@ test('keeps phase IDs alongside display names when two phases share the same nam
   assert.deepEqual(snapshot().phases.map(({ id, status }) => [id, status]), [['v6.2', 'done'], ['v6.10', 'pending']]);
 });
 
+test('only the active phase gets up to 120 Unicode code points of sanitized title', async (t) => {
+  const title = '船🧭'.repeat(65);
+  const expected = '船🧭'.repeat(60);
+  const h = await harness(t, { plan: `project: Build\nphases:\n- id: lead\n  name: ${title}\n  status: in_progress\n` });
+  const record = h.payload('vectl/plan');
+  assert.equal(record.active.name, expected);
+  assert.equal(record.pipeline[0].name, '船🧭'.repeat(6) + '船');
+  assert.equal(record.last_phase.name, record.pipeline[0].name);
+});
+
 test('keeps long phase IDs distinct and counts unrepresentable phase rows as omitted', async (t) => {
   const prefix = 'v'.repeat(36);
   const ids = [`${prefix}.one`, `${prefix}.two`];
@@ -955,6 +965,15 @@ test('the OSC budget drops secondary labels before any of six running IDs and pr
   assert.equal(extra, 0);
   assert.deepEqual(future, []);
   assert.ok(parallel.some((p) => !p.name || p.name.length < name.length));
+
+  // A longer active name, including JSON escapes, may only spend spare frame space.
+  const longName = name + '"🧭\\'.repeat(30);
+  await writeFile(h.planPath, `project: Build\nphases:\n${running.replace('name: ' + name, 'name: ' + longName)}`);
+  await h.pulse();
+  const extended = h.payload('vectl/plan');
+  assert.ok(longName.startsWith(extended.active.name));
+  assert.ok(extended.active.name.length >= name.length);
+  assert.deepEqual({ ...extended, active: { ...extended.active, name } }, record);
 });
 
 test('wire shedding keeps a completion and current work for long plans under pressure', async (t) => {
