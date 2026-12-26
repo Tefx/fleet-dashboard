@@ -135,6 +135,32 @@ Open <http://localhost:4790/>. `--hosts` is a comma-separated `id=endpoint` stri
 
 On macOS and Linux, a native hub can replace a verified older-version fleet hub on the requested address without Ruby. Handover checks `/health`, the same-user process and socket owner (`ps` and `lsof` on macOS; `ps` and `/proc` on Linux), and the installed entrypoint against `package.json` before sending `SIGTERM`. Containers and unverified listeners are not handed over.
 
+## Read-only MCP for Pi and Codex
+
+Run `fleet-mcp` alongside an existing hub to share its snapshot with MCP clients. The server reads `/api/snapshot` on demand. All clients use the same collectors as the dashboard.
+
+| Tool | Example arguments | Result |
+| --- | --- | --- |
+| `fleet_hosts` | `{"host":"workstation"}` | Reachability, load, and available temperatures and fan speed |
+| `fleet_sessions` | `{"state":"blocked","limit":5}` | Matching Pi sessions and their current state |
+| `fleet_plans` | `{"host":"workstation","limit":5}` | Reported plans, active phases and step counts |
+| `fleet_cito` | `{"view":"signals","limit":5}` | Recent signals, or Cito health and unread counts with no arguments |
+
+For a shared Tailnet deployment, replace the example hostname with the workstation's Tailscale DNS name. Run the MCP process alongside the hub and publish it through Tailscale Serve.
+
+```sh
+fleet-mcp --hub http://127.0.0.1:4790 --bind 127.0.0.1 --port 4791 --allowed-hosts workstation.example.ts.net --allowed-origins https://workstation.example.ts.net:4791
+# In another shell on the same host:
+tailscale serve --bg --https=4791 http://127.0.0.1:4791
+```
+
+Register the Streamable HTTP endpoint in each client that needs it.
+
+```sh
+pi mcp add fleet --url https://workstation.example.ts.net:4791/mcp
+codex mcp add fleet --url https://workstation.example.ts.net:4791/mcp
+```
+
 ## TV, kiosk, and Tailnet access
 
 The wallboard is grouped by Persona by default. Small teams share a continuous workshop. Larger teams use the Standard roster, which fits up to 24 agents per screen. Scroll mode has an avatar index for inspecting any agent across the workshop. Manual focus and Pause hold the current view. Vectl progress appears at the owning orchestrator’s station. **Following** identifies other agents observing that project. The Cito map highlights the selected agent’s connections, with alerts and recent activity below. A host strip keeps CPU, RAM and load visible even in detail views. Group, Show and Host affect only the roster.
@@ -206,4 +232,4 @@ If you only use remote Rex endpoints, omit the socket mount and use an explicit 
 
 The native CLI, single container, and zero-build browser app remain available alongside the optional Tizen wrapper. A systemd kiosk service remains deferred. Hub-side Rex host auto-discovery, Docker Compose (`docker-compose`), NAS-specific orchestration, a frontend bundler, and a `libghostty` wrapper are out of scope.
 
-The npm tarball includes the manifest, both CLIs, the Pi extension, hub source, web assets and this README. The Tizen wrapper, tests, design documents, and Dockerfile are available separately in the source checkout. Run `node --test` there to verify the project (SQLite-backed Cito tests skip when `sqlite3` is absent, and Tizen archive/manifest tests skip when `xmllint`, `zip`, or `unzip` is absent), and see `docs/ARCHITECTURE.md` for the wire contract and phased design.
+The npm tarball includes the manifest, the Fleet CLIs, the Pi extension, hub source, web assets and this README. The Tizen wrapper, tests, design documents, and Dockerfile are available separately in the source checkout. Run `node --test` there to verify the project (SQLite-backed Cito tests skip when `sqlite3` is absent, and Tizen archive/manifest tests skip when `xmllint`, `zip`, or `unzip` is absent), and see `docs/ARCHITECTURE.md` for the wire contract and phased design.
