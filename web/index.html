@@ -53,6 +53,8 @@
       if (!guide) styles.push('network.css');
       if (web) styles.push('overview.css', 'desktop-workshop.css');
       if (tv) styles.push('wall.css', 'frame.css', 'frame-rail.css');
+      if (params.get('view') === 'trends' || (params.get('view') === 'hosts' && params.get('history') === '1'))
+        styles.push('trends.css', 'investigation.css');
       if (guide) styles.push('guide.css');
       const loaded = styles.map(file => new Promise((resolve, reject) => {
         const link = document.createElement('link');

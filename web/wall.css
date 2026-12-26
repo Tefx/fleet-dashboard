@@ -472,3 +472,11 @@
 .wt-history .history-card .subhead, .wt-history .history-peak .subhead { font-size: 1.05em; }
 .wt-history .small, .wt-history .history-readings, .wt-history .history-legend { font-size: .85em; }
 .wt-history :focus { outline: max(3px, .16em) solid var(--focus); outline-offset: .06em; }
+.wt-history .invest-board { font-size: .96em; }
+.wt-history .invest-series { --name-col: 12vw; }
+.wt-history .invest-total { padding: .42em .75em; }
+.wt-history .invest-main { margin-top: .65em; }
+.wt-history .invest-row { height: 1.7em; }
+.wt-history .invest-series > .invest-group { padding-top: .48em; }
+.wt-history .invest-plot .mean { stroke-width: 2; }
+.wt-history .invest-track:focus, .wt-history .invest-row-peak:focus { outline-offset: -.12em; }

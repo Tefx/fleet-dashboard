@@ -33,6 +33,8 @@ const ASSETS = new Map([
   ['/desktop-workshop.mjs', 'desktop-workshop.mjs'],
   ['/desktop-workshop.css', 'desktop-workshop.css'],
   ['/insights.mjs', 'insights.mjs'], ['/host-history.mjs', 'host-history.mjs'],
+  ['/trends-data.mjs', 'trends-data.mjs'], ['/trends-overview.mjs', 'trends-overview.mjs'],
+  ['/host-investigation.mjs', 'host-investigation.mjs'], ['/investigation.css', 'investigation.css'], ['/trends.css', 'trends.css'],
   ['/plan-view.mjs', 'plan-view.mjs'],
   ['/ui.mjs', 'ui.mjs'],
   ['/model.mjs', 'model.mjs'],

@@ -44,11 +44,13 @@ function mountDesktopTrends(root, ui, mount) {
 async function boot() {
   // Historical browsing has no live transport, including on visibility and BFCache restores.
   if (trends) {
-    const [ui, history, wall] = await Promise.all([load('ui'), load('host-history'), tv && load('tv-trends')]);
+    const [ui, history, api, board, overview, wall] = await Promise.all([load('ui'), load('host-history'),
+      load('trends-data'), load('host-investigation'), load('trends-overview'), tv && load('tv-trends')]);
     const root = document.getElementById('app');
     document.title = 'Trends · Fleet Dashboard';
-    if (tv) wall.mountTvTrends(root, ui, query, params, history.mountTrends);
-    else mountDesktopTrends(root, ui, history.mountTrends);
+    const mount = (body, ui, query, params, onWindow) => history.mountTrends(body, ui, query, params, { api, board, overview, onWindow });
+    if (tv) wall.mountTvTrends(root, ui, query, params, mount);
+    else mountDesktopTrends(root, ui, mount);
     return;
   }
   const [

@@ -2037,117 +2037,90 @@ test('Trends navigation, legacy history links and the TV history route can open 
     assert.ok(live.length > before);
   }))));
 
-test('Chromium queries and reopens the same recorded sensor window from Hosts', {
-  skip: !playwrightModule, timeout: 30_000,
-}, () => withHub({ authToken: 'fixture+token' }, ({ base }) =>
-  withChromium(browser => withPage(browser, viewports[8], async page => {
-    const seen = [];
-    await page.route('**/api/host-history?*', async route => {
-      const p = Object.fromEntries(new URL(route.request().url()).searchParams);
-      seen.push(p);
-      const start = Number(p.start_ms), end = Number(p.end_ms);
-      const metrics = [{ metric: 'cpu_temp_c', unit: '°C' }, { metric: 'fan_rpm', unit: 'RPM' }];
-      const count = p.host === 'laptop' ? 0 : 2;
-      let result;
-      if (p.view === 'catalog') result = { hosts: ['workstation', 'laptop'].map(host => ({ host, metrics })), interval_ms: 60000 };
-      if (p.view === 'summary') result = { host: p.host, start_ms: start, end_ms: end, series: [
-        { ...metrics[0], min: 40, max: 59.25, mean: 49.625, count: 2, max_at_ms: start + 15250 },
-        { ...metrics[1], min: 0, max: 1540, mean: 770, count, max_at_ms: start + 23000 },
-      ] };
-      if (p.view === 'buckets') result = { series: metrics.map(m => ({ ...m, buckets: [{
-        start_ms: start, end_ms: start + Number(p.step_ms), min: 0, max: 50, mean: 25,
-        count: m.metric === 'fan_rpm' ? count : 2,
-      }] })) };
-      if (p.view === 'at') result = { series: [{ ...metrics[1], value: count ? 0 : null, sampled_at_ms: count ? Number(p.at_ms) : null }] };
-      if (p.view === 'samples') result = { samples: [], next_cursor: null };
-      await route.fulfill({ json: result });
-    });
-    await openFleet(page, base, '?view=hosts&token=fixture%2Btoken');
-    await page.locator('.host-full').first().waitFor();
-    assert.equal(seen.length, 0);
-    await page.getByRole('link', { name: 'History', exact: true }).click();
-    const output = page.locator('.history-output');
-    await output.getByText('Fan at peak · 0 RPM', { exact: true }).waitFor();
-    const window = page.getByLabel('Window', { exact: true });
-    const ranges = () => seen.filter(p => p.view === 'summary');
-    for (const days of [1, 7, 30]) {
-      if (days !== 1) {
-        await window.selectOption(String(days));
-        await output.getByText('Fan at peak · 0 RPM', { exact: true }).waitFor();
-      }
-      const latest = ranges().at(-1);
-      assert.equal(Number(latest.end_ms) - Number(latest.start_ms), days * 86400000);
+// Keep offsets across domains: the sensor and activity actions do not sample simultaneously.
+async function mockTrends(page) {
+  const calls = [];
+  await page.route('**/api/host-history?*', async route => {
+    const p = Object.fromEntries(new URL(route.request().url()).searchParams);
+    calls.push(p);
+    const activity = p.domain === 'activity';
+    const keys = activity ? ['agents_online', 'agents_working'] : ['cpu_pct', 'mem_pct', 'cpu_temp_c', 'fan_rpm'];
+    const values = { cpu_pct: 72, mem_pct: 61, cpu_temp_c: 85.4, fan_rpm: 0, agents_online: 3, agents_working: 0 };
+    const hosts = ['workstation', 'laptop'].map(host => ({ host, metrics: keys.map(metric => ({ metric })) }));
+    const start = Number(p.start_ms), end = Number(p.end_ms), step = Number(p.step_ms) || end - start;
+    const collection = { attempts: 2, successes: 2, start_ms: start, end_ms: end };
+    const clock = { covered_ms: 60000, unknown_ms: end - start - 60000, active_wall_ms_est: 60000, active_agent_ms_est: p.host ? 60000 : 120000 };
+    const at = Math.ceil(start / 60000) * 60000 + (activity ? 21700 : 15250);
+    function stat(metric) {
+      const exists = !(p.host === 'laptop' && metric === 'fan_rpm');
+      return exists ? { count: 2, min: 0, mean: values[metric] / 2, max: values[metric], max_at_ms: at, min_at_ms: at + 1 } : { count: 0 };
     }
-    await window.selectOption('custom');
-    await page.getByLabel('From (UTC)').fill('2026-01-02T01:02:03.123');
-    await page.getByLabel('Until (UTC)').fill('2026-01-02T01:07:03.123');
-    await page.getByRole('button', { name: 'Update', exact: true }).click();
-    await output.getByText('2026-01-02 01:02:18.373 UTC', { exact: true }).waitFor();
-    await output.locator('summary').first().click();
-    await output.getByRole('table', { name: 'CPU temperature readings by time bucket' }).waitFor();
-    assert.equal(await output.getByRole('img').count(), 2);
-    await assertFleetWidth(page);
-    const link = await output.getByRole('link', { name: 'Link to this window' }).getAttribute('href');
-    const tvLink = new URL(await page.getByRole('link', { name: 'TV Trends' }).getAttribute('href'));
-    assert.equal(tvLink.searchParams.get('mode'), 'tv');
-    tvLink.searchParams.delete('mode');
-    assert.equal(tvLink.href, new URL(link, base).href);
-    await openFleet(page, base, link.slice(1));
-    await output.getByText('Fan at peak · 0 RPM', { exact: true }).waitFor();
-    assert.equal(await window.inputValue(), 'custom');
-    const latest = ranges().at(-1);
-    assert.equal(Number(latest.start_ms), Date.parse('2026-01-02T01:02:03.123Z'));
-    assert.equal(Number(latest.end_ms), Date.parse('2026-01-02T01:07:03.123Z'));
-    assert.ok(seen.every(p => p.token === 'fixture+token'));
-    const pointLookup = seen.filter(p => p.view === 'at').at(-1);
-    assert.equal(pointLookup.max_age_ms, '0');
-    assert.equal(Number(pointLookup.at_ms), Number(latest.start_ms) + 15250);
-    await page.locator('.history-form').getByLabel('Host', { exact: true }).selectOption('laptop');
-    await output.getByText('Fan reading unavailable at peak').waitFor();
-    await output.getByText('No readings in this window.').waitFor();
-    assert.doesNotMatch(await output.innerText(), /0 RPM/);
-  }))));
+    let json;
+    if (p.view === 'catalog') json = { hosts, fleet: activity ? { metrics: hosts[0].metrics } : undefined, interval_ms: 60000 };
+    if (p.view === 'summary') json = { series: keys.map(metric => ({ metric, ...stat(metric) })), collection, activity_time: activity ? clock : null };
+    if (p.view === 'buckets') json = { series: keys.map(metric => ({ metric, buckets: [{ start_ms: start, end_ms: start + step, ...stat(metric) }] })), collection: [collection], activity_time: [] };
+    if (p.view === 'samples') json = { samples: [{ ts_ms: at, collection_ok: true,
+      values: Object.fromEntries(keys.filter(key => stat(key).count).map(key => [key, values[key]])) }] };
+    return route.fulfill({ json });
+  });
+  return calls;
+}
 
-test('Hosts history switches between fleet and host workload and shares the same time window', {
+test('Chromium opens aligned host metrics from a saved sensor window, zooms and shares the selected sample', {
   skip: !playwrightModule, timeout: 30_000,
-}, () => withHub({ authToken: 'fixture+token' }, ({ base }) =>
-  withChromium(browser => withPage(browser, viewports[8], async page => {
-    const calls = [];
-    await page.route('**/api/host-history?*', async route => {
-      const p = Object.fromEntries(new URL(route.request().url()).searchParams);
-      calls.push(p);
-      const host = p.host || null;
-      const metrics = ['agents_online', 'agents_working'].map(metric => ({ metric, unit: 'agents' }));
-      let result;
-      if (p.view === 'catalog') {
-        result = { hosts: [{ host: 'workstation', metrics }], fleet: { host: null, metrics }, interval_ms: 60000 };
-      } else {
-        const start_ms = Number(p.start_ms), end_ms = Number(p.end_ms);
-        const stats = { start_ms, end_ms, min: 0, max: 3, count: 2, mean: 1.5 };
-        const time = { start_ms, end_ms, covered_ms: 60000, unknown_ms: end_ms - start_ms - 60000,
-          active_wall_ms_est: 60000, active_agent_ms_est: host ? 60000 : 120000 };
-        result = { host, series: metrics.map(m => p.view === 'summary' ? { ...m, ...stats } : { ...m, buckets: [stats] }),
-          activity_time: p.view === 'summary' ? time : [time] };
-      }
-      await route.fulfill({ json: result });
-    });
-    await openFleet(page, base, '?view=hosts&history=1&domain=activity&start_ms=1000&end_ms=121000&token=fixture%2Btoken');
-    const out = page.locator('.history-output');
-    await out.getByText('2 min', { exact: true }).waitFor();
-    assert.equal(await page.locator('#history-host').inputValue(), '');
-    assert.equal(await out.getByRole('img').count(), 2);
-    assert.ok(calls.every(p => p.domain === 'activity' && p.token === 'fixture+token' && !p.host));
-    await page.locator('#history-host').selectOption('workstation');
-    await page.waitForFunction(() => document.querySelector('.history-bounds a')?.href.includes('host=workstation'));
-    assert.equal(await out.getByText('2 min', { exact: true }).count(), 0);
-    const link = await out.getByRole('link', { name: 'Link to this window' }).getAttribute('href');
-    await openFleet(page, base, link.slice(1));
-    await out.getByText('Work time estimate').waitFor();
-    assert.equal(await page.locator('#history-host').inputValue(), 'workstation');
-    assert.ok(calls.some(p => p.view === 'buckets' && p.start_ms === '1000' && p.end_ms === '121000'
-      && p.host === 'workstation' && p.metrics === 'agents_online,agents_working'));
-    await assertFleetWidth(page);
-  }))));
+}, () => withHub({ authToken: 'fixture+token' }, ({ base }) => withChromium(browser => withPage(browser, viewports[8], async page => {
+  const calls = await mockTrends(page);
+  const start = Date.UTC(2026, 0, 2, 1), end = start + 86400000;
+  await openFleet(page, base, '?view=hosts&history=1&host=workstation&token=fixture%2Btoken&start_ms=' + start + '&end_ms=' + end);
+  assert.equal(await page.locator('#history-domain,#history-metric').count(), 0);
+  await page.getByRole('button', { name: 'Jump to CPU temperature peak', exact: true }).click();
+  const value = key => page.locator('.invest-point-value[data-metric="' + key + '"]');
+  await page.waitForFunction(() => document.querySelector('.invest-point-value[data-metric="fan_rpm"]')?.textContent === '0 RPM');
+  assert.equal(await value('agents_working').textContent(), '0');
+  assert.equal(await value('cpu_pct').textContent(), '72 %');
+  for (const key of ['mem_pct', 'agents_online', 'cpu_temp_c']) await value(key).waitFor();
+  await page.getByRole('button', { name: 'Jump to Memory usage peak', exact: true }).click();
+  const fixed = page.getByRole('link', { name: 'Link to this window' });
+  const link = new URL(await fixed.getAttribute('href'), base);
+  assert.equal(link.searchParams.get('metric'), 'mem_pct');
+  assert.equal(Number(link.searchParams.get('cursor_ms')), start + 15250);
+  const tv = new URL(await page.getByRole('link', { name: 'TV Trends' }).getAttribute('href'));
+  tv.searchParams.delete('mode'); assert.equal(tv.href, link.href);
+  await page.getByRole('button', { name: 'Zoom interval' }).click();
+  await page.getByRole('button', { name: 'Previous window' }).click();
+  await page.waitForFunction(start => {
+    const href = document.querySelector('.history-bounds a')?.href;
+    return href && Number(new URL(href).searchParams.get('start_ms')) === start;
+  }, start);
+  await openFleet(page, base, link.search);
+  assert.equal(await page.locator('.invest-board').getAttribute('data-metric'), 'mem_pct');
+  await page.getByLabel('Host', { exact: true }).selectOption('laptop');
+  await page.waitForFunction(() => document.querySelector('.invest-point-value[data-metric="fan_rpm"]')?.textContent === '—');
+  await assertFleetWidth(page);
+  assert.ok(calls.every(p => p.token === 'fixture+token'));
+}))));
+
+test('Fleet trends compare per-host workload and resources and drill into a value in the same window', {
+  skip: !playwrightModule, timeout: 30_000,
+}, () => withHub({ authToken: 'fixture+token' }, ({ base }) => withChromium(browser => withPage(browser, viewports[8], async page => {
+  const calls = await mockTrends(page);
+  await openFleet(page, base, '?view=trends&token=fixture%2Btoken&start_ms=1000&end_ms=121000');
+  const fleet = page.locator('.ft-stat-grid');
+  await fleet.getByText('2 min', { exact: true }).waitFor();
+  const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'workstation', exact: true }) });
+  const temp = row.getByRole('link', { name: '85.4 °C' });
+  await temp.waitFor();
+  await page.getByRole('button', { name: 'Open interval' }).click();
+  await page.getByRole('button', { name: 'Restore window' }).click();
+  await temp.click();
+  await page.locator('.invest-board[data-metric="cpu_temp_c"]').waitFor();
+  assert.equal(await page.getByLabel('Host', { exact: true }).inputValue(), 'workstation');
+  assert.equal(new URL(page.url()).searchParams.get('start_ms'), '1000');
+  assert.equal(new URL(page.url()).searchParams.get('end_ms'), '121000');
+  assert.ok(calls.some(p => p.domain === 'activity' && !p.host && p.view === 'buckets'));
+  assert.ok(calls.some(p => p.host === 'laptop' && !p.domain && p.view === 'summary'));
+  await assertFleetWidth(page);
+}))));
 
 test('Chromium keeps idle host sensors visible in Fleet, Classic and TV while load history stays empty', {
   skip: !playwrightModule, timeout: 30_000,
@@ -5522,9 +5495,22 @@ test('Tizen opens Trends with the remote, browses archived time and returns to t
     await observeTizenBridge(page, base);
     await page.route(base + '/health', route => allowShellHealth(route, shellBase));
     await page.route('**/api/host-history?*', route => {
-      const view = new URL(route.request().url()).searchParams.get('view');
-      const json = view === 'catalog' ? { hosts: [{ host: 'workstation', metrics: [] }],
-        fleet: { host: null, metrics: [] }, interval_ms: 60000 } : { series: [] };
+      const query = new URL(route.request().url()).searchParams;
+      const activity = query.get('domain') === 'activity';
+      const metrics = (query.get('metrics') || (activity ? 'agents_online,agents_working' : 'cpu_temp_c,cpu_pct')).split(',');
+      const meta = metrics.map(metric => ({ metric, unit: activity ? 'agents' : metric === 'cpu_temp_c' ? '°C' : '%', first_ms: 1 }));
+      const view = query.get('view'), start = Number(query.get('start_ms')), end = Number(query.get('end_ms'));
+      const step = Number(query.get('step_ms')) || end - start;
+      const stats = from => ({ start_ms: from, end_ms: Math.min(end, from + step), min: 1, mean: 2, max: 3,
+        min_at_ms: from, max_at_ms: from + 1, count: 2 });
+      let json;
+      if (view === 'catalog') json = { hosts: [{ host: 'workstation', metrics: meta }],
+        fleet: activity ? { host: null, metrics: meta } : undefined, interval_ms: 60000 };
+      else if (view === 'samples') json = { samples: [{ ts_ms: start + 1, collection_ok: true,
+        values: Object.fromEntries(metrics.map(metric => [metric, 3])) }], next_cursor: null };
+      else if (view === 'buckets') json = { series: meta.map(row => ({ ...row,
+        buckets: Array.from({ length: Math.ceil((end - start) / step) }, (_, i) => stats(start + i * step)) })) };
+      else json = { series: meta.map(row => ({ ...row, ...stats(start) })) };
       return route.fulfill({ json });
     });
     const liveCalls = [];
@@ -5544,9 +5530,22 @@ test('Tizen opens Trends with the remote, browses archived time and returns to t
     const ids = await page.evaluate(() => window.bridge.filter(msg => msg.type === 'fleet:ready').map(msg => msg.mountId));
     assert.ok(ids.length >= 2 && ids.every(id => id === ids[0]));
     await page.evaluate(() => document.querySelector('#dashboard iframe').blur());
-    await press('ArrowDown', 'ArrowDown', 'ArrowRight');
+    await press('ArrowDown', 'ArrowRight');
     await frame.locator('#history-host:focus').waitFor();
     assert.equal(await frame.locator('#history-host').inputValue(), 'workstation');
+    const cursor = frame.locator('[data-history-cursor]');
+    await cursor.waitFor();
+    await press('Enter');
+    await frame.locator('[data-history-cursor]:focus').waitFor();
+    const selected = await cursor.inputValue();
+    await press(Number(selected) > 0 ? 'ArrowLeft' : 'ArrowRight');
+    assert.notEqual(await cursor.inputValue(), selected);
+    await press('Enter');
+    const zoomOut = frame.locator('[data-history-zoom-out]:enabled:visible');
+    await zoomOut.waitFor();
+    await press('Escape');
+    await zoomOut.waitFor({ state: 'hidden' });
+    await cursor.waitFor();
     assert.equal(liveCalls.length, calls);
     await press('Escape');
     await frame.locator('.wstage').waitFor();

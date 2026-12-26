@@ -349,7 +349,7 @@ export function navViews(small) {
 // Keep the authorization and display preferences when moving between documents.
 export function viewLink(id, cls, children, extra = {}) {
   const url = new URL(location.href);
-  for (const key of ['history', 'domain', 'host', 'metric', 'start_ms', 'end_ms']) url.searchParams.delete(key);
+  for (const key of ['history', 'domain', 'host', 'metric', 'start_ms', 'end_ms', 'cursor_ms']) url.searchParams.delete(key);
   url.searchParams.set('view', id);
   for (const [key, value] of Object.entries(extra)) url.searchParams.set(key, value);
   const link = el('a', cls, ...children);

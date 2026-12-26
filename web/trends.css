@@ -1,0 +1,35 @@
+.fleet-web .trends-page {max-width:1480px;padding:clamp(12px,1.5vw,24px) clamp(14px,3vw,48px) 32px}
+.fleet-web .trends-page h1 {font-size:clamp(22px,2.3vw,32px)}
+.host-history {gap:8px;padding:8px 0}
+.history-output {gap:8px}
+.history-form,.history-controls,.history-bounds {align-items:center}
+.history-controls {gap:8px}
+.history-field {grid-auto-flow:column;align-items:center;gap:6px}
+.history-bounds {padding-bottom:6px;border-bottom:1px solid var(--border);gap:6px}
+.history-bounds-actions {display:flex;align-items:center;gap:12px}
+.ft-stat-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:4px 0 8px;border:1px solid var(--border);border-radius:6px}
+.ft-stat {padding:10px 14px;display:grid;gap:2px;border-right:1px solid var(--border);font-variant-numeric:tabular-nums}
+.ft-stat:last-child {border:0}.ft-stat>span {color:var(--muted);font-size:.9em}.ft-stat strong {font-size:1.55em}
+.ft-title {font-size:1.12em;font-weight:650;letter-spacing:-.02em;margin:0}
+.ft-compare,.ft-timeline {margin-top:8px;min-width:0}
+.ft-table {border-collapse:collapse;width:100%;margin:7px 0 16px;font-variant-numeric:tabular-nums}
+.ft-table td,.ft-table th {text-align:right;padding:8px 9px;border-bottom:1px solid var(--border);white-space:nowrap}
+.ft-table th:first-child {text-align:left}.ft-table thead th {font-size:.85em;color:var(--muted);font-weight:550;background:var(--soft)}
+.ft-link {color:var(--accent);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--border)}
+.ft-link:hover,.ft-link:focus {text-decoration-color:currentColor}.ft-no-data {display:block;color:var(--amber);font-size:.8em}
+.ft-plot {position:relative;height:66px;margin-top:8px;border-bottom:1px solid var(--border);background:var(--soft)}
+.ft-bars {height:100%;display:flex;gap:1px;overflow:hidden}.ft-bar {flex:1;position:relative;min-width:0}
+.ft-online,.ft-working {position:absolute;bottom:0;left:0;width:100%;background:var(--muted);opacity:.5}.ft-working {background:var(--accent);opacity:1}
+.ft-gap {background:repeating-linear-gradient(130deg,transparent 0 3px,var(--border) 3px 4px)}
+.ft-cursor-mark {position:absolute;top:0;bottom:0;border-left:2px solid var(--ink);pointer-events:none}
+.ft-cursor {position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:crosshair}.ft-plot:focus-within {outline:2px solid var(--accent)}
+.ft-key,.ft-axis,.ft-bucket-summary {display:flex;gap:12px;align-items:center;flex-wrap:wrap}.ft-key span:before {content:'';display:inline-block;width:.68em;height:.68em;margin-right:4px;background:var(--muted)}
+.ft-work-key:before {background:var(--accent)!important}.ft-gap-key:before {background:var(--border)!important}
+.ft-axis {justify-content:space-between;font:11px var(--mono);color:var(--muted);margin:3px 0 6px}.ft-bucket {flex-wrap:wrap}
+@media(max-width:720px){
+ .ft-stat-grid {grid-template-columns:1fr 1fr}.ft-stat {padding:6px 9px}.ft-stat:nth-child(2){border-right:0}.ft-stat:nth-child(-n+2){border-bottom:1px solid var(--border)}
+ .ft-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .ft-table,.ft-table tbody {display:block}.ft-table tr {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:6px 0;border-bottom:1px solid var(--border)}
+ .ft-table td,.ft-table tbody th {text-align:left;border:0;padding:3px 4px}.ft-table tbody th {grid-column:1/-1}.ft-table td:before {content:attr(data-label);display:block;font-size:.8em;color:var(--muted)}
+ .history-field {grid-auto-flow:row}.ft-bucket-summary {gap:4px 9px}
+}
