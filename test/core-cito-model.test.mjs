@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { citoSignalId, citoSignalKey, bindCitoListeners, buildCitoModel, decodeMesh } from '../src/core/cito-model.mjs';
+import { citoSignalId, citoSignalKey, bindCitoListeners, buildCitoModel, decodeMesh, normalizeCitoReceipt } from '../src/core/cito-model.mjs';
 import { panelKey } from '../src/core/normalize.mjs';
 import { projectCitoForPanels } from '../src/collectors/cito-collector.mjs';
 
@@ -254,6 +254,8 @@ test('feed is newest-first and bounded, while route counts use all envelopes', (
 });
 
 test('a scoped receipt preserves the complete native Cito ID', () => {
+  assert.deepEqual(normalizeCitoReceipt('Home-Lab:sig_1'), { hub: 'Home-Lab', id: 'sig_1' });
+  assert.deepEqual(normalizeCitoReceipt('Home-Lab:sig_1', 'home-lab'), { hub: 'home-lab', id: 'Home-Lab:sig_1' });
   for (const raw of ['sig_0123', 'upstream:opaque:id', ' hub:α / "trace" ']) {
     const signal = { hub: 'work', id: citoSignalKey('work', raw) };
     assert.equal(citoSignalId(signal), raw);

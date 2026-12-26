@@ -128,3 +128,33 @@ test('history queries read the archive directly and retain errors from the query
   assert.equal(activity.structuredContent.activity_time.active_agent_ms_est, 120);
   assert.deepEqual(reads, Array(3).fill('/api/host-history'));
 });
+
+test('trusted message access is scoped consistently across retained reads and live previews', async t => {
+  let reads = 0;
+  const secret = 'private upstream fixture';
+  const native = 'sig_123';
+  const signals = ['Home-Lab', 'Outside'].map(hub => ({ hub, id: JSON.stringify([hub, native]),
+    source: 'sqlite', text: hub === 'Home-Lab' ? 'Local update' : secret }));
+  signals.push({ hub: 'Home-Lab', id: '["osc-receipt","panel","unknown"]', source: 'osc', text: secret },
+    { hub: 'Home-Lab', id: '["Home-Lab","Outside:sig_123"]', source: 'osc', text: secret });
+  const hub = await serve(t, createServer((req, res) => {
+    reads++;
+    res.end(JSON.stringify({ hosts: [], panels: [], cito: { signals } }));
+  }));
+  const url = await serve(t, createMcpServer({ hub, citoMessages: { hubs: { 'Home-Lab': '/unused.sqlite' } } }));
+  const tools = (await (await post(url, rpc('tools/list'))).json()).result.tools;
+  assert.equal(tools.length, 6);
+  assert.ok(tools.every(t => t.annotations.readOnlyHint));
+  const call = async (name, args) => (await (await post(url, rpc('tools/call', { name, arguments: args }))).json()).result;
+  for (const args of [{ view: 'list' }, { view: 'get', cito_signal_id: native }]) {
+    const denied = await call('fleet_cito_messages', { ...args, hub: 'Outside' });
+    assert.equal(denied.isError, true);
+    assert.match(denied.content[0].text, /not configured/i);
+  }
+  assert.equal(reads, 0);
+  const live = await call('fleet_cito', { view: 'signals' });
+  assert.ok(!JSON.stringify(live).includes(secret));
+  assert.deepEqual(live.structuredContent.signals.map(s => s.text), ['Local update', '', '', '']);
+  assert.ok(live.structuredContent.signals.slice(1).every(s => s.text_withheld && s.text_truncated === null));
+  assert.equal(reads, 1);
+});

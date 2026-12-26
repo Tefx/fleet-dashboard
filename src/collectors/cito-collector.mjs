@@ -5,14 +5,13 @@ import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { bindCitoListeners, buildCitoModel, citoSignalKey, decodeMesh, normalizeCitoReceipt } from '../core/cito-model.mjs';
+import { bindCitoListeners, buildCitoModel, citoSignalKey, decodeMesh, isCitoHubName, normalizeCitoReceipt } from '../core/cito-model.mjs';
 import { panelKey } from '../core/normalize.mjs';
 
 const runFile = promisify(execFile);
 const DIRECTORY_INTERVAL_MS = 20_000;
 const DIRECTORY_BYTES = 256 * 1024;
 const identifier = (value) => typeof value === 'string' && value.length > 0;
-const hubName = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(value);
 const STAT_KEYS = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'];
 const listenerKey = (hub, id) => JSON.stringify(['listener', hub, id]);
 const SCHEMA = `SELECT
@@ -169,7 +168,7 @@ async function readDirectory(hub, port, { citoBin, configPath, env }) {
 function hintAddress(to, hub) {
   if (!identifier(to) || !identifier(hub)) return to;
   const colon = to.indexOf(':');
-  if (colon < 1 || !hubName(to.slice(0, colon))) return to;
+  if (colon < 1 || !isCitoHubName(to.slice(0, colon))) return to;
   return to.slice(0, colon) === hub ? to.slice(colon + 1) : null;
 }
 
@@ -435,7 +434,7 @@ export function createCitoCollector({ citoPort, citoDb = 'auto', citoHostId = 'l
       const tick = monotonicNow();
       // Never run an unscoped search, or ask the CLI to start an unavailable daemon.
       if (!daemon) directory = undefined;
-      else if (hubName(citoHub) && tick >= nextLookup) {
+      else if (isCitoHubName(citoHub) && tick >= nextLookup) {
         nextLookup = tick + DIRECTORY_INTERVAL_MS;
         directory = await readDirectory(citoHub, port, { citoBin, configPath, env });
       }

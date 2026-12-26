@@ -126,10 +126,12 @@ function scrubJsonCredentials(source) {
   });
 }
 
-function scrubAssignments(source) {
+function scrubAssignments(source, prose) {
   // Failed identifier probes cannot restart inside a run. Standalone URLs are
   // not assignments, though an assignment can still have a URL as its value.
-  const key = /(?<![\w.-])(?:--)?(?:(?:api[ _-]?key|access[ _-]?token|refresh[ _-]?token|token|password|passwd|secret)\b["']?(?: *[:=] *| +)|[a-z_][\w.-]* *= *)/gi;
+  const key = prose
+    ? /(?<![\w.-])(?:--)?(?:[\w.-]+[_-])?(?:api[ _-]?key|access[ _-]?token|refresh[ _-]?token|token|password|passwd|secret)\b["']?(?: *[:=] *| +)/gi
+    : /(?<![\w.-])(?:--)?(?:(?:api[ _-]?key|access[ _-]?token|refresh[ _-]?token|token|password|passwd|secret)\b["']?(?: *[:=] *| +)|[a-z_][\w.-]* *= *)/gi;
   return scrubMatches(source, withUrlSpans(source, key), (match, after) => {
     if (match[1]) return after;
     return source.startsWith(REDACTED_URL, after) ? after + REDACTED_URL.length : wordEnd(source, after, KV_STOP);
@@ -160,6 +162,16 @@ export function clipUtf8(text, maxBytes) {
   return text.slice(0, end);
 }
 
+function scrubText(text, prose) {
+  const lines = text.replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ');
+  return scrubTokens(scrubAssignments(scrubStructured(scrubJsonCredentials(lines)), prose));
+}
+
+/** Keep paragraphs and ordinary report values such as "passed=12". */
+export function scrubMessage(text) {
+  return scrubText(text, true).toWellFormed();
+}
+
 /**
  * Scrub the complete string before formatting or taking its UTF-8 prefix.
  * Terminal callers must remove VT sequences before calling; this module does not interpret ANSI.
@@ -167,8 +179,7 @@ export function clipUtf8(text, maxBytes) {
  */
 export function preview(text, maxBytes = Infinity, format = (lines) => lines) {
   if (typeof text !== 'string') return '';
-  const lines = text.replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ');
-  const clean = scrubTokens(scrubAssignments(scrubStructured(scrubJsonCredentials(lines))));
+  const clean = scrubText(text, false);
   return clipUtf8(format(clean).replace(/\n+/g, ' ').trim().toWellFormed(), maxBytes);
 }
 

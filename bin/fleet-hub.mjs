@@ -13,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { createCitoCollector } from '../src/collectors/cito-collector.mjs';
+import { isCitoHubName } from '../src/core/cito-model.mjs';
 import { createRexCollector, parseHostsSpec } from '../src/collectors/rex-collector.mjs';
 import { createHistoryReader } from '../src/history/store.mjs';
 import { createHttpServer } from '../src/server/http-server.mjs';
@@ -49,8 +50,7 @@ export async function loadConfig(args) {
       throw new TypeError(`Invalid ${key}: expected non-empty text`);
     }
   }
-  if (Object.hasOwn(config, 'citoHub') && (typeof config.citoHub !== 'string' ||
-      !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(config.citoHub))) {
+  if (Object.hasOwn(config, 'citoHub') && !isCitoHubName(config.citoHub)) {
     throw new TypeError('Invalid citoHub: expected a Cito hub name');
   }
   // RFC 6750 b64token; the negative lookahead matches the true end of input.

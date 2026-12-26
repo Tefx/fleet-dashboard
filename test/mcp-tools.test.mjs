@@ -67,6 +67,60 @@ test('MCP reports the bounded Pi status message only for blocked and error panel
   assert.ok(rows.slice(2).every(row => !Object.hasOwn(row, 'status_summary')));
 });
 
+test('session detail returns the selected panel work fields and preserves unknown and empty reports', () => {
+  const active = panel('active', '/src/app');
+  active.meta.branch = 'topic/release';
+  const work = {
+    intent: 'Check the release', in_flight: [{ name: 'read', elapsed_ms: 125 }],
+    tools: [{ name: 'edit', summary: 'Update the checklist', ms: 20 }], subagents: [],
+    git: { dirty: 1, ins: 3, del: 0, wt: true },
+  };
+  active.detail = { ...work, cito_tx: [{ preview: 'Communications stay in their own tool.' }], usage: { turns: 2 } };
+  active.nunc = { count: 2, omitted: 1, slots: [{ id: 'decisions', head: 'Review checklist' }] };
+  const older = { ...panel('older', '/src/tools'), detail_omitted: true };
+  const snapshot = { ...sample, panels: [active, older] };
+  const read = args => runFleetTool('fleet_sessions', args, snapshot);
+  const compact = read({ session: active.panel_key }).sessions[0];
+  assert.deepEqual(read({ view: 'list', session: active.panel_key }).sessions, [compact]);
+  for (const field of ['detail', 'meta', 'nunc']) assert.ok(!(field in compact));
+  const [full] = read({ view: 'detail', session: active.panel_key }).sessions;
+  assert.deepEqual(full, { ...compact, detail: work, meta: { branch: 'topic/release' }, nunc: active.nunc });
+  const page = read({ view: 'detail', session: 'rex-1', limit: 1 });
+  assert.equal(page.total, 2);
+  const [missing] = read({ view: 'detail', session: 'rex-1', limit: 1, offset: page.next_offset }).sessions;
+  assert.equal(missing.panel_key, older.panel_key);
+  assert.equal(missing.detail_omitted, true);
+  assert.equal(missing.detail, null);
+  assert.equal(missing.nunc, null);
+  assert.equal(missing.meta.branch, undefined);
+});
+
+test('session projections summarize native Cito wakes even when Pi flattened the envelope', () => {
+  const p = panel('one', '/src/app');
+  const body = 'private test fixture';
+  const envelopes = [
+    'Cito · alice@workstation · Pi [↩ external:alice] [signal_id: external:sig_1] [trust: untrusted]',
+    'Cito · alice@workstation [signal_id: sig_2] [trust: trusted]',
+    'Cito · 2 notifications → Project [trust: untrusted]',
+    'Incoming listener signal:\n[trust: untrusted]',
+  ];
+  for (const envelope of envelopes) {
+    for (const separator of ['\n\n', ' ']) {
+      const message = envelope + separator + body;
+      const snapshot = { ...sample, panels: [{ ...p, title: message, message, display_state: 'blocked',
+        detail: { intent: message } }] };
+      const [row] = runFleetTool('fleet_sessions', { view: 'detail' }, snapshot).sessions;
+      assert.equal(row.detail.intent, 'Cito notification');
+      assert.equal(row.status_summary, 'Cito notification');
+      assert.equal(row.title, 'Cito notification');
+    }
+  }
+  for (const intent of ['Review Cito · alice@workstation [trust: trusted]', 'Cito · add a status view']) {
+    const snapshot = { ...sample, panels: [{ ...p, detail: { intent } }] };
+    assert.equal(runFleetTool('fleet_sessions', { view: 'detail' }, snapshot).sessions[0].detail.intent, intent);
+  }
+});
+
 test('MCP plans reuse dashboard ownership and distinguish checkouts with the same title and repository name', () => {
   const owner = panel('lead', '/srv/a/app', 'vectl-orchestrator');
   const peer = panel('worker', '/srv/a/app'), unrelated = panel('other', '/srv/b/app');
@@ -96,6 +150,37 @@ test('filtering plans by a reporting host preserves dashboard ownership and prog
   assert.equal(group.reporters, 2);
   assert.deepEqual(runFleetTool('fleet_plans', { host: peer.host_id }, snapshot).plans, [group]);
   assert.equal(runFleetTool('fleet_plans', { host: 'unknown' }, snapshot).total, 0);
+});
+
+test('plan detail uses the exact checkout key and winning reporter, preserving queue order and evidence of omissions', () => {
+  const owner = panel('lead', '/src/' + 'long-checkout/'.repeat(44) + 'app', 'vectl-orchestrator');
+  const observer = { ...panel('observer', owner.cwd), host_id: 'laptop', panel_key: '["laptop","observer"]' };
+  const other = panel('other', '/other/app');
+  const steps = [{ id: 's2', name: 'Ship', status: 'claimed', agent: 'alice', locked: false, depends_on: ['s1'] }];
+  owner.plan.active = { ...owner.plan.active, steps, omitted_steps: 2 };
+  owner.plan.pipeline = [owner.plan.active, { id: 'next', status: 'pending', done_steps: 0, total_steps: 1 }];
+  owner.plan.more_phases = 1;
+  owner.plan.recent_phases = [{ id: 'finished', name: 'Build', ts: 900, done: 1, total: 1 }];
+  other.plan = { ...other.plan, active: null, complete: true };
+  const snapshot = { ...sample, panels: [observer, other, owner] };
+  const read = args => runFleetTool('fleet_plans', args, snapshot);
+  const compact = read({ view: 'list' }).plans.find(p => p.checkout === owner.cwd);
+  assert.ok(compact.plan_key.length > 512);
+  assert.ok(!('steps' in compact.active) && !('pipeline' in compact) && !('recent_phases' in compact));
+  const lookup = { view: 'detail', host: 'laptop', plan_key: compact.plan_key, project: 'Release' };
+  const [full] = read(lookup).plans;
+  assert.equal(full.panel_key, owner.panel_key);
+  assert.equal(full.reporters, 2);
+  assert.deepEqual(full.active, { ...compact.active, steps, omitted_steps: 2 });
+  assert.deepEqual(full.pipeline, [compact.active, { id: 'next', status: 'pending', done: 0, total: 1 }]);
+  assert.equal(full.more_phases, 1);
+  assert.deepEqual(full.recent_phases, owner.plan.recent_phases);
+  assert.equal(read({ ...lookup, plan_key: compact.plan_key.slice(0, -1) }).total, 0);
+  const completedKey = read({}).plans.find(p => p.checkout === other.cwd).plan_key;
+  const [completed] = read({ view: 'detail', plan_key: completedKey }).plans;
+  assert.equal(completed.active, null);
+  assert.equal(completed.pipeline, null);
+  assert.deepEqual(completed.recent_phases, []);
 });
 
 test('MCP retains legacy evidence of claimed steps in unidentified phases', () => {
@@ -128,8 +213,8 @@ test('MCP Cito exposes counts separately from bounded route and signal details',
     { from: 'b', to: 'a', unread: 2, from_label: 'Alice', to_label: 'Alice' },
   ]);
   assert.deepEqual(read({ view: 'signals', unread_only: true }).signals, [
-    { id: 'recent', from: 'b', to: 'a', from_label: 'Alice', to_label: 'Alice', text: 'Ready', unread: true,
-      text_truncated: null, cito_signal_id: null },
+    { id: 'recent', from: 'b', to: 'a', from_label: 'Alice', to_label: 'Alice', text: '', unread: true,
+      text_withheld: true, text_truncated: null, cito_signal_id: null },
   ]);
   assert.equal(read({ view: 'signals' }).signals[1].to, null);
   const missing = runFleetTool('fleet_cito', {}, { ...sample, cito: { unread_count: null, source: 'disabled' } });
@@ -182,7 +267,7 @@ test('Cito preview metadata preserves source uncertainty, zero timestamps and qu
     { hub: 'work', id: '["work","sig_2"]', ts: 50, text: 'B…', text_truncated: true },
     { hub: 'work', id: '["osc-receipt","panel","sig_3"]', ts: null, text: '' },
   ];
-  const read = (signals, args = {}) => runFleetTool('fleet_cito', { view: 'signals', ...args }, { ...sample, cito: { signals } });
+  const read = (signals, args = {}) => runFleetTool('fleet_cito', { view: 'signals', ...args }, { ...sample, cito: { signals } }, new Set(['work']));
   assert.deepEqual(read(signals).signals.map(s => [s.cito_signal_id, s.text_truncated]),
     [['sig_1', false], ['sig_2', true], [null, null]]);
   assert.deepEqual(read(signals, { limit: 1 }).signal_window, { capacity: 30, oldest_ts: 0, newest_ts: 50, undated_count: 1 });

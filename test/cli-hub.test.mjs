@@ -142,7 +142,8 @@ test('one named identity directory is opt-in and can be overridden on the CLI', 
   await writeFile(config, JSON.stringify({ citoHub: 'work' }));
   assert.equal((await loadConfig(['--config', config])).citoHub, 'work');
   assert.equal((await loadConfig(['--config', config, '--cito-hub', 'work-2'])).citoHub, 'work-2');
-  for (const value of ['', 'work:alice', 'a'.repeat(33), 'work\n', '--help']) {
+  assert.equal((await loadConfig(['--cito-hub', 'Home-Lab'])).citoHub, 'Home-Lab');
+  for (const value of ['', 'work:alice', 'a'.repeat(33), 'work\n', '--help', 'Local']) {
     await assert.rejects(loadConfig(['--cito-hub=' + value]), /Invalid citoHub/);
   }
 });

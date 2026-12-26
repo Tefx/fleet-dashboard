@@ -8,6 +8,11 @@ const identifier = (value) => typeof value === 'string' && value.length > 0;
 const pidValue = (value) => Number.isSafeInteger(value) && value > 0;
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
 
+export function isCitoHubName(name) {
+  return typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(name) &&
+    (name === 'local' || name.toLowerCase() !== 'local');
+}
+
 export const citoSignalKey = (hub, id) => JSON.stringify([hub, id]);
 
 // A scoped Fleet receipt contains [hub, native signal ID].
@@ -23,8 +28,8 @@ export function citoSignalId(signal) {
 /** Parse Cito's qualified receipt syntax; leave other opaque IDs unchanged. */
 export function normalizeCitoReceipt(id, hub) {
   const scope = identifier(hub) ? hub : null;
-  const qualified = identifier(id) && /^([a-z0-9][a-z0-9_-]{0,31}):(sig_[\w-]+)$/.exec(id);
-  return qualified && qualified[0] === id && (scope === null || scope === qualified[1])
+  const qualified = identifier(id) && /^([^:]+):(sig_[\w-]+)$/.exec(id);
+  return qualified && qualified[0] === id && isCitoHubName(qualified[1]) && (scope === null || scope === qualified[1])
     ? { hub: qualified[1], id: qualified[2] } : { hub: scope, id };
 }
 

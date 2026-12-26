@@ -180,6 +180,7 @@ Run `fleet-mcp` alongside the hub. Live tools read `/api/snapshot` on demand. Hi
 | `fleet_sessions` | `{"state":"blocked","limit":5}` | Matching Pi sessions, with a short `status_summary` when Pi reports a blocked or error message |
 | `fleet_plans` | `{"host":"workstation","limit":5}` | Reported plans, active phases and step counts |
 | `fleet_cito` | `{"view":"signals","limit":5}` | Recent signals, or Cito health and unread counts with no arguments |
+| `fleet_cito_messages` | `{"hub":"home","view":"list","to_kind":"human"}` | Retained messages on an explicitly configured Cito Hub; available when at least one Hub is configured |
 
 Live lists accept `limit` (1–100, default 20) and a zero-based `offset`. Each response reports the filtered `total`. When more rows are available, pass `next_offset` as the next request's `offset` with the same filters. Pages describe live data. Compare `snapshot.snapshot_rev` across pages when you need results from a single revision.
 
@@ -195,13 +196,23 @@ Example MCP arguments for hourly workload trends over a UTC day:
 
 `fleet_plans` matches any host reporting the plan. The returned `host_id` and progress come from the reporter selected by the dashboard, so filtering by an observing host preserves the same progress. The Pi extension includes up to 120 Unicode code points of the active phase name as space permits after fitting the progress and step data.
 
+Use `fleet_plans(view="detail", plan_key=…)` with the key returned by a list row to see the selected reporter's unfinished steps, dependencies, phase queue and recently observed completions. `omitted_steps` and `more_phases` indicate upstream limits. The Hub keeps observed phase completions for 15 minutes. Use `fleet_sessions(view="detail", session=…)` with a returned `panel_key` to see the panel's intent, in-flight and recent tool summaries, subagents, Git counts, branch and Nunc slot headings. Older reporters can omit fields. A Rex session ID can select multiple Pi panels.
+
 For Cito, choose `actors`, `routes`, or `signals` to list the corresponding rows. The `from` and `to` fields in routes and signals refer to actor IDs. Use `unread_only: true` with routes or signals to filter for unread activity. In the signals view, pass an actor's exact `id` as `to` to select its incoming messages. For the human recipient, find the actor with `kind: "human"`. Pass `since_ts` to include signals timestamped at or after that Unix time in milliseconds. Both filters apply before pagination, within the latest 30 visible signals. Pollers can repeat the boundary timestamp and deduplicate known signal IDs.
 
-Signal rows carry `text_truncated`. A value of `true` means Fleet shortened the normalized preview to 120 Unicode code points. A value of `false` means the locally stored message fit after whitespace and control-character normalization. OSC hints or older hubs may have unknown completeness (`null`), including an empty preview. The preview can contain sensitive text. When available, `cito_signal_id` is the opaque native ID for correlation in Cito, scoped by `hub`. Keep the existing Fleet `id` for deduplication. Reading a recipient's full message requires access to that recipient in Cito.
+Signal rows carry `text_truncated`. A value of `true` means Fleet shortened the normalized preview to 120 Unicode code points. A value of `false` means the locally stored message fit after whitespace and control-character normalization. OSC hints or older hubs may have unknown completeness (`null`), including an empty preview. The preview can contain sensitive text. When available, `cito_signal_id` is the opaque native ID for correlation in Cito, scoped by `hub`. Keep the existing Fleet `id` for deduplication. MCP includes preview text only for signals with a confirmed reference on a configured message Hub. Other signal rows carry `text_withheld: true`. Dashboard and TV previews keep their existing format.
 
 In `view: "signals"`, `signal_window` reports `capacity`, the oldest and newest known visible timestamps (`oldest_ts`, `newest_ts`, inclusive Unix milliseconds), and `undated_count`. The window and `signal_count` describe the visible feed before filters and pagination. `total` describes matching rows. Time bounds may be null. A polling interval can contain signals which never appeared in the returned preview window.
 
-For periodic summaries, compose the live tools and request host history over a fixed window when evaluating trends. Consumers own thresholds, cooldowns and deduplication. For live dashboard changes a client can subscribe to `GET /api/stream` and reconcile against the current snapshot after reconnecting. Use an addressed Cito listener or an authorized Cito subscription when a message requires delivery or its full body.
+For periodic summaries, compose the live tools and request host history over a fixed window when evaluating trends. Consumers own thresholds, cooldowns and deduplication. For live dashboard changes a client can subscribe to `GET /api/stream` and reconcile against the current snapshot after reconnecting. Use an addressed Cito listener or an authorized Cito subscription when a message requires delivery.
+
+To expose retained reports to all clients of this MCP server, set `--cito-messages-config <file>` or `FLEET_CITO_MESSAGES_CONFIG` to a JSON file on the Hub host. Name each trusted Cito Hub exactly as configured and give the absolute path to its running Hub database. The optional `sqliteBin` selects an executable when `sqlite3` is outside the service PATH.
+
+```json
+{"hubs":{"home":"/home/alice/.cito/home-hub/hub.sqlite"}}
+```
+
+The MCP process reads committed SQLite data on demand. The snapshot, TV stream and telemetry recorder keep their current payloads. The message list accepts `to_kind: "human"`, an exact native recipient `to`, and inclusive `since_ts`. Follow `next_cursor` with the same filters; save `high_water_seq` after reading the last page and use it as `after_seq` on the next poll. Fetch a report with `{"hub":"home","view":"get","cito_signal_id":"sig_123"}`. Concatenate the `message` from each page until `next_cursor` is null. Bodies retain line breaks and use the existing credential scrubber. Reading a report leaves its acknowledgment unchanged. Hub retention determines availability; extending retention applies to surviving and future messages.
 
 For a shared Tailnet deployment, replace the example hostname with the workstation's Tailscale DNS name. Run the MCP process alongside the hub and publish it through Tailscale Serve.
 

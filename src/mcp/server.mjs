@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fleetTools, historyTool, prepareFleetTool, prepareHistoryParams } from './tools.mjs';
+import { citoMessagesTool, createCitoMessageReader } from './cito-messages.mjs';
 
 const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 const versions = ['2025-11-25', '2025-06-18'];
@@ -71,7 +72,7 @@ async function queryHistory(base, args) {
   return { isError: true, content: textContent('Fleet host history unavailable. Try again shortly.') };
 }
 
-async function dispatch(msg, snapshot, base) {
+async function dispatch(msg, { snapshot, base, tools, textHubs, readMessages }) {
   const id = msg?.id;
   if (!object(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string' ||
       (id !== undefined && typeof id !== 'string' && !Number.isSafeInteger(id))) {
@@ -93,16 +94,25 @@ async function dispatch(msg, snapshot, base) {
       break;
     }
     case 'ping': result = {}; break;
-    case 'tools/list': result = { tools: fleetTools }; break;
+    case 'tools/list': result = { tools }; break;
     case 'tools/call': {
-      if (!fleetTools.some(tool => tool.name === params.name)) return rpcError(id, -32602, 'Unknown Fleet tool');
+      if (!tools.some(tool => tool.name === params.name)) return rpcError(id, -32602, 'Unknown Fleet tool');
       if (params.arguments !== undefined && !object(params.arguments)) return rpcError(id, -32602, 'Expected an arguments object');
       if (params.name === historyTool.name) {
         result = await queryHistory(base, params.arguments ?? {});
         break;
       }
+      if (params.name === citoMessagesTool.name) {
+        try {
+          const data = await readMessages(params.arguments ?? {});
+          result = { structuredContent: data, content: textContent(JSON.stringify(data)) };
+        } catch (error) {
+          result = { isError: true, content: textContent(error.message) };
+        }
+        break;
+      }
       let query;
-      try { query = prepareFleetTool(params.name, params.arguments ?? {}); }
+      try { query = prepareFleetTool(params.name, params.arguments ?? {}, textHubs); }
       catch (error) {
         result = { isError: true, content: textContent(error instanceof TypeError ? error.message : 'Invalid Fleet tool arguments.') };
         break;
@@ -123,9 +133,12 @@ async function dispatch(msg, snapshot, base) {
   return { jsonrpc: '2.0', id, result };
 }
 
-export function createMcpServer({ hub = 'http://127.0.0.1:4790', allowedHosts = [], allowedOrigins = [] } = {}) {
+export function createMcpServer({ hub = 'http://127.0.0.1:4790', allowedHosts = [], allowedOrigins = [], citoMessages = {} } = {}) {
   const base = hubOrigin(hub);
-  const snapshot = snapshotReader(base);
+  const readMessages = createCitoMessageReader(citoMessages);
+  const textHubs = new Set(Object.keys(citoMessages.hubs ?? {}));
+  const tools = textHubs.size ? [...fleetTools, citoMessagesTool] : fleetTools;
+  const service = { base, snapshot: snapshotReader(base), tools, textHubs, readMessages };
   const hosts = new Set(['localhost', '127.0.0.1', '[::1]', ...allowedHosts.map(host => host.toLowerCase())]);
   const origins = new Set(allowedOrigins);
   async function handle(req, res) {
@@ -147,7 +160,7 @@ export function createMcpServer({ hub = 'http://127.0.0.1:4790', allowedHosts = 
       if (error instanceof RangeError) return reply(res, 413, rpcError(null, -32600, 'Message too large'));
       return reply(res, 400, rpcError(null, -32700, 'Invalid JSON'));
     }
-    const response = await dispatch(msg, snapshot, base);
+    const response = await dispatch(msg, service);
     if (!response) return reply(res, 202);
     reply(res, response.error?.code === -32600 ? 400 : 200, response);
   }
