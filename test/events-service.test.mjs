@@ -23,3 +23,13 @@ test('Cito and thermal-only configurations leave the interactive Rex idle policy
   assert.equal(inventory.requiresReachability, false);
   assert.equal(createEventService({ db }, options).requiresReachability, true);
 });
+
+test('webhooks require an unambiguous URL source and a populated URL environment variable', () => {
+  for (const hook of [
+    { url: 'https://alerts.example.com/fleet', urlEnv: 'EXAMPLE_HOOK' },
+    { urlEnv: 'MISSING_HOOK' },
+    { urlEnv: 'EXAMPLE-HOOK' },
+  ]) {
+    assert.throws(() => createEventService({ db, webhooks: [{ id: 'test', ...hook }] }, options), TypeError);
+  }
+});

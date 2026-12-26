@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { openEventJournal } from '../src/events/journal.mjs';
 import { createEventDelivery, validateWebhook } from '../src/events/delivery.mjs';
+import { createQuietHours } from '../src/events/quiet-hours.mjs';
+import { createEventService } from '../src/events/service.mjs';
 
 const needsSqlite = { skip: spawnSync('sqlite3', ['-version']).status !== 0 && 'sqlite3 missing' };
 
@@ -165,4 +167,111 @@ test('webhooks reject conflicting signature headers, non-HTTP schemes and malfor
   for (const opts of [{ signatureHeader: 'Content-Length' }, { signatureHeader: 'bad\nheader' }, { url: 'file:///tmp/test' }, { types: ['x\ny'] }]) {
     assert.throws(() => validateWebhook({ id: 'test', url: 'http://localhost/', secret: 'key', ...opts }));
   }
+});
+
+const quietHours = { timeZone: 'Asia/Singapore', start: '01:30', end: '09:00' };
+
+test('quiet hours include the start, exclude the end and follow local time through midnight and DST', () => {
+  const delay = createQuietHours(quietHours);
+  assert.equal(delay(Date.parse('2026-01-01T01:29:59.999+08:00')), 0);
+  assert.equal(delay(Date.parse('2026-01-01T01:30:00+08:00')), 450 * 60_000);
+  assert.equal(delay(Date.parse('2026-01-01T08:59:59.999+08:00')), 1);
+  assert.equal(delay(Date.parse('2026-01-01T09:00:00+08:00')), 0);
+  const overnight = createQuietHours({ timeZone: 'UTC', start: '23:00', end: '02:15' });
+  assert.equal(overnight(Date.parse('2026-01-01T23:45:01.123Z')), 150 * 60_000 - 1123);
+  const eastern = createQuietHours({ timeZone: 'America/New_York', start: '01:30', end: '02:15' });
+  // The clock skips 02:15 in March and revisits 01:00 in November.
+  assert.equal(eastern(Date.parse('2026-03-08T01:55:00-05:00')), 5 * 60_000);
+  assert.equal(eastern(Date.parse('2026-11-01T01:50:00-04:00')), 10 * 60_000);
+  assert.equal(eastern(Date.parse('2026-11-01T01:35:00-05:00')), 40 * 60_000);
+});
+
+test('invalid quiet windows are rejected during webhook validation', () => {
+  const hook = { id: 'oncall', url: 'https://alerts.example.com/fleet' };
+  for (const invalid of [{ timeZone: 'No/Such_Zone' }, { start: '1:30' }, { end: '09:60' },
+    { timeZone: '' }, { start: '24:00' }, { start: quietHours.end }]) {
+    assert.throws(() => validateWebhook({ ...hook, quietHours: { ...quietHours, ...invalid } }));
+  }
+});
+
+test('quiet webhook holds retries and new events across restart while a second webhook and SSE continue', needsSqlite, async t => {
+  const db = await storage(t);
+  const start = Date.parse('2026-01-01T01:30:00+08:00');
+  const end = Date.parse('2026-01-01T09:00:00+08:00');
+  let time = start - 1, resumeAt;
+  const now = () => time + (resumeAt === undefined ? 0 : Date.now() - resumeAt);
+  const calls = { oncall: [], audit: [] };
+  const receiver = await serve(async (req, res) => {
+    const target = req.url.slice(1);
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    calls[target].push({ key: req.headers['idempotency-key'], body: JSON.parse(raw), time: now() });
+    if (target === 'oncall' && calls.oncall.length === 1) {
+      time = start;
+      res.writeHead(503).end();
+    } else res.writeHead(204).end();
+  });
+  t.after(receiver.close);
+  const webhooks = [
+    { id: 'oncall', url: receiver.url + '/oncall', quietHours },
+    { id: 'audit', url: receiver.url + '/audit' },
+  ];
+  let journal = await openEventJournal({ db, now });
+  let delivery = await createEventDelivery({ journal, webhooks, now, retryMs: 80 });
+  t.after(async () => { await delivery.close(); await journal.close(); });
+  const server = await serve(delivery.stream);
+  t.after(server.close);
+  const stream = await connect(server.url + '/api/events/stream');
+  t.after(stream.close);
+  const target = id => delivery.status().webhooks.find(hook => hook.id === id);
+  await journal.commit('rex', 1, [event('agent.error', 'before')]);
+  await waitFor(() => target('oncall').attempts === 1);
+  time = start + 1000; // Backoff has elapsed; only the quiet window holds this retry.
+  await journal.commit('rex', 2, [event('plan.completed', 'during')]);
+  await waitFor(() => target('audit').cursor === 2 && stream.frames.some(f => f.includes('event: plan.completed')));
+  await sleep(100);
+  assert.deepEqual(calls.oncall.map(c => c.body.event_seq), [1]);
+  assert.equal(target('oncall').cursor, 0);
+  assert.deepEqual(calls.audit.map(c => c.body.event_seq), [1, 2]);
+  stream.close();
+  await delivery.close();
+  await journal.close();
+
+  time = end - 150;
+  journal = await openEventJournal({ db, now });
+  delivery = await createEventDelivery({ journal, webhooks, now, retryMs: 80 });
+  assert.equal(target('oncall').attempts, 1);
+  resumeAt = Date.now();
+  // No further commits: the quiet-hours timer alone must release the backlog.
+  await waitFor(() => target('oncall').cursor === 2);
+  assert.deepEqual(calls.oncall.map(c => c.body.event_seq), [1, 1, 2]);
+  assert.ok(calls.oncall.slice(1).every(c => c.time >= end));
+  assert.deepEqual(calls.oncall.map(c => c.key), [journal.id(1), journal.id(1), journal.id(2)]);
+  assert.deepEqual(calls.oncall.slice(1).map(c => c.body), calls.audit.map(c => c.body));
+  assert.equal(calls.audit.length, 2);
+});
+
+test('a service resolves the callback URL from its environment and delivers to that route', needsSqlite, async t => {
+  const db = await storage(t);
+  const requests = [];
+  const receiver = await serve(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    requests.push({ path: req.url, event: JSON.parse(body) });
+    res.writeHead(204).end();
+  });
+  t.after(receiver.close);
+  const host = { host_id: 'workstation', reachable: true, complete_inventory: true };
+  const service = createEventService({ db, types: ['agent.error'], webhooks: [{ id: 'bot', urlEnv: 'TEST_ALERT_URL' }] },
+    { hosts: [host], env: { TEST_ALERT_URL: receiver.url + '/fleet' } });
+  t.after(() => service.close());
+  await service.start();
+  const observe = display_state => service.observe({ hosts: [host], panels: [{ host_id: host.host_id,
+    panel_key: 'block:test', session_id: 'work', display_state }] });
+  observe('working');
+  await waitFor(() => service.status().sources['inventory/workstation']);
+  observe('error');
+  await waitFor(() => service.status().webhooks[0].cursor === 1);
+  assert.deepEqual(requests.map(r => [r.path, r.event.type]), [['/fleet', 'agent.error']]);
+  assert.ok(!JSON.stringify(service.status()).includes(receiver.url));
 });

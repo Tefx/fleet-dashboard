@@ -15,6 +15,14 @@ function positive(value, name) {
   return value;
 }
 
+function webhookEnv(env, name, purpose) {
+  if (typeof name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
+      !Object.hasOwn(env, name) || typeof env[name] !== 'string' || !env[name].length) {
+    throw new TypeError('Missing or invalid webhook ' + purpose + ' environment variable');
+  }
+  return env[name];
+}
+
 export function createEventService(config, { historyQuery, hosts, intervalMs = 60_000, maxClients, env = process.env }) {
   if (config === undefined) return undefined;
   if (!isAbsolute(config?.db ?? '')) throw new TypeError('events.db must be an absolute path');
@@ -37,13 +45,12 @@ export function createEventService(config, { historyQuery, hosts, intervalMs = 6
     if (hook.types !== undefined) selectTypes(hook.types);
     let secret;
     if (hook.secretEnv !== undefined) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(hook.secretEnv) || !env[hook.secretEnv]) {
-        throw new TypeError('Missing webhook secret environment variable');
-      }
-      secret = env[hook.secretEnv];
+      secret = webhookEnv(env, hook.secretEnv, 'secret');
     }
     if (hook.secret !== undefined || (hook.signatureHeader && !secret)) throw new TypeError('Use secretEnv for webhook signing');
-    return { id: hook.id, url: hook.url, types: hook.types, signatureHeader: hook.signatureHeader, secret };
+    if ((hook.url === undefined) === (hook.urlEnv === undefined)) throw new TypeError('Set exactly one of webhook url and urlEnv');
+    const url = hook.urlEnv === undefined ? hook.url : webhookEnv(env, hook.urlEnv, 'URL');
+    return { id: hook.id, url, types: hook.types, signatureHeader: hook.signatureHeader, secret, quietHours: hook.quietHours };
   });
   const requiresReachability = types.some(t => ['host.unreachable', 'host.reachable'].includes(t));
   const requiresRex = requiresReachability || types.some(t => t.startsWith('agent.') || t.startsWith('plan.'));

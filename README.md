@@ -247,7 +247,8 @@ Add an `events` object to the Hub JSON config to record transitions while the da
       "url": "https://alerts.example.com/fleet",
       "types": ["agent.blocked", "agent.error", "cito.human_message"],
       "secretEnv": "FLEET_ONCALL_SECRET",
-      "signatureHeader": "X-Fleet-Signature"
+      "signatureHeader": "X-Fleet-Signature",
+      "quietHours": { "timeZone": "Asia/Singapore", "start": "01:30", "end": "09:00" }
     }]
   }
 }
@@ -273,6 +274,12 @@ curl -N -H "Last-Event-ID: $LAST_PROCESSED_ID" http://workstation:4790/api/event
 IDs contain a journal UUID and increasing sequence. Each JSON body has `event_id`, `event_seq`, `type`, `ts_ms` and `data`. A cursor outside the retained range, ahead of the tail, or belonging to another journal returns HTTP 410 with `oldest_cursor` and `latest_cursor`. Resume from the oldest cursor for all retained events, or reconcile current state and use the latest cursor.
 
 **Webhook.** Each configured destination starts at the tail on first registration. A successful 2xx response advances its persistent cursor. Network errors, HTTP 408, 429 and 5xx receive up to eight total attempts with backoff. Delivery is at least once during retries: receivers should store the `Idempotency-Key` (the event ID) before acknowledging. With `secretEnv` configured, verify the signature header `t=<unix_seconds>,v1=<hex>` as HMAC-SHA256 over the UTF-8 bytes of the decimal timestamp, a period and the raw request body. The same event can acquire a new signature timestamp on retry. `/health` reports event source health, the latest sequence, subscriptions and delivery failures by destination ID.
+
+The Hub can POST to private or public HTTPS receivers using its outbound connection. If the URL is a credential, use `"urlEnv": "FLEET_WEBHOOK_URL"` in place of `url`. Set that variable and the signing secret in the Hub process environment. A systemd user service can load an owner-only file with `EnvironmentFile=%h/.config/fleet-hub/webhook.env`.
+
+Optional `quietHours` applies to one destination. Specify an IANA time zone and local 24-hour times. The start minute is quiet and the end minute allows delivery. Windows can cross midnight. The Hub holds new deliveries and retries during the window, then resumes in journal order, including after a restart. Each destination has its own checkpoint. Event recording and SSE continue throughout the window.
+
+Host debouncing happens when the Hub records an event and applies to all consumers. For three-minute host alerts set `events.unreachable.durationMs` and `events.thermal.durationMs` to `180000`. Use the webhook's `types` list to select overall plan completion, individual phase completions or recovery notifications independently.
 
 ## TV, kiosk, and Tailnet access
 

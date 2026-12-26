@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { validateHeaderName } from 'node:http';
 import { isEventType } from './journal.mjs';
+import { createQuietHours } from './quiet-hours.mjs';
 
 const streamHeaders = { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform',
   'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff' };
@@ -29,7 +30,8 @@ function rejectHeader(name) {
 }
 export function validateWebhook(hook) {
   if (!hook || typeof hook.id !== 'string' || !/^[A-Za-z0-9_.-]{1,100}$/.test(hook.id)) throw new TypeError('Invalid webhook id');
-  const url = new URL(hook.url);
+  let url;
+  try { url = new URL(hook.url); } catch { throw new TypeError('Invalid webhook URL'); }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) throw new TypeError('Invalid webhook URL');
   if (hook.types !== undefined && !validateTypes(hook.types)) throw new TypeError('Invalid webhook event types');
   if (hook.secret !== undefined && (typeof hook.secret !== 'string' || !hook.secret.length)) throw new TypeError('Invalid webhook secret');
@@ -38,18 +40,19 @@ export function validateWebhook(hook) {
     validateHeaderName(hook.signatureHeader);
     if (rejectHeader(hook.signatureHeader.toLowerCase())) throw new TypeError('Reserved webhook signature header');
   }
+  if (hook.quietHours !== undefined) return createQuietHours(hook.quietHours);
 }
 
 // Consumers advance from the durable journal. A slow stream never holds back observation or buffers an unbounded queue.
 export async function createEventDelivery({ journal, webhooks = [], maxClients = 16, heartbeatMs = 15000,
   stallMs = 15000, timeoutMs = 5000, retryMs = 1000, maxRetryMs = 300000, maxAttempts = 8, fetchImpl = globalThis.fetch, now = Date.now }) {
   if (!Array.isArray(webhooks) || new Set(webhooks.map(w => w.id)).size !== webhooks.length) throw new TypeError('Duplicate or invalid webhook ids');
-  for (const hook of webhooks) validateWebhook(hook);
+  const workers = webhooks.map(hook => ({ hook, quietDelay: validateWebhook(hook), quietUntil: null, job: null, timer: null }));
   for (const val of [maxClients, heartbeatMs, stallMs, timeoutMs, retryMs, maxRetryMs, maxAttempts]) {
     if (!Number.isSafeInteger(val) || val <= 0) throw new TypeError('Invalid event delivery limit');
   }
   const checkpoints = await journal.configureWebhooks(webhooks.map(w => w.id));
-  const streams = new Set(), workers = [], stop = new AbortController();
+  const streams = new Set(), stop = new AbortController();
   let closed = false;
 
   function release(c) {
@@ -107,11 +110,11 @@ export async function createEventDelivery({ journal, webhooks = [], maxClients =
     wakeStream(c);
   }
 
-  async function send(hook, item) {
+  async function send(hook, item, attemptAt) {
     const body = JSON.stringify(item);
     const headers = { 'Content-Type': 'application/json', 'Idempotency-Key': item.event_id };
     if (hook.secret) {
-      const t = Math.floor(now() / 1000);
+      const t = Math.floor(attemptAt / 1000);
       const mac = createHmac('sha256', hook.secret).update(t + '.' + body, 'utf8').digest('hex');
       headers[hook.signatureHeader || 'X-Fleet-Signature'] = `t=${t},v1=${mac}`;
     }
@@ -147,8 +150,15 @@ export async function createEventDelivery({ journal, webhooks = [], maxClients =
         await journal.acknowledge(w.hook.id, page.cursor); w.cursor = page.cursor;
         w.retry_seq = null; w.attempts = w.retry_at_ms = 0; continue;
       }
-      if (w.retry_seq === item.event_seq && w.retry_at_ms > now()) { schedule(w, w.retry_at_ms - now()); return; }
-      const outcome = await send(w.hook, item);
+      const attemptAt = now();
+      const quietMs = w.quietDelay?.(attemptAt) ?? 0;
+      const backoffMs = w.retry_seq === item.event_seq ? w.retry_at_ms - attemptAt : 0;
+      w.quietUntil = quietMs ? attemptAt + quietMs : null;
+      if (backoffMs > 0 || quietMs > 0) {
+        schedule(w, Math.max(backoffMs, quietMs));
+        return;
+      }
+      const outcome = await send(w.hook, item, attemptAt);
       if (closed) return; // Another process can retry this event with its original idempotency key.
       const attempts = (w.retry_seq === item.event_seq ? w.attempts : 0) + 1;
       if (!outcome.ok && outcome.retryable && attempts < maxAttempts) {
@@ -169,7 +179,7 @@ export async function createEventDelivery({ journal, webhooks = [], maxClients =
       w.problem = 'Event delivery checkpoint unavailable'; if (!closed) schedule(w, retryMs);
     }).finally(() => { w.job = null; if (!closed && !w.timer && w.cursor < journal.tail) kick(w); });
   }
-  for (const hook of webhooks) workers.push({ hook, ...checkpoints.find(row => row.id === hook.id), job: null, timer: null });
+  for (const w of workers) Object.assign(w, checkpoints.find(row => row.id === w.hook.id));
   const unsubscribe = journal.subscribe(() => { for (const c of streams) wakeStream(c); for (const w of workers) kick(w); });
   const heartbeat = setInterval(() => {
     for (const c of streams) {
@@ -185,8 +195,9 @@ export async function createEventDelivery({ journal, webhooks = [], maxClients =
   return {
     stream,
     status: () => ({ connected_clients: streams.size, latest_event_seq: journal.tail,
-      webhooks: workers.map(({ hook, cursor, attempts, retry_at_ms, failures, last_failed_seq, last_failure, problem }) =>
-        ({ id: hook.id, cursor, attempts, retry_at_ms, failures, last_failed_seq, last_failure, problem: problem || null })) }),
+      webhooks: workers.map(({ hook, cursor, attempts, retry_at_ms, quietUntil, failures, last_failed_seq, last_failure, problem }) =>
+        ({ id: hook.id, cursor, attempts, retry_at_ms, ...(hook.quietHours && { quiet_until_ms: quietUntil }),
+          failures, last_failed_seq, last_failure, problem: problem || null })) }),
     async close() {
       closed = true; stop.abort(); unsubscribe(); clearInterval(heartbeat);
       for (const c of streams) { c.res.end(); release(c); }
